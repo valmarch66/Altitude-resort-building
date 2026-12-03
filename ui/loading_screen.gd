@@ -2,6 +2,8 @@ class_name LoadingScreen
 extends CanvasLayer
 ## Écran de chargement pendant la génération du monde : ciel de fin de journée, silhouette de montagne,
 ## titre, barre de progression laiton et étape en cours. Disparaît en fondu avec finish().
+## Tailles en points d'écran (comme le HUD). En portrait, les crêtes sont plus hautes et moins nombreuses,
+## et le titre se place au tiers supérieur du ciel.
 
 const SKY_TOP: Color = Color("2B3A55")
 const SKY_LOW: Color = Color("E9B98F")
@@ -23,10 +25,11 @@ func _init() -> void:
 
 func _ready() -> void:
 	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.theme = AltitudeTheme.build(_is_compact())
 	add_child(_root)
+	_fit_root()
+	get_viewport().size_changed.connect(_fit_root)
 	var bg: Control = Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.draw.connect(_draw_backdrop.bind(bg))
@@ -35,7 +38,10 @@ func _ready() -> void:
 
 	var box: VBoxContainer = VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.position.y -= 40.0
+	box.position.y -= 40.0 if not _is_portrait() else 0.0
+	if _is_portrait():
+		box.anchor_top = 0.36
+		box.anchor_bottom = 0.36
 	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -45,7 +51,7 @@ func _ready() -> void:
 	title.text = "ALTITUDE"
 	title.theme_type_variation = "ValueLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 44 if _is_compact() else 64)
+	title.add_theme_font_size_override("font_size", 52 if _is_portrait() else (44 if _is_compact() else 64))
 	title.add_theme_color_override("font_color", AltitudeTheme.SNOW_WHITE)
 	title.add_theme_constant_override("outline_size", 0)
 	box.add_child(title)
@@ -59,7 +65,7 @@ func _ready() -> void:
 	spacer.custom_minimum_size = Vector2(0, 18)
 	box.add_child(spacer)
 	_bar_back = ColorRect.new()
-	_bar_back.custom_minimum_size = Vector2(240, 4)
+	_bar_back.custom_minimum_size = Vector2(220 if _is_portrait() else 240, 4)
 	_bar_back.color = Color(1, 1, 1, 0.22)
 	_bar_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_bar_back)
@@ -90,9 +96,31 @@ func finish() -> void:
 	tw.tween_callback(queue_free)
 
 
-func _is_compact() -> bool:
+## Taille de l'écran en points.
+func _pt_size() -> Vector2:
 	var vp: Viewport = get_viewport() if is_inside_tree() else null
-	return vp != null and vp.get_visible_rect().size.y < 480.0
+	if vp == null:
+		return Vector2(1280, 720)
+	return vp.get_visible_rect().size / AltitudeTheme.units_per_pt(vp)
+
+
+func _is_compact() -> bool:
+	return AltitudeTheme.is_phone(_pt_size())
+
+
+func _is_portrait() -> bool:
+	var s: Vector2 = _pt_size()
+	return s.y > s.x
+
+
+## Le contenu est dessiné en points, puis mis à l'échelle du viewport.
+func _fit_root() -> void:
+	var vp: Viewport = get_viewport()
+	var u: float = AltitudeTheme.units_per_pt(vp)
+	var vis: Rect2 = vp.get_visible_rect()
+	_root.position = vis.position
+	_root.scale = Vector2(u, u)
+	_root.size = vis.size / u
 
 
 ## Ciel en dégradé lisse (texture), étoiles discrètes, trois plans de crêtes en bas de l'écran.
@@ -115,9 +143,13 @@ func _draw_backdrop(c: Control) -> void:
 	for i: int in 60:
 		var p: Vector2 = Vector2(rng.randf() * sz.x, rng.randf() * sz.y * 0.4)
 		c.draw_circle(p, rng.randf_range(0.6, 1.4), Color(1, 1, 1, rng.randf_range(0.15, 0.5)))
-	c.draw_colored_polygon(_ridge(sz, 0.80, 0.16, 11, 3), RIDGE_FAR)
-	c.draw_colored_polygon(_ridge(sz, 0.88, 0.13, 9, 5), RIDGE_MID)
-	c.draw_colored_polygon(_ridge(sz, 0.96, 0.10, 7, 9), RIDGE_NEAR)
+	# Portrait : crêtes moins nombreuses (pics moins pointus) et plus présentes à l'écran.
+	var aspect: float = sz.x / maxf(sz.y, 1.0)
+	var k: float = clampf(aspect / 1.78, 0.4, 1.0)
+	var tall: float = 1.0 if aspect >= 1.0 else 1.25
+	c.draw_colored_polygon(_ridge(sz, 0.80 - 0.06 * (tall - 1.0) * 4.0, 0.16 * tall * k * 1.4 if aspect < 1.0 else 0.16, maxi(3, int(11 * k)), 3), RIDGE_FAR)
+	c.draw_colored_polygon(_ridge(sz, 0.88 - 0.04 * (tall - 1.0) * 4.0, 0.13 * tall * k * 1.4 if aspect < 1.0 else 0.13, maxi(3, int(9 * k)), 5), RIDGE_MID)
+	c.draw_colored_polygon(_ridge(sz, 0.96, 0.10 * tall * k * 1.4 if aspect < 1.0 else 0.10, maxi(2, int(7 * k)), 9), RIDGE_NEAR)
 
 
 ## Polygone de crête dentelée et déterministe : `base` = pied (fraction de la hauteur), `amp` = pics.

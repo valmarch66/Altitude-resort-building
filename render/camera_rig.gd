@@ -7,6 +7,10 @@ extends Node3D
 ## L'inclinaison suit le zoom (voir pitch_for_distance) : par défaut loin = plongeant, proche = rasant ;
 ## une scène peut inverser la courbe (ex. vue panoramique basse au loin). Bornes : PITCH_MIN..PITCH_MAX.
 ## Les limites (bounds, distance) sont souples : on peut les dépasser un peu au doigt, puis ça revient.
+## Réglages « téléphone » : déplacements doux (inertie courte, zoom progressif, transitions lentes).
+## Dégagement : la caméra ne rase jamais le relief. On vérifie le sol sous la caméra, le segment
+## caméra → cible et le bas du champ de vision ; si besoin, l'inclinaison se relève (vue plus plongeante).
+## Portrait : objectif à angle horizontal constant (KEEP_WIDTH) pour ne pas « zoomer » en tenant le téléphone droit.
 
 signal focus_finished
 ## Tap simple confirmé sur la carte (ni glisser, ni pincement, ni double tap), position écran du viewport.
@@ -17,8 +21,25 @@ const PITCH_NEAR: float = 28.0      ## inclinaison (°) au zoom maximal (proche,
 const PITCH_FAR: float = 55.0       ## inclinaison (°) au zoom minimal (loin, plongeant)
 const PITCH_MIN: float = 20.0
 const PITCH_MAX: float = 72.0
+const PITCH_SAFE_MAX: float = 82.0  ## relèvement maximal pour dégager le relief (au-delà de PITCH_MAX)
 const PITCH_BIAS_MAX: float = 12.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
 const GROUND_CLEARANCE: float = 14.0
+## Marge de dégagement proportionnelle à la distance (fraction) : plus on est loin, plus la marge est large.
+const CLEARANCE_RATIO: float = 0.12
+## Le bas de l'écran ne doit pas toucher le sol à moins de cette fraction de la distance caméra → cible.
+const BOTTOM_RAY_RATIO: float = 0.45
+## Objectif : angle vertical en paysage, angle horizontal en portrait (KEEP_WIDTH).
+const FOV_LANDSCAPE: float = 40.0
+const FOV_PORTRAIT_H: float = 46.0
+## Zoom molette par cran (< 1 = rapprocher) et atténuation du pincement (exposant < 1 = plus doux).
+const WHEEL_STEP: float = 0.92
+const PINCH_GAIN: float = 0.8
+## Rotation au pincement : zone morte (°) puis gain, pour ne pas tourner en zoomant.
+const PINCH_ROTATE_DEADZONE: float = 6.0
+const PINCH_ROTATE_GAIN: float = 0.7
+## Vitesse maximale de l'inertie (px/s) et part de la vitesse du doigt conservée au lâcher.
+const FLING_MAX: float = 1300.0
+const FLING_KEEP: float = 0.7
 const TAP_MAX_MOVE: float = 14.0
 const TAP_MAX_MS: int = 380  ## large : à faible cadence d'images, un tap rapide peut durer 280 ms
 const DOUBLE_TAP_MS: int = 320
@@ -40,6 +61,10 @@ const SINGLE_TAP_CONFIRM_MS: int = DOUBLE_TAP_MS - 90
 @export var pitch_near_deg: float = PITCH_NEAR
 @export var pitch_far_deg: float = PITCH_FAR
 @export var pitch_deg: float = 38.0
+## Inclinaison réellement affichée : pitch_deg, relevée si le relief l'exige (voir view_is_clear).
+var view_pitch_deg: float = 38.0
+## Format d'écran forcé (largeur / hauteur), pour les tests hors arbre ; 0 = celui du viewport.
+var aspect_override: float = 0.0
 @export var yaw_deg: float = 0.0:
 	get:
 		return _yaw
@@ -47,9 +72,9 @@ const SINGLE_TAP_CONFIRM_MS: int = DOUBLE_TAP_MS - 90
 		_yaw = v
 		_goal_yaw = v
 ## Réactivité du lissage (1/s) : plus grand = plus vif.
-@export var smoothing: float = 14.0
-## Amortissement de l'inertie (1/s).
-@export var inertia_damping: float = 4.5
+@export var smoothing: float = 8.0
+## Amortissement de l'inertie (1/s) : plus grand = glisse moins longtemps.
+@export var inertia_damping: float = 7.5
 
 var target: Vector3 = Vector3.ZERO:
 	get:
@@ -91,6 +116,8 @@ var _press_during_pending: bool = false ## un nouvel appui a commencé pendant l
 var _mouse_down_ms: int = 0
 var _mouse_down_pos: Vector2 = Vector2.ZERO
 var _mouse_moved: bool = false
+var _pitch_floor: float = -INF          ## inclinaison minimale imposée par le relief (relâchée lentement)
+var _pinch_rot_accum: float = 0.0       ## rotation cumulée du pincement en cours (zone morte)
 
 
 # --- Logique pure (testée sans écran) -------------------------------------------------------------
@@ -152,10 +179,12 @@ func set_height_sampler(f: Callable) -> void:
 
 
 ## Transition animée vers un point, à une distance donnée.
-func focus_on(point: Vector3, dist: float, duration: float = 0.6) -> void:
+func focus_on(point: Vector3, dist: float, duration: float = 0.9) -> void:
 	_kill_tween()
 	_velocity = Vector2.ZERO
 	var goal: Vector3 = clamp_xz(point, bounds_min, bounds_max)
+	if _height_sampler.is_valid():
+		goal.y = _sample(goal.x, goal.z)  # la cible est toujours posée sur le relief
 	var gd: float = clampf(dist, min_distance, max_distance)
 	if duration <= 0.0 or not is_inside_tree():
 		_raw_target = goal
@@ -221,15 +250,17 @@ func is_animating() -> bool:
 
 func _ready() -> void:
 	camera = Camera3D.new()
-	camera.fov = 40.0
-	camera.near = 1.0
+	camera.fov = FOV_LANDSCAPE
+	camera.near = 2.0
 	camera.far = 9000.0
 	add_child(camera)
+	_update_lens()
 	_apply()
 
 
 func _process(delta: float) -> void:
 	_update_pending_tap()
+	_update_lens()
 	var touching: bool = not _touches.is_empty() or _dragging_mouse
 	# Inertie du déplacement au doigt.
 	if not touching and not is_animating() and _velocity.length() > 2.0:
@@ -239,7 +270,7 @@ func _process(delta: float) -> void:
 		_velocity = Vector2.ZERO
 	# Retour élastique dans les limites quand on lâche.
 	if not touching and not is_animating():
-		var back: float = smooth_factor(9.0, delta)
+		var back: float = smooth_factor(6.0, delta)
 		var c: Vector3 = clamp_xz(_raw_target, bounds_min, bounds_max)
 		_raw_target = _raw_target.lerp(c, back)
 		_raw_distance = lerpf(_raw_distance, clampf(_raw_distance, min_distance, max_distance), back)
@@ -255,7 +286,7 @@ func _process(delta: float) -> void:
 	var dgive: float = (max_distance - min_distance) * 0.08
 	_distance = lerpf(_distance, rubber_band(_raw_distance, min_distance, max_distance, dgive), k)
 	_yaw = lerpf(_yaw, _goal_yaw, k)
-	_apply()
+	_apply(delta)
 
 
 # --- Entrées --------------------------------------------------------------------------------------
@@ -317,10 +348,10 @@ func _on_mouse_button(b: InputEventMouseButton) -> void:
 	match b.button_index:
 		MOUSE_BUTTON_WHEEL_UP:
 			if b.pressed and not _over_ui():
-				_zoom_at(0.88, b.position)
+				_zoom_at(WHEEL_STEP, b.position)
 		MOUSE_BUTTON_WHEEL_DOWN:
 			if b.pressed and not _over_ui():
-				_zoom_at(1.0 / 0.88, b.position)
+				_zoom_at(1.0 / WHEEL_STEP, b.position)
 		MOUSE_BUTTON_LEFT:
 			if b.pressed:
 				_kill_tween()
@@ -359,8 +390,8 @@ func _on_mouse_motion(m: InputEventMouseMotion) -> void:
 
 func _track_velocity(rel: Vector2, vel: Vector2) -> void:
 	# Vitesse fournie par Godot (px/s), lissée et bornée pour une inertie douce, jamais brutale.
-	var v: Vector2 = vel if vel.length() > 0.0 else rel * 60.0
-	_velocity = _velocity.lerp(v, 0.5).limit_length(2600.0)
+	var v: Vector2 = (vel if vel.length() > 0.0 else rel * 60.0) * FLING_KEEP
+	_velocity = _velocity.lerp(v, 0.35).limit_length(FLING_MAX)
 
 
 func _register_tap(pos: Vector2) -> void:
@@ -407,7 +438,7 @@ func _double_tap(pos: Vector2) -> void:
 	var hit: Variant = screen_to_ground(pos)
 	if hit == null:
 		return
-	focus_on(hit, maxf(min_distance, _raw_distance * 0.5), 0.55)
+	focus_on(hit, maxf(min_distance, _raw_distance * 0.6), 0.85)
 
 
 # --- Mouvements -----------------------------------------------------------------------------------
@@ -417,8 +448,7 @@ func _world_per_pixel() -> float:
 	var vh: float = 900.0
 	if is_inside_tree():
 		vh = maxf(get_viewport().get_visible_rect().size.y, 1.0)
-	var fov: float = camera.fov if camera != null else 40.0
-	return 2.0 * _distance * tan(deg_to_rad(fov) * 0.5) / vh
+	return 2.0 * _distance * tan(deg_to_rad(vertical_fov()) * 0.5) / vh
 
 
 func _pan(rel: Vector2) -> void:
@@ -427,7 +457,7 @@ func _pan(rel: Vector2) -> void:
 	var right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, yaw)
 	var fwd: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, yaw)
 	# Un glissement vertical couvre plus de sol quand la vue est rasante.
-	var vk: float = k / maxf(sin(deg_to_rad(pitch_deg)), 0.35)
+	var vk: float = k / maxf(sin(deg_to_rad(view_pitch_deg)), 0.5)
 	var move: Vector3 = -right * rel.x * k + fwd * rel.y * vk
 	# Résistance quand on dépasse déjà les limites (sensation d'élastique).
 	move.x *= _resistance(_raw_target.x, bounds_min.x, bounds_max.x, move.x)
@@ -472,6 +502,7 @@ func _over_ui() -> bool:
 
 
 func _reset_pinch() -> void:
+	_pinch_rot_accum = 0.0
 	if _touches.size() == 2:
 		var p: Array = _touches.values()
 		_pinch_start_dist = (p[0] as Vector2).distance_to(p[1])
@@ -485,8 +516,14 @@ func _pinch() -> void:
 	var dist: float = a.distance_to(b)
 	var angle: float = (b - a).angle()
 	if _pinch_start_dist > 1.0 and dist > 1.0:
-		_zoom_at(_pinch_start_dist / dist, (a + b) * 0.5)
-		_goal_yaw += rad_to_deg(wrapf(angle - _pinch_start_angle, -PI, PI))
+		_zoom_at(pow(_pinch_start_dist / dist, PINCH_GAIN), (a + b) * 0.5)
+		# Rotation seulement après une vraie torsion des doigts (zone morte), et atténuée.
+		var dr: float = rad_to_deg(wrapf(angle - _pinch_start_angle, -PI, PI))
+		var before: float = absf(_pinch_rot_accum)
+		_pinch_rot_accum += dr
+		if absf(_pinch_rot_accum) > PINCH_ROTATE_DEADZONE:
+			var eff: float = dr if before > PINCH_ROTATE_DEADZONE else signf(_pinch_rot_accum) * (absf(_pinch_rot_accum) - PINCH_ROTATE_DEADZONE)
+			_goal_yaw += eff * PINCH_ROTATE_GAIN
 	_pinch_start_dist = dist
 	_pinch_start_angle = angle
 
@@ -504,37 +541,121 @@ func _kill_tween() -> void:
 	_tween = null
 
 
-## Hauteur minimale de caméra pour que le relief ne cache pas la cible : on échantillonne le segment
-## cible → caméra et, si un relief le coupe, on relève la caméra juste assez pour passer au-dessus.
-func _unoccluded_height(pos: Vector3) -> float:
-	var need: float = -INF
-	for i: int in range(1, 12):
-		var t: float = float(i) / 12.0
+## Angle vertical effectif de l'objectif (°), selon le mode KEEP_WIDTH/KEEP_HEIGHT et le format d'écran.
+func vertical_fov() -> float:
+	var fov: float = camera.fov if camera != null else FOV_LANDSCAPE
+	if camera == null or camera.keep_aspect == Camera3D.KEEP_HEIGHT:
+		return fov
+	var aspect: float = _aspect()
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(fov) * 0.5) / maxf(aspect, 0.1)))
+
+
+## Format de l'écran (largeur / hauteur) ; 16/9 hors arbre.
+func _aspect() -> float:
+	if aspect_override > 0.0:
+		return aspect_override
+	if not is_inside_tree():
+		return 16.0 / 9.0
+	var r: Vector2 = get_viewport().get_visible_rect().size
+	return r.x / maxf(r.y, 1.0)
+
+
+## Portrait : angle horizontal constant ; paysage : angle vertical constant.
+func _update_lens() -> void:
+	if camera == null:
+		return
+	if _aspect() < 1.0:
+		camera.keep_aspect = Camera3D.KEEP_WIDTH
+		camera.fov = FOV_PORTRAIT_H
+	else:
+		camera.keep_aspect = Camera3D.KEEP_HEIGHT
+		camera.fov = FOV_LANDSCAPE
+
+
+## Marge de dégagement voulue au-dessus du relief, en mètres, pour une distance donnée.
+static func clearance_for(dist: float) -> float:
+	return maxf(GROUND_CLEARANCE, dist * CLEARANCE_RATIO)
+
+
+## Position de la caméra pour une inclinaison donnée (sans correction).
+func _cam_pos(pitch: float) -> Vector3:
+	var pr: float = deg_to_rad(pitch)
+	var dir: Vector3 = Vector3(0.0, sin(pr), cos(pr)).rotated(Vector3.UP, deg_to_rad(_yaw))
+	return _target + dir * _distance
+
+
+## Vrai si la vue est dégagée depuis pos : sol sous la caméra, segment caméra → cible, bas de l'écran.
+func view_is_clear(pos: Vector3) -> bool:
+	if not _height_sampler.is_valid():
+		return true
+	var margin: float = clearance_for(_distance)
+	if pos.y < _sample(pos.x, pos.z) + margin:
+		return false
+	# Segment : marge nulle près de la cible, pleine près de la caméra.
+	for i: int in range(1, 16):
+		var t: float = float(i) / 16.0
 		var p: Vector3 = _target.lerp(pos, t)
-		var h: float = _sample(p.x, p.z) + GROUND_CLEARANCE * 0.5
-		if p.y < h:
-			need = maxf(need, _target.y + (h - _target.y) / t)
-	return need
+		if p.y < _sample(p.x, p.z) + margin * t:
+			return false
+	# Bas de l'écran (centre et coins) : le sol ne doit pas surgir juste devant l'objectif.
+	var fwd: Vector3 = (_target - pos).normalized()
+	var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+	if right.length_squared() < 0.5:
+		return true
+	var up: Vector3 = right.cross(fwd).normalized()
+	var half_v: float = tan(deg_to_rad(vertical_fov()) * 0.5)
+	var half_h: float = half_v * _aspect()
+	var reach: float = _distance * BOTTOM_RAY_RATIO
+	for sx: float in [0.0, -0.9, 0.9]:
+		var d: Vector3 = (fwd - up * half_v + right * half_h * sx).normalized()
+		for j: int in range(1, 9):
+			var q: Vector3 = pos + d * (reach * float(j) / 8.0)
+			if q.y < _sample(q.x, q.z) + margin * 0.35:
+				return false
+	return true
+
+
+## Plus petite inclinaison ≥ base qui dégage la vue (dichotomie), bornée à PITCH_SAFE_MAX.
+func _clear_pitch(base: float) -> float:
+	if view_is_clear(_cam_pos(base)):
+		return base
+	var hi: float = PITCH_SAFE_MAX
+	if not view_is_clear(_cam_pos(hi)):
+		return hi
+	var lo: float = base
+	for i: int in 7:
+		var mid: float = (lo + hi) * 0.5
+		if view_is_clear(_cam_pos(mid)):
+			hi = mid
+		else:
+			lo = mid
+	return hi
 
 
 func _sample(x: float, z: float) -> float:
 	return float(_height_sampler.call(x, z))
 
 
-func _apply() -> void:
+## delta < 0 : application immédiate (pas de relâchement progressif du relèvement).
+func _apply(delta: float = -1.0) -> void:
 	if auto_pitch:
 		pitch_deg = clampf(pitch_for_distance(_distance, min_distance, max_distance, pitch_near_deg, pitch_far_deg) + _pitch_bias, PITCH_MIN, PITCH_MAX)
 	if camera == null:
 		return
-	var pr: float = deg_to_rad(pitch_deg)
-	var dir: Vector3 = Vector3(0.0, sin(pr), cos(pr)).rotated(Vector3.UP, deg_to_rad(_yaw))
-	var pos: Vector3 = _target + dir * _distance
-	# Ne jamais passer sous le relief.
+	var base: float = pitch_deg
+	view_pitch_deg = base
 	if _height_sampler.is_valid():
-		var ground: float = _sample(pos.x, pos.z) + GROUND_CLEARANCE
-		if pos.y < ground:
-			pos.y = ground
-		pos.y = maxf(pos.y, _unoccluded_height(pos))
+		# Le relèvement s'applique tout de suite, mais se relâche doucement (pas de va-et-vient).
+		var need: float = _clear_pitch(base)
+		if delta < 0.0 or need >= _pitch_floor:
+			_pitch_floor = need
+		else:
+			_pitch_floor = lerpf(_pitch_floor, need, smooth_factor(1.5, delta))
+		view_pitch_deg = maxf(base, _pitch_floor)
+	var pos: Vector3 = _cam_pos(view_pitch_deg)
+	# Filet de sécurité : jamais sous le relief, même au relèvement maximal.
+	if _height_sampler.is_valid():
+		pos.y = maxf(pos.y, _sample(pos.x, pos.z) + GROUND_CLEARANCE)
 	var xf: Transform3D = Transform3D(Basis.IDENTITY, pos)
 	if not pos.is_equal_approx(_target):
 		xf.basis = Basis.looking_at(_target - pos, Vector3.UP)

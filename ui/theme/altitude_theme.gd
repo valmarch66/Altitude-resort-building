@@ -24,7 +24,7 @@ const RADIUS: int = 14
 static var _msdf_font: FontFile
 
 
-## compact = écran de téléphone en paysage (hauteur < ~480 pt) : typographie resserrée.
+## compact = écran de téléphone (portrait < 600 pt de large, ou paysage < 480 pt de haut) : typographie resserrée.
 static func build(compact: bool = false) -> Theme:
 	var t: Theme = Theme.new()
 	var base: Font = base_font()
@@ -38,9 +38,9 @@ static func build(compact: bool = false) -> Theme:
 	semi.spacing_glyph = 1
 
 	var fs_default: int = 13 if compact else 15
-	var fs_value: int = 19 if compact else 24
-	var fs_caption: int = 10 if compact else 12
-	var fs_tool: int = 10 if compact else 12
+	var fs_value: int = 18 if compact else 24
+	var fs_caption: int = 11 if compact else 12
+	var fs_tool: int = 11 if compact else 12
 
 	t.default_font = regular
 	t.default_font_size = fs_default
@@ -126,6 +126,62 @@ static func build(compact: bool = false) -> Theme:
 	t.set_color("font_hover_color", "Button", SLATE)
 	t.set_color("font_pressed_color", "Button", SLATE)
 	return t
+
+
+# --- Points d'écran et zones sûres (partagés par le HUD, la barre de construction, le chargement) ---
+
+## Facteur pixels physiques → points (ex. 3 sur iPhone). ALTITUDE_SCREEN_SCALE le force (captures).
+static func screen_scale() -> float:
+	var env: String = OS.get_environment("ALTITUDE_SCREEN_SCALE")
+	if env != "":
+		return maxf(float(env), 0.1)
+	return maxf(DisplayServer.screen_get_scale(), 0.01)
+
+
+## Unités du viewport par point d'écran (le projet s'étire : 1 pt ≠ 1 unité).
+static func units_per_pt(vp: Viewport) -> float:
+	var vis: Vector2 = vp.get_visible_rect().size
+	var win: Vector2 = Vector2(DisplayServer.window_get_size())
+	if vp is SubViewport or win.y <= 0.0:
+		return 1.0  # tests : une SubViewport est mesurée directement en points
+	return vis.y / (win.y / screen_scale())
+
+
+## Marges sûres en pt (gauche, haut, droite, bas) : encoche, île dynamique, barre d'accueil.
+static func safe_insets_pt() -> Vector4:
+	var win: Rect2i = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	var inter: Rect2i = win.intersection(safe)
+	if inter.size.x <= 0 or inter.size.y <= 0:
+		return Vector4.ZERO
+	var sc: float = screen_scale()
+	return Vector4(
+		float(inter.position.x - win.position.x),
+		float(inter.position.y - win.position.y),
+		float(win.end.x - inter.end.x),
+		float(win.end.y - inter.end.y)) / sc
+
+
+## Retour à la ligne calculé (mot à mot) : renvoie le texte avec des « \n », dont chaque ligne tient dans
+## max_w. On évite l'autowrap des Label, dont la hauteur minimale dépend d'une largeur pas encore connue.
+static func wrap_text(text: String, font: Font, font_size: int, max_w: float) -> String:
+	var out: PackedStringArray = PackedStringArray()
+	for para: String in text.split("\n"):
+		var line: String = ""
+		for word: String in para.split(" ", false):
+			var trial: String = word if line == "" else line + " " + word
+			if line != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > max_w:
+				out.append(line)
+				line = word
+			else:
+				line = trial
+		out.append(line)
+	return "\n".join(out)
+
+
+## Vrai pour un écran de téléphone (taille en points).
+static func is_phone(pt_size: Vector2) -> bool:
+	return pt_size.x < 600.0 or pt_size.y < 480.0
 
 
 ## Police par défaut de Godot en MSDF : reste nette quel que soit le facteur d'échelle
