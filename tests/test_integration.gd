@@ -265,3 +265,25 @@ func test_lift_view_occupancy() -> void:
 	lv._update_dynamic()
 	runner.check(full > 0 and lv.riders_visible > 0 and lv.riders_visible < full, "remplissage proportionnel (%d / %d)" % [lv.riders_visible, full])
 	world.queue_free()
+
+
+func test_locks_and_empty_stars() -> void:
+	var ctx: Dictionary = _make(100000)
+	var bc: BuildController = ctx["bc"]
+	var sim: ResortSim = ctx["sim"]
+	var prog: Progression = Progression.new()
+	bc.lock_reason = func(f: String) -> String: return "" if prog.is_unlocked(f) else "débloqué plus tard"
+	bc.select_tool("lifts")
+	bc.set_lift_kind(Lift.Kind.CHAIR)
+	runner.check(bc.lift_kind == Lift.Kind.TBAR and bc.last_error.contains("verrouillé"), "télésiège verrouillé : %s" % bc.last_error)
+	runner.check((bc.status()["locked"] as Dictionary).has(Lift.Kind.CHAIR), "verrou transmis à la barre")
+	bc.select_tool("village")
+	bc.select_building_type(BuildingCatalog.SCHOOL)
+	runner.check(bc.building_type == "" and bc.last_error.contains("verrouillé"), "école verrouillée")
+	var b: Building = (ctx["village"] as Village).buildings[0]
+	runner.check(bc.upgrade_building(b.id) == -1 and String(bc.building_info(b.id)["locked"]) != "", "niveau 2 verrouillé")
+	# À vide (aucun visiteur), la station n'a pas d'étoile : « 1 étoile » ne se valide pas tout seul.
+	runner.check(sim.stars() == 0, "0 étoile sans visiteur (%d)" % sim.stars())
+	prog.evaluate({"stars": sim.stars(), "buildings_by_type": {"tickets": 1}})
+	runner.check(not prog.is_done("stars_1"), "objectif 1 étoile non validé à vide")
+	_done(ctx)

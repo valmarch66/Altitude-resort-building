@@ -27,6 +27,10 @@ var selected: String = ""
 var _money: int = 0
 var _cards: Dictionary = {}     ## type_id → Button
 var _prices: Dictionary = {}    ## type_id → Label
+var _texts: Dictionary = {}     ## type_id → Label (phrase de la carte)
+var _locks: Dictionary = {}     ## type_id → BuildIcon (cadenas)
+var _locked: Dictionary = {}    ## type_id → raison du verrou (progression)
+var _card_w: float = 128.0
 var _scroll: ScrollContainer
 
 
@@ -71,6 +75,8 @@ func _build_cards() -> void:
 		c.queue_free()
 	_cards.clear()
 	_prices.clear()
+	_texts.clear()
+	_locks.clear()
 	_scroll = ScrollContainer.new()
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -132,6 +138,13 @@ func _build_cards() -> void:
 		var inner: float = card_w - 2.0 * (7.0 if compact else 9.0)
 		ex.text = AltitudeTheme.wrap_text(String(CARD_TEXT.get(type_id, BuildingCatalog.explain(type_id))), font, fs, inner)
 		col.add_child(ex)
+		_texts[type_id] = ex
+		var lock: BuildIcon = BuildIcon.new(BuildIcon.Kind.LOCK, 16.0)
+		lock.color = AltitudeTheme.SLATE
+		lock.visible = false
+		b.add_child(lock)
+		lock.position = Vector2(card_w - 22.0, 6.0)
+		_locks[type_id] = lock
 		b.custom_minimum_size.y = m.get_combined_minimum_size().y
 		b.pressed.connect(_on_card.bind(type_id))
 		_cards[type_id] = b
@@ -166,6 +179,26 @@ func is_card_dimmed(type_id: String) -> bool:
 	return b != null and b.modulate.a < 0.99
 
 
+## Cartes verrouillées par la progression : {type_id: raison}. La phrase de la carte devient la raison.
+func set_locked(locks: Dictionary) -> void:
+	if locks == _locked:
+		return
+	_locked = locks.duplicate()
+	var t: Theme = _theme()
+	for type_id: String in _texts:
+		var ex: Label = _texts[type_id]
+		var txt: String = String(_locked.get(type_id, CARD_TEXT.get(type_id, "")))
+		if t != null:
+			var inner: float = (_cards[type_id] as Button).custom_minimum_size.x - 2.0 * (7.0 if compact else 9.0)
+			txt = AltitudeTheme.wrap_text(txt, t.get_font("font", "StatLabel"), t.get_font_size("font_size", "StatLabel"), inner)
+		ex.text = txt
+	_refresh()
+
+
+func is_card_locked(type_id: String) -> bool:
+	return _locked.has(type_id)
+
+
 func card_count() -> int:
 	return _cards.size()
 
@@ -174,8 +207,10 @@ func _refresh() -> void:
 	for type_id: String in _cards:
 		var b: Button = _cards[type_id]
 		var short: bool = BuildingCatalog.build_cost(type_id) > _money
+		var lk: bool = _locked.has(type_id)
 		b.set_pressed_no_signal(type_id == selected)
-		b.modulate = Color(1, 1, 1, 0.55) if short else Color.WHITE
+		b.modulate = Color(1, 1, 1, 0.55) if short or lk else Color.WHITE
+		(_locks[type_id] as BuildIcon).visible = lk
 		var pl: Label = _prices[type_id]
 		var col: Color = SHORT_RED if short else AltitudeTheme.SLATE
 		pl.add_theme_color_override("font_color", col)

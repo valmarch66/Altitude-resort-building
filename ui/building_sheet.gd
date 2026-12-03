@@ -196,15 +196,20 @@ func _fill() -> void:
 		_next.text = AltitudeTheme.wrap_text("Niveau %d : %s\nEffet : %s" % [lv + 1, String(_info.get("next_title", "")), String(_info.get("next", ""))],
 				nf, _next.get_theme_font_size("font_size"), w)
 		_upgrade.visible = true
-		var ok: bool = bool(_info.get("can_afford", false))
+		var lock: String = String(_info.get("locked", ""))
+		var ok: bool = bool(_info.get("can_afford", false)) and lock == ""
 		_upgrade.disabled = not ok
 		var lc: Color = AltitudeTheme.BRASS_LIGHT if ok else AltitudeTheme.SNOW_WHITE
 		_upgrade_label.add_theme_color_override("font_color", lc)
 		_upgrade_label.add_theme_color_override("font_outline_color", lc)
-		if ok:
+		if lock != "":
+			_upgrade_label.text = AltitudeTheme.wrap_text("Verrouillé : %s" % lock, _upgrade_label.get_theme_font("font"), 15, w - 20.0)
+		elif ok:
 			_upgrade_label.text = "Améliorer : %s" % Hud.format_thousands(cost)
 		else:
 			_upgrade_label.text = "Améliorer : %s (il manque %s)" % [Hud.format_thousands(cost), Hud.format_thousands(int(_info.get("missing", 0)))]
+		_upgrade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_upgrade.custom_minimum_size.y = maxf(48.0, _upgrade_label.get_minimum_size().y + 14.0)
 
 
 func _text_room() -> float:

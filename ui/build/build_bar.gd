@@ -73,6 +73,8 @@ var _msg_tone: Tone = Tone.INFO
 var _was_buildable: bool = false
 var _flash_until_ms: int = 0
 var _flash_text: String = ""
+var _flash_tone: Tone = Tone.SUCCESS
+var _kind_locks: Array[BuildIcon] = []
 
 
 func _ready() -> void:
@@ -160,6 +162,7 @@ func show_state(state: Dictionary) -> void:
 	_state = state
 	if _title == null:
 		return
+	var locks: Dictionary = state.get("locked", {})
 	_title_text = String(state.get("title", ""))
 	_title.text = _title_text
 	var diff: int = int(state.get("difficulty", -1))
@@ -205,6 +208,11 @@ func show_state(state: Dictionary) -> void:
 		if state.has("money"):
 			picker.set_money(int(state["money"]))
 		picker.set_selected(String(state.get("building_type", "")))
+		var tl: Dictionary = {}
+		for k: Variant in locks:
+			if k is String:
+				tl[k] = locks[k]
+		picker.set_locked(tl)
 	_undo_button.disabled = not bool(state.get("can_undo", false))
 	# ✕ efface le tracé en cours ; sans tracé, il ferme l'outil : le libellé le dit.
 	var cancel_text: String = "Annuler" if not _undo_button.disabled else "Fermer"
@@ -216,12 +224,17 @@ func show_state(state: Dictionary) -> void:
 	for i: int in _kind_buttons.size():
 		_kind_buttons[i].set_pressed_no_signal(i == kind)
 		_refresh_kind_button(_kind_buttons[i])
+		var lk: bool = locks.has(i)
+		_kind_buttons[i].modulate = Color(1, 1, 1, 0.5) if lk else Color.WHITE
+		_kind_buttons[i].tooltip_text = String(locks.get(i, String(Lift.SPECS[i]["name"])))
+		if i < _kind_locks.size():
+			_kind_locks[i].visible = lk
 	if can_build and not _was_buildable and is_open():
 		_bump(_build_button)
 	_was_buildable = can_build
 	var err: String = String(state.get("error", ""))
-	if Time.get_ticks_msec() < _flash_until_ms and err == "":
-		_show_message(_flash_text, Tone.SUCCESS)  # un message de succès récent reste affiché un instant
+	if Time.get_ticks_msec() < _flash_until_ms and (err == "" or _flash_tone == Tone.ERROR):
+		_show_message(_flash_text, _flash_tone)  # un message de succès récent reste affiché un instant
 	elif err != "":
 		_show_message(err, Tone.ERROR)
 	else:
@@ -231,9 +244,21 @@ func show_state(state: Dictionary) -> void:
 
 ## Message de succès bref (« Piste Bleue 1 construite »).
 func flash_success(text: String) -> void:
+	_flash(text, Tone.SUCCESS)
+
+
+## Message d'erreur bref (élément verrouillé…), affiché 3 s même si l'état n'a pas d'erreur.
+func flash_error(text: String) -> void:
+	_flash(text, Tone.ERROR)
+
+
+func _flash(text: String, tone: Tone) -> void:
 	_flash_until_ms = Time.get_ticks_msec() + 3000
 	_flash_text = text
-	_show_message(text, Tone.SUCCESS)
+	_flash_tone = tone
+	_show_message(text, tone)
+	if not is_inside_tree():
+		return
 	get_tree().create_timer(3.1).timeout.connect(func() -> void:
 		if Time.get_ticks_msec() >= _flash_until_ms:
 			show_state(_state))
@@ -251,6 +276,7 @@ func _build(compact: bool) -> void:
 		root.remove_child(c)
 		c.queue_free()
 	_kind_buttons.clear()
+	_kind_locks.clear()
 	var t: Theme = AltitudeTheme.build(compact)
 	_extend_theme(t, compact)
 	root.theme = t
@@ -287,6 +313,11 @@ func _build(compact: bool) -> void:
 		b.toggle_mode = true
 		b.button_group = group
 		b.pressed.connect(func() -> void: kind_selected.emit(k))
+		var lock: BuildIcon = BuildIcon.new(BuildIcon.Kind.LOCK, 14.0)
+		lock.visible = false
+		b.add_child(lock)
+		lock.position = Vector2(2.0, 2.0)
+		_kind_locks.append(lock)
 		_kind_buttons.append(b)
 		_kind_box.add_child(b)
 	var kwrap: HBoxContainer = _hbox(0)

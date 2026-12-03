@@ -9,12 +9,16 @@ extends Node3D
 ## Temps : sim.step(delta × vitesse du HUD), vitesse 0 = pause. La nuit est courte (GameClock) : le ciel
 ## reste au crépuscule (fenêtres allumées), puis un court fondu « Jour N » ramène le matin.
 ##
-## Points de branchement pour la progression (objectifs, tutoriel, bilan de journée) : voir
-## _setup_progression() ; tout ce qu'il faut est exposé en variables (sim, village, build, hud…).
+## Progression (sim/progression) : objectifs par paliers d'étoiles, tutoriel du premier lancement,
+## bilan du soir (pause automatique à 17 h 30), bandeau de récompense, déblocages (télésiège, école,
+## niveaux de bâtiment, prix du forfait). Voir _setup_progression() et progression_state().
+## ALTITUDE_TUTORIAL=force relance le tutoriel même s'il a déjà été terminé (captures).
 
 const WORLD_SEED: int = 7
 const START_MONEY: int = 40000
 const UI_REFRESH: float = 0.25          ## étoiles, visiteurs, remplissage des remontées : 4 fois/s
+const PROGRESSION_REFRESH: float = 0.5  ## évaluation des objectifs : 2 fois/s
+const COLORS: Array[String] = ["green", "blue", "red", "black"]   ## index = Piste.Difficulty
 
 var heightfield: Heightfield
 var rig: CameraRig
@@ -32,8 +36,20 @@ var sheet: BuildingSheet
 var floating: FloatingText
 var forest: ForestView
 var rocks: RockField
+var progression: Progression
+var objectives: ObjectivesPanel
+var day_report: DayReport
+var toast: RewardToast
+var tutorial: Tutorial
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
 var speed: int = 1
+## Journées terminées (bilans reçus) et prix déjà modifié : pour les objectifs.
+var days_completed: int = 0
+var ticket_price_changed: bool = false
+
+var _prog_timer: float = 0.0
+var _speed_before_report: int = 1
+var _last_report: Dictionary = {}
 
 var _ui_timer: float = 0.0
 var _fade: ColorRect
@@ -161,7 +177,14 @@ func _setup_building() -> void:
 
 
 ## Outil Village : la caméra se rapproche du village et le cadre au-dessus des cartes et de la barre.
+## Pistes / Remontées depuis la vue d'ensemble : la caméra descend au niveau « station ».
 func _on_tool_for_camera(tool_id: String) -> void:
+	if (tool_id == BuildController.TOOL_LIFTS or tool_id == BuildController.TOOL_PISTES) and rig.distance > 1100.0:
+		# Vue d'ensemble trop lointaine pour tracer au doigt : on descend au niveau « station ».
+		var zc: Rect2 = village.buildable_rect()
+		var q: Vector2 = Vector2(zc.get_center().x, zc.position.y - 260.0)
+		rig.focus_on(Vector3(q.x, heightfield.height_at(q.x, q.y), q.y), 820.0, 0.8)
+		return
 	if tool_id != BuildController.TOOL_VILLAGE or rig.distance < 300.0:
 		return
 	var c: Vector2 = village.buildable_rect().get_center()
@@ -180,17 +203,158 @@ func _on_sheet_for_camera(id: int) -> void:
 	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), d, 0.6)
 
 
-## Branchement de la progression (objectifs, tutoriel, bilan de journée) : fait par l'agent
-## « progression ». Ce qui est disponible ici :
-## - sim.day_ended(report)   : bilan de la journée (Economy.current_report) → ui/day_report.gd ;
-## - sim.day_started(day), sim.lifts_opened(day), sim.money_gained(amount, pos, kind) ;
-## - build.built(id)         : piste ou remontée construite (id du SkiArea) ;
-## - build.building_built(id), build.building_upgraded(id, level) : bâtiments (ids du Village) ;
-## - build.demolished(kind, id, refund) ; build.state_changed (outil, brouillon) ;
-## - hud.objectives_pressed, hud.set_objective_hint(text) ; set_speed(0) pour mettre en pause pendant
-##   un panneau ; village.totals(), sim.stats(), sim.stars(), sim.visitors_today().
+## Progression : objectifs, récompenses, déblocages, bilan du soir, tutoriel.
 func _setup_progression() -> void:
-	pass
+	progression = Progression.new()
+	objectives = ObjectivesPanel.new()
+	add_child(objectives)
+	day_report = DayReport.new()
+	add_child(day_report)
+	toast = RewardToast.new()
+	add_child(toast)
+	tutorial = Tutorial.new()
+	add_child(tutorial)
+	objectives.bind(progression)
+	progression.objective_completed.connect(_on_objective_completed)
+	progression.unlocked.connect(func(f: String) -> void:
+		toast.show_unlock(f)
+		build.refresh())
+	progression.tier_completed.connect(func(t: int) -> void: toast.show_tier(t))
+	build.lock_reason = lock_reason
+	hud.objectives_pressed.connect(func() -> void:
+		objectives.toggle()
+		tutorial.notify("objectives_opened"))
+	hud.layout_changed.connect(func() -> void: toast.set_top_px(hud.top_reserved_px()))
+	toast.set_top_px.call_deferred(hud.top_reserved_px())
+	sim.day_ended.connect(_on_day_ended)
+	day_report.next_day_pressed.connect(_on_next_day)
+	day_report.ticket_price_requested.connect(func(p: int) -> void:
+		sim.set_ticket_price(p)
+		ticket_price_changed = true
+		evaluate_progression())
+	# Évaluation immédiate après chaque construction, amélioration ou démolition.
+	build.built.connect(func(_id: int) -> void: evaluate_progression())
+	build.building_built.connect(func(_id: int) -> void: evaluate_progression())
+	build.building_upgraded.connect(func(_id: int, _l: int) -> void: evaluate_progression())
+	build.demolished.connect(func(_k: String, _id: int, _r: int) -> void: evaluate_progression())
+	# Tutoriel : événements et cibles.
+	hud.tool_selected.connect(func(id: String) -> void: tutorial.notify("tool_selected:" + id))
+	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
+	build.built.connect(func(id: int) -> void:
+		tutorial.notify("built:lift" if ski_area.get_lift(id) != null else "built:piste"))
+	tutorial.set_target_provider(tutorial_target)
+	tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
+	evaluate_progression()
+
+
+## Raison du verrou d'une fonctionnalité ("" si débloquée) : « débloqué par l'objectif « … » ».
+func lock_reason(feature: String) -> String:
+	if progression == null or progression.is_unlocked(feature):
+		return ""
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if (o["unlocks"] as Array).has(feature):
+			return "débloqué par l'objectif « %s »" % String(o["title"])
+	return "pas encore débloqué"
+
+
+## État de la station pour Progression.evaluate (voir l'en-tête de sim/progression/progression.gd).
+func progression_state() -> Dictionary:
+	var lifts: Dictionary = {"tbar": 0, "chair": 0}
+	for l: Lift in ski_area.lifts:
+		var k: String = "chair" if l.kind == Lift.Kind.CHAIR else "tbar"
+		lifts[k] = int(lifts[k]) + 1
+	var by_color: Dictionary = {"green": 0, "blue": 0, "red": 0, "black": 0}
+	for p: Piste in ski_area.pistes:
+		var c: String = COLORS[clampi(p.difficulty, 0, 3)]
+		by_color[c] = int(by_color[c]) + 1
+	var linked: Dictionary = {"green": 0, "blue": 0, "red": 0, "black": 0}
+	var linked_list: Array[Piste] = sim.linked_pistes()
+	for p2: Piste in linked_list:
+		var c2: String = COLORS[clampi(p2.difficulty, 0, 3)]
+		linked[c2] = int(linked[c2]) + 1
+	var types: Dictionary = {}
+	var max_level: int = 0
+	for b: Building in village.buildings:
+		types[b.type_id] = int(types.get(b.type_id, 0)) + 1
+		max_level = maxi(max_level, b.level)
+	var st: Dictionary = {
+		"lifts_by_kind": lifts, "pistes_by_color": by_color, "linked_by_color": linked,
+		"linked_pistes": linked_list.size(), "buildings_by_type": types, "max_building_level": max_level,
+		"visitors_today": sim.visitors_today(), "money": sim.economy.money, "satisfaction": sim.satisfaction(),
+		"stars": sim.stars(), "day": sim.clock.day, "days_completed": days_completed,
+		"ticket_price_changed": ticket_price_changed,
+		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
+	}
+	if not _last_report.is_empty():
+		st["profit_last_day"] = int(_last_report.get("profit", 0))
+	return st
+
+
+func evaluate_progression() -> void:
+	if progression == null:
+		return
+	progression.evaluate(progression_state())
+	hud.set_objective_hint(progression.hint_text())
+
+
+## Récompense d'objectif : versée dans l'économie (un seul compteur), annoncée par le bandeau.
+func _on_objective_completed(obj: Dictionary, reward: int) -> void:
+	if reward > 0:
+		sim.economy.set_money(sim.economy.money + reward)
+	toast.show_objective(obj, reward)
+
+
+## 17 h 30 : pause et bilan du soir ; « Journée suivante » relance le temps.
+func _on_day_ended(report: Dictionary) -> void:
+	days_completed += 1
+	_last_report = report
+	_speed_before_report = maxi(speed, 1)
+	set_speed(0)
+	build.select_tool("")
+	hud.clear_tool()
+	tutorial.visible = false   # la bulle ne recouvre pas le bilan ; elle revient au matin
+	objectives.close()
+	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
+		"price_enabled": progression.is_unlocked("ticket_price")})
+	evaluate_progression()
+
+
+func _on_next_day() -> void:
+	tutorial.visible = true
+	set_speed(_speed_before_report)
+
+
+## Cibles du tutoriel, en pixels du viewport (Rect2 d'un bouton, Vector2 d'un point du monde) ou null.
+func tutorial_target(id: String) -> Variant:
+	match id:
+		"tool:lifts":
+			return hud.tool_button_rect("lifts")
+		"tool:pistes":
+			return hud.tool_button_rect("pistes")
+		"hud:speed":
+			return hud.speed_rect()
+		"hud:objectives":
+			return hud.objectives_rect()
+		"world:lift_spot":
+			# Pied de pente juste au-dessus (en amont) du village.
+			var z: Rect2 = village.buildable_rect()
+			return _screen_point(Vector2(z.get_center().x, z.position.y - 25.0))
+		"world:lift_top":
+			if ski_area.lifts.is_empty():
+				return null
+			var l: Lift = ski_area.lifts[0]
+			return _screen_point(Vector2(l.top.x, l.top.z))
+	return null
+
+
+func _screen_point(xz: Vector2) -> Variant:
+	var w: Vector3 = Vector3(xz.x, heightfield.height_at(xz.x, xz.y), xz.y)
+	if rig.camera.is_position_behind(w):
+		return null
+	var p: Vector2 = rig.camera.unproject_position(w)
+	if not get_viewport().get_visible_rect().has_point(p):
+		return null
+	return p
 
 
 ## Vitesse du jeu (0 = pause, 1..3) : simulation et animations des remontées.
@@ -219,6 +383,10 @@ func _process(delta: float) -> void:
 	if _ui_timer <= 0.0:
 		_ui_timer = UI_REFRESH
 		_refresh_ui()
+	_prog_timer -= delta
+	if _prog_timer <= 0.0:
+		_prog_timer = PROGRESSION_REFRESH
+		evaluate_progression()
 
 
 func _refresh_ui() -> void:

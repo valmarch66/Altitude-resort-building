@@ -27,7 +27,9 @@ func _initialize() -> void:
 		await process_frame
 	for i: int in 5:
 		await process_frame
-	if scenario != "start":
+	if scenario.begins_with("tuto"):
+		await _tutorial_flow(main, scenario)
+	elif scenario != "start":
 		_build_resort(main)
 		main.call("fast_forward_to", float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0)
 		main.call("set_speed", 2)
@@ -47,6 +49,9 @@ func _initialize() -> void:
 			var spot: Building = village.find_spot(BuildingCatalog.SCHOOL, village.buildings[0].xz + Vector2(0.0, 40.0), 0)
 			if spot != null:
 				b.tap_ground(spot.xz)
+		"evening":
+			main.call("fast_forward_to", 17.6)
+			print("SOIR vitesse=%d bilan_ouvert=%s jours=%d" % [int(main.get("speed")), str((main.get("day_report") as DayReport).is_open()), int(main.get("days_completed"))])
 		"sheet":
 			hud.clear_tool()
 			b.select_tool("")
@@ -67,6 +72,32 @@ func _initialize() -> void:
 	quit()
 
 
+## Démarrage neuf : bulle 1 → « C'est parti » → Remontées → (tuto1 : capture de la bulle « téléski »)
+## → téléski posé près du village → (tuto2 : objectif atteint, bulle suivante).
+func _tutorial_flow(main: Node, scenario: String) -> void:
+	var tut: Tutorial = main.get("tutorial")
+	var hud: Hud = main.get("hud")
+	var b: BuildController = main.get("build")
+	var village: Village = main.get("village")
+	tut.notify("next")
+	hud._tool_buttons[1].button_pressed = true
+	for i: int in 20:
+		await process_frame
+	print("TUTO étape ", tut.current_id())
+	if scenario == "tuto1":
+		return
+	var z: Rect2 = village.buildable_rect()
+	var bottom: Vector2 = Vector2(z.get_center().x, z.position.y - 25.0)
+	b.tap_ground(bottom)
+	b.tap_ground(bottom + Vector2(0.0, -320.0))
+	print("TUTO téléski=%d %s" % [b.confirm(), b.last_error])
+	for i: int in 25:
+		await process_frame
+	var prog: Progression = main.get("progression")
+	print("TUTO étape ", tut.current_id(), " objectif ", prog.current().get("id", ""), " faits ", prog.done_count(),
+		" argent ", b.money, " indice « ", prog.hint_text(), " »")
+
+
 func _build_resort(main: Node) -> void:
 	var hf: Heightfield = main.get("heightfield")
 	var b: BuildController = main.get("build")
@@ -74,6 +105,8 @@ func _build_resort(main: Node) -> void:
 	var ax: Callable = func(v: float, du: float = 0.0) -> Vector2:
 		return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
 	var log: Array[String] = []
+	# Démonstration : le télésiège est normalement débloqué par l'objectif « Premier téléski ».
+	(main.get("progression") as Progression)._unlocked["lift_chair"] = true
 	b.select_tool("lifts")
 	b.set_lift_kind(Lift.Kind.CHAIR)
 	b.tap_ground(ax.call(0.80, 0.02))

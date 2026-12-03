@@ -96,6 +96,10 @@ var building_pos: Variant = null                           ## Vector2 ou null : 
 var draft_building: Building
 ## Cible de démolition : {} ou {kind, id, name, refund, pos: Vector3, blocked: String}.
 var demolish_target: Dictionary = {}
+## Déblocages de la progression : func(feature: String) -> String, "" si débloqué, sinon la phrase à
+## afficher (« Débloqué par l'objectif « Premier téléski » »). Invalide = tout est débloqué.
+## Fonctionnalités : lift_chair, building_school, building_level_2, building_level_3.
+var lock_reason: Callable = Callable()
 var sheet_id: int = 0                                      ## bâtiment dont la fiche est ouverte (0 = aucune)
 var dragging: bool = false                                 ## glisser de tracé de piste en cours
 
@@ -349,6 +353,11 @@ func _ground_at(screen_pos: Vector2) -> Variant:
 func select_building_type(type_id: String) -> void:
 	if not BuildingCatalog.has_type(type_id):
 		return
+	var why: String = locked(type_feature(type_id))
+	if why != "":
+		_refresh()
+		_flash_error("%s verrouillé : %s." % [BuildingCatalog.display_name(type_id), why])
+		return
 	building_type = type_id
 	close_sheet()
 	_rebuild_draft()
@@ -392,7 +401,43 @@ func building_info(id: int) -> Dictionary:
 		"next_title": BuildingCatalog.level_text(b.type_id, b.level + 1) if cost >= 0 else "",
 		"next": BuildingSheet.effects_summary(b.type_id, b.level + 1) if cost >= 0 else "",
 		"upgrade_cost": cost, "can_afford": cost >= 0 and cost <= money, "missing": maxi(cost - money, 0),
+		"locked": locked("building_level_%d" % (b.level + 1)) if cost >= 0 else "",
 	}
+
+
+## "" si la fonctionnalité est débloquée, sinon la raison (voir lock_reason).
+func locked(feature: String) -> String:
+	if feature == "" or not lock_reason.is_valid():
+		return ""
+	return String(lock_reason.call(feature))
+
+
+static func kind_feature(kind: int) -> String:
+	return "lift_chair" if kind == Lift.Kind.CHAIR else ""
+
+
+static func type_feature(type_id: String) -> String:
+	return "building_school" if type_id == BuildingCatalog.SCHOOL else ""
+
+
+## Remontées et bâtiments verrouillés : {Lift.Kind ou type_id: raison}.
+func locked_items() -> Dictionary:
+	var out: Dictionary = {}
+	for k: int in Lift.SPECS:
+		var r: String = locked(kind_feature(k))
+		if r != "":
+			out[k] = r
+	for t: String in BuildingCatalog.ORDER:
+		var r2: String = locked(type_feature(t))
+		if r2 != "":
+			out[t] = r2
+	return out
+
+
+func _flash_error(text: String) -> void:
+	last_error = text
+	if bar != null:
+		bar.flash_error(text)
 
 
 ## Améliore un bâtiment : débite le prix et renvoie le coût, ou -1 (last_error explique pourquoi).
@@ -403,6 +448,11 @@ func upgrade_building(id: int) -> int:
 	if cost < 0:
 		var b: Building = village.get_building(id)
 		last_error = "%s est déjà au niveau maximum." % b.display_name() if b != null else "Bâtiment introuvable."
+		return -1
+	var cur: Building = village.get_building(id)
+	var why: String = locked("building_level_%d" % (cur.level + 1))
+	if why != "":
+		last_error = "Niveau %d verrouillé : %s." % [cur.level + 1, why]
 		return -1
 	if cost > money:
 		last_error = "Pas assez d'argent : il manque %s." % Hud.format_thousands(cost - money)
@@ -512,6 +562,11 @@ func confirm_demolish() -> int:
 func set_lift_kind(kind: int) -> void:
 	if not Lift.SPECS.has(kind):
 		return  # type inconnu : ignoré
+	var why: String = locked(kind_feature(kind))
+	if why != "":
+		_refresh()
+		_flash_error("%s verrouillé : %s." % [String(Lift.SPECS[kind]["name"]), why])
+		return
 	lift_kind = kind
 	_rebuild_draft()
 
@@ -620,7 +675,8 @@ func preview_view() -> Node3D:
 
 ## État affiché par la barre (consigne, mesures, coût, erreur…) : voir BuildBar.show_state.
 func status() -> Dictionary:
-	var st: Dictionary = {"difficulty": -1, "cost": -1, "can_undo": has_draft(), "kind": lift_kind}
+	var st: Dictionary = {"difficulty": -1, "cost": -1, "can_undo": has_draft(), "kind": lift_kind,
+		"locked": locked_items()}
 	var err: String = ""
 	var info: String = ""
 	if tool == TOOL_PISTES:
@@ -880,6 +936,11 @@ func _snap_info(fallback: String) -> String:
 			var what: String = "Départ" if i == 0 else "Arrivée" if i == pts.size() - 1 else "Point"
 			return "%s accroché à %s" % [what, n]
 	return fallback
+
+
+## Rafraîchit la barre (après un déblocage, par exemple).
+func refresh() -> void:
+	_refresh()
 
 
 func _refresh() -> void:

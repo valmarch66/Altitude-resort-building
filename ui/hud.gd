@@ -66,6 +66,7 @@ var _hint_panel: PanelContainer
 var _hint_label: Label
 var _build_panel: PanelContainer
 var _tool_buttons: Array[HudButton] = []
+var _tool_ids: Array[String] = []
 var _scrim: TextureRect
 var _press_timer: Timer
 var _press_tween: Tween
@@ -260,6 +261,7 @@ func _build(compact: bool) -> void:
 	_stars.clear()
 	_speed_buttons.clear()
 	_tool_buttons.clear()
+	_tool_ids.clear()
 	root.theme = AltitudeTheme.build(compact)
 	var bar_h: float = TOUCH_MIN if compact else 52.0
 
@@ -433,6 +435,7 @@ func _build(compact: bool) -> void:
 		tb.button_group = tool_group
 		tb.toggled.connect(_on_tool_toggled.bind(d["id"] as String))
 		_tool_buttons.append(tb)
+		_tool_ids.append(String(d["id"]))
 		bh.add_child(tb)
 		if i == tools.size() - 2:
 			# Fin liseré laiton avant « Démolir » (action destructive à part).
@@ -651,6 +654,25 @@ func tool_button_metrics() -> Array[Vector3]:
 		var cap: float = tb.caption_label.get_minimum_size().x if tb.caption_label != null else 0.0
 		out.append(Vector3(tb.size.x, tb.size.y, cap))
 	return out
+
+
+## Rectangle (pixels du viewport) du bouton d'outil `tool_id` ("pistes", "lifts", "village",
+## "demolish"), ou Rect2() s'il n'existe pas. Sert au tutoriel (halo et flèche).
+func tool_button_rect(tool_id: String) -> Rect2:
+	var i: int = _tool_ids.find(tool_id)
+	if i < 0 or i >= _tool_buttons.size():
+		return Rect2()
+	return _tool_buttons[i].get_global_rect()
+
+
+## Rectangle (pixels du viewport) du sélecteur de vitesse.
+func speed_rect() -> Rect2:
+	return _speed_panel.get_global_rect() if _speed_panel != null and _speed_panel.visible else Rect2()
+
+
+## Rectangle (pixels du viewport) du bouton « Objectifs ».
+func objectives_rect() -> Rect2:
+	return _objectives_button.get_global_rect() if _objectives_button != null and _objectives_button.visible else Rect2()
 
 
 # --- Événements -----------------------------------------------------------------------------------

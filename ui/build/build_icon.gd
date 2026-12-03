@@ -3,7 +3,7 @@ extends Control
 ## Icônes vectorielles de la barre de construction (dessinées en code, aucune image ni emoji),
 ## dans le même esprit que HudIcon : trait ardoise, accents laiton.
 
-enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH }
+enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH, LOCK }
 
 var kind: Kind = Kind.CHECK:
 	set(v):
@@ -106,6 +106,15 @@ func _draw() -> void:
 			draw_line(_p(0.42, 0.14), _p(0.58, 0.14), color, w * 0.8, true)
 			draw_line(_p(0.58, 0.14), _p(0.6, 0.26), color, w * 0.8, true)
 			_poly([_p(0.27, 0.34), _p(0.73, 0.34), _p(0.67, 0.9), _p(0.33, 0.9)], color)
+		Kind.LOCK:
+			# Cadenas : anse + corps plein (élément verrouillé par la progression).
+			var arc2: PackedVector2Array = PackedVector2Array()
+			for i: int in 11:
+				var a2: float = lerpf(PI, TAU, float(i) / 10.0)
+				arc2.append(_p(0.5, 0.44) + Vector2(cos(a2), sin(a2)) * _s * 0.2)
+			draw_polyline(arc2, color, w * 1.1, true)
+			_rrect(Rect2(_p(0.22, 0.44), Vector2(_s * 0.56, _s * 0.46)), color)
+			draw_circle(_p(0.5, 0.64), _s * 0.06, AltitudeTheme.SNOW_WHITE, true, -1.0, true)
 		Kind.INFO:
 			draw_circle(_p(0.5, 0.5), _s * 0.46, color, true, -1.0, true)
 			draw_polyline(PackedVector2Array([_p(0.27, 0.52), _p(0.44, 0.68), _p(0.74, 0.34)]), AltitudeTheme.SNOW_WHITE, w * 1.1, true)
