@@ -3,6 +3,14 @@ extends Node3D
 ## Hameau d'ambiance : 6 à 10 chalets procéduraux orientés vers la vallée, reliés par des chemins
 ## damés bordés de petits talus de neige, lanternes et quelques sapins.
 ## Tout le bâti est fusionné en un seul maillage (1 appel de dessin) + 1 MultiMesh de sapins.
+##
+## Village construit par le joueur (étape 3) : si `reserved_rect` est renseigné AVANT build() (zone
+## constructible, Village.buildable_rect()), le hameau fixe n'est plus posé : aucun chalet, seulement
+## une route d'accès damée qui arrive de l'aval jusqu'au bord de la zone, quelques lampadaires et des
+## sapins en lisière, tous HORS de la zone réservée (les bâtiments du joueur sont dessinés par
+## PlayerVillageView). Choix : garder un décor discret pour que la vallée ne paraisse pas vide au
+## démarrage, sans jamais gêner la construction. Sans `reserved_rect` (valeur par défaut), comportement
+## inchangé : le hameau décoratif d'origine (compatibilité avec les scènes existantes).
 
 const PATH_COL: Color = Color(0.80, 0.765, 0.72)
 const BANK_COL: Color = Color(0.89, 0.88, 0.86)
@@ -33,6 +41,8 @@ void fragment() {
 }
 """
 
+## Zone réservée au village du joueur (vide = ancien hameau décoratif). Voir l'en-tête.
+var reserved_rect: Rect2 = Rect2()
 var chalets: Array[Chalet] = []
 var chalet_transforms: Array[Transform3D] = []
 var triangle_count: int = 0
@@ -41,6 +51,9 @@ var _material: ShaderMaterial
 
 ## Construit le hameau dans `area` (rectangle x, z en mètres). Renvoie le nombre de chalets.
 func build(hf: Heightfield, area: Rect2, seed_value: int) -> int:
+	if reserved_rect.has_area():
+		_build_decor_only(hf, seed_value)
+		return 0
 	var rng: SimRng = SimRng.new(seed_value)
 	var centre: Vector2 = area.get_center()
 	var target: int = clampi(int(area.get_area() / 3800.0), 6, 10)
@@ -124,6 +137,38 @@ func build(hf: Heightfield, area: Rect2, seed_value: int) -> int:
 	triangle_count = k.tri_count
 	_trees(hf, area, rng, nodes, edges)
 	return chalets.size()
+
+
+## Décor discret autour de la zone réservée : route d'accès depuis l'aval, lampadaires, sapins en lisière.
+func _build_decor_only(hf: Heightfield, seed_value: int) -> void:
+	var rng: SimRng = SimRng.new(seed_value)
+	chalets.clear()
+	chalet_transforms.clear()
+	var zone: Rect2 = reserved_rect
+	var s: float = hf.world_size()
+	var k: MeshKit = MeshKit.new()
+	var lamps: Array[Vector3] = []
+	var road_x: float = zone.get_center().x - 18.0
+	var nodes: Array[Vector3] = [Vector3(road_x + 26.0, 0.0, minf(s - 6.0, zone.end.y + 120.0)), Vector3(road_x, 0.0, zone.end.y + 1.5)]
+	var edges: Array[Vector2i] = [Vector2i(0, 1)]
+	if nodes[0].z > nodes[1].z + 4.0:
+		_path(hf, k, nodes[0], nodes[1], 17, lamps)
+	for lp: Vector3 in lamps:
+		if not zone.grow(2.0).has_point(Vector2(lp.x, lp.z)):
+			_lamp(k, lp)
+	if k.tri_count > 0:
+		var mesh: ArrayMesh = k.commit()
+		_material = ShaderMaterial.new()
+		var sh: Shader = Shader.new()
+		sh.code = SHADER_CODE
+		_material.shader = sh
+		mesh.surface_set_material(0, _material)
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = mesh
+		add_child(mi)
+	triangle_count = k.tri_count
+	# Sapins en lisière, dans une bande de 45 m autour de la zone (jamais dedans).
+	_trees(hf, zone.grow(45.0), rng, nodes, edges, zone.grow(4.0))
 
 
 ## Allumage des fenêtres et lanternes : 0 = plein jour (lueur discrète), 1 = crépuscule/nuit.
@@ -264,11 +309,11 @@ static func _lamp(k: MeshKit, at: Vector3) -> void:
 
 
 ## Quelques sapins autour des chalets (hors chemins et bâtiments).
-func _trees(hf: Heightfield, area: Rect2, rng: SimRng, nodes: Array[Vector3], edges: Array[Vector2i]) -> void:
+func _trees(hf: Heightfield, area: Rect2, rng: SimRng, nodes: Array[Vector3], edges: Array[Vector2i], keep_out: Rect2 = Rect2()) -> void:
 	var transforms: Array[Transform3D] = []
 	var customs: Array[Color] = []
 	var tries: int = 400
-	var want: int = 10 + chalets.size() * 2
+	var want: int = (10 + chalets.size() * 2) if not keep_out.has_area() else 26
 	while transforms.size() < want and tries > 0:
 		tries -= 1
 		var x: float = rng.range_float(area.position.x, area.end.x)
@@ -278,6 +323,8 @@ func _trees(hf: Heightfield, area: Rect2, rng: SimRng, nodes: Array[Vector3], ed
 		if edge_d > 30.0 and rng.next_float() < 0.75:
 			continue
 		if _blocked_by_chalet(x, z, 6.0):
+			continue
+		if keep_out.has_area() and keep_out.has_point(Vector2(x, z)):
 			continue
 		var near_path: bool = false
 		for e: Vector2i in edges:

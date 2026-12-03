@@ -1,0 +1,308 @@
+extends RefCounted
+## Étape 3 : village construit par le joueur — catalogue, règles de pose (pente, chevauchement, zone,
+## obstacles), amélioration et coûts, totaux, sauvegarde, village de départ, vues (BuildingView,
+## PlayerVillageView) sans erreur et dans le budget de triangles.
+
+var runner: Object
+var _hf: Heightfield = null
+
+
+func _h() -> Heightfield:
+	if _hf == null:
+		_hf = Heightfield.new(161, 12.0, 7)
+	return _hf
+
+
+func _center() -> Vector2:
+	return _h().village_rect().get_center()
+
+
+func test_catalog_is_complete() -> void:
+	runner.check(BuildingCatalog.ORDER.size() >= 6, "au moins 6 types")
+	for t: String in BuildingCatalog.ORDER:
+		var sp: Dictionary = BuildingCatalog.spec(t)
+		runner.check(str(sp.get("name", "")) != "", "%s : nom" % t)
+		var sz: Vector2 = BuildingCatalog.size_of(t)
+		runner.check(fmod(sz.x, BuildingCatalog.GRID) == 0.0 and fmod(sz.y, BuildingCatalog.GRID) == 0.0, "%s : emprise sur la grille de 6 m" % t)
+		runner.check((sp["cost"] as Array).size() == 3 and (sp["upkeep"] as Array).size() == 3 and (sp["effects"] as Array).size() == 3, "%s : 3 niveaux" % t)
+		runner.check(BuildingCatalog.explain(t).length() > 20, "%s : explication" % t)
+		runner.check(BuildingGlyphs.index_of(BuildingCatalog.glyph_of(t)) >= 0, "%s : pictogramme connu" % t)
+		runner.check(BuildingGlyphs.triangles(BuildingCatalog.glyph_of(t)).size() >= 3, "%s : pictogramme triangulable" % t)
+		# Chaque niveau apporte plus que le précédent (effet visible et chiffré).
+		var e1: Dictionary = BuildingCatalog.effects(t, 1)
+		var e3: Dictionary = BuildingCatalog.effects(t, 3)
+		var better: bool = false
+		for k: String in BuildingCatalog.EFFECT_KEYS:
+			runner.check(int(e3[k]) >= int(e1[k]), "%s : %s ne baisse pas avec le niveau" % [t, k])
+			if int(e3[k]) > int(e1[k]):
+				better = true
+		runner.check(better, "%s : le niveau 3 améliore au moins un effet" % t)
+	for id: String in ["tickets", "rental", "restaurant", "hotel", "parking", "school"]:
+		runner.check(BuildingCatalog.has_type(id), "type présent : " + id)
+
+
+func test_snap_to_grid() -> void:
+	var v: Village = Village.new(_h())
+	for t: String in BuildingCatalog.ORDER:
+		for rot: int in [0, 90, 180, 270]:
+			var b: Building = Building.create(t, Vector2(951.3, 1702.9), rot)
+			var r: Rect2 = b.rect()
+			runner.check(is_zero_approx(fmod(r.position.x, 6.0)) and is_zero_approx(fmod(r.position.y, 6.0)), "%s %d° : coin sur la grille" % [t, rot])
+			runner.check(b.xz.distance_to(Vector2(951.3, 1702.9)) <= 6.0, "aimantation proche du point touché")
+			runner.check(v.snap(Vector2(951.3, 1702.9), t, rot) == b.xz, "Village.snap = Building.create")
+	var long: Building = Building.create(BuildingCatalog.HOTEL, Vector2.ZERO, 90)
+	runner.check(long.size() == Vector2(12.0, 24.0), "rotation de 90° : emprise tournée")
+	runner.check(Building.normalize_rotation(-90) == 270 and Building.normalize_rotation(450) == 90, "rotation normalisée")
+	runner.check(v.snap(Vector2(10.0, 14.0)) == Vector2(12.0, 12.0), "snap sans type : nœud de grille")
+
+
+func test_valid_overlap_and_zone() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	var a: Building = Building.create(BuildingCatalog.TICKETS, c)
+	runner.check(v.add_building(a) > 0, "billetterie au centre acceptée : %s" % str(a.errors))
+	var over: Building = Building.create(BuildingCatalog.HOTEL, c + Vector2(6.0, 0.0))
+	runner.check(v.add_building(over) == 0, "chevauchement refusé")
+	runner.check(over.errors.size() > 0 and over.errors[0].contains("déjà prise"), "message clair : %s" % str(over.errors))
+	var side: Building = Building.create(BuildingCatalog.RENTAL, a.xz + Vector2(12.0, 0.0))
+	runner.check(v.add_building(side) > 0, "bâtiment mitoyen accepté : %s" % str(side.errors))
+	var far: Building = Building.create(BuildingCatalog.PARKING, Vector2(300.0, 300.0))
+	runner.check(not v.check_building(far), "hors zone refusé")
+	runner.check(far.errors[0].contains("zone"), "message hors zone : %s" % str(far.errors))
+	var edge: Rect2 = v.buildable_rect()
+	runner.check(edge.encloses(_h().village_rect()), "la zone constructible englobe village_rect")
+	var bad: Building = Building.create("casino", c + Vector2(60.0, 60.0))
+	runner.check(not v.check_building(bad), "type inconnu refusé")
+	runner.check(v.building_at(a.xz + Vector2(2.0, 2.0)) == a, "building_at trouve le bâtiment touché")
+	runner.check(v.building_at(a.xz + Vector2(7.0, 0.0)) == null or v.building_at(a.xz + Vector2(7.0, 0.0)) == side, "building_at hors emprise")
+	runner.check(v.building_at(c + Vector2(100.0, 100.0)) == null, "building_at sur une case vide")
+
+
+func test_slope_refused() -> void:
+	# Relief modifié : une rampe raide au milieu du village.
+	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var c: Vector2 = hf.village_rect().get_center()
+	for z: int in hf.size:
+		for x: int in hf.size:
+			var wx: float = x * hf.cell
+			var wz: float = z * hf.cell
+			if absf(wx - c.x) < 40.0 and absf(wz - c.y) < 40.0:
+				hf.heights[hf.idx(x, z)] += (wx - (c.x - 40.0)) * 0.5
+	var v: Village = Village.new(hf)
+	var b: Building = Building.create(BuildingCatalog.HOTEL, c)
+	runner.check(not v.check_building(b), "pente refusée")
+	runner.check(b.errors.size() > 0 and b.errors[0].contains("pentu"), "message de pente : %s" % str(b.errors))
+	var ok: Building = Building.create(BuildingCatalog.HOTEL, c + Vector2(0.0, 66.0))
+	runner.check(v.check_building(ok), "terrain plat à côté accepté : %s" % str(ok.errors))
+
+
+func test_blockers() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	var piste: PackedVector2Array = PackedVector2Array([c + Vector2(-100.0, -3.0), c + Vector2(100.0, -3.0)])
+	var station: PackedVector2Array = PackedVector2Array([c + Vector2(0.0, 60.0)])
+	v.set_blockers(func() -> Array:
+		return [{"points": piste, "width": 30.0, "label": "la piste Verte 1"},
+				{"points": station, "width": 20.0, "label": "la gare du Téléski 1"}])
+	var on_piste: Building = Building.create(BuildingCatalog.TICKETS, c + Vector2(30.0, 12.0))
+	runner.check(not v.check_building(on_piste), "trop près de la piste (bord à 9 m de l'axe, demi-largeur 15 m)")
+	runner.check(on_piste.errors[0].contains("Verte 1"), "message nomme l'obstacle : %s" % str(on_piste.errors))
+	var clear: Building = Building.create(BuildingCatalog.TICKETS, c + Vector2(30.0, 30.0))
+	runner.check(v.check_building(clear), "assez loin de la piste : %s" % str(clear.errors))
+	var on_station: Building = Building.create(BuildingCatalog.TICKETS, c + Vector2(6.0, 60.0))
+	runner.check(not v.check_building(on_station), "gare ponctuelle bloquante")
+	runner.check(on_station.errors[0].contains("gare"), "message gare : %s" % str(on_station.errors))
+	# Segment qui traverse l'emprise sans extrémité dedans.
+	var r: Rect2 = Rect2(0, 0, 12, 12)
+	runner.check(Village.rect_hits_polyline(r, PackedVector2Array([Vector2(-20, 6), Vector2(40, 6)]), 0.0), "traversée détectée")
+	runner.check(not Village.rect_hits_polyline(r, PackedVector2Array([Vector2(-20, 20), Vector2(40, 20)]), 4.0), "segment à 8 m, demi-largeur 4 m : libre")
+	runner.check(Village.rect_hits_polyline(r, PackedVector2Array([Vector2(-20, 20), Vector2(40, 20)]), 9.0), "segment à 8 m, demi-largeur 9 m : bloqué")
+
+
+func test_upgrade_cost_and_totals() -> void:
+	var v: Village = Village.new(_h())
+	var b: Building = Building.create(BuildingCatalog.HOTEL, _center())
+	var id: int = v.add_building(b)
+	var upgraded: Array[int] = []
+	v.building_upgraded.connect(func(x: Building) -> void: upgraded.append(x.level))
+	var costs: Array = BuildingCatalog.spec(BuildingCatalog.HOTEL)["cost"]
+	runner.check(BuildingCatalog.build_cost(BuildingCatalog.HOTEL) == int(costs[0]), "coût de construction")
+	runner.check(v.upgrade_cost(id) == int(costs[1]), "coût du niveau 2 annoncé")
+	var t1: Dictionary = v.totals()
+	runner.check(v.upgrade(id) == int(costs[1]), "amélioration niveau 2 : coût renvoyé")
+	runner.check(v.upgrade(id) == int(costs[2]), "amélioration niveau 3 : coût renvoyé")
+	runner.check(v.upgrade(id) == -1 and v.last_error.contains("maximum"), "niveau maximum : refus clair")
+	runner.check(v.upgrade(999) == -1, "id inconnu refusé")
+	runner.check(upgraded == [2, 3], "signal building_upgraded émis à chaque niveau")
+	var t3: Dictionary = v.totals()
+	runner.check(int(t3["beds"]) > int(t1["beds"]), "plus de lits au niveau 3")
+	runner.check(int(t3["upkeep_per_day"]) == BuildingCatalog.upkeep(BuildingCatalog.HOTEL, 3), "entretien du niveau 3")
+	runner.check(b.invested() == int(costs[0]) + int(costs[1]) + int(costs[2]), "somme investie")
+
+
+func test_totals_keys_and_sums() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	v.add_building(Building.create(BuildingCatalog.TICKETS, c + Vector2(-60.0, 0.0)))
+	v.add_building(Building.create(BuildingCatalog.PARKING, c + Vector2(0.0, 30.0)))
+	v.add_building(Building.create(BuildingCatalog.RESTAURANT, c + Vector2(60.0, 0.0), 0, 2))
+	v.add_building(Building.create(BuildingCatalog.SCHOOL, c + Vector2(-60.0, 40.0)))
+	v.add_building(Building.create(BuildingCatalog.RENTAL, c + Vector2(60.0, 40.0)))
+	v.add_building(Building.create(BuildingCatalog.HOTEL, c + Vector2(0.0, -30.0)))
+	runner.check(v.buildings.size() == 6, "6 bâtiments posés")
+	var t: Dictionary = v.totals()
+	for k: String in ["beds", "parking", "ticket_capacity", "food_capacity", "rental_capacity", "school_capacity", "attractiveness", "upkeep_per_day"]:
+		runner.check(t.has(k), "clé de totals : " + k)
+		runner.check(int(t[k]) > 0, "total non nul : " + k)
+	runner.check(int(t["food_capacity"]) == int(BuildingCatalog.effects(BuildingCatalog.RESTAURANT, 2)["food_capacity"]), "restaurant compté à son niveau")
+	var upkeep: int = 0
+	for b: Building in v.buildings:
+		upkeep += b.upkeep()
+	runner.check(int(t["upkeep_per_day"]) == upkeep, "entretien cumulé")
+	runner.check(Village.new(_h()).totals()["beds"] == 0, "village vide : totaux à zéro")
+
+
+func test_remove_and_last_ticket_office() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	var t1: int = v.add_building(Building.create(BuildingCatalog.TICKETS, c))
+	var h: int = v.add_building(Building.create(BuildingCatalog.HOTEL, c + Vector2(0.0, 30.0)))
+	var removed: Array[int] = []
+	v.building_removed.connect(func(id: int) -> void: removed.append(id))
+	runner.check(v.remove(h), "démolition")
+	runner.check(not v.remove(t1) and v.last_error.contains("billetterie"), "dernière billetterie protégée")
+	var t2: int = v.add_building(Building.create(BuildingCatalog.TICKETS, c + Vector2(30.0, 0.0)))
+	runner.check(v.remove(t1), "une billetterie de reste : démolition permise")
+	runner.check(removed == [h, t1], "signal building_removed")
+	runner.check(v.get_building(t2) != null and v.buildings.size() == 1, "état final cohérent")
+
+
+func test_save_and_reload() -> void:
+	var v: Village = Village.new(_h())
+	v.add_starter_layout()
+	var c: Vector2 = _center()
+	var sid: int = v.add_building(Building.create(BuildingCatalog.SCHOOL, c + Vector2(-90.0, -40.0), 90, 2))
+	runner.check(sid > 0, "école posée (tournée)")
+	var d: Dictionary = JSON.parse_string(JSON.stringify(v.to_dict()))
+	var w: Village = Village.new(_h())
+	var added: Array[int] = []
+	w.building_added.connect(func(b: Building) -> void: added.append(b.id))
+	w.load_dict(d)
+	runner.check(w.buildings.size() == v.buildings.size(), "même nombre de bâtiments")
+	runner.check(added.size() == v.buildings.size(), "un signal building_added par bâtiment rechargé")
+	for b: Building in v.buildings:
+		var o: Building = w.get_building(b.id)
+		runner.check(o != null and o.type_id == b.type_id and o.level == b.level and o.xz == b.xz and o.rotation == b.rotation, "bâtiment %d identique" % b.id)
+	var nid: int = w.add_building(Building.create(BuildingCatalog.RENTAL, c + Vector2(90.0, -40.0)))
+	runner.check(nid > sid, "pas de collision d'id après rechargement (%d > %d)" % [nid, sid])
+	# Sauvegarde trafiquée : next_id trop petit et id en double.
+	var bad: Dictionary = {"next_id": 1, "buildings": [
+		{"id": 5, "type": "hotel", "level": 2, "x": c.x, "z": c.y, "rot": 0},
+		{"id": 5, "type": "parking", "level": 1, "x": c.x + 60.0, "z": c.y, "rot": 0},
+		{"id": 7, "type": "inconnu", "level": 1, "x": 0.0, "z": 0.0, "rot": 0}]}
+	var u: Village = Village.new(_h())
+	u.load_dict(bad)
+	runner.check(u.buildings.size() == 2, "type inconnu ignoré")
+	runner.check(u.buildings[0].id != u.buildings[1].id, "ids en double corrigés")
+	var fresh: int = u.add_building(Building.create(BuildingCatalog.RENTAL, c + Vector2(0.0, 40.0)))
+	runner.check(fresh > 6, "id suivant au-delà des ids chargés (%d)" % fresh)
+	# Recharger par-dessus un village existant le vide d'abord.
+	var gone: Array[int] = []
+	w.building_removed.connect(func(id: int) -> void: gone.append(id))
+	w.load_dict({"buildings": []})
+	runner.check(w.buildings.is_empty() and gone.size() == v.buildings.size() + 1, "load_dict remplace le contenu")
+
+
+func test_starter_layout() -> void:
+	var list: Array[Building] = Village.starter_layout(_h())
+	runner.check(list.size() == 4, "4 bâtiments de départ")
+	var counts: Dictionary = {}
+	for b: Building in list:
+		counts[b.type_id] = int(counts.get(b.type_id, 0)) + 1
+	runner.check(counts.get(BuildingCatalog.TICKETS, 0) == 1 and counts.get(BuildingCatalog.PARKING, 0) == 1 and counts.get(BuildingCatalog.HOTEL, 0) == 2, "1 billetterie, 1 parking, 2 chalets")
+	var v: Village = Village.new(_h())
+	runner.check(v.add_starter_layout() == 4, "tous valides sur le relief")
+	var t: Dictionary = v.totals()
+	runner.check(int(t["ticket_capacity"]) > 0 and int(t["beds"]) > 0 and int(t["parking"]) > 0, "le jeu démarre avec forfaits, lits et parking")
+	var again: Array[Building] = Village.starter_layout(_h())
+	for i: int in list.size():
+		runner.check(again[i].xz == list[i].xz, "village de départ reproductible")
+
+
+func test_building_views_budget() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	for t: String in BuildingCatalog.ORDER:
+		for lv: int in [1, 2, 3]:
+			var b: Building = Building.create(t, c, 0, lv)
+			b.id = 100 + lv
+			var view: BuildingView = BuildingView.new()
+			view.build(_h(), b)
+			runner.check(view.building_id == b.id and view.level == lv, "%s niv %d : identifiants repris" % [t, lv])
+			var tris: int = view.triangle_count()
+			runner.check(tris > 150 and tris < 3000, "%s niv %d : %d triangles (< 3 000, bible)" % [t, lv, tris])
+			var mi: MeshInstance3D = view.get_node("Body")
+			view.set_preview(false)
+			runner.check(mi.material_override != null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "aperçu fantôme sans ombre")
+			view.set_preview(true)
+			view.commit()
+			runner.check(mi.material_override == null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "vue définitive")
+			runner.check(view.is_animating(), "animation de construction lancée")
+			view.finish_animation()
+			runner.check(not view.is_animating() and mi.scale == Vector3.ONE, "animation terminée proprement")
+			runner.check(view.pin_position.y > view.position.y + 3.0, "repère au-dessus du bâtiment")
+			view.free()
+	# Amélioration : plus de triangles (étage, terrasse…), animation, lueur des fenêtres.
+	var hb: Building = Building.create(BuildingCatalog.HOTEL, c)
+	var hv: BuildingView = BuildingView.new()
+	hv.build(_h(), hb)
+	hv.commit()
+	hv.finish_animation()
+	var before: int = hv.triangle_count()
+	hv.set_level(3)
+	runner.check(hv.triangle_count() > before and hv.is_animating(), "set_level(3) : bâtiment enrichi et animé")
+	hv.set_window_glow(1.0)
+	hv.set_window_glow(0.0)
+	hv.free()
+	runner.check(v.buildings.is_empty(), "les vues ne modifient pas la simulation")
+
+
+func test_player_village_view_follows_signals() -> void:
+	var v: Village = Village.new(_h())
+	v.add_starter_layout()
+	var pv: PlayerVillageView = PlayerVillageView.new()
+	pv.setup(_h(), v)
+	runner.check(pv.view_count() == 4, "une vue par bâtiment existant")
+	var pins: MultiMeshInstance3D = pv.get_node("Pins")
+	runner.check(pins.multimesh.instance_count == 4, "un repère lointain par bâtiment")
+	var id: int = v.add_building(Building.create(BuildingCatalog.RESTAURANT, _center() + Vector2(-60.0, -30.0)))
+	runner.check(id > 0 and pv.view_count() == 5 and pv.view_for(id) != null, "ajout suivi")
+	runner.check(pv.view_for(id).is_animating(), "nouveau bâtiment : animation de construction")
+	v.upgrade(id)
+	runner.check(pv.view_for(id).level == 2, "amélioration suivie")
+	runner.check(v.remove(id) and pv.view_for(id) == null and pv.view_count() == 4, "démolition suivie")
+	runner.check(pins.multimesh.instance_count == 4, "repères mis à jour")
+	var ghost: BuildingView = pv.show_preview(Building.create(BuildingCatalog.HOTEL, _center()), false)
+	runner.check(ghost != null and (ghost.get_node("Body") as MeshInstance3D).material_override != null, "aperçu fantôme")
+	pv.clear_preview()
+	pv.set_window_glow(0.8)
+	runner.check(pv.triangle_count() > 0 and pv.triangle_count() < 4 * 3000, "budget du village de départ (%d triangles)" % pv.triangle_count())
+	pv.free()
+
+
+func test_decor_village_leaves_zone_free() -> void:
+	var v: Village = Village.new(_h())
+	var dv: VillageView = VillageView.new()
+	dv.reserved_rect = v.buildable_rect()
+	var n: int = dv.build(_h(), _h().village_rect(), 97)
+	runner.check(n == 0 and dv.chalets.is_empty(), "plus de chalets fixes dans la zone du joueur")
+	for child: Node in dv.get_children():
+		if child is MultiMeshInstance3D:
+			var mm: MultiMesh = (child as MultiMeshInstance3D).multimesh
+			for i: int in mm.instance_count:
+				var o: Vector3 = mm.get_instance_transform(i).origin
+				runner.check(not v.buildable_rect().has_point(Vector2(o.x, o.z)), "sapin hors de la zone constructible")
+	dv.free()
+	var legacy: VillageView = VillageView.new()
+	runner.check(legacy.build(_h(), _h().village_rect(), 97) >= 6, "sans zone réservée : hameau d'origine inchangé")
+	legacy.free()
