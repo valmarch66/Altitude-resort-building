@@ -1,0 +1,202 @@
+class_name Lift
+extends RefCounted
+## Remontée mécanique en ligne droite, de la gare aval (bas) à la gare amont (haut). Simulation pure.
+## Calcule la position des pylônes et le profil du câble au-dessus du relief ; le rendu ne fait que lire.
+
+enum Kind { TBAR, CHAIR }
+
+## Caractéristiques par type. Débit en skieurs/heure, vitesse en m/s, longueurs en m, pente en %.
+const SPECS: Dictionary = {
+	Kind.TBAR: {
+		"name": "Téléski", "min_len": 100.0, "max_len": 900.0, "max_slope_pct": 45.0,
+		"speed": 3.0, "capacity": 900, "spacing": 12.0, "pylon_span": 90.0,
+		"clearance": 4.0, "cable_h": 7.0, "cost_base": 6000, "cost_per_m": 9,
+	},
+	Kind.CHAIR: {
+		"name": "Télésiège", "min_len": 200.0, "max_len": 1600.0, "max_slope_pct": 100.0,
+		"speed": 2.3, "capacity": 1800, "spacing": 18.0, "pylon_span": 140.0,
+		"clearance": 6.0, "cable_h": 11.0, "cost_base": 15000, "cost_per_m": 22,
+	},
+}
+const PROFILE_STEP: float = 10.0
+
+var id: int = 0
+var name: String = ""
+var kind: int = Kind.TBAR
+var bottom: Vector3 = Vector3.ZERO     ## gare aval (posée sur le relief)
+var top: Vector3 = Vector3.ZERO        ## gare amont
+var length: float = 0.0                ## longueur horizontale (m)
+var rise: float = 0.0                  ## dénivelé (m)
+var pylons: PackedVector3Array = PackedVector3Array()  ## pieds des pylônes (sur le relief)
+var cable: PackedVector3Array = PackedVector3Array()   ## points d'accroche du câble : gare aval, pylônes, gare amont
+var errors: PackedStringArray = PackedStringArray()
+
+
+static func create(hf: Heightfield, p_kind: int, from_xz: Vector2, to_xz: Vector2) -> Lift:
+	var l: Lift = Lift.new()
+	l.kind = p_kind
+	l.bottom = Vector3(from_xz.x, hf.height_at(from_xz.x, from_xz.y), from_xz.y)
+	l.top = Vector3(to_xz.x, hf.height_at(to_xz.x, to_xz.y), to_xz.y)
+	l.rebuild(hf)
+	return l
+
+
+func spec() -> Dictionary:
+	return SPECS[kind]
+
+
+func is_valid() -> bool:
+	return errors.is_empty()
+
+
+func cost() -> int:
+	var sp: Dictionary = spec()
+	return int(sp["cost_base"]) + int(round(cable_length() * float(sp["cost_per_m"])))
+
+
+## Longueur réelle du câble aller (m), utilisée pour le coût et le temps de trajet.
+func cable_length() -> float:
+	var total: float = 0.0
+	for i: int in range(1, cable.size()):
+		total += cable[i].distance_to(cable[i - 1])
+	return total
+
+
+## Durée du trajet (s) à vitesse nominale.
+func ride_seconds() -> float:
+	return cable_length() / float(spec()["speed"])
+
+
+## Nombre d'agrès (perches ou sièges) sur la boucle aller + retour.
+func carrier_count() -> int:
+	return maxi(2, int(floor(cable_length() * 2.0 / float(spec()["spacing"]))))
+
+
+## Point sur la ligne de montée pour t ∈ [0, 1] (0 = gare aval), en suivant le câble.
+func point_on_cable(t: float) -> Vector3:
+	if cable.size() < 2:
+		return bottom
+	var target: float = clampf(t, 0.0, 1.0) * cable_length()
+	for i: int in range(1, cable.size()):
+		var seg: float = cable[i].distance_to(cable[i - 1])
+		if target <= seg or i == cable.size() - 1:
+			return cable[i - 1].lerp(cable[i], clampf(target / maxf(seg, 0.001), 0.0, 1.0))
+		target -= seg
+	return top
+
+
+func rebuild(hf: Heightfield) -> void:
+	errors = PackedStringArray()
+	var sp: Dictionary = spec()
+	var a: Vector2 = Vector2(bottom.x, bottom.z)
+	var b: Vector2 = Vector2(top.x, top.z)
+	length = a.distance_to(b)
+	rise = top.y - bottom.y
+	_place_pylons(hf)
+	var s: float = hf.world_size()
+	for p: Vector2 in [a, b]:
+		if p.x < 0.0 or p.y < 0.0 or p.x > s or p.y > s:
+			errors.append("La remontée sort de la carte.")
+			break
+	if rise < 15.0:
+		errors.append("La gare d'arrivée doit être plus haute que le départ.")
+	if length < float(sp["min_len"]):
+		errors.append("%s trop court (%d m, minimum %d m)." % [sp["name"], int(length), int(sp["min_len"])])
+	if length > float(sp["max_len"]):
+		errors.append("%s trop long (%d m, maximum %d m)." % [sp["name"], int(length), int(sp["max_len"])])
+	if length > 1.0 and rise / length * 100.0 > float(sp["max_slope_pct"]):
+		errors.append("Trop raide pour un %s (%d %%)." % [String(sp["name"]).to_lower(), int(rise / length * 100.0)])
+	if kind == Kind.TBAR and _max_ground_slope_pct(hf) > float(sp["max_slope_pct"]) + 15.0:
+		errors.append("Le terrain est trop raide par endroits pour une trace de téléski.")
+	if _max_climb_back(hf) > 3.0 and kind == Kind.TBAR:
+		errors.append("Le téléski doit monter tout du long : le terrain redescend en chemin.")
+
+
+## Pylônes régulièrement espacés, plus un pylône ajouté là où le relief viendrait toucher le câble.
+func _place_pylons(hf: Heightfield) -> void:
+	var sp: Dictionary = spec()
+	var h: float = float(sp["cable_h"])
+	var min_gap: float = float(sp["clearance"])  ## marge minimale câble → sol entre deux pylônes
+	var stations: Array[float] = [0.0, 1.0]
+	var n_regular: int = int(floor(length / float(sp["pylon_span"])))
+	for i: int in range(1, n_regular + 1):
+		stations.append(float(i) / float(n_regular + 1))
+	stations.sort()
+	# Ajoute des pylônes tant qu'un point du profil passe trop près du câble (au plus 40 itérations).
+	for iter: int in 40:
+		var worst_t: float = -1.0
+		var worst_gap: float = INF
+		var steps: int = maxi(2, int(length / PROFILE_STEP))
+		for k: int in range(1, steps):
+			var t: float = float(k) / float(steps)
+			var c: float = _cable_y_at(hf, stations, t, h)
+			var g: Vector2 = Vector2(bottom.x, bottom.z).lerp(Vector2(top.x, top.z), t)
+			var gap: float = c - hf.height_at(g.x, g.y)
+			if gap < worst_gap:
+				worst_gap = gap
+				worst_t = t
+		if worst_gap >= min_gap or worst_t < 0.0:
+			break
+		stations.append(worst_t)
+		stations.sort()
+	pylons = PackedVector3Array()
+	cable = PackedVector3Array()
+	for t: float in stations:
+		var g: Vector2 = Vector2(bottom.x, bottom.z).lerp(Vector2(top.x, top.z), t)
+		var foot: Vector3 = Vector3(g.x, hf.height_at(g.x, g.y), g.y)
+		if t > 0.0 and t < 1.0:
+			pylons.append(foot)
+		cable.append(foot + Vector3(0.0, h, 0.0))
+
+
+## Hauteur du câble (tendu en ligne droite entre accroches) à la fraction t de la ligne.
+func _cable_y_at(hf: Heightfield, stations: Array[float], t: float, h: float) -> float:
+	for i: int in range(1, stations.size()):
+		if t <= stations[i]:
+			var t0: float = stations[i - 1]
+			var t1: float = stations[i]
+			var y0: float = _ground_at_t(hf, t0) + h
+			var y1: float = _ground_at_t(hf, t1) + h
+			return lerpf(y0, y1, (t - t0) / maxf(t1 - t0, 0.0001))
+	return _ground_at_t(hf, 1.0) + h
+
+
+func _ground_at_t(hf: Heightfield, t: float) -> float:
+	var g: Vector2 = Vector2(bottom.x, bottom.z).lerp(Vector2(top.x, top.z), t)
+	return hf.height_at(g.x, g.y)
+
+
+func _max_ground_slope_pct(hf: Heightfield) -> float:
+	var steps: int = maxi(2, int(length / 30.0))
+	var worst: float = 0.0
+	for k: int in range(1, steps + 1):
+		var d: float = _ground_at_t(hf, float(k) / steps) - _ground_at_t(hf, float(k - 1) / steps)
+		worst = maxf(worst, d / (length / steps) * 100.0)
+	return worst
+
+
+## Plus forte descente du terrain le long de la trace (m), en partant du bas.
+func _max_climb_back(hf: Heightfield) -> float:
+	var steps: int = maxi(2, int(length / PROFILE_STEP))
+	var highest: float = -INF
+	var worst: float = 0.0
+	for k: int in range(0, steps + 1):
+		var y: float = _ground_at_t(hf, float(k) / steps)
+		highest = maxf(highest, y)
+		worst = maxf(worst, highest - y)
+	return worst
+
+
+func to_dict() -> Dictionary:
+	return {"id": id, "name": name, "kind": kind,
+		"from": [bottom.x, bottom.z], "to": [top.x, top.z]}
+
+
+static func from_dict(hf: Heightfield, d: Dictionary) -> Lift:
+	var f: Array = d.get("from", [0.0, 0.0])
+	var t: Array = d.get("to", [0.0, 0.0])
+	var l: Lift = Lift.create(hf, int(d.get("kind", Kind.TBAR)), Vector2(float(f[0]), float(f[1])),
+			Vector2(float(t[0]), float(t[1])))
+	l.id = int(d.get("id", 0))
+	l.name = String(d.get("name", ""))
+	return l
