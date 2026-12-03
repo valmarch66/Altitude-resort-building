@@ -1,0 +1,329 @@
+class_name Progression
+extends RefCounted
+## Fil conducteur du joueur (simulation pure, aucun Node) : chaîne d'objectifs guidés (ObjectiveCatalog),
+## récompenses versées une seule fois, déblocages et paliers d'étoiles (1 à 5).
+##
+## Utilisation : l'intégrateur construit un Dictionary d'état (voir ci-dessous) et appelle
+## `evaluate(state)` régulièrement (ex. 2 fois par seconde, et après chaque construction / fin de journée).
+## Les objectifs ne se valident que lorsqu'ils sont actifs (dans l'ordre de la chaîne) ; un objectif
+## déjà rempli au moment où il devient actif se valide aussitôt (et la cascade continue).
+## La récompense n'est PAS versée ici : l'intégrateur l'ajoute à la trésorerie sur objective_completed.
+##
+## Dictionary d'état attendu (toutes les clés sont facultatives ; absente = 0 / vide / false) :
+##   lifts_by_kind        : Dictionary  {"tbar": int, "chair": int}      remontées construites, par type
+##   pistes_by_color      : Dictionary  {"green","blue","red","black": int}  pistes construites (reliées ou non)
+##   linked_by_color      : Dictionary  {"green","blue","red","black": int}  pistes desservies par une remontée
+##   linked_pistes        : int         nombre total de pistes reliées (sinon somme de linked_by_color)
+##   buildings_by_type    : Dictionary  {type_id BuildingCatalog: int}   ex. {"tickets": 1, "hotel": 2}
+##   max_building_level   : int         niveau le plus haut parmi les bâtiments (1..3)
+##   visitors_today       : int         visiteurs de la journée en cours (ResortSim.visitors_today())
+##   money                : int         trésorerie
+##   satisfaction         : int         0..100
+##   stars                : int         0..5 (ResortSim.stars())
+##   day                  : int         jour en cours
+##   days_completed       : int         journées terminées (bilans reçus)
+##   profit_last_day      : int         bénéfice du dernier bilan (daily_report()["profit"])
+##   ticket_price_changed : bool        le joueur a déjà modifié le prix du forfait
+##   lifts_open           : bool        remontées ouvertes en ce moment (phase OPEN) avec au moins une remontée
+## Records mémorisés par Progression (conservés en sauvegarde) : meilleure fréquentation d'une journée
+## (best_visitors), remontées déjà ouvertes une fois (lifts_opened), prix déjà modifié, journées terminées.
+
+signal objective_started(obj: Dictionary)
+signal objective_completed(obj: Dictionary, reward: int)
+signal unlocked(feature: String)
+## Un palier vient d'être franchi (tous ses objectifs remplis) : tier = 1..5.
+signal tier_completed(tier: int)
+
+const MAX_SECONDARY: int = 2
+const SAVE_VERSION: int = 1
+
+var _done: Dictionary = {}        ## id -> true
+var _started: Dictionary = {}     ## id -> true (objective_started déjà émis)
+var _unlocked: Dictionary = {}    ## feature -> true
+var _records: Dictionary = {"best_visitors": 0, "lifts_opened": 0, "ticket_price_changed": 0, "days_completed": 0}
+var _state: Dictionary = {}       ## dernier état reçu (pour les barres de progression)
+var _total_rewards: int = 0
+
+
+# --- Évaluation ---------------------------------------------------------------------------------
+
+## Met à jour les records, valide les objectifs actifs remplis (en cascade) et émet les signaux.
+## Renvoie les objectifs validés pendant cet appel.
+func evaluate(state: Dictionary) -> Array[Dictionary]:
+	_state = state.duplicate(true)
+	_update_records(state)
+	var completed: Array[Dictionary] = []
+	var guard: int = 0
+	while guard < ObjectiveCatalog.CHAIN.size() + 1:
+		guard += 1
+		_emit_started()
+		var any: bool = false
+		for o: Dictionary in active_objectives():
+			if metric_value(String(o["metric"]), state) >= int(o["target"]):
+				_complete(o)
+				completed.append(o)
+				any = true
+		if not any:
+			break
+	return completed
+
+
+func _update_records(state: Dictionary) -> void:
+	_records["best_visitors"] = maxi(int(_records["best_visitors"]), int(state.get("visitors_today", 0)))
+	if bool(state.get("lifts_open", false)):
+		_records["lifts_opened"] = 1
+	if bool(state.get("ticket_price_changed", false)):
+		_records["ticket_price_changed"] = 1
+	_records["days_completed"] = maxi(int(_records["days_completed"]), int(state.get("days_completed", 0)))
+
+
+func _complete(o: Dictionary) -> void:
+	var id: String = String(o["id"])
+	if _done.has(id):
+		return
+	var tier_before: int = tier()
+	_done[id] = true
+	_started[id] = true
+	var reward: int = int(o["reward"])
+	_total_rewards += reward
+	objective_completed.emit(o.duplicate(true), reward)
+	for f: Variant in o["unlocks"]:
+		var feature: String = String(f)
+		if not _unlocked.has(feature):
+			_unlocked[feature] = true
+			unlocked.emit(feature)
+	var t: int = tier()
+	if t > tier_before:
+		tier_completed.emit(t)
+
+
+func _emit_started() -> void:
+	for o: Dictionary in active_objectives():
+		var id: String = String(o["id"])
+		if not _started.has(id):
+			_started[id] = true
+			objective_started.emit(o.duplicate(true))
+
+
+## Valeur d'une grandeur pour un état donné (records compris). Grandeurs :
+##   lifts.tbar | lifts.chair | lifts.total, linked.<couleur> | linked.total, pistes.<couleur> | pistes.total,
+##   buildings.<type>, max_building_level, best_visitors, visitors_today, money, satisfaction, stars,
+##   day, days_completed, profit_last_day, ticket_price_changed (0/1), lifts_opened (0/1).
+func metric_value(metric: String, state: Dictionary) -> int:
+	var parts: PackedStringArray = metric.split(".", true, 1)
+	var head: String = parts[0]
+	var sub: String = parts[1] if parts.size() > 1 else ""
+	match head:
+		"lifts":
+			return _sub_count(state.get("lifts_by_kind", {}), sub)
+		"pistes":
+			return _sub_count(state.get("pistes_by_color", {}), sub)
+		"linked":
+			if sub == "total" and state.has("linked_pistes"):
+				return int(state["linked_pistes"])
+			return _sub_count(state.get("linked_by_color", {}), sub)
+		"buildings":
+			return _sub_count(state.get("buildings_by_type", {}), sub)
+		"best_visitors":
+			return maxi(int(_records["best_visitors"]), int(state.get("visitors_today", 0)))
+		"lifts_opened":
+			return 1 if int(_records["lifts_opened"]) > 0 or bool(state.get("lifts_open", false)) else 0
+		"ticket_price_changed":
+			return 1 if int(_records["ticket_price_changed"]) > 0 or bool(state.get("ticket_price_changed", false)) else 0
+		"days_completed":
+			return maxi(int(_records["days_completed"]), int(state.get("days_completed", 0)))
+		"profit_last_day":
+			# Pas de bilan encore : aucune journée rentable (évite qu'un 0 valide un seuil ≤ 0).
+			return int(state["profit_last_day"]) if state.has("profit_last_day") else -2147483648
+	var v: Variant = state.get(head, 0)
+	if v is bool:
+		return 1 if v else 0
+	return int(v) if (v is int or v is float) else 0
+
+
+static func _sub_count(v: Variant, sub: String) -> int:
+	if not v is Dictionary:
+		return 0
+	var d: Dictionary = v
+	if sub == "total" or sub == "":
+		var n: int = 0
+		for k: Variant in d:
+			n += int(d[k])
+		return n
+	return int(d.get(sub, 0))
+
+
+# --- Lecture ------------------------------------------------------------------------------------
+
+## Objectif principal en cours ({} quand toute la chaîne est terminée).
+func current() -> Dictionary:
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if not _done.has(String(o["id"])):
+			return o.duplicate(true)
+	return {}
+
+
+## Objectifs actifs : le principal puis au plus 2 secondaires, tous dans le palier en cours.
+## Le dernier objectif d'un palier (les étoiles) n'est proposé qu'en principal, pour finir le palier.
+func active_objectives() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var main: Dictionary = current()
+	if main.is_empty():
+		return out
+	out.append(main)
+	var t: int = int(main["tier"])
+	var start: int = ObjectiveCatalog.index_of(String(main["id"])) + 1
+	for i: int in range(start, ObjectiveCatalog.CHAIN.size()):
+		if out.size() > MAX_SECONDARY:
+			break
+		var o: Dictionary = ObjectiveCatalog.CHAIN[i]
+		if int(o["tier"]) != t:
+			break
+		if _done.has(String(o["id"])) or _is_tier_finale(i):
+			continue
+		out.append(o.duplicate(true))
+	return out
+
+
+func _is_tier_finale(index: int) -> bool:
+	var t: int = int(ObjectiveCatalog.CHAIN[index]["tier"])
+	return index == ObjectiveCatalog.CHAIN.size() - 1 or int(ObjectiveCatalog.CHAIN[index + 1]["tier"]) != t
+
+
+func is_done(id: String) -> bool:
+	return _done.has(id)
+
+
+func done_count() -> int:
+	return _done.size()
+
+
+func total_count() -> int:
+	return ObjectiveCatalog.CHAIN.size()
+
+
+func is_finished() -> bool:
+	return current().is_empty()
+
+
+## Faux seulement pour une fonctionnalité verrouillable (ObjectiveCatalog.LOCKABLE) pas encore débloquée.
+func is_unlocked(feature: String) -> bool:
+	return not ObjectiveCatalog.LOCKABLE.has(feature) or _unlocked.has(feature)
+
+
+func unlocked_features() -> Array[String]:
+	var out: Array[String] = []
+	for f: Variant in _unlocked:
+		out.append(String(f))
+	return out
+
+
+## Paliers terminés (0..5) : c'est le nombre d'étoiles « de progression » affiché au joueur.
+func tier() -> int:
+	var t: int = 0
+	for n: int in range(1, ObjectiveCatalog.tier_count() + 1):
+		if tier_done(n):
+			t = n
+		else:
+			break
+	return t
+
+
+func tier_done(n: int) -> bool:
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if int(o["tier"]) == n and not _done.has(String(o["id"])):
+			return false
+	return true
+
+
+## Palier en cours (1..5 ; 5 quand tout est fini).
+func current_tier() -> int:
+	return mini(tier() + 1, ObjectiveCatalog.tier_count())
+
+
+## Avancement du palier en cours : Vector2i(objectifs remplis, objectifs du palier).
+func tier_progress(n: int = -1) -> Vector2i:
+	var t: int = current_tier() if n < 0 else n
+	var done: int = 0
+	var total: int = 0
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if int(o["tier"]) == t:
+			total += 1
+			if _done.has(String(o["id"])):
+				done += 1
+	return Vector2i(done, total)
+
+
+## Avancement d'un objectif d'après le dernier état reçu : Vector2i(valeur bornée, cible).
+func progress_of(id: String) -> Vector2i:
+	var o: Dictionary = ObjectiveCatalog.find(id)
+	if o.is_empty():
+		return Vector2i.ZERO
+	var target: int = int(o["target"])
+	if _done.has(id):
+		return Vector2i(target, target)
+	var v: int = metric_value(String(o["metric"]), _state)
+	return Vector2i(clampi(v, 0, target), target)
+
+
+## 0..1
+func progress_ratio(id: String) -> float:
+	var p: Vector2i = progress_of(id)
+	return 0.0 if p.y <= 0 else float(p.x) / float(p.y)
+
+
+## Texte court de l'objectif principal, pour Hud.set_objective_hint ("" quand tout est fini).
+func hint_text() -> String:
+	var o: Dictionary = current()
+	if o.is_empty():
+		return ""
+	var p: Vector2i = progress_of(String(o["id"]))
+	var txt: String = String(o["desc"])
+	if p.y > 1 and String(o["metric"]) != "profit_last_day":
+		txt += " (%d/%d)" % [p.x, p.y]
+	return txt
+
+
+func total_rewards() -> int:
+	return _total_rewards
+
+
+func records() -> Dictionary:
+	return _records.duplicate()
+
+
+# --- Sauvegarde ---------------------------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	var done: Array[String] = []
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if _done.has(String(o["id"])):
+			done.append(String(o["id"]))
+	return {"version": SAVE_VERSION, "done": done, "unlocked": unlocked_features(),
+		"records": _records.duplicate(), "total_rewards": _total_rewards}
+
+
+## Recharge sans émettre de signal (ni récompense). Les déblocages sont recalculés à partir des
+## objectifs remplis, pour rester cohérents même si la chaîne a changé entre deux versions.
+func load_dict(d: Dictionary) -> void:
+	_done.clear()
+	_started.clear()
+	_unlocked.clear()
+	for id: Variant in d.get("done", []):
+		var o: Dictionary = ObjectiveCatalog.find(String(id))
+		if o.is_empty():
+			continue
+		_done[String(id)] = true
+		_started[String(id)] = true
+		for f: Variant in o["unlocks"]:
+			_unlocked[String(f)] = true
+	for f: Variant in d.get("unlocked", []):
+		if ObjectiveCatalog.LOCKABLE.has(String(f)):
+			_unlocked[String(f)] = true
+	var r: Dictionary = d.get("records", {})
+	for k: String in _records:
+		_records[k] = int(r.get(k, 0))
+	_total_rewards = int(d.get("total_rewards", 0))
+	# Les objectifs actifs au moment de la sauvegarde ont déjà été annoncés.
+	for o: Dictionary in active_objectives():
+		_started[String(o["id"])] = true
