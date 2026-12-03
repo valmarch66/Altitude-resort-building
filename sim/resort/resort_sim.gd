@@ -1,0 +1,966 @@
+class_name ResortSim
+extends RefCounted
+## Façade de la vie de la station (simulation pure, pas fixe, aléatoire via SimRng) :
+## horloge (GameClock), économie (Economy), visiteurs et skieurs (ResortSkier), satisfaction.
+##
+## Utilisation : `setup(ski_area, village_totals)` puis `step(dt)` à chaque image avec
+## dt = delta réel × vitesse du jeu (0..3). Le rendu lit `skiers` et interpole avec `interp_alpha()`.
+##
+## Temps : voir GameClock (1 s de simulation = 85 s d'horloge ; journée de ski = 6 min réelles à ×1).
+## Les skieurs se déplacent à des vitesses « visuelles » en secondes de simulation (marche 5 m/s,
+## ski 9 à 19 m/s) ; la montée dure ride_seconds() × RIDE_TIME_FACTOR (le trajet réel d'un télésiège
+## dépasserait la journée compressée). Pendant la montée, le skieur simulé est masqué : LiftView anime
+## déjà des skieurs sur les agrès.
+##
+## Foule : au plus MAX_SKIERS skieurs simulés ; au-delà, chacun représente `weight` visiteurs
+## (files, recettes et statistiques comptent les visiteurs réels).
+##
+## Fréquentation (visiteurs par jour, chiffres ronds) : 20 + 60 par piste verte/bleue reliée,
+## 50 par rouge, 40 par noire, 30 par remontée utile, + attractivité du village ; × satisfaction
+## (0,6 à 1,4) × prix (prix conseillé / prix, borné 0,4..1,3) ; plafonnée par la billetterie et
+## l'accès (parking × 2,5 + lits).
+
+signal money_changed(amount: int)
+signal money_gained(amount: int, world_pos: Vector3, kind: String)
+signal day_started(day: int)
+signal lifts_opened(day: int)
+signal lifts_closed(day: int)
+## Bilan de la journée qui s'achève (clés : voir Economy.current_report).
+signal day_ended(report: Dictionary)
+
+const FIXED_DT: float = 0.1             ## pas fixe (s de simulation)
+const FIXED_US: int = 100000            ## même pas en microsecondes : cumul entier, donc exact
+const MAX_SKIERS: int = 150             ## plafond de skieurs simulés (mobile)
+const CROWD_TARGET: float = 130.0       ## au-delà de ~130 visiteurs/jour, un skieur en représente plusieurs
+const WALK_SPEED: float = 5.0
+const QUEUE_SHUFFLE_SPEED: float = 2.5
+const SKI_SPEED: Array[float] = [9.0, 14.0, 19.0]          ## par niveau
+const DIFF_SPEED: Array[float] = [0.85, 1.0, 1.12, 1.2]    ## par difficulté de piste
+const RIDE_TIME_FACTOR: float = 0.12
+const MIN_RIDE: float = 8.0
+const LUNCH_MINUTES: float = 30.0
+## Débit catalogue (personnes/heure) ÷ 360 = personnes par seconde de simulation : un téléski
+## (900 p/h) embarque 2,5 personnes/s, un télésiège (1800 p/h) 5/s. Avec des tours de 1 à 3 min,
+## un téléski sature vers 150 à 400 skieurs selon la longueur des pistes qu'il dessert.
+const BOARD_RATE_DIVISOR: float = 360.0
+const QUEUE_START: float = 2.0          ## tête de file : 2 m en amont de la poulie aval…
+const QUEUE_SIDE: float = 2.4           ## … et 2,4 m à côté de la ligne montante (hors du quai)
+const QUEUE_SPACING: float = 2.5          ## skis de 1,7 m affichés à ×1,4 : pas de chevauchement
+const QUEUE_ROW_LEN: int = 7            ## rangées par couloir de file (serpentin), avant la piste d'arrivée
+const QUEUE_LANE_GAP: float = 3.0
+const ARRIVAL_END: float = 780.0        ## plus d'arrivées après 13 h
+const ARRIVAL_PEAK: float = 560.0       ## pic des arrivées à 9 h 20
+const DEMAND_BASE: float = 20.0
+const PISTE_DEMAND: Array[float] = [60.0, 60.0, 50.0, 40.0]
+const LIFT_DEMAND: float = 30.0
+const BASE_SATISFACTION: int = 60
+const WAIT_LIMIT_MIN: float = 10.0      ## au-delà de 10 min d'attente, les skieurs râlent
+const LEVEL_SHARE: Array[float] = [0.35, 0.45, 0.20]
+const RENT_SHARE: Array[float] = [0.8, 0.35, 0.15]
+const LUNCH_SHARE: float = 0.6
+const LODGING_SHARE: float = 0.4        ## part des visiteurs qui dorment sur place
+## Totaux du village utilisés si le Callable est invalide ou si une clé manque.
+const DEFAULT_TOTALS: Dictionary = {
+	"beds": 0, "parking": 120, "ticket_capacity": 400, "food_capacity": 0, "rental_capacity": 0,
+	"school_capacity": 0, "attractiveness": 0, "upkeep_per_day": 0,
+}
+
+var ski_area: SkiArea
+var clock: GameClock
+var economy: Economy
+var rng: SimRng
+var skiers: Array[ResortSkier] = []
+var queues: Dictionary = {}             ## lift_id (int) -> Array[int] des slots en file, tête en premier
+
+var _village_totals: Callable = Callable()
+var _totals: Dictionary = DEFAULT_TOTALS.duplicate()
+var _acc_us: int = 0                    ## temps en attente d'un pas, en microsecondes
+var _arrival_acc: float = 0.0
+var _board_acc: Dictionary = {}         ## lift_id -> personnes « en avance » à l'embarquement
+var _demand: float = 0.0
+var _demand_timer: float = 0.0
+var _today: Dictionary = {}
+var _topo_dirty: bool = true
+var _from_lift: Dictionary = {}         ## lift_id -> Array[Piste] partant de sa gare amont
+var _piste_cum: Dictionary = {}         ## piste_id -> PackedFloat32Array (abscisse xz cumulée)
+
+
+func _init() -> void:
+	clock = GameClock.new()
+	economy = Economy.new()
+	rng = SimRng.new(1)
+	clock.day_started.connect(_on_day_started)
+	clock.lifts_opened.connect(_on_lifts_opened)
+	clock.lifts_closed.connect(_on_lifts_closed)
+	clock.day_ended.connect(_on_day_ended)
+	# Méthodes et non lambdas : une lambda qui capture self créerait un cycle de références.
+	economy.money_changed.connect(_on_money_changed)
+	economy.money_gained.connect(_on_money_gained)
+	_reset_today()
+
+
+## Branche la simulation sur le domaine skiable et les totaux du village (Callable sans argument
+## qui renvoie le Dictionary de VillageSim.totals()).
+func setup(area: SkiArea, village_totals: Callable, seed_value: int = 1) -> void:
+	ski_area = area
+	_village_totals = village_totals
+	rng = SimRng.new(seed_value)
+	for sig: Signal in [area.piste_added, area.piste_removed, area.lift_added, area.lift_removed]:
+		sig.connect(_mark_topology_dirty.unbind(1))
+	_topo_dirty = true
+	_refresh_totals()
+
+
+# ---------------------------------------------------------------------------------------------
+# Pas de simulation
+# ---------------------------------------------------------------------------------------------
+
+## Avance la simulation de `dt` secondes de simulation (délai réel × vitesse du jeu), par pas fixes.
+func step(dt: float) -> void:
+	if ski_area == null or dt <= 0.0:
+		return
+	_acc_us += int(round(dt * 1000000.0))
+	while _acc_us >= FIXED_US:
+		_acc_us -= FIXED_US
+		_tick(FIXED_DT)
+
+
+## Fraction du pas en cours (0..1) pour interpoler entre prev_pos et pos.
+func interp_alpha() -> float:
+	return clampf(float(_acc_us) / float(FIXED_US), 0.0, 1.0)
+
+
+func _tick(dt: float) -> void:
+	if _topo_dirty:
+		_refresh_topology()
+	for sk: ResortSkier in skiers:
+		sk.prev_pos = sk.pos
+	clock.step(dt)
+	if clock.is_night():
+		return
+	_demand_timer -= dt
+	if _demand_timer <= 0.0:
+		_demand_timer = 1.0
+		_refresh_totals()
+		_demand = _raw_demand()
+	_spawn(dt)
+	if clock.is_open():
+		_board(dt)
+	_update_queues(dt)
+	for sk: ResortSkier in skiers:
+		match sk.state:
+			ResortSkier.State.WALK:
+				_update_walk(sk, dt)
+			ResortSkier.State.RIDE:
+				_update_ride(sk, dt)
+			ResortSkier.State.SKI:
+				_update_ski(sk, dt)
+			ResortSkier.State.LUNCH:
+				sk.timer -= dt
+				if sk.timer <= 0.0:
+					_next_activity(sk)
+
+
+# ---------------------------------------------------------------------------------------------
+# Arrivées
+# ---------------------------------------------------------------------------------------------
+
+## Profil des arrivées (par minute d'horloge, intégrale 1 sur 8 h → 13 h, pic à 9 h 20).
+static func arrival_profile(m: float) -> float:
+	var h: float = 2.0 / (ARRIVAL_END - GameClock.DAY_START)
+	if m < GameClock.DAY_START or m >= ARRIVAL_END:
+		return 0.0
+	if m < ARRIVAL_PEAK:
+		return h * (m - GameClock.DAY_START) / (ARRIVAL_PEAK - GameClock.DAY_START)
+	return h * (ARRIVAL_END - m) / (ARRIVAL_END - ARRIVAL_PEAK)
+
+
+func _spawn(dt: float) -> void:
+	if _demand <= 0.0:
+		return
+	_arrival_acc += _demand * arrival_profile(clock.minutes) * GameClock.clock_minutes(dt)
+	var w: float = maxf(1.0, minf(_demand, _access_cap()) / CROWD_TARGET)
+	while _arrival_acc >= w:
+		_arrival_acc -= w
+		var sold: float = float(_today["visitors"])
+		if sold + w > float(_totals["ticket_capacity"]) + 0.01:
+			_today["turned_ticket"] = float(_today["turned_ticket"]) + w
+			continue
+		if sold + w > _access_cap() + 0.01:
+			_today["turned_parking"] = float(_today["turned_parking"]) + w
+			continue
+		_spawn_one(w)
+
+
+func _access_cap() -> float:
+	return float(_totals["parking"]) * 2.5 + float(_totals["beds"])
+
+
+func _spawn_one(w: float) -> void:
+	var sk: ResortSkier = _free_skier()
+	var lv_roll: float = rng.next_float()
+	var share_beg: float = LEVEL_SHARE[0] + (0.1 if float(_totals["school_capacity"]) > 0.0 else 0.0)
+	var level: int = ResortSkier.Level.BEGINNER
+	if lv_roll >= share_beg:
+		level = ResortSkier.Level.INTERMEDIATE if lv_roll < share_beg + LEVEL_SHARE[1] else ResortSkier.Level.EXPERT
+	var pos: Vector3 = _front_point()
+	var lift: Lift = _pick_lift(pos, level)
+	if lift == null:
+		# Rien à skier à son niveau : il repart sans acheter de forfait (déception comptée).
+		_today["turned_back"] = float(_today["turned_back"]) + w
+		return
+	if sk == null:
+		# Foule au-delà du plafond mobile : visiteur agrégé (payé et compté, non dessiné).
+		_pay_arrival(w, level, pos)
+		return
+	sk.state = ResortSkier.State.WALK
+	sk.level = level
+	sk.weight = w
+	sk.jacket = rng.range_int(0, ResortSkier.JACKET_COUNT - 1)
+	sk.helmet = rng.next_float()
+	sk.pos = pos
+	sk.prev_pos = pos
+	sk.dir = Vector3.FORWARD
+	sk.lean = 0.0
+	sk.anim = rng.next_float()
+	sk.runs = 0
+	sk.ate = false
+	sk.ride_down = false
+	sk.leave_minute = rng.range_float(870.0, 990.0) if level == ResortSkier.Level.BEGINNER else rng.range_float(930.0, 1015.0)
+	sk.wants_lunch = rng.next_float() < LUNCH_SHARE
+	sk.lunch_minute = rng.range_float(690.0, 810.0)
+	_pay_arrival(w, level, pos)
+	_go_queue(sk, lift)
+
+
+## Forfait (+ location éventuelle), encaissé à l'arrivée au front de neige.
+func _pay_arrival(w: float, level: int, pos: Vector3) -> void:
+	_today["visitors"] = float(_today["visitors"]) + w
+	var total: int = int(round(float(economy.ticket_price) * w))
+	economy.earn("tickets", total, pos, "", false)
+	if rng.next_float() < RENT_SHARE[level]:
+		_today["rental_wanted"] = float(_today["rental_wanted"]) + w
+		if float(_today["rentals"]) + w <= float(_totals["rental_capacity"]) + 0.01:
+			_today["rentals"] = float(_today["rentals"]) + w
+			var r: int = int(round(float(Economy.RENTAL_PRICE) * w))
+			economy.earn("rental", r, pos, "", false)
+			total += r
+		else:
+			_today["rental_refused"] = float(_today["rental_refused"]) + w
+	economy.money_gained.emit(total, pos, "ticket")
+
+
+func _free_skier() -> ResortSkier:
+	for sk: ResortSkier in skiers:
+		if sk.state == ResortSkier.State.OFFSITE or sk.state == ResortSkier.State.GONE:
+			return sk
+	if skiers.size() < MAX_SKIERS:
+		var sk: ResortSkier = ResortSkier.new()
+		sk.slot = skiers.size()
+		skiers.append(sk)
+		return sk
+	return null
+
+
+## Point du front de neige (bord du village côté montagne), un peu au hasard.
+func _front_point() -> Vector3:
+	var r: Rect2 = ski_area.heightfield.village_rect()
+	var x: float = r.get_center().x + rng.range_float(-0.35, 0.35) * r.size.x
+	var z: float = r.position.y + rng.range_float(4.0, 22.0)
+	return Vector3(x, ski_area.heightfield.height_at(x, z), z)
+
+
+## Centre du front de neige (restaurants, hébergement, guichets) pour les « +N » groupés.
+func village_point() -> Vector3:
+	var r: Rect2 = ski_area.heightfield.village_rect()
+	var c: Vector2 = Vector2(r.get_center().x, r.position.y + 12.0)
+	return Vector3(c.x, ski_area.heightfield.height_at(c.x, c.y), c.y)
+
+
+# ---------------------------------------------------------------------------------------------
+# Choix et déplacements
+# ---------------------------------------------------------------------------------------------
+
+static func level_allows(level: int, difficulty: int) -> bool:
+	return level != ResortSkier.Level.BEGINNER or difficulty <= Piste.Difficulty.BLUE
+
+
+static func _piste_weight(level: int, difficulty: int) -> float:
+	match level:
+		ResortSkier.Level.BEGINNER:
+			return [3.0, 1.0, 0.0, 0.0][difficulty]
+		ResortSkier.Level.INTERMEDIATE:
+			return [1.0, 3.0, 2.0, 0.3][difficulty]
+	return [0.3, 1.0, 3.0, 3.0][difficulty]
+
+
+## Pistes praticables à ce niveau au départ de la gare amont de `l`.
+func pistes_for(l: Lift, level: int) -> Array[Piste]:
+	var out: Array[Piste] = []
+	for p: Piste in _from_lift.get(l.id, []):
+		if level_allows(level, p.difficulty):
+			out.append(p)
+	return out
+
+
+## Remontée la plus intéressante depuis `from` : marche + attente estimée + un peu de hasard.
+func _pick_lift(from: Vector3, level: int) -> Lift:
+	if _topo_dirty:
+		_refresh_topology()
+	var best: Lift = null
+	var best_score: float = INF
+	for l: Lift in ski_area.lifts:
+		if pistes_for(l, level).is_empty():
+			continue
+		var d: float = Vector2(from.x - l.bottom.x, from.z - l.bottom.z).length()
+		var score: float = d / WALK_SPEED + _queue_wait_sim(l) + rng.range_float(0.0, 12.0)
+		if score < best_score:
+			best_score = score
+			best = l
+	return best
+
+
+func _go_queue(sk: ResortSkier, l: Lift) -> void:
+	sk.lift_id = l.id
+	sk.goal = ResortSkier.Goal.QUEUE
+	sk.target = queue_slot(l, (queues.get(l.id, []) as Array).size())
+	sk.state = ResortSkier.State.WALK
+
+
+func _go_village(sk: ResortSkier, goal: int) -> void:
+	sk.goal = goal
+	sk.target = _front_point()
+	sk.state = ResortSkier.State.WALK
+
+
+## Après une descente ou un repas : repas, départ ou nouvelle remontée.
+func _next_activity(sk: ResortSkier) -> void:
+	if clock.phase == GameClock.Phase.CLOSING or clock.minutes >= sk.leave_minute:
+		_go_village(sk, ResortSkier.Goal.LEAVE)
+		return
+	if sk.wants_lunch and not sk.ate and clock.minutes >= sk.lunch_minute and sk.state != ResortSkier.State.LUNCH:
+		_go_village(sk, ResortSkier.Goal.LUNCH)
+		return
+	var l: Lift = _pick_lift(sk.pos, sk.level)
+	if l == null:
+		_go_village(sk, ResortSkier.Goal.LEAVE)
+		return
+	_go_queue(sk, l)
+
+
+func _update_walk(sk: ResortSkier, dt: float) -> void:
+	var to: Vector2 = Vector2(sk.target.x - sk.pos.x, sk.target.z - sk.pos.z)
+	var dist: float = to.length()
+	var stride: float = WALK_SPEED * dt
+	if dist > 0.01:
+		sk.dir = Vector3(to.x / dist, 0.0, to.y / dist)
+	sk.anim = fmod(sk.anim + minf(stride, dist) / 1.6, 1.0)
+	sk.lean = 0.0
+	if dist > stride:
+		var nxz: Vector2 = Vector2(sk.pos.x, sk.pos.z) + to / dist * stride
+		sk.pos = Vector3(nxz.x, ski_area.heightfield.height_at(nxz.x, nxz.y), nxz.y)
+		return
+	sk.pos = sk.target
+	match sk.goal:
+		ResortSkier.Goal.QUEUE:
+			var l: Lift = ski_area.get_lift(sk.lift_id)
+			if l == null or clock.phase == GameClock.Phase.CLOSING:
+				_go_village(sk, ResortSkier.Goal.LEAVE)
+				return
+			if not queues.has(l.id):
+				queues[l.id] = [] as Array[int]
+			(queues[l.id] as Array).append(sk.slot)
+			sk.state = ResortSkier.State.QUEUE
+			sk.queue_since = maxf(clock.minutes, GameClock.OPEN)
+		ResortSkier.Goal.LUNCH:
+			sk.ate = true
+			sk.state = ResortSkier.State.LUNCH
+			sk.timer = GameClock.sim_seconds(LUNCH_MINUTES)
+			_today["lunch_wanted"] = float(_today["lunch_wanted"]) + sk.weight
+			if float(_today["meals"]) + sk.weight <= float(_totals["food_capacity"]) + 0.01:
+				_today["meals"] = float(_today["meals"]) + sk.weight
+				economy.earn("food", int(round(float(Economy.MEAL_PRICE) * sk.weight)), sk.pos)
+			else:
+				_today["meals_refused"] = float(_today["meals_refused"]) + sk.weight
+				sk.timer = 0.0
+		_:
+			sk.state = ResortSkier.State.GONE
+
+
+## Position du rang `index` dans la file de `l`. Tête de file juste à côté du point d'embarquement
+## (côté ligne montante, même convention que LiftView), puis la file s'étire perpendiculairement à la
+## ligne, deux de front, en serpentin vers l'amont (couloirs de QUEUE_ROW_LEN rangs).
+func queue_slot(l: Lift, index: int) -> Vector3:
+	var d: Vector2 = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z).normalized()
+	var side: Vector2 = Vector2(-d.y, d.x)
+	var row: int = index / 2
+	var col: int = index % 2
+	var lane_i: int = row / QUEUE_ROW_LEN
+	var rr: int = row % QUEUE_ROW_LEN
+	if lane_i % 2 == 1:
+		rr = QUEUE_ROW_LEN - 1 - rr
+	var base_side: float = (3.0 if l.kind == Lift.Kind.CHAIR else 2.0) + QUEUE_SIDE
+	var xz: Vector2 = Vector2(l.bottom.x, l.bottom.z) \
+			+ side * (base_side + float(rr) * QUEUE_SPACING) \
+			+ d * (QUEUE_START + float(lane_i) * QUEUE_LANE_GAP + (float(col) - 0.5) * 1.2)
+	return Vector3(xz.x, ski_area.heightfield.height_at(xz.x, xz.y), xz.y)
+
+
+## Direction du regard au rang `index` : vers la tête de file.
+func queue_facing(l: Lift, index: int) -> Vector3:
+	var d: Vector2 = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z).normalized()
+	var side: Vector3 = Vector3(-d.y, 0.0, d.x)
+	if index < 2:
+		return Vector3(d.x, 0.0, d.y)
+	var lane_i: int = (index / 2) / QUEUE_ROW_LEN
+	return -side if lane_i % 2 == 0 else side
+
+
+func _update_queues(dt: float) -> void:
+	for lid: int in queues:
+		var l: Lift = ski_area.get_lift(lid)
+		if l == null:
+			continue
+		var q: Array = queues[lid]
+		for i: int in q.size():
+			var sk: ResortSkier = skiers[int(q[i])]
+			var slot_pos: Vector3 = queue_slot(l, i)
+			var to: Vector3 = slot_pos - sk.pos
+			var step_len: float = QUEUE_SHUFFLE_SPEED * dt
+			if to.length() > step_len:
+				sk.pos += to.normalized() * step_len
+				sk.anim = fmod(sk.anim + step_len / 1.6, 1.0)
+			else:
+				sk.pos = slot_pos
+			sk.dir = queue_facing(l, i)
+			sk.lean = 0.0
+
+
+func _board(dt: float) -> void:
+	for l: Lift in ski_area.lifts:
+		var q: Array = queues.get(l.id, [])
+		var acc: float = float(_board_acc.get(l.id, 0.0)) + float(l.spec()["capacity"]) / BOARD_RATE_DIVISOR * dt
+		while not q.is_empty() and acc >= skiers[int(q[0])].weight:
+			var sk: ResortSkier = skiers[int(q.pop_front())]
+			acc -= sk.weight
+			var key: String = str(l.id)
+			var waits: Dictionary = _today["wait_sum"]
+			var counts: Dictionary = _today["wait_n"]
+			waits[key] = float(waits.get(key, 0.0)) + maxf(0.0, clock.minutes - sk.queue_since) * sk.weight
+			counts[key] = float(counts.get(key, 0.0)) + sk.weight
+			sk.state = ResortSkier.State.RIDE
+			sk.ride_down = false
+			sk.timer = ride_time(l)
+			sk.pos = l.bottom
+		if q.is_empty():
+			acc = minf(acc, 1.0)   # pas de « crédit » d'embarquement accumulé quand la file est vide
+		_board_acc[l.id] = acc
+
+
+## Durée de la montée en secondes de simulation.
+static func ride_time(l: Lift) -> float:
+	return maxf(MIN_RIDE, l.ride_seconds() * RIDE_TIME_FACTOR)
+
+
+func _update_ride(sk: ResortSkier, dt: float) -> void:
+	sk.timer -= dt
+	if sk.timer > 0.0:
+		return
+	var l: Lift = ski_area.get_lift(sk.lift_id)
+	if l == null:
+		_go_village(sk, ResortSkier.Goal.LEAVE)
+		return
+	if sk.ride_down:
+		# Redescendu par la remontée, déçu : il rentre.
+		sk.pos = _beside(l.bottom, l)
+		sk.prev_pos = sk.pos
+		_go_village(sk, ResortSkier.Goal.LEAVE)
+		return
+	var choices: Array[Piste] = pistes_for(l, sk.level)
+	if choices.is_empty():
+		var key: String = str(l.id)
+		var stranded: Dictionary = _today["stranded"]
+		stranded[key] = float(stranded.get(key, 0.0)) + sk.weight
+		sk.ride_down = true
+		sk.timer = ride_time(l)
+		return
+	var total: float = 0.0
+	for p: Piste in choices:
+		total += _piste_weight(sk.level, p.difficulty)
+	var pick: float = rng.next_float() * total
+	var chosen: Piste = choices[choices.size() - 1]
+	for p: Piste in choices:
+		pick -= _piste_weight(sk.level, p.difficulty)
+		if pick < 0.0:
+			chosen = p
+			break
+	_start_run(sk, chosen)
+
+
+func _beside(station: Vector3, l: Lift) -> Vector3:
+	var d: Vector2 = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z).normalized()
+	var xz: Vector2 = Vector2(station.x, station.z) + Vector2(-d.y, d.x) * 8.0
+	return Vector3(xz.x, ski_area.heightfield.height_at(xz.x, xz.y), xz.y)
+
+
+func _start_run(sk: ResortSkier, p: Piste) -> void:
+	sk.state = ResortSkier.State.SKI
+	sk.piste_id = p.id
+	sk.s = 0.0
+	var f: float = DIFF_SPEED[p.difficulty]
+	if sk.level == ResortSkier.Level.BEGINNER and p.difficulty == Piste.Difficulty.BLUE:
+		f *= 0.8
+	sk.speed = SKI_SPEED[sk.level] * f * rng.range_float(0.88, 1.12)
+	sk.swing_amp = [2.5, 4.0, 3.5][sk.level] * rng.range_float(0.8, 1.2)
+	sk.swing_len = [30.0, 24.0, 18.0][sk.level] * rng.range_float(0.85, 1.15)
+	sk.swing_phase = rng.next_float()
+	var max_lane: float = Piste.WIDTH * 0.5 - 2.5 - sk.swing_amp
+	sk.lane = rng.range_float(-max_lane, max_lane)
+	sk.pos = _piste_pose(sk, p)
+	sk.prev_pos = sk.pos
+
+
+func _update_ski(sk: ResortSkier, dt: float) -> void:
+	var p: Piste = ski_area.get_piste(sk.piste_id)
+	if p == null:
+		_go_village(sk, ResortSkier.Goal.LEAVE)
+		return
+	var cum: PackedFloat32Array = _cum(p)
+	var total: float = cum[cum.size() - 1]
+	var k: int = clampi(cum.bsearch(sk.s), 1, cum.size() - 1)
+	var seg: Vector3 = p.path[k] - p.path[k - 1]
+	var run: float = maxf(Vector2(seg.x, seg.z).length(), 0.01)
+	var slope: float = clampf(-seg.y / run, 0.0, 1.0)
+	sk.s += sk.speed * clampf(0.75 + slope * 0.8, 0.75, 1.3) * dt
+	if sk.s >= total:
+		sk.s = total
+		sk.pos = p.finish()
+		sk.runs += 1
+		sk.state = ResortSkier.State.WALK   # état transitoire : _next_activity choisit la suite
+		_next_activity(sk)
+		return
+	sk.pos = _piste_pose(sk, p)
+
+
+## Pose le skieur à l'abscisse sk.s : axe de la piste + couloir personnel + virages (sinusoïde),
+## couloir ramené vers l'axe aux deux extrémités. Met à jour dir, lean et anim.
+func _piste_pose(sk: ResortSkier, p: Piste) -> Vector3:
+	var cum: PackedFloat32Array = _cum(p)
+	var total: float = cum[cum.size() - 1]
+	var k: int = clampi(cum.bsearch(sk.s), 1, cum.size() - 1)
+	var s0: float = cum[k - 1]
+	var seg_len: float = maxf(cum[k] - s0, 0.001)
+	var f: float = clampf((sk.s - s0) / seg_len, 0.0, 1.0)
+	var a: Vector3 = p.path[k - 1]
+	var b: Vector3 = p.path[k]
+	var c: Vector3 = a.lerp(b, f)
+	var t: Vector2 = Vector2(b.x - a.x, b.z - a.z) / seg_len
+	var right: Vector2 = Vector2(-t.y, t.x)
+	var taper: float = clampf(minf(sk.s, total - sk.s) / 30.0, 0.25, 1.0)
+	var ph: float = TAU * (sk.s / sk.swing_len + sk.swing_phase)
+	var lateral: float = (sk.lane + sk.swing_amp * sin(ph)) * taper
+	var dlat: float = sk.swing_amp * cos(ph) * TAU / sk.swing_len * taper
+	var xz: Vector2 = Vector2(c.x, c.z) + right * lateral
+	var h: Vector2 = t + right * dlat
+	var dy: float = (b.y - a.y) / seg_len
+	sk.dir = Vector3(h.x, dy, h.y).normalized()
+	sk.lean = clampf(-sin(ph) * sk.swing_amp / 3.0, -1.0, 1.0)
+	sk.anim = fmod(ph / TAU, 1.0)
+	return Vector3(xz.x, ski_area.heightfield.height_at(xz.x, xz.y), xz.y)
+
+
+func _cum(p: Piste) -> PackedFloat32Array:
+	if not _piste_cum.has(p.id):
+		var cum: PackedFloat32Array = PackedFloat32Array()
+		cum.resize(p.path.size())
+		var acc: float = 0.0
+		cum[0] = 0.0
+		for i: int in range(1, p.path.size()):
+			acc += Vector2(p.path[i].x - p.path[i - 1].x, p.path[i].z - p.path[i - 1].z).length()
+			cum[i] = acc
+		_piste_cum[p.id] = cum
+	return _piste_cum[p.id]
+
+
+# ---------------------------------------------------------------------------------------------
+# Événements de la journée
+# ---------------------------------------------------------------------------------------------
+
+func _on_money_changed(m: int) -> void:
+	money_changed.emit(m)
+
+
+func _on_money_gained(a: int, p: Vector3, k: String) -> void:
+	money_gained.emit(a, p, k)
+
+
+func _on_lifts_opened(d: int) -> void:
+	lifts_opened.emit(d)
+
+
+func _on_day_started(d: int) -> void:
+	_reset_today()
+	queues.clear()
+	_board_acc.clear()
+	_arrival_acc = 0.0
+	for sk: ResortSkier in skiers:
+		sk.state = ResortSkier.State.OFFSITE
+	day_started.emit(d)
+
+
+## 17 h : plus d'embarquement, les files se dispersent vers le village.
+func _on_lifts_closed(d: int) -> void:
+	for lid: int in queues:
+		for slot: int in queues[lid]:
+			_go_village(skiers[slot], ResortSkier.Goal.LEAVE)
+	queues.clear()
+	lifts_closed.emit(d)
+
+
+## 17 h 30 : derniers départs, hébergement, dépenses du jour, bilan.
+func _on_day_ended(d: int) -> void:
+	for sk: ResortSkier in skiers:
+		if sk.state != ResortSkier.State.OFFSITE:
+			sk.state = ResortSkier.State.GONE
+	queues.clear()
+	var visitors: int = visitors_today()
+	var guests: int = mini(int(_totals["beds"]), int(round(float(visitors) * LODGING_SHARE)))
+	if guests > 0:
+		economy.earn("lodging", guests * Economy.NIGHT_PRICE, village_point())
+	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
+	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), stars(), top_complaints(5))
+	day_ended.emit(report)
+
+
+func _reset_today() -> void:
+	_today = {
+		"visitors": 0.0, "turned_ticket": 0.0, "turned_parking": 0.0, "turned_back": 0.0,
+		"rental_wanted": 0.0, "rentals": 0.0, "rental_refused": 0.0,
+		"lunch_wanted": 0.0, "meals": 0.0, "meals_refused": 0.0,
+		"wait_sum": {}, "wait_n": {}, "stranded": {},
+	}
+
+
+# ---------------------------------------------------------------------------------------------
+# Domaine et village
+# ---------------------------------------------------------------------------------------------
+
+func _mark_topology_dirty() -> void:
+	_topo_dirty = true
+
+
+## Recalcule le graphe gare amont → pistes et remet sur pied les skieurs dont la piste ou la
+## remontée a disparu.
+func _refresh_topology() -> void:
+	_topo_dirty = false
+	_from_lift.clear()
+	_piste_cum.clear()
+	for p: Piste in ski_area.pistes:
+		for l: Lift in ski_area.lifts_serving(p):
+			if not _from_lift.has(l.id):
+				_from_lift[l.id] = [] as Array[Piste]
+			(_from_lift[l.id] as Array[Piste]).append(p)
+	for lid: int in queues.keys():
+		if ski_area.get_lift(lid) == null:
+			for slot: int in queues[lid]:
+				_go_village(skiers[slot], ResortSkier.Goal.LEAVE)
+			queues.erase(lid)
+	for sk: ResortSkier in skiers:
+		if sk.state == ResortSkier.State.SKI and ski_area.get_piste(sk.piste_id) == null:
+			_go_village(sk, ResortSkier.Goal.LEAVE)
+		elif sk.state == ResortSkier.State.RIDE and ski_area.get_lift(sk.lift_id) == null:
+			_go_village(sk, ResortSkier.Goal.LEAVE)
+
+
+## Totaux du village (valeurs par défaut si le Callable est invalide ou incomplet).
+func village_totals() -> Dictionary:
+	return _totals.duplicate()
+
+
+func _refresh_totals() -> void:
+	var got: Dictionary = {}
+	if _village_totals.is_valid():
+		var v: Variant = _village_totals.call()
+		if v is Dictionary:
+			got = v
+	for k: String in DEFAULT_TOTALS:
+		var val: Variant = got.get(k, DEFAULT_TOTALS[k])
+		_totals[k] = float(val) if (val is float or val is int) else float(DEFAULT_TOTALS[k])
+
+
+## Pistes desservies par au moins une remontée.
+func linked_pistes() -> Array[Piste]:
+	if _topo_dirty:
+		_refresh_topology()
+	var out: Array[Piste] = []
+	for p: Piste in ski_area.pistes:
+		for lid: int in _from_lift:
+			if (_from_lift[lid] as Array).has(p):
+				out.append(p)
+				break
+	return out
+
+
+## Prix du forfait conseillé : 20 € + 5 € par piste reliée + 5 € par remontée (20..80, multiple de 5).
+func suggested_ticket_price() -> int:
+	if ski_area == null:
+		return 20
+	var raw: int = 20 + 5 * linked_pistes().size() + 5 * ski_area.lifts.size()
+	return clampi(raw, 20, 80)
+
+
+func _raw_demand() -> float:
+	if ski_area.lifts.is_empty():
+		return 0.0
+	var d: float = DEMAND_BASE
+	var linked: Array[Piste] = linked_pistes()
+	for p: Piste in linked:
+		d += PISTE_DEMAND[p.difficulty]
+	for l: Lift in ski_area.lifts:
+		if _from_lift.has(l.id):
+			d += LIFT_DEMAND
+	d += maxf(0.0, float(_totals["attractiveness"]))
+	d *= 0.6 + 0.8 * float(satisfaction()) / 100.0
+	d *= clampf(float(suggested_ticket_price()) / float(economy.ticket_price), 0.4, 1.3)
+	return d
+
+
+## Visiteurs attendus sur une journée complète aux conditions actuelles (après plafonds).
+func expected_visitors() -> int:
+	if ski_area == null:
+		return 0
+	return int(round(minf(_raw_demand(), minf(float(_totals["ticket_capacity"]), _access_cap()))))
+
+
+# ---------------------------------------------------------------------------------------------
+# Satisfaction
+# ---------------------------------------------------------------------------------------------
+
+## Raisons de la satisfaction, chacune explicable : {"text": String, "points": int} (négatif = plainte).
+func satisfaction_reasons() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if ski_area == null:
+		return out
+	if _topo_dirty:
+		_refresh_topology()
+	var visitors: float = maxf(1.0, float(_today["visitors"]))
+	if ski_area.lifts.is_empty():
+		out.append({"text": "Aucune remontée mécanique", "points": -40})
+	else:
+		var linked: Array[Piste] = linked_pistes()
+		if linked.is_empty():
+			out.append({"text": "Aucune piste reliée à une remontée", "points": -40})
+		else:
+			var colors: Dictionary = {}
+			for p: Piste in linked:
+				colors[p.difficulty] = true
+			out.append({"text": "Domaine varié", "points": 5 * colors.size()})
+			if not colors.has(Piste.Difficulty.GREEN) and not colors.has(Piste.Difficulty.BLUE):
+				out.append({"text": "Aucune piste facile pour les débutants", "points": -15})
+			elif not colors.has(Piste.Difficulty.GREEN):
+				out.append({"text": "Aucune piste verte pour les débutants", "points": -8})
+		for p: Piste in ski_area.pistes:
+			if not linked.has(p):
+				out.append({"text": "La piste %s n'est desservie par aucune remontée" % p.name, "points": -3})
+		for l: Lift in ski_area.lifts:
+			if not _from_lift.has(l.id) and not linked.is_empty():
+				out.append({"text": "Aucune piste ne part du sommet du %s" % l.name, "points": -5})
+			var wait: float = queue_wait_minutes(l.id)
+			if wait > WAIT_LIMIT_MIN:
+				out.append({"text": "Files d'attente trop longues au %s (%d min)" % [l.name, int(wait)],
+					"points": -mini(20, 3 + int(wait - WAIT_LIMIT_MIN))})
+			var stuck: float = float((_today["stranded"] as Dictionary).get(str(l.id), 0.0))
+			if stuck / visitors > 0.03:
+				out.append({"text": "Débutants coincés au sommet du %s (pistes trop difficiles)" % l.name, "points": -6})
+	if float(_totals["food_capacity"]) <= 0.0:
+		out.append({"text": "Pas de restaurant", "points": -8})
+	elif float(_today["meals_refused"]) > 0.15 * maxf(1.0, float(_today["lunch_wanted"])):
+		out.append({"text": "Restaurants saturés", "points": -5})
+	if float(_totals["rental_capacity"]) <= 0.0:
+		out.append({"text": "Pas de magasin de location de skis", "points": -5})
+	elif float(_today["rental_refused"]) > 0.15 * maxf(1.0, float(_today["rental_wanted"])):
+		out.append({"text": "Plus de skis à louer", "points": -3})
+	if float(_totals["school_capacity"]) > 0.0:
+		out.append({"text": "École de ski", "points": 5})
+	var attr: float = float(_totals["attractiveness"])
+	if attr >= 20.0:
+		out.append({"text": "Village attrayant", "points": mini(10, int(attr / 20.0))})
+	var fair: int = suggested_ticket_price()
+	if float(economy.ticket_price) > float(fair) * 1.2:
+		out.append({"text": "Forfait trop cher (prix conseillé : %d €)" % fair,
+			"points": -mini(20, 3 + int((float(economy.ticket_price) / float(fair) - 1.2) * 40.0))})
+	if float(_today["turned_parking"]) > 0.0:
+		out.append({"text": "Parking plein : des visiteurs ont fait demi-tour", "points": -3})
+	if float(_today["turned_ticket"]) > 0.0:
+		out.append({"text": "Billetterie saturée : des visiteurs ont fait demi-tour", "points": -3})
+	return out
+
+
+## Satisfaction 0..100 : 60 + somme des raisons.
+func satisfaction() -> int:
+	var total: int = BASE_SATISFACTION
+	for r: Dictionary in satisfaction_reasons():
+		total += int(r["points"])
+	return clampi(total, 0, 100)
+
+
+## Étoiles 0..5 (satisfaction / 20, arrondie).
+func stars() -> int:
+	return clampi(int(round(float(satisfaction()) / 20.0)), 0, 5)
+
+
+## Plaintes les plus pénalisantes, en phrases courtes.
+func top_complaints(count: int = 3) -> Array[String]:
+	var neg: Array[Dictionary] = []
+	for r: Dictionary in satisfaction_reasons():
+		if int(r["points"]) < 0:
+			neg.append(r)
+	neg.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["points"]) < int(b["points"]))
+	var out: Array[String] = []
+	for i: int in mini(count, neg.size()):
+		out.append(String(neg[i]["text"]))
+	return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Statistiques
+# ---------------------------------------------------------------------------------------------
+
+## Visiteurs présents sur le domaine (réels, agrégés compris pour les skieurs simulés).
+func present() -> int:
+	var n: float = 0.0
+	for sk: ResortSkier in skiers:
+		if sk.is_on_site():
+			n += sk.weight
+	return int(round(n))
+
+
+func visitors_today() -> int:
+	return int(round(float(_today["visitors"])))
+
+
+## Personnes en file à la remontée (réelles).
+func queue_people(lift_id: int) -> int:
+	var n: float = 0.0
+	for slot: int in queues.get(lift_id, []):
+		n += skiers[slot].weight
+	return int(round(n))
+
+
+func _queue_wait_sim(l: Lift) -> float:
+	var people: float = 0.0
+	for slot: int in queues.get(l.id, []):
+		people += skiers[slot].weight
+	return people / (float(l.spec()["capacity"]) / BOARD_RATE_DIVISOR)
+
+
+## Attente en minutes d'horloge : le pire entre l'attente moyenne du jour et l'attente actuelle.
+func queue_wait_minutes(lift_id: int) -> float:
+	var l: Lift = ski_area.get_lift(lift_id) if ski_area != null else null
+	if l == null:
+		return 0.0
+	var now: float = GameClock.clock_minutes(_queue_wait_sim(l))
+	var key: String = str(lift_id)
+	var n: float = float((_today["wait_n"] as Dictionary).get(key, 0.0))
+	var avg: float = float((_today["wait_sum"] as Dictionary).get(key, 0.0)) / n if n > 0.0 else 0.0
+	return maxf(now, avg)
+
+
+## Instantané pour l'interface. Clés : day, minutes, time, phase, present, visitors_today,
+## expected_visitors, money, ticket_price, suggested_price, satisfaction, stars, complaints,
+## queues {lift_id: {name, people, wait_min}}, simulated (skieurs simulés actifs).
+func stats() -> Dictionary:
+	var qs: Dictionary = {}
+	var active: int = 0
+	for sk: ResortSkier in skiers:
+		if sk.is_on_site():
+			active += 1
+	if ski_area != null:
+		for l: Lift in ski_area.lifts:
+			qs[l.id] = {"name": l.name, "people": queue_people(l.id), "wait_min": int(round(queue_wait_minutes(l.id)))}
+	return {
+		"day": clock.day, "minutes": clock.minute_of_day(), "time": clock.label(), "phase": clock.phase,
+		"present": present(), "visitors_today": visitors_today(), "expected_visitors": expected_visitors(),
+		"money": economy.money, "ticket_price": economy.ticket_price, "suggested_price": suggested_ticket_price(),
+		"satisfaction": satisfaction(), "stars": stars(), "complaints": top_complaints(3),
+		"queues": qs, "simulated": active,
+	}
+
+
+## Bilan de la dernière journée terminée ({} avant la première fin de journée).
+func daily_report() -> Dictionary:
+	return economy.last_report.duplicate(true)
+
+
+## Bilan provisoire de la journée en cours.
+func current_report() -> Dictionary:
+	return economy.current_report(clock.day, visitors_today(), satisfaction(), stars(), top_complaints(5))
+
+
+## Réglage du prix du forfait (borné 5..150 €).
+func set_ticket_price(price: int) -> void:
+	economy.ticket_price = price
+	_demand_timer = 0.0
+
+
+# ---------------------------------------------------------------------------------------------
+# Sauvegarde
+# ---------------------------------------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	var sks: Array[Dictionary] = []
+	for sk: ResortSkier in skiers:
+		sks.append(sk.to_dict())
+	var qd: Dictionary = {}
+	for lid: int in queues:
+		qd[str(lid)] = (queues[lid] as Array).duplicate()
+	var bd: Dictionary = {}
+	for lid: int in _board_acc:
+		bd[str(lid)] = _board_acc[lid]
+	return {
+		"version": 1, "clock": clock.to_dict(), "economy": economy.to_dict(), "rng": rng.state,
+		"skiers": sks, "queues": qd, "board_acc": bd, "acc_us": _acc_us, "arrival_acc": _arrival_acc,
+		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
+	}
+
+
+## Recharge un état (à appeler après setup, le domaine étant déjà rechargé).
+func load_dict(d: Dictionary) -> void:
+	clock.load_dict(d.get("clock", {}))
+	economy.load_dict(d.get("economy", {}))
+	rng.state = int(d.get("rng", rng.state))
+	skiers.clear()
+	for sd: Variant in d.get("skiers", []):
+		var sk: ResortSkier = ResortSkier.new()
+		sk.slot = skiers.size()
+		sk.load_dict(sd as Dictionary)
+		skiers.append(sk)
+	queues.clear()
+	var qd: Dictionary = d.get("queues", {})
+	for key: Variant in qd:
+		var arr: Array[int] = []
+		for v: Variant in qd[key]:
+			arr.append(int(v))
+		queues[int(key)] = arr
+	_board_acc.clear()
+	var bd: Dictionary = d.get("board_acc", {})
+	for key: Variant in bd:
+		_board_acc[int(key)] = float(bd[key])
+	_acc_us = int(d.get("acc_us", 0))
+	_arrival_acc = float(d.get("arrival_acc", 0.0))
+	_demand = float(d.get("demand", 0.0))
+	_demand_timer = float(d.get("demand_timer", 0.0))
+	_reset_today()
+	var td: Dictionary = d.get("today", {})
+	for k: String in _today:
+		if not td.has(k):
+			continue
+		if _today[k] is Dictionary:
+			var inner: Dictionary = {}
+			for ik: Variant in td[k]:
+				inner[str(ik)] = float(td[k][ik])
+			_today[k] = inner
+		else:
+			_today[k] = float(td[k])
+	_topo_dirty = true
+	_refresh_totals()
