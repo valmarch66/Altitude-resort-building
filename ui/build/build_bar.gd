@@ -1,0 +1,675 @@
+class_name BuildBar
+extends CanvasLayer
+## Barre d'outil contextuelle de construction (pistes, remontées), en bas de l'écran, à gauche de la
+## barre d'outils du HUD (jamais par-dessus). Style « premium alpine » d'AltitudeTheme.
+##   [Téléski | Télésiège]  Consigne courte            [↶] [✕ Annuler] [✓ Construire]
+##                          Bleue  640 m de long  180 m de dénivelé  (pièce) 4 340
+## Au-dessus : une pastille de message (erreur en rouge, aimantation / succès en clair).
+## Tailles en points d'écran, comme le HUD (mêmes règles d'échelle et de zones sûres).
+
+signal confirm_pressed
+signal cancel_pressed
+signal undo_pressed
+signal kind_selected(kind: int)   ## Lift.Kind
+
+enum Tone { INFO, ERROR, SUCCESS }
+
+const DIFFICULTY_COLORS: Array[Color] = [
+	Color("2E8B57"), Color("2F6FD0"), Color("D2443A"), Color("1C2228"),
+]
+const ERROR_BG: Color = Color("B5483D")
+const SUCCESS_BG: Color = Color("2E7D57")
+
+## Multiplicateur d'échelle utilisateur (même rôle que Hud.ui_scale).
+var ui_scale: float = 1.0
+## Zones sûres simulées en pt (gauche, haut, droite, bas) ; -1 = réelles (voir Hud.simulated_safe_insets).
+var simulated_safe_insets: Vector4 = Vector4(-1, -1, -1, -1)
+var mode: String = ""            ## "" (fermée), "pistes", "lifts"
+
+var root: Control
+var _compact: bool = false
+var _built_compact: int = -1
+var _bar: PanelContainer
+var _kind_box: HBoxContainer
+var _kind_buttons: Array[Button] = []
+var _title: Label
+var _stats: HBoxContainer
+var _chip: PanelContainer
+var _chip_label: Label
+var _len_label: Label
+var _drop_label: Label
+var _len_box: HBoxContainer
+var _drop_box: HBoxContainer
+var _coin: HudIcon
+var _cost_label: Label
+var _undo_button: Button
+var _cancel_button: Button
+var _build_button: Button
+var _build_icon: BuildIcon
+var _msg: PanelContainer
+var _msg_icon: BuildIcon
+var _msg_label: Label
+var _bar_tween: Tween
+var _msg_tween: Tween
+var _state: Dictionary = {}
+var _msg_text: String = ""
+var _msg_tone: Tone = Tone.INFO
+var _was_buildable: bool = false
+var _flash_until_ms: int = 0
+var _flash_text: String = ""
+
+
+func _ready() -> void:
+	layer = 11
+	root = Control.new()
+	root.name = "BuildBarRoot"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	get_viewport().size_changed.connect(_relayout)
+	_relayout()
+
+
+# --- API publique ---------------------------------------------------------------------------------
+
+## Ouvre la barre pour un outil ("pistes" ou "lifts") avec une animation douce ; "" la ferme.
+func open(p_mode: String) -> void:
+	if p_mode == "":
+		close()
+		return
+	var was_open: bool = mode != ""
+	mode = p_mode
+	_kind_box.visible = mode == "lifts"
+	_place.call_deferred()
+	if was_open:
+		return
+	_animate_bar(true)
+
+
+func close() -> void:
+	if mode == "":
+		return
+	mode = ""
+	_animate_bar(false)
+	_show_message("", Tone.INFO)
+
+
+func is_open() -> bool:
+	return mode != ""
+
+
+## Met à jour l'affichage. Clés reconnues (toutes facultatives) :
+##   title: String (consigne), difficulty: int (-1 = pas d'étiquette), length: float, height: float,
+##   height_word: String ("dénivelé"), cost: int (-1 = masqué), too_expensive: bool,
+##   error: String, info: String, can_build: bool, can_undo: bool, kind: int (Lift.Kind)
+func show_state(state: Dictionary) -> void:
+	_state = state
+	if _title == null:
+		return
+	_title.text = String(state.get("title", ""))
+	var diff: int = int(state.get("difficulty", -1))
+	_chip.visible = diff >= 0
+	if diff >= 0:
+		_chip_label.text = Piste.difficulty_name(diff)
+		var sb: StyleBoxFlat = (_chip.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+		sb.bg_color = DIFFICULTY_COLORS[clampi(diff, 0, 3)]
+		_chip.add_theme_stylebox_override("panel", sb)
+	var length: float = float(state.get("length", 0.0))
+	_len_box.visible = length > 0.0
+	# Compact : icônes + valeurs ; sinon en toutes lettres.
+	_len_label.text = ("%d m" if _compact else "%d m de long") % int(round(length))
+	var hgt: float = float(state.get("height", 0.0))
+	_drop_box.visible = length > 0.0
+	if _compact:
+		_drop_label.text = "%d m" % int(round(hgt))
+	else:
+		_drop_label.text = "%d m de %s" % [int(round(hgt)), String(state.get("height_word", "dénivelé"))]
+	var cost: int = int(state.get("cost", -1))
+	_coin.visible = cost >= 0
+	_cost_label.visible = cost >= 0
+	_cost_label.text = Hud.format_thousands(cost)
+	var short: bool = bool(state.get("too_expensive", false))
+	var cc: Color = ERROR_BG if short else AltitudeTheme.SLATE
+	_cost_label.add_theme_color_override("font_color", cc)
+	_cost_label.add_theme_color_override("font_outline_color", cc)
+	_stats.visible = _chip.visible or _len_box.visible or _cost_label.visible
+	var can_build: bool = bool(state.get("can_build", false))
+	_build_button.disabled = not can_build
+	var bc: Color = AltitudeTheme.BRASS_LIGHT if can_build else Color(AltitudeTheme.SNOW_WHITE, 0.92)
+	_build_icon.color = bc
+	var bl: Label = _build_button.get_child(0).get_child(1) as Label
+	bl.add_theme_color_override("font_color", bc)
+	bl.add_theme_color_override("font_outline_color", bc)
+	_undo_button.disabled = not bool(state.get("can_undo", false))
+	# ✕ efface le tracé en cours ; sans tracé, il ferme l'outil : le libellé le dit.
+	var cancel_text: String = "Annuler" if not _undo_button.disabled else "Fermer"
+	_cancel_button.tooltip_text = cancel_text
+	if _cancel_button.get_child(0) is BoxContainer:
+		(_cancel_button.get_child(0).get_child(1) as Label).text = cancel_text
+	(_undo_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _undo_button.disabled else 0.3)
+	var kind: int = int(state.get("kind", -1))
+	for i: int in _kind_buttons.size():
+		_kind_buttons[i].set_pressed_no_signal(i == kind)
+		_refresh_kind_button(_kind_buttons[i])
+	if can_build and not _was_buildable and is_open():
+		_bump(_build_button)
+	_was_buildable = can_build
+	var err: String = String(state.get("error", ""))
+	if Time.get_ticks_msec() < _flash_until_ms and err == "":
+		_show_message(_flash_text, Tone.SUCCESS)  # un message de succès récent reste affiché un instant
+	elif err != "":
+		_show_message(err, Tone.ERROR)
+	else:
+		_show_message(String(state.get("info", "")), Tone.INFO)
+	_place.call_deferred()
+
+
+## Message de succès bref (« Piste Bleue 1 construite »).
+func flash_success(text: String) -> void:
+	_flash_until_ms = Time.get_ticks_msec() + 3000
+	_flash_text = text
+	_show_message(text, Tone.SUCCESS)
+	get_tree().create_timer(3.1).timeout.connect(func() -> void:
+		if Time.get_ticks_msec() >= _flash_until_ms:
+			show_state(_state))
+
+
+## Texte affiché dans la pastille de message (pour les tests).
+func message_text() -> String:
+	return _msg_text
+
+
+# --- Construction ---------------------------------------------------------------------------------
+
+func _build(compact: bool) -> void:
+	for c: Node in root.get_children():
+		c.queue_free()
+	_kind_buttons.clear()
+	var t: Theme = AltitudeTheme.build(compact)
+	_extend_theme(t, compact)
+	root.theme = t
+	var btn_h: float = 44.0 if compact else 52.0
+
+	_bar = PanelContainer.new()
+	_bar.theme_type_variation = "BuildPanel"
+	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row: HBoxContainer = _hbox(6 if compact else 14)
+	_bar.add_child(row)
+
+	# Choix du type de remontée (segmenté).
+	_kind_box = HBoxContainer.new()
+	_kind_box.add_theme_constant_override("separation", 2)
+	_kind_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var kpanel: PanelContainer = PanelContainer.new()
+	kpanel.theme_type_variation = "KindPill"
+	kpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kpanel.add_child(_kind_box)
+	var group: ButtonGroup = ButtonGroup.new()
+	for k: int in [Lift.Kind.TBAR, Lift.Kind.CHAIR]:
+		var b: Button = _icon_button(BuildIcon.Kind.TBAR if k == Lift.Kind.TBAR else BuildIcon.Kind.CHAIR,
+				String(Lift.SPECS[k]["name"]), "KindButton", Vector2(0.0, btn_h - 6.0), 19.0 if compact else 26.0, compact)
+		b.toggle_mode = true
+		b.button_group = group
+		b.pressed.connect(func() -> void: kind_selected.emit(k))
+		_kind_buttons.append(b)
+		_kind_box.add_child(b)
+	var kwrap: HBoxContainer = _hbox(0)
+	kwrap.add_child(kpanel)
+	row.add_child(kwrap)
+	_kind_box = kwrap  # on masque l'ensemble (pilule comprise) hors outil remontées
+
+	# Consigne + mesures.
+	var info: VBoxContainer = VBoxContainer.new()
+	info.alignment = BoxContainer.ALIGNMENT_CENTER
+	info.add_theme_constant_override("separation", 1 if compact else 3)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	_title = Label.new()
+	_title.theme_type_variation = "BuildTitle"
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	info.add_child(_title)
+	_stats = _hbox(8 if compact else 12)
+	_stats.alignment = BoxContainer.ALIGNMENT_BEGIN
+	info.add_child(_stats)
+	_chip = PanelContainer.new()
+	_chip.theme_type_variation = "Chip"
+	_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_label = Label.new()
+	_chip_label.theme_type_variation = "ChipLabel"
+	_chip.add_child(_chip_label)
+	_stats.add_child(_chip)
+	var stat_icon: float = 13.0 if compact else 0.0
+	_len_box = _hbox(3)
+	if compact:
+		_len_box.add_child(BuildIcon.new(BuildIcon.Kind.LENGTH, stat_icon))
+	_len_label = _stat_label()
+	_len_box.add_child(_len_label)
+	_stats.add_child(_len_box)
+	_drop_box = _hbox(3)
+	if compact:
+		_drop_box.add_child(BuildIcon.new(BuildIcon.Kind.DROP, stat_icon))
+	_drop_label = _stat_label()
+	_drop_box.add_child(_drop_label)
+	_stats.add_child(_drop_box)
+	var cost_box: HBoxContainer = _hbox(4)
+	_coin = HudIcon.new(HudIcon.Kind.COIN, 15.0 if compact else 18.0)
+	cost_box.add_child(_coin)
+	_cost_label = _stat_label()
+	_cost_label.theme_type_variation = "StatStrong"
+	cost_box.add_child(_cost_label)
+	_stats.add_child(cost_box)
+
+	# Actions.
+	_undo_button = _icon_button(BuildIcon.Kind.UNDO, "", "GhostButton", Vector2(btn_h, btn_h), 22.0 if compact else 24.0)
+	_undo_button.tooltip_text = "Annuler le dernier point"
+	_undo_button.pressed.connect(func() -> void: undo_pressed.emit())
+	row.add_child(_undo_button)
+	# Compact : Annuler en icône seule (cible 44 pt), le libellé reste dans l'infobulle.
+	_cancel_button = _icon_button(BuildIcon.Kind.CROSS, "" if compact else "Annuler", "GhostButton",
+			Vector2(btn_h if compact else 0.0, btn_h), 20.0 if compact else 18.0)
+	_cancel_button.tooltip_text = "Annuler"
+	_cancel_button.pressed.connect(func() -> void: cancel_pressed.emit())
+	row.add_child(_cancel_button)
+	_build_button = _icon_button(BuildIcon.Kind.CHECK, "Construire", "PrimaryButton", Vector2(0.0, btn_h), 18.0 if compact else 20.0)
+	_build_icon = _build_button.get_child(0).get_child(0) as BuildIcon
+	_build_button.pressed.connect(func() -> void: confirm_pressed.emit())
+	row.add_child(_build_button)
+	root.add_child(_bar)
+
+	# Pastille de message au-dessus de la barre.
+	_msg = PanelContainer.new()
+	_msg.theme_type_variation = "MessagePill"
+	_msg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mh: HBoxContainer = _hbox(6 if compact else 8)
+	_msg.add_child(mh)
+	_msg_icon = BuildIcon.new(BuildIcon.Kind.WARNING, 16.0 if compact else 18.0)
+	mh.add_child(_msg_icon)
+	_msg_label = Label.new()
+	_msg_label.theme_type_variation = "MessageLabel"
+	mh.add_child(_msg_label)
+	root.add_child(_msg)
+	_msg.visible = false
+
+	_bar.visible = mode != ""
+	if mode != "":
+		_kind_box.visible = mode == "lifts"
+	_msg_text = ""
+	show_state(_state)
+
+
+func _extend_theme(t: Theme, compact: bool) -> void:
+	var semi: Font = t.get_font("font", "CaptionLabel")
+	var panel: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 0.9), AltitudeTheme.BRASS, 1, 18, 10.0 if compact else 14.0)
+	panel.content_margin_left = 8.0 if compact else 12.0
+	panel.content_margin_right = 6.0 if compact else 10.0
+	panel.content_margin_top = 4.0 if compact else 7.0
+	panel.content_margin_bottom = 4.0 if compact else 7.0
+	_variation(t, "BuildPanel", "PanelContainer")
+	t.set_stylebox("panel", "BuildPanel", panel)
+
+	_variation(t, "KindPill", "PanelContainer")
+	var kp: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE, 0.07), Color(0, 0, 0, 0), 0, 12)
+	kp.set_content_margin_all(3.0)
+	t.set_stylebox("panel", "KindPill", kp)
+
+	_label_type(t, "BuildTitle", semi, 13 if compact else 17, AltitudeTheme.SLATE, 1)
+	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
+	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
+	_label_type(t, "ChipLabel", semi, 10 if compact else 12, AltitudeTheme.SNOW_WHITE, 1)
+	_label_type(t, "MessageLabel", semi, 12 if compact else 14, AltitudeTheme.SNOW_WHITE, 1)
+
+	_variation(t, "Chip", "PanelContainer")
+	var chip: StyleBoxFlat = AltitudeTheme._flat(DIFFICULTY_COLORS[1], Color(1, 1, 1, 0.6), 1, 8)
+	chip.content_margin_left = 7.0 if compact else 9.0
+	chip.content_margin_right = 7.0 if compact else 9.0
+	chip.content_margin_top = 0.0 if compact else 1.0
+	chip.content_margin_bottom = 1.0 if compact else 2.0
+	t.set_stylebox("panel", "Chip", chip)
+
+	_variation(t, "MessagePill", "PanelContainer")
+	var mp: StyleBoxFlat = AltitudeTheme._glass(ERROR_BG, Color(1, 1, 1, 0.5), 1, 14, 6.0)
+	mp.content_margin_left = 10.0 if compact else 12.0
+	mp.content_margin_right = 12.0 if compact else 16.0
+	mp.content_margin_top = 4.0 if compact else 6.0
+	mp.content_margin_bottom = 5.0 if compact else 7.0
+	t.set_stylebox("panel", "MessagePill", mp)
+
+	var fs: int = 12 if compact else 14
+	# Bouton secondaire : verre clair, liseré laiton.
+	_variation(t, "GhostButton", "Button")
+	var gn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.55), Color(AltitudeTheme.BRASS, 0.7), 1, 12)
+	var gh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.9), AltitudeTheme.BRASS, 1, 12)
+	var gp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS, 1, 12)
+	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.25), Color(AltitudeTheme.BRASS, 0.3), 1, 12)
+	for sb: StyleBoxFlat in [gn, gh, gp, gd]:
+		sb.content_margin_left = 10.0 if compact else 14.0
+		sb.content_margin_right = 12.0 if compact else 16.0
+	_button_styles(t, "GhostButton", gn, gh, gp, gd, semi, fs, AltitudeTheme.SLATE, Color(AltitudeTheme.SLATE, 0.35))
+	# Bouton principal : ardoise, liseré laiton, texte laiton clair.
+	_variation(t, "PrimaryButton", "Button")
+	var pn: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 12, 4.0)
+	var ph: StyleBoxFlat = AltitudeTheme._glass(Color("2B3945"), AltitudeTheme.BRASS_LIGHT, 1, 12, 6.0)
+	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("141C22"), AltitudeTheme.BRASS, 1, 12)
+	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 12)
+	for sb: StyleBoxFlat in [pn, ph, pp, pd]:
+		sb.content_margin_left = 10.0 if compact else 18.0
+		sb.content_margin_right = 12.0 if compact else 20.0
+	_button_styles(t, "PrimaryButton", pn, ph, pp, pd, semi, fs + 1, AltitudeTheme.BRASS_LIGHT, Color(AltitudeTheme.SNOW_WHITE, 0.9))
+	# Segment Téléski / Télésiège.
+	_variation(t, "KindButton", "Button")
+	var kn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.0), Color(0, 0, 0, 0), 0, 10)
+	var kh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.7), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
+	var ks: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 10)
+	for sb: StyleBoxFlat in [kn, kh, ks]:
+		sb.content_margin_left = 6.0 if compact else 12.0
+		sb.content_margin_right = 8.0 if compact else 14.0
+	_button_styles(t, "KindButton", kn, kh, ks, kn, semi, fs, AltitudeTheme.SLATE, AltitudeTheme.SLATE)
+	t.set_stylebox("hover_pressed", "KindButton", ks)
+	t.set_color("font_pressed_color", "KindButton", AltitudeTheme.BRASS_LIGHT)
+	t.set_color("font_hover_pressed_color", "KindButton", AltitudeTheme.BRASS_LIGHT)
+
+
+func _variation(t: Theme, name: String, base: String) -> void:
+	t.add_type(name)
+	t.set_type_variation(name, base)
+
+
+func _label_type(t: Theme, name: String, font: Font, fs: int, col: Color, weight: int) -> void:
+	_variation(t, name, "Label")
+	t.set_font("font", name, font)
+	t.set_font_size("font_size", name, fs)
+	t.set_color("font_color", name, col)
+	t.set_color("font_outline_color", name, col)
+	t.set_constant("outline_size", name, weight)
+
+
+func _button_styles(t: Theme, name: String, n: StyleBox, h: StyleBox, p: StyleBox, d: StyleBox,
+		font: Font, fs: int, col: Color, disabled_col: Color) -> void:
+	t.set_stylebox("normal", name, n)
+	t.set_stylebox("hover", name, h)
+	t.set_stylebox("pressed", name, p)
+	t.set_stylebox("hover_pressed", name, p)
+	t.set_stylebox("disabled", name, d)
+	t.set_stylebox("focus", name, StyleBoxEmpty.new())
+	t.set_font("font", name, font)
+	t.set_font_size("font_size", name, fs)
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(c, name, col)
+	t.set_color("font_disabled_color", name, disabled_col)
+	t.set_color("font_outline_color", name, col)
+	t.set_constant("outline_size", name, 1)
+
+
+## Bouton avec icône dessinée + libellé facultatif (les libellés suivent la couleur du thème).
+## vertical : icône au-dessus du libellé (segments compacts sur téléphone).
+func _icon_button(kind: BuildIcon.Kind, caption: String, variation: String, min_size: Vector2, icon_size: float,
+		vertical: bool = false) -> Button:
+	var b: Button = Button.new()
+	b.theme_type_variation = variation
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = min_size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.tooltip_text = caption
+	var icon: BuildIcon = BuildIcon.new(kind, icon_size)
+	if caption == "":
+		b.add_child(icon)
+		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		icon.position -= icon.custom_minimum_size * 0.5
+		return _wire_bump(b)
+	# Avec libellé : icône + texte dans une boîte centrée ; la largeur minimale du bouton suit le contenu.
+	var h: BoxContainer
+	if not vertical:
+		h = _hbox(6)
+	else:
+		h = VBoxContainer.new()
+		h.alignment = BoxContainer.ALIGNMENT_CENTER
+		h.add_theme_constant_override("separation", -1)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.add_child(h)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.add_child(icon)
+	var l: Label = Label.new()
+	l.text = caption
+	l.theme_type_variation = "ButtonCaption" + variation
+	h.add_child(l)
+	var t: Theme = root.theme
+	var fs: int = t.get_font_size("font_size", variation) - (2 if vertical else 0)
+	if vertical:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var col: Color = t.get_color("font_color", variation)
+	l.add_theme_font_override("font", t.get_font("font", variation))
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", col)
+	l.add_theme_constant_override("outline_size", 1)
+	icon.color = col if variation != "PrimaryButton" else AltitudeTheme.BRASS_LIGHT
+	var sb: StyleBox = t.get_stylebox("normal", variation)
+	var inner: float = icon_size + 6.0 + l.get_minimum_size().x
+	if vertical:
+		inner = maxf(icon_size, l.get_minimum_size().x)
+	b.custom_minimum_size.x = maxf(min_size.x, inner + sb.content_margin_left + sb.content_margin_right)
+	return _wire_bump(b)
+
+
+func _wire_bump(b: Button) -> Button:
+	b.button_down.connect(func() -> void:
+		var tw: Tween = b.create_tween()
+		tw.tween_property(b, "scale", Vector2(0.94, 0.94), 0.06))
+	b.button_up.connect(func() -> void:
+		var tw: Tween = b.create_tween()
+		tw.tween_property(b, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
+	return b
+
+
+## Les libellés et icônes des segments suivent l'état sélectionné.
+func _refresh_kind_button(b: Button) -> void:
+	var col: Color = AltitudeTheme.BRASS_LIGHT if b.button_pressed else AltitudeTheme.SLATE
+	var h: Node = b.get_child(0)
+	for c: Node in h.get_children():
+		if c is Label:
+			(c as Label).add_theme_color_override("font_color", col)
+			(c as Label).add_theme_color_override("font_outline_color", col)
+		elif c is BuildIcon:
+			(c as BuildIcon).color = AltitudeTheme.SNOW_WHITE if b.button_pressed else AltitudeTheme.SLATE
+			(c as BuildIcon).accent = Color("E2BE77") if b.button_pressed else AltitudeTheme.BRASS
+
+
+func _stat_label() -> Label:
+	var l: Label = Label.new()
+	l.theme_type_variation = "StatLabel"
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+
+func _hbox(sep: int) -> HBoxContainer:
+	var h: HBoxContainer = HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", sep)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return h
+
+
+func _bump(c: Control) -> void:
+	c.pivot_offset = c.size * 0.5
+	var tw: Tween = c.create_tween()
+	tw.tween_property(c, "scale", Vector2(1.07, 1.07), 0.1).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+# --- Messages -------------------------------------------------------------------------------------
+
+func _show_message(text: String, tone: Tone) -> void:
+	if _msg == null:
+		return
+	if text == _msg_text and tone == _msg_tone:
+		return
+	var was_visible: bool = _msg_text != ""
+	_msg_text = text
+	_msg_tone = tone
+	if _msg_tween != null and _msg_tween.is_valid():
+		_msg_tween.kill()
+	if text == "" or mode == "":
+		_msg_tween = create_tween()
+		_msg_tween.tween_property(_msg, "modulate:a", 0.0, 0.15)
+		_msg_tween.tween_callback(func() -> void: _msg.visible = false)
+		return
+	_msg_label.text = text
+	var sb: StyleBoxFlat = (root.theme.get_stylebox("panel", "MessagePill") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	match tone:
+		Tone.ERROR:
+			sb.bg_color = Color(ERROR_BG, 0.95)
+			_msg_icon.kind = BuildIcon.Kind.WARNING
+			_msg_icon.color = Color("7E2A22")
+			_set_msg_color(AltitudeTheme.SNOW_WHITE)
+		Tone.SUCCESS:
+			sb.bg_color = Color(SUCCESS_BG, 0.95)
+			_msg_icon.kind = BuildIcon.Kind.INFO
+			_msg_icon.color = Color("1D5A3C")
+			_set_msg_color(AltitudeTheme.SNOW_WHITE)
+		_:
+			sb.bg_color = Color(0.975, 0.978, 0.985, 0.92)
+			sb.border_color = Color(AltitudeTheme.BRASS, 0.85)
+			_msg_icon.kind = BuildIcon.Kind.MAGNET
+			_msg_icon.color = AltitudeTheme.SLATE
+			_set_msg_color(AltitudeTheme.SLATE)
+	_msg.add_theme_stylebox_override("panel", sb)
+	_msg.visible = true
+	_place()
+	if not was_visible:
+		_msg.modulate.a = 0.0
+		_msg_tween = create_tween()
+		_msg_tween.tween_property(_msg, "modulate:a", 1.0, 0.2)
+	else:
+		_msg.modulate.a = 1.0
+	if tone == Tone.ERROR:
+		if _msg_tween == null or not _msg_tween.is_valid():
+			_msg_tween = create_tween()
+		# Petit « non » horizontal, discret.
+		var x0: float = _msg.position.x
+		_msg_tween.parallel().tween_property(_msg, "position:x", x0 + 5.0, 0.05)
+		_msg_tween.tween_property(_msg, "position:x", x0 - 4.0, 0.07)
+		_msg_tween.tween_property(_msg, "position:x", x0, 0.08)
+
+
+func _set_msg_color(c: Color) -> void:
+	_msg_label.add_theme_color_override("font_color", c)
+	_msg_label.add_theme_color_override("font_outline_color", c)
+
+
+# --- Animation d'ouverture ------------------------------------------------------------------------
+
+func _animate_bar(show: bool) -> void:
+	if _bar == null:
+		return
+	if _bar_tween != null and _bar_tween.is_valid():
+		_bar_tween.kill()
+	_place()
+	var rest_y: float = _bar_rest_y()
+	_bar_tween = create_tween().set_parallel(true)
+	if show:
+		_bar.visible = true
+		_bar.modulate.a = 0.0
+		_bar.position.y = rest_y + 24.0
+		_bar_tween.tween_property(_bar, "modulate:a", 1.0, 0.22)
+		_bar_tween.tween_property(_bar, "position:y", rest_y, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	else:
+		_bar_tween.tween_property(_bar, "modulate:a", 0.0, 0.16)
+		_bar_tween.tween_property(_bar, "position:y", rest_y + 18.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_bar_tween.chain().tween_callback(func() -> void:
+			if mode == "":
+				_bar.visible = false)
+
+
+# --- Mise en page (mêmes règles que le HUD) -------------------------------------------------------
+
+func _units_per_pt() -> float:
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var win: Vector2 = Vector2(DisplayServer.window_get_size())
+	var pt_h: float = win.y / maxf(DisplayServer.screen_get_scale(), 0.01)
+	if pt_h <= 0.0:
+		return 1.0
+	return vp.y / pt_h
+
+
+func _safe_insets_pt() -> Vector4:
+	if simulated_safe_insets.x >= 0.0:
+		return simulated_safe_insets
+	var win: Rect2i = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	var inter: Rect2i = win.intersection(safe)
+	if inter.size.x <= 0 or inter.size.y <= 0:
+		return Vector4.ZERO
+	var sc: float = maxf(DisplayServer.screen_get_scale(), 0.01)
+	return Vector4(
+		float(inter.position.x - win.position.x),
+		float(inter.position.y - win.position.y),
+		float(win.end.x - inter.end.x),
+		float(win.end.y - inter.end.y)) / sc
+
+
+func _relayout() -> void:
+	if root == null:
+		return
+	var u: float = _units_per_pt() * ui_scale
+	var vis: Rect2 = get_viewport().get_visible_rect()
+	var pt_size: Vector2 = vis.size / u
+	_compact = pt_size.y / ui_scale < 480.0
+	if _built_compact != int(_compact):
+		_built_compact = int(_compact)
+		_build(_compact)
+	root.position = vis.position
+	root.scale = Vector2(u, u)
+	root.size = pt_size
+	_place.call_deferred()
+
+
+## Zone horizontale libre : de la marge gauche jusqu'avant la barre d'outils verticale du HUD.
+func _free_span() -> Vector2:
+	var ins: Vector4 = _safe_insets_pt()
+	var m: float = 8.0 if _compact else 16.0
+	# Largeur de la barre d'outils du HUD : bouton (64 / 76 pt) + marges de la pilule + liseré.
+	var toolbar_w: float = (64.0 + 8.0) if _compact else (76.0 + 10.0)
+	return Vector2(ins.x + m, root.size.x - ins.z - m - toolbar_w - m)
+
+
+## Largeur minimale du bloc consigne + mesures, hors consigne (la ligne de mesures peut être plus large).
+func _info_min_without_title(title_min: float) -> float:
+	return maxf(title_min, _stats.get_combined_minimum_size().x if _stats.visible else 0.0)
+
+
+func _bar_rest_y() -> float:
+	var ins: Vector4 = _safe_insets_pt()
+	var b: float = ins.w + (6.0 if _compact else 16.0)
+	return root.size.y - b - _bar.size.y
+
+
+func _place() -> void:
+	if _bar == null:
+		return
+	var span: Vector2 = _free_span()
+	var avail: float = span.y - span.x
+	# La consigne prend toute sa largeur si la place le permet, sinon elle s'abrège (…).
+	var base: float = _bar.get_combined_minimum_size().x
+	var font: Font = _title.get_theme_font("font")
+	var full: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+			_title.get_theme_font_size("font_size")).x + 4.0
+	# (les tailles minimales des conteneurs se recalculent en différé : on additionne nous-mêmes)
+	var info_min: float = _info_min_without_title(_title.get_minimum_size().x)
+	var title_w: float = minf(full, maxf(info_min, avail - base + info_min))
+	var want: float = base + maxf(0.0, title_w - info_min)
+	var min_w: float = 560.0 if _compact else 760.0
+	var w: float = minf(maxf(want, min_w), avail)
+	_bar.size = Vector2(w, 0.0)
+	_bar.size = Vector2(w, _bar.get_combined_minimum_size().y)
+	var cx: float = root.size.x * 0.5 - w * 0.5
+	_bar.position.x = clampf(cx, span.x, span.y - w)
+	if _bar_tween == null or not _bar_tween.is_running():
+		_bar.position.y = _bar_rest_y()
+	if _msg != null and _msg.visible:
+		_msg.size = _msg.get_combined_minimum_size()
+		if _msg.size.x > avail:
+			_msg.size.x = avail
+		var mx: float = _bar.position.x + w * 0.5 - _msg.size.x * 0.5
+		_msg.position = Vector2(clampf(mx, span.x, span.y - _msg.size.x), _bar_rest_y() - _msg.size.y - (6.0 if _compact else 10.0))
