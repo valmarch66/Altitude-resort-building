@@ -1,0 +1,225 @@
+class_name PlayerVillageView
+extends Node3D
+## Vue du village construit par le joueur : écoute les signaux de Village et crée, retire ou met à jour
+## les BuildingView. Ajoute un repère lointain par bâtiment (pastille de couleur + pictogramme, toujours
+## face à la caméra, taille constante à l'écran) qui n'apparaît qu'au-delà de PIN_FADE_NEAR m :
+## de loin, chaque type reste reconnaissable alors que les façades ne font plus que quelques pixels.
+## Tous les repères tiennent dans un seul MultiMesh (1 appel de dessin, sans ombre).
+##
+## Utilisation :
+##   var pv := PlayerVillageView.new(); add_child(pv); pv.setup(heightfield, village)
+##   atmosphere.window_glow_changed.connect(pv.set_window_glow)
+## Aperçu pendant la pose : show_preview(building, valid) / clear_preview().
+
+const PIN_SCREEN: float = 0.0095    ## rayon de la pastille = 0,95 % de la distance (≈ 24 points à l'écran)
+const PIN_FADE_NEAR: float = 600.0  ## en deçà : pas de repère (les enseignes 3D se lisent)
+const PIN_FADE_FAR: float = 850.0   ## au-delà : repère à pleine taille
+
+const PIN_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
+uniform float screen_size = 0.0095;
+uniform float fade_near = 600.0;
+uniform float fade_far = 850.0;
+varying float part;
+
+void vertex() {
+	vec4 c = MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
+	float d = -c.z;
+	float s = d * screen_size * smoothstep(fade_near, fade_far, d);
+	float g = UV.x;
+	part = UV.y;
+	float show = (g < 0.0 || abs(g - INSTANCE_CUSTOM.r) < 0.5) ? 1.0 : 0.0;
+	VERTEX = c.xyz + vec3(VERTEX.x * s * show, VERTEX.y * s * show, VERTEX.z * s);
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+void fragment() {
+	vec3 cream = vec3(0.96, 0.95, 0.93);
+	vec3 rim = vec3(0.26, 0.17, 0.11);
+	ALBEDO = part > 1.5 ? cream : (part > 0.5 ? rim : COLOR.rgb);
+}
+"""
+
+var heightfield: Heightfield
+var village: Village
+var show_pins: bool = true:
+	set(v):
+		show_pins = v
+		if _pins != null:
+			_pins.visible = v
+
+var _views: Dictionary = {}   ## id → BuildingView
+var _preview: BuildingView = null
+var _pins: MultiMeshInstance3D = null
+var _glow: float = 0.0
+
+static var _pin_mesh: ArrayMesh = null
+static var _pin_material: ShaderMaterial = null
+
+
+func setup(hf: Heightfield, v: Village) -> void:
+	heightfield = hf
+	village = v
+	v.building_added.connect(_on_added)
+	v.building_removed.connect(_on_removed)
+	v.building_upgraded.connect(_on_upgraded)
+	_pins = MultiMeshInstance3D.new()
+	_pins.name = "Pins"
+	_pins.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pins.multimesh = MultiMesh.new()
+	_pins.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_pins.multimesh.use_colors = true
+	_pins.multimesh.use_custom_data = true
+	_pins.multimesh.mesh = pin_mesh()
+	_pins.material_override = _pin_mat()
+	# Les sommets sont déplacés dans le shader : boîte englobante large pour éviter le masquage.
+	_pins.custom_aabb = AABB(Vector3(-4000, -1000, -4000), Vector3(8000, 4000, 8000))
+	_pins.visible = show_pins
+	add_child(_pins)
+	for b: Building in v.buildings:
+		_create(b, false)
+	_update_pins()
+
+
+func view_for(id: int) -> BuildingView:
+	return _views.get(id, null)
+
+
+func view_count() -> int:
+	return _views.size()
+
+
+func set_window_glow(t: float) -> void:
+	_glow = t
+	if not _views.is_empty():
+		(_views.values()[0] as BuildingView).set_window_glow(t)
+	elif _preview != null:
+		_preview.set_window_glow(t)
+
+
+## Aperçu fantôme d'un bâtiment en cours de pose (créé au besoin, reconstruit à chaque appel).
+func show_preview(b: Building, valid: bool) -> BuildingView:
+	if _preview == null:
+		_preview = BuildingView.new()
+		_preview.name = "Preview"
+		add_child(_preview)
+	_preview.build(heightfield, b)
+	_preview.set_preview(valid)
+	return _preview
+
+
+func clear_preview() -> void:
+	if _preview != null:
+		_preview.queue_free()
+		_preview = null
+
+
+## Triangles de tous les bâtiments (mesures).
+func triangle_count() -> int:
+	var n: int = 0
+	for v: BuildingView in _views.values():
+		n += v.triangle_count()
+	return n
+
+
+func _create(b: Building, animate: bool) -> void:
+	var view: BuildingView = BuildingView.new()
+	view.name = "Building%d" % b.id
+	add_child(view)
+	view.build(heightfield, b)
+	view.commit()
+	if not animate:
+		view.finish_animation()
+	_views[b.id] = view
+
+
+func _on_added(b: Building) -> void:
+	_create(b, true)
+	_update_pins()
+
+
+func _on_removed(id: int) -> void:
+	var v: BuildingView = _views.get(id, null)
+	if v != null:
+		_views.erase(id)
+		v.queue_free()
+	_update_pins()
+
+
+func _on_upgraded(b: Building) -> void:
+	var v: BuildingView = _views.get(b.id, null)
+	if v != null:
+		v.set_level(b.level)
+	_update_pins()
+
+
+func _update_pins() -> void:
+	if _pins == null:
+		return
+	var mm: MultiMesh = _pins.multimesh
+	mm.instance_count = _views.size()
+	var i: int = 0
+	for v: BuildingView in _views.values():
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, v.pin_position + Vector3.UP * 1.0))
+		mm.set_instance_color(i, BuildingCatalog.color_of(v.type_id))
+		mm.set_instance_custom_data(i, Color(float(BuildingGlyphs.index_of(BuildingCatalog.glyph_of(v.type_id))), 0, 0, 0))
+		i += 1
+
+
+static func _pin_mat() -> ShaderMaterial:
+	if _pin_material == null:
+		_pin_material = ShaderMaterial.new()
+		var sh: Shader = Shader.new()
+		sh.code = PIN_SHADER
+		_pin_material.shader = sh
+		_pin_material.set_shader_parameter("screen_size", PIN_SCREEN)
+		_pin_material.set_shader_parameter("fade_near", PIN_FADE_NEAR)
+		_pin_material.set_shader_parameter("fade_far", PIN_FADE_FAR)
+	return _pin_material
+
+
+## Repère : pointe en bas à l'origine, disque de couleur (rayon 1) cerclé de bois, tous les pictogrammes
+## superposés (UV.x = index du pictogramme, -1 pour le disque ; le shader ne garde que celui de l'instance).
+## UV.y : 0 = couleur de l'instance, 1 = liseré, 2 = crème.
+static func pin_mesh() -> ArrayMesh:
+	if _pin_mesh != null:
+		return _pin_mesh
+	var v: PackedVector3Array = PackedVector3Array()
+	var uv: PackedVector2Array = PackedVector2Array()
+	var c: PackedColorArray = PackedColorArray()
+	var lift: float = 1.75
+	var segs: int = 16
+	var add: Callable = func(p: Vector3, g: float, part: float) -> void:
+		v.append(p + Vector3(0, lift, 0))
+		uv.append(Vector2(g, part))
+		c.append(Color.WHITE)
+	for i: int in segs:
+		var a0: float = TAU * i / segs
+		var a1: float = TAU * (i + 1) / segs
+		add.call(Vector3.ZERO, -1.0, 1.0)
+		add.call(Vector3(cos(a0), sin(a0), 0) * 1.18, -1.0, 1.0)
+		add.call(Vector3(cos(a1), sin(a1), 0) * 1.18, -1.0, 1.0)
+		add.call(Vector3(0, 0, 0.01), -1.0, 0.0)
+		add.call(Vector3(cos(a0), sin(a0), 0.01), -1.0, 0.0)
+		add.call(Vector3(cos(a1), sin(a1), 0.01), -1.0, 0.0)
+	# Pointe vers le bâtiment.
+	add.call(Vector3(-0.5, -0.85, 0), -1.0, 1.0)
+	add.call(Vector3(0.5, -0.85, 0), -1.0, 1.0)
+	add.call(Vector3(0, -lift, 0), -1.0, 1.0)
+	for gi: int in BuildingGlyphs.ALL.size():
+		var tris: PackedVector2Array = BuildingGlyphs.triangles(BuildingGlyphs.ALL[gi])
+		for p: Vector2 in tris:
+			add.call(Vector3(p.x * 0.68, p.y * 0.68, 0.02), float(gi), 2.0)
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_COLOR] = c
+	var n: PackedVector3Array = PackedVector3Array()
+	n.resize(v.size())
+	n.fill(Vector3.BACK)
+	arr[Mesh.ARRAY_NORMAL] = n
+	_pin_mesh = ArrayMesh.new()
+	_pin_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _pin_mesh
