@@ -9,6 +9,9 @@ extends Node3D
 ## Les limites (bounds, distance) sont souples : on peut les dépasser un peu au doigt, puis ça revient.
 
 signal focus_finished
+## Tap simple confirmé sur la carte (ni glisser, ni pincement, ni double tap), position écran du viewport.
+## Émis peu après le relâcher : on attend juste assez pour savoir si un second tap (double tap = zoom) suit.
+signal tapped(screen_pos: Vector2)
 
 const PITCH_NEAR: float = 28.0      ## inclinaison (°) au zoom maximal (proche, rasant)
 const PITCH_FAR: float = 55.0       ## inclinaison (°) au zoom minimal (loin, plongeant)
@@ -19,6 +22,9 @@ const GROUND_CLEARANCE: float = 14.0
 const TAP_MAX_MOVE: float = 14.0
 const TAP_MAX_MS: int = 260
 const DOUBLE_TAP_MS: int = 320
+## Attente après un tap avant de le confirmer comme simple : si aucun nouvel appui n'a commencé dans ce
+## délai, ce ne peut plus être un double tap (le second appui doit aussi se relâcher avant DOUBLE_TAP_MS).
+const SINGLE_TAP_CONFIRM_MS: int = DOUBLE_TAP_MS - 90
 
 @export var distance: float = 520.0:
 	get:
@@ -78,6 +84,13 @@ var _focus_from_target: Vector3
 var _focus_to_target: Vector3
 var _focus_from_dist: float
 var _focus_to_dist: float
+var _pending_tap: bool = false          ## tap simple en attente de confirmation (signal tapped)
+var _pending_tap_pos: Vector2 = Vector2.ZERO
+var _pending_tap_ms: int = 0
+var _press_during_pending: bool = false ## un nouvel appui a commencé pendant l'attente
+var _mouse_down_ms: int = 0
+var _mouse_down_pos: Vector2 = Vector2.ZERO
+var _mouse_moved: bool = false
 
 
 # --- Logique pure (testée sans écran) -------------------------------------------------------------
@@ -199,6 +212,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_pending_tap()
 	var touching: bool = not _touches.is_empty() or _dragging_mouse
 	# Inertie du déplacement au doigt.
 	if not touching and not is_animating() and _velocity.length() > 2.0:
@@ -252,6 +266,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_touch(t: InputEventScreenTouch) -> void:
 	if t.pressed:
 		_kill_tween()
+		if _pending_tap:
+			_press_during_pending = true
 		_touches[t.index] = t.position
 		_velocity = Vector2.ZERO if _touches.size() == 1 else _velocity
 		if _touches.size() == 1:
@@ -293,10 +309,21 @@ func _on_mouse_button(b: InputEventMouseButton) -> void:
 				_kill_tween()
 				_dragging_mouse = true
 				_velocity = Vector2.ZERO
+				_mouse_down_ms = Time.get_ticks_msec()
+				_mouse_down_pos = b.position
+				_mouse_moved = false
 				if b.double_click:
+					_pending_tap = false  # le premier clic faisait partie d'un double clic
+					_mouse_moved = true
 					_double_tap(b.position)
+				elif _pending_tap:
+					_press_during_pending = true
 			else:
 				_dragging_mouse = false
+				if not _mouse_moved and Time.get_ticks_msec() - _mouse_down_ms <= TAP_MAX_MS:
+					_queue_single_tap(b.position)
+				elif not b.double_click:
+					_flush_pending_tap()
 		MOUSE_BUTTON_RIGHT:
 			if b.pressed:
 				_kill_tween()
@@ -304,6 +331,8 @@ func _on_mouse_button(b: InputEventMouseButton) -> void:
 
 func _on_mouse_motion(m: InputEventMouseMotion) -> void:
 	if m.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		if m.position.distance_to(_mouse_down_pos) > TAP_MAX_MOVE:
+			_mouse_moved = true
 		_pan(m.relative)
 		_track_velocity(m.relative, m.velocity)
 	elif m.button_mask & MOUSE_BUTTON_MASK_RIGHT:
@@ -320,13 +349,41 @@ func _track_velocity(rel: Vector2, vel: Vector2) -> void:
 func _register_tap(pos: Vector2) -> void:
 	var now: int = Time.get_ticks_msec()
 	if _tap_moved or now - _tap_start_ms > TAP_MAX_MS:
+		_flush_pending_tap()  # le geste suivant était un glisser : le tap précédent était bien simple
 		return
 	if now - _last_tap_ms < DOUBLE_TAP_MS and pos.distance_to(_last_tap_pos) < 60.0:
 		_last_tap_ms = -100000
+		_pending_tap = false  # double tap : le premier tap n'est pas un tap simple
 		_double_tap(pos)
 	else:
 		_last_tap_ms = now
 		_last_tap_pos = pos
+		_queue_single_tap(pos)
+
+
+## Met un tap en attente ; s'il y en avait déjà un (second tap trop loin ou trop tard), il est confirmé.
+func _queue_single_tap(pos: Vector2) -> void:
+	if _pending_tap:
+		tapped.emit(_pending_tap_pos)
+	_pending_tap = true
+	_pending_tap_pos = pos
+	_pending_tap_ms = Time.get_ticks_msec()
+	_press_during_pending = false
+
+
+func _flush_pending_tap() -> void:
+	if _pending_tap:
+		_pending_tap = false
+		tapped.emit(_pending_tap_pos)
+
+
+## Confirme le tap en attente dès qu'un double tap n'est plus possible.
+func _update_pending_tap() -> void:
+	if not _pending_tap or _press_during_pending:
+		return
+	if Time.get_ticks_msec() - _pending_tap_ms >= SINGLE_TAP_CONFIRM_MS:
+		_pending_tap = false
+		tapped.emit(_pending_tap_pos)
 
 
 func _double_tap(pos: Vector2) -> void:

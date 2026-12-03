@@ -407,3 +407,77 @@ static func _tier(k: MeshKit, yb: float, yt: float, r: float, segs: int, off: Ve
 		if underside:
 			var u: Vector3 = Vector3(c0.x, yb + 0.9, c0.z)
 			k.tri(a0, a1, u, Color(0.55, 0.55, 0.55), MeshKit.KIND_TINT, Vector3.DOWN, a0.y / MODEL_HEIGHT, a1.y / MODEL_HEIGHT, u.y / MODEL_HEIGHT)
+
+
+## Dégage un couloir (piste) : retire les arbres dont le pied est à moins de `half_width` mètres
+## (plan xz, repère local de la forêt) de la polyligne `path`. Met à jour les tampons MultiMesh et le
+## LOD (nouveau tri à la prochaine image). Fonctionne aussi en headless (tampon vide). Renvoie le
+## nombre d'arbres retirés.
+func clear_corridor(path: PackedVector3Array, half_width: float) -> int:
+	if _origins.is_empty() or path.is_empty() or _mm_high == null:
+		return 0
+	var keep: PackedInt32Array = PackedInt32Array()
+	var removed: int = 0
+	var box: Rect2 = _path_rect(path, half_width)
+	for i: int in _origins.size():
+		if box.has_point(Vector2(_origins[i].x, _origins[i].z)) and corridor_distance(path, _origins[i].x, _origins[i].z, half_width) < half_width:
+			removed += 1
+		else:
+			keep.append(i)
+	if removed == 0:
+		return 0
+	var has_rows: bool = _rows.size() >= _origins.size() * ROW_STRIDE
+	var origins: PackedVector3Array = PackedVector3Array()
+	var rows: PackedFloat32Array = PackedFloat32Array()
+	for i: int in keep:
+		origins.append(_origins[i])
+		if has_rows:
+			rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
+	_origins = origins
+	_rows = rows
+	tree_count = _origins.size()
+	var edges: PackedVector3Array = PackedVector3Array()
+	for p: Vector3 in edge_points:
+		if corridor_distance(path, p.x, p.z, half_width) >= half_width:
+			edges.append(p)
+	edge_points = edges
+	for mm: MultiMesh in [_mm_high, _mm_low]:
+		mm.instance_count = tree_count
+		if has_rows:
+			mm.buffer = _rows
+	_mm_high.visible_instance_count = 0
+	_mm_low.visible_instance_count = -1
+	near_count = 0
+	# Force un nouveau tri LOD à la prochaine image.
+	_last_cam = Vector3(INF, INF, INF)
+	_near_idx = PackedInt32Array([-1])
+	return removed
+
+
+## Emprise (plan xz) de la polyligne élargie de `margin`.
+static func _path_rect(path: PackedVector3Array, margin: float) -> Rect2:
+	var r: Rect2 = Rect2(path[0].x, path[0].z, 0.0, 0.0)
+	for p: Vector3 in path:
+		r = r.expand(Vector2(p.x, p.z))
+	return r.grow(margin)
+
+
+## Distance (plan xz) du point (x, z) à la polyligne `path` ; s'arrête dès qu'elle passe sous `stop`.
+static func corridor_distance(path: PackedVector3Array, x: float, z: float, stop: float = 0.0) -> float:
+	var q: Vector2 = Vector2(x, z)
+	if path.size() == 1:
+		return q.distance_to(Vector2(path[0].x, path[0].z))
+	var best2: float = INF
+	var stop2: float = stop * stop
+	for i: int in range(1, path.size()):
+		var a: Vector2 = Vector2(path[i - 1].x, path[i - 1].z)
+		var b: Vector2 = Vector2(path[i].x, path[i].z)
+		var ab: Vector2 = b - a
+		var l2: float = ab.length_squared()
+		var t: float = clampf((q - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-9 else 0.0
+		var d2: float = q.distance_squared_to(a + ab * t)
+		if d2 < best2:
+			best2 = d2
+			if best2 < stop2:
+				break
+	return sqrt(best2)

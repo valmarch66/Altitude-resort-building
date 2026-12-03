@@ -1,5 +1,5 @@
 extends Node3D
-## Scène principale (étape 1) : montagne, décor, lumière de la journée de ski, caméra tactile, interface.
+## Scène principale (étape 2) : montagne, décor, lumière de la journée de ski, caméra tactile, interface.
 ## Pour les captures : ALTITUDE_HOUR fixe l'heure (ex. 17.6), ALTITUDE_VIEW = "near" | "village" | "far".
 
 const WORLD_SEED: int = 7
@@ -9,10 +9,21 @@ var rig: CameraRig
 var atmosphere: Atmosphere
 var hud: Hud
 var village: VillageView
+var ski_area: SkiArea
+var build: BuildController
+var forest: ForestView
+var rocks: RockField
 
 
 func _ready() -> void:
+	# Génération en plusieurs temps : l'écran de chargement s'affiche et avance entre chaque étape.
+	var loading: LoadingScreen = LoadingScreen.new()
+	add_child(loading)
+	loading.set_progress(0.05, "Sculpture de la montagne…")
+	await _next_frame()
 	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	loading.set_progress(0.35, "Lumière du jour…")
+	await _next_frame()
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	var terrain: TerrainView = TerrainView.new()
@@ -26,14 +37,18 @@ func _ready() -> void:
 	for child: Node in backdrop.get_children():
 		if child is GeometryInstance3D:
 			(child as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	loading.set_progress(0.6, "Plantation des forêts…")
+	await _next_frame()
 	var village_area: Rect2 = heightfield.village_rect()
 	var clear: Array[Rect2] = [village_area.grow(10.0), heightfield.ski_area_rect()]
-	var forest: ForestView = ForestView.new()
+	forest = ForestView.new()
 	add_child(forest)
 	forest.build(heightfield, WORLD_SEED * 31, 3000, clear)
-	var rocks: RockField = RockField.new()
+	rocks = RockField.new()
 	add_child(rocks)
 	rocks.build(heightfield, WORLD_SEED * 53, 240, clear, forest.edge_points)
+	loading.set_progress(0.85, "Construction du village…")
+	await _next_frame()
 	village = VillageView.new()
 	add_child(village)
 	village.build(heightfield, village_area, WORLD_SEED * 97)
@@ -53,13 +68,55 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
-	hud.set_money(12500)
 	hud.set_stars(0)
 
 	var h: String = OS.get_environment("ALTITUDE_HOUR")
 	atmosphere.set_hour(float(h) if h != "" else 16.9)
 	village.set_window_glow(atmosphere.window_glow)
 	hud.set_clock(1, int(atmosphere.hour * 60.0))
+	_setup_building()
+	move_child(loading, -1)
+	loading.finish()
+
+
+## Domaine skiable et outils de construction (étape 2).
+func _setup_building() -> void:
+	ski_area = SkiArea.new(heightfield)
+	var build_bar: BuildBar = BuildBar.new()
+	add_child(build_bar)
+	build = BuildController.new()
+	add_child(build)
+	build.setup(heightfield, ski_area, rig, self, build_bar)
+	build.money_changed.connect(hud.set_money)
+	hud.tool_selected.connect(build.select_tool)
+	build.exit_requested.connect(hud.clear_tool)
+	hud.speed_selected.connect(func(i: int) -> void: build.time_scale = float(i))
+	build.window_glow = atmosphere.window_glow
+	atmosphere.window_glow_changed.connect(func(t: float) -> void: build.window_glow = t)
+	build.built.connect(_on_built)
+	build.money = 100000  # démo de l'étape 2 ; l'équilibrage économique vient à l'étape 3
+
+
+## Une piste ou une remontée construite dégage définitivement la forêt et les rochers sur son tracé.
+func _on_built(id: int) -> void:
+	var p: Piste = ski_area.get_piste(id)
+	if p != null:
+		forest.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
+		rocks.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
+		return
+	var l: Lift = ski_area.get_lift(id)
+	if l != null:
+		# Couloir de la ligne (câbles aller et retour + pylônes).
+		var line: PackedVector3Array = Piste.resample(heightfield,
+				PackedVector2Array([Vector2(l.bottom.x, l.bottom.z), Vector2(l.top.x, l.top.z)]), 10.0)
+		forest.clear_corridor(line, 9.0)
+		rocks.clear_corridor(line, 9.0)
+
+
+## Laisse le moteur dessiner une image (affiche l'écran de chargement) avant l'étape suivante.
+func _next_frame() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _apply_start_view(village_area: Rect2) -> void:

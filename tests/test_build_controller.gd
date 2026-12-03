@@ -1,0 +1,162 @@
+extends RefCounted
+## Étape 2 : outil de construction (BuildController), simulé sans écran par ses méthodes publiques.
+
+var runner: Object
+var _hf: Heightfield = null
+
+
+func _h() -> Heightfield:
+	if _hf == null:
+		_hf = Heightfield.new(161, 12.0, 7)
+	return _hf
+
+
+## Point sur l'axe de la combe à la fraction v de la carte (v = 0 au fond), décalé de `side` m en x.
+func _axis(v: float, side: float = 0.0) -> Vector2:
+	var s: float = _h().world_size()
+	return Vector2(Heightfield.combe_axis_u(v) * s + side, v * s)
+
+
+## Contrôleur prêt à l'emploi (sans caméra ni barre), avec le relevé des signaux.
+func _make(money: int = 60000) -> Dictionary:
+	var world: Node3D = Node3D.new()
+	(runner as SceneTree).root.add_child(world)
+	var area: SkiArea = SkiArea.new(_h())
+	var bc: BuildController = BuildController.new()
+	world.add_child(bc)
+	bc.setup(_h(), area, null, world)
+	var log: Dictionary = {"money": [], "built": []}
+	bc.money_changed.connect(func(a: int) -> void: (log["money"] as Array).append(a))
+	bc.built.connect(func(id: int) -> void: (log["built"] as Array).append(id))
+	bc.money = money
+	return {"bc": bc, "area": area, "world": world, "log": log}
+
+
+func _done(ctx: Dictionary) -> void:
+	(ctx["world"] as Node3D).queue_free()
+
+
+func test_piste_valid_builds_and_debits() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	bc.select_tool("pistes")
+	runner.check(String(bc.status()["title"]).begins_with("Touche le haut"), "consigne initiale : %s" % bc.status()["title"])
+	for v: float in [0.55, 0.62, 0.70, 0.79]:
+		bc.tap_ground(_axis(v))
+	runner.check(bc.preview_view() is PisteView, "aperçu de piste affiché")
+	runner.check(bc.can_build(), "piste valide et payable : %s" % bc.last_error)
+	runner.check(bc.last_error == "", "aucun message d'erreur")
+	var cost: int = bc.current_cost()
+	runner.check(cost > 0 and cost == bc.draft_piste.cost(), "coût affiché = coût de la simulation (%d)" % cost)
+	var id: int = bc.confirm()
+	runner.check(id > 0, "piste construite (id %d)" % id)
+	runner.check(area.pistes.size() == 1 and area.get_piste(id) != null, "piste ajoutée au domaine")
+	runner.check(bc.money == 60000 - cost, "argent débité (%d)" % bc.money)
+	var log: Dictionary = ctx["log"]
+	runner.check((log["money"] as Array).back() == 60000 - cost, "signal money_changed émis avec le nouveau solde")
+	runner.check((log["built"] as Array) == [id], "signal built(id) émis")
+	runner.check(bc.view_for(id) is PisteView, "la vue d'aperçu devient la vue définitive")
+	runner.check(bc.preview_view() == null and bc.waypoints.is_empty(), "brouillon remis à zéro, outil prêt pour une autre piste")
+	runner.check(bc.tool == "pistes", "l'outil reste actif")
+	_done(ctx)
+
+
+func test_piste_invalid_refused_with_message() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	bc.select_tool("pistes")
+	bc.tap_ground(_axis(0.79))
+	bc.tap_ground(_axis(0.60))   # du bas vers le haut : la piste remonte
+	runner.check(bc.preview_view() is PisteView, "aperçu affiché même invalide")
+	runner.check(not bc.can_build(), "tracé qui monte : construction impossible")
+	runner.check(bc.last_error != "", "message d'erreur en français : %s" % bc.last_error)
+	runner.check(bc.confirm() == 0, "confirm() refuse")
+	runner.check(bc.money == 60000 and (ctx["area"] as SkiArea).pistes.is_empty(), "rien débité, rien ajouté")
+	_done(ctx)
+
+
+func test_too_expensive_refused() -> void:
+	var ctx: Dictionary = _make(1000)
+	var bc: BuildController = ctx["bc"]
+	bc.select_tool("pistes")
+	for v: float in [0.55, 0.70, 0.79]:
+		bc.tap_ground(_axis(v))
+	runner.check(bc.draft_piste.is_valid(), "tracé valide")
+	runner.check(not bc.can_build(), "trop cher : bouton désactivé")
+	runner.check(bc.last_error.contains("argent"), "refus clair : %s" % bc.last_error)
+	runner.check(bool(bc.status().get("too_expensive", false)), "coût signalé comme trop élevé")
+	runner.check(bc.confirm() == 0 and bc.money == 1000, "confirm() refuse, argent intact")
+	runner.check((ctx["area"] as SkiArea).pistes.is_empty(), "rien ajouté au domaine")
+	_done(ctx)
+
+
+func test_undo_and_cancel() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	bc.select_tool("pistes")
+	for v: float in [0.55, 0.65, 0.75]:
+		bc.tap_ground(_axis(v))
+	bc.undo_point()
+	runner.check(bc.waypoints.size() == 2, "annuler le dernier point (%d points)" % bc.waypoints.size())
+	var preview: Node3D = bc.preview_view()
+	bc.cancel()
+	runner.check(bc.preview_view() == null and preview.is_queued_for_deletion(), "annuler supprime l'aperçu")
+	runner.check(not bc.has_draft() and bc.money == 60000, "brouillon vide, argent intact")
+	bc.tap_ground(_axis(0.6))
+	bc.select_tool("")
+	runner.check(bc.tool == "" and not bc.has_draft(), "fermer l'outil abandonne le brouillon")
+	bc.select_tool("village")
+	runner.check(bc.tool == "", "les autres outils ne déclenchent pas le tracé")
+	bc.tap_ground(_axis(0.6))
+	runner.check(not bc.has_draft(), "sans outil, un tap ne fait rien")
+	_done(ctx)
+
+
+func test_lift_valid_moves_top_and_snaps() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	bc.select_tool("lifts")
+	bc.set_lift_kind(Lift.Kind.TBAR)
+	bc.tap_ground(_axis(0.80))
+	runner.check(bc.preview_view() == null and String(bc.status()["title"]).contains("haut"), "départ posé, on attend l'arrivée")
+	bc.tap_ground(_axis(0.70))
+	bc.tap_ground(_axis(0.64))   # nouveau tap : l'arrivée se déplace
+	runner.check(bc.lift_top == _axis(0.64) and bc.lift_bottom == _axis(0.80), "un nouveau tap déplace l'arrivée")
+	runner.check(bc.preview_view() is LiftView, "aperçu de remontée")
+	runner.check(bc.can_build(), "téléski valide : %s" % bc.last_error)
+	bc.time_scale = 2.0
+	runner.check(is_equal_approx((bc.preview_view() as LiftView).time_scale, 2.0), "time_scale transmis à l'aperçu")
+	var cost: int = bc.current_cost()
+	var id: int = bc.confirm()
+	runner.check(id > 0 and area.lifts.size() == 1, "téléski construit")
+	runner.check(bc.money == 60000 - cost, "argent débité (%d)" % bc.money)
+	bc.time_scale = 3.0
+	runner.check(is_equal_approx((bc.view_for(id) as LiftView).time_scale, 3.0), "time_scale transmis aux remontées construites")
+	# Aimantation : un départ de piste touché à ~25 m de la gare d'arrivée s'y accroche.
+	var top: Vector2 = Vector2(area.lifts[0].top.x, area.lifts[0].top.z)
+	bc.select_tool("pistes")
+	bc.tap_ground(top + Vector2(18.0, 15.0))
+	runner.check(bc.waypoints[0] == top, "départ de piste aimanté sur la gare")
+	runner.check(String(bc.status()["info"]).contains("Téléski 1"), "aimantation annoncée : %s" % bc.status()["info"])
+	# La vue disparaît si la remontée est démolie.
+	area.remove(id)
+	runner.check(bc.view_for(id) == null, "vue retirée à la démolition")
+	_done(ctx)
+
+
+func test_lift_invalid_and_kind_switch() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	bc.select_tool("lifts")
+	bc.set_lift_kind(Lift.Kind.TBAR)
+	bc.tap_ground(_axis(0.80))
+	bc.tap_ground(_axis(0.30))
+	runner.check(not bc.can_build() and bc.last_error != "", "téléski trop long refusé : %s" % bc.last_error)
+	runner.check(bc.confirm() == 0 and bc.money == 60000, "rien débité")
+	bc.set_lift_kind(Lift.Kind.CHAIR)
+	runner.check(bc.can_build(), "en télésiège, le même tracé devient valide : %s" % bc.last_error)
+	bc.undo_point()
+	runner.check(bc.lift_top == null and bc.lift_bottom != null and bc.preview_view() == null, "annuler retire l'arrivée")
+	_done(ctx)

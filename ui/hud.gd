@@ -358,6 +358,12 @@ func _place() -> void:
 
 # --- Événements -----------------------------------------------------------------------------------
 
+## Désélectionne l'outil actif sans émettre tool_selected (l'outil s'est fermé de lui-même).
+func clear_tool() -> void:
+	for b: HudButton in _tool_buttons:
+		b.set_pressed_no_signal(false)
+
+
 func _on_speed(i: int) -> void:
 	_speed = i
 	speed_selected.emit(i)

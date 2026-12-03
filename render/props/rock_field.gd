@@ -25,6 +25,7 @@ void fragment() {
 """
 
 var rock_count: int = 0
+var _instances: Array[Array] = []   ## par variante : paires [Transform3D, teinte] (pour clear_corridor)
 
 
 ## Place jusqu'à `max_rocks` rochers : pentes raides (30–46°), lisières (`edge_points`, ex.
@@ -95,7 +96,9 @@ func build(hf: Heightfield, seed_value: int, max_rocks: int = 260, keep_clear: A
 			mm.set_instance_color(i, Color.WHITE)
 		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		mmi.multimesh = mm
+		mmi.set_meta("variant", v)
 		add_child(mmi)
+	_instances = per_variant
 	rock_count = placed
 	return placed
 
@@ -213,3 +216,33 @@ static func _mid(verts: Array[Vector3], cache: Dictionary, a: int, b: int) -> in
 	verts.append(((verts[a] + verts[b]) * 0.5).normalized())
 	cache[key] = verts.size() - 1
 	return verts.size() - 1
+
+
+## Dégage un couloir (piste) : retire les rochers dont le pied est à moins de `half_width` mètres
+## (plan xz, repère local) de la polyligne `path`. Fonctionne aussi en headless. Renvoie le nombre retiré.
+func clear_corridor(path: PackedVector3Array, half_width: float) -> int:
+	if path.is_empty() or _instances.is_empty():
+		return 0
+	var removed: int = 0
+	for mmi: Node in get_children():
+		if not (mmi is MultiMeshInstance3D) or not mmi.has_meta("variant"):
+			continue
+		var v: int = int(mmi.get_meta("variant"))
+		var kept: Array = []
+		for pair: Array in _instances[v]:
+			var o: Vector3 = (pair[0] as Transform3D).origin
+			if ForestView.corridor_distance(path, o.x, o.z, half_width) < half_width:
+				removed += 1
+			else:
+				kept.append(pair)
+		if kept.size() == _instances[v].size():
+			continue
+		_instances[v] = kept
+		var mm: MultiMesh = (mmi as MultiMeshInstance3D).multimesh
+		mm.instance_count = kept.size()
+		for i: int in kept.size():
+			mm.set_instance_transform(i, kept[i][0])
+			mm.set_instance_custom_data(i, kept[i][1])
+			mm.set_instance_color(i, Color.WHITE)
+	rock_count -= removed
+	return removed
