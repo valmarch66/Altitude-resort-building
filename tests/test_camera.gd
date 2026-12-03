@@ -141,3 +141,24 @@ func test_zoom_changes_pitch() -> void:
 	_run(rig, 1.0)
 	runner.check(rig.distance > rig.min_distance * 1.05, "molette arrière = dézoom (%.1f)" % rig.distance)
 	rig.queue_free()
+
+
+## Aller-retour : un rayon visant un point du relief doit retomber sur ce point (pente comprise).
+func test_ray_to_ground_round_trip_on_slopes() -> void:
+	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var rig: CameraRig = CameraRig.new()
+	rig.set_height_sampler(hf.height_at)
+	var s: float = hf.world_size()
+	var worst: float = 0.0
+	for v: float in [0.25, 0.4, 0.55, 0.7, 0.8]:
+		var g: Vector3 = Vector3(Heightfield.combe_axis_u(v) * s, 0.0, v * s)
+		g.y = hf.height_at(g.x, g.z)
+		var pitch: float = deg_to_rad(35.0)
+		var o: Vector3 = g + Vector3(0.0, sin(pitch), cos(pitch)) * 1100.0
+		var hit: Variant = rig.ray_to_ground(o, (g - o).normalized())
+		if hit == null:
+			worst = INF
+		else:
+			worst = maxf(worst, (hit as Vector3).distance_to(g))
+	runner.check(worst < 2.0, "le point touché est le point visé (écart max %.2f m)" % worst)
+	rig.free()

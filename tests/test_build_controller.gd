@@ -134,11 +134,11 @@ func test_lift_valid_moves_top_and_snaps() -> void:
 	runner.check(bc.money == 60000 - cost, "argent débité (%d)" % bc.money)
 	bc.time_scale = 3.0
 	runner.check(is_equal_approx((bc.view_for(id) as LiftView).time_scale, 3.0), "time_scale transmis aux remontées construites")
-	# Aimantation : un départ de piste touché à ~25 m de la gare d'arrivée s'y accroche.
+	# Aimantation : un départ de piste touché près de la gare d'arrivée s'accroche à sa sortie.
 	var top: Vector2 = Vector2(area.lifts[0].top.x, area.lifts[0].top.z)
 	bc.select_tool("pistes")
 	bc.tap_ground(top + Vector2(18.0, 15.0))
-	runner.check(bc.waypoints[0] == top, "départ de piste aimanté sur la gare")
+	runner.check(bc.waypoints[0] == area.snap_point(top), "départ de piste aimanté sur la sortie de la gare")
 	runner.check(String(bc.status()["info"]).contains("Téléski 1"), "aimantation annoncée : %s" % bc.status()["info"])
 	# La vue disparaît si la remontée est démolie.
 	area.remove(id)

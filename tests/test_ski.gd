@@ -75,10 +75,18 @@ func test_chairlift_clears_terrain() -> void:
 	runner.check(l.is_valid(), "télésiège long valide : %s" % str(l.errors))
 	runner.check(l.pylons.size() >= 4, "pylônes répartis (%d)" % l.pylons.size())
 	var min_gap: float = INF
+	var station_gap: float = INF
 	for i: int in 200:
-		var c: Vector3 = l.point_on_cable(float(i) / 199.0)
-		min_gap = minf(min_gap, c.y - _h().height_at(c.x, c.z))
-	runner.check(min_gap > 4.0, "le câble reste au-dessus du sol (marge min %.1f m)" % min_gap)
+		var t: float = float(i) / 199.0
+		var c: Vector3 = l.point_on_cable(t)
+		var gap: float = c.y - _h().height_at(c.x, c.z)
+		var dist: float = minf(t, 1.0 - t) * l.length
+		if dist > Lift.STATION_ZONE:
+			min_gap = minf(min_gap, gap)
+		else:
+			station_gap = minf(station_gap, gap)
+	runner.check(min_gap > 4.0, "le câble reste au-dessus du sol entre les gares (marge min %.1f m)" % min_gap)
+	runner.check(station_gap > 2.0, "le câble ne touche pas le sol près des gares (marge min %.1f m)" % station_gap)
 
 
 func test_lift_rejections() -> void:
@@ -112,3 +120,38 @@ func test_ski_area_links_and_save() -> void:
 	runner.check(copy.get_piste(pid) != null and absf(copy.get_piste(pid).length - piste.length) < 0.5, "piste identique après rechargement")
 	runner.check(copy.get_lift(lid).pylons.size() == lift.pylons.size(), "pylônes identiques après rechargement")
 	runner.check(area.remove(pid) and area.get_piste(pid) == null, "suppression")
+
+
+func test_footprint_rules() -> void:
+	var area: SkiArea = SkiArea.new(_h())
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.40))
+	runner.check(area.add_lift(chair) > 0, "télésiège de référence")
+	var twin: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80) + Vector2(8.0, 0.0), _axis(0.40) + Vector2(8.0, 0.0))
+	area.check_lift(twin)
+	runner.check(not twin.is_valid(), "remontée superposée refusée : %s" % str(twin.errors))
+	var cross: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.78) + Vector2(-150.0, 0.0), _axis(0.66) + Vector2(150.0, 0.0))
+	area.check_lift(cross)
+	runner.check(not cross.is_valid(), "remontées qui se croisent refusées")
+	var over: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.30), _axis(0.40), _axis(0.55)]))
+	area.check_piste(over)
+	runner.check(not over.is_valid(), "piste sur une gare refusée : %s" % str(over.errors))
+	var s: float = _h().world_size()
+	var vil: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.70), Vector2(s * 0.5, s * 0.9)]))
+	area.check_piste(vil)
+	runner.check(not vil.is_valid(), "piste dans le village refusée")
+	var snap: Variant = area.snap_point(Vector2(chair.top.x, chair.top.z))
+	runner.check(snap != null and (snap as Vector2).distance_to(Vector2(chair.top.x, chair.top.z)) > SkiArea.STATION_CLEAR + Piste.WIDTH * 0.5,
+			"l'aimantation place le départ à côté de la gare, pas dessus")
+	var zig: PackedVector2Array = PackedVector2Array()
+	for i: int in 12:
+		zig.append(_axis(0.55 + i * 0.018) + Vector2(38.0 if i % 2 == 0 else -38.0, 0.0))
+	runner.check(not Piste.create(_h(), zig).is_valid(), "zig-zag qui se recoupe refusé")
+	runner.check(Piste.create(_h(), PackedVector2Array([_axis(0.6)])).errors.has("Trace au moins deux points."), "un seul point : message clair")
+
+
+func test_load_never_reuses_ids() -> void:
+	var area: SkiArea = SkiArea.new(_h())
+	area.load_dict({"next_id": 1, "pistes": [], "lifts": [{"id": 7, "name": "X", "kind": 0,
+		"from": [_axis(0.80).x, _axis(0.80).y], "to": [_axis(0.64).x, _axis(0.64).y]}]})
+	var id: int = area.add_piste(Piste.create(_h(), PackedVector2Array([_axis(0.66) + Vector2(60, 0), _axis(0.79) + Vector2(60, 0)])))
+	runner.check(id > 7, "nouvel id au-delà des ids chargés (%d)" % id)

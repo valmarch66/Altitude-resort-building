@@ -179,6 +179,7 @@ var _phase: float = 0.0
 var _dir: Vector3 = Vector3.FORWARD     ## horizontal, aval → amont
 var _right: Vector3 = Vector3.RIGHT     ## côté de la ligne montante
 var _wheel_centers: PackedVector3Array = PackedVector3Array()
+var _station_raise: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])  ## hauteur du socle de chaque gare (m)
 var _loop: PackedVector3Array = PackedVector3Array()
 var _tangent: PackedVector3Array = PackedVector3Array()   ## direction horizontale du segment [i-1, i]
 var _cum: PackedFloat32Array = PackedFloat32Array()
@@ -246,7 +247,11 @@ func build(lift: Lift) -> void:
 	var flat: Vector3 = Vector3(lift.top.x - lift.bottom.x, 0.0, lift.top.z - lift.bottom.z)
 	_dir = flat.normalized() if flat.length() > 0.5 else Vector3.FORWARD
 	_right = _dir.cross(Vector3.UP)
-	_wheel_centers = PackedVector3Array([lift.bottom + Vector3.UP * _wheel_h, lift.top + Vector3.UP * _wheel_h])
+	# Gare surélevée sur un socle si le relief autour de la poulie dépasse le sol de la gare
+	# (sinon les sièges passent sous la neige pendant le demi-tour, surtout derrière la gare amont).
+	_station_raise = PackedFloat32Array([_raise_needed(lift.bottom), _raise_needed(lift.top)])
+	_wheel_centers = PackedVector3Array([lift.bottom + Vector3.UP * (_wheel_h + _station_raise[0]),
+			lift.top + Vector3.UP * (_wheel_h + _station_raise[1])])
 	_build_profile(lift)
 	_build_loop(lift)
 	_build_static(lift, h)
@@ -469,14 +474,38 @@ func _append_spans(supports: PackedVector3Array, lateral: Vector3) -> void:
 			_loop.append(a.lerp(b, t) - Vector3.UP * (sag * 4.0 * t * (1.0 - t)))
 
 
+## Surélévation nécessaire d'une gare : le relief sous le demi-tour de la poulie (et le couloir
+## d'embarquement) ne doit pas dépasser le sol de la gare, sous les agrès qui pendent.
+func _raise_needed(station: Vector3) -> float:
+	if heightfield == null:
+		return 0.0
+	var worst: float = 0.0
+	var r: float = _offset + 1.5
+	for i: int in 16:
+		var a: float = TAU * float(i) / 16.0
+		for rr: float in [r * 0.5, r]:
+			var p: Vector3 = station + Vector3(cos(a), 0.0, sin(a)) * rr
+			worst = maxf(worst, heightfield.height_at(p.x, p.z) - station.y)
+	return worst + (0.3 if worst > 0.0 else 0.0)
+
+
 ## Gares et pylônes : pièces pré-calculées en repère local, recopiées et fusionnées.
 func _build_static(lift: Lift, h: float) -> void:
 	var acc: Acc = Acc.new()
 	# Repère de gare : -Z vers la ligne, +X du côté de la montée à la gare aval.
 	var b_bottom: Basis = Basis(_right, Vector3.UP, -_dir)
 	var b_top: Basis = Basis(-_right, Vector3.UP, _dir)
-	acc.add(_part("station_%d_%d" % [_kind, 1]), Transform3D(b_bottom, lift.bottom))
-	acc.add(_part("station_%d_%d" % [_kind, -1]), Transform3D(b_top, lift.top))
+	var st_b: Vector3 = lift.bottom + Vector3.UP * _station_raise[0]
+	var st_t: Vector3 = lift.top + Vector3.UP * _station_raise[1]
+	acc.add(_part("station_%d_%d" % [_kind, 1]), Transform3D(b_bottom, st_b))
+	acc.add(_part("station_%d_%d" % [_kind, -1]), Transform3D(b_top, st_t))
+	# Socles en béton sous les gares surélevées (de 1 m sous le sol jusqu'au plancher).
+	var r: float = _offset * 2.0 + 3.0
+	for i: int in 2:
+		if _station_raise[i] > 0.05:
+			var base: Vector3 = (lift.bottom if i == 0 else lift.top) - Vector3.UP
+			var bb: Basis = (b_bottom if i == 0 else b_top).scaled(Vector3(r, _station_raise[i] + 1.0, r))
+			acc.add(_part("plinth_0"), Transform3D(bb, base))
 	var mast: Array = _part("pylon_%d" % _kind)
 	var bal: Array = _part("balancier_%d" % _kind)
 	for i: int in lift.pylons.size():
@@ -752,6 +781,8 @@ static func _part(key: String) -> Array:
 			_emit_pylon(k, kind)
 		"balancier":
 			_emit_balancier(k, kind)
+		"plinth":
+			_obox(k, Vector3(0.0, 0.5, 0.0), Basis.IDENTITY, Vector3(0.5, 0.5, 0.5), CONCRETE)
 	var arr: Array = k.commit().surface_get_arrays(0)
 	_parts[key] = arr
 	return arr

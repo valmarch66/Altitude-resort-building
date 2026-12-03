@@ -39,7 +39,7 @@ func _initialize() -> void:
 		for p: Vector2 in pts:
 			b.tap_ground(p)
 		var st: Dictionary = b.status()
-		built.append("piste=%d %s" % [b.confirm(), str(st.get("errors", ""))])
+		built.append("piste=%d %s" % [b.confirm(), str(st.get("error", ""))])
 	b.select_tool("")
 	print("construit : ", built, " argent restant ", b.money)
 	var rig: CameraRig = main.get("rig")

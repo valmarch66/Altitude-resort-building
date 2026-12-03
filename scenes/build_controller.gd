@@ -60,6 +60,7 @@ var last_error: String = ""                                ## message affiché (
 var _preview: Node3D
 var _views: Dictionary = {}           ## id → vue construite
 var _snapped: PackedVector2Array = PackedVector2Array()  ## points aimantés du brouillon
+var _committing: bool = false          ## vrai pendant confirm() : la vue d'aperçu devient la vue définitive
 
 
 ## hf/area : simulation ; p_rig : caméra (taps) ; p_world : parent des vues ; p_bar : barre (facultative,
@@ -82,6 +83,8 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 		bar.kind_selected.connect(set_lift_kind)
 	area.piste_removed.connect(_on_removed)
 	area.lift_removed.connect(_on_removed)
+	area.piste_added.connect(_on_piste_added)
+	area.lift_added.connect(_on_lift_added)
 
 
 # --- API publique ---------------------------------------------------------------------------------
@@ -148,6 +151,8 @@ func cancel() -> void:
 
 
 func set_lift_kind(kind: int) -> void:
+	if not Lift.SPECS.has(kind):
+		return  # type inconnu : ignoré
 	lift_kind = kind
 	_rebuild_draft()
 
@@ -181,6 +186,7 @@ func confirm() -> int:
 		return 0
 	var id: int = 0
 	var label: String = ""
+	_committing = true
 	if tool == TOOL_PISTES:
 		id = ski_area.add_piste(draft_piste)
 		if id != 0:
@@ -197,6 +203,7 @@ func confirm() -> int:
 			lv.commit()
 			lv.set_window_glow(window_glow)
 			label = "%s construit" % draft_lift.name
+	_committing = false
 	if id == 0:
 		_refresh()
 		return 0
@@ -269,6 +276,35 @@ func status() -> Dictionary:
 	return st
 
 
+## Objets ajoutés hors de l'outil (chargement d'une sauvegarde) : on crée leur vue définitive
+## et on émet `built` pour que la scène dégage la forêt comme pour une construction.
+func _on_piste_added(p: Piste) -> void:
+	if _committing or _views.has(p.id):
+		return
+	var pv: PisteView = PisteView.new()
+	pv.name = "Built%d" % p.id
+	world.add_child(pv)
+	pv.build(heightfield, p)
+	pv.commit()
+	_views[p.id] = pv
+	built.emit(p.id)
+
+
+func _on_lift_added(l: Lift) -> void:
+	if _committing or _views.has(l.id):
+		return
+	var lv: LiftView = LiftView.new()
+	lv.name = "Built%d" % l.id
+	lv.heightfield = heightfield
+	world.add_child(lv)
+	lv.build(l)
+	lv.time_scale = time_scale
+	lv.commit()
+	lv.set_window_glow(window_glow)
+	_views[l.id] = lv
+	built.emit(l.id)
+
+
 # --- Interne --------------------------------------------------------------------------------------
 
 func _process(_delta: float) -> void:
@@ -290,8 +326,10 @@ func _rebuild_draft() -> void:
 	draft_lift = null
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
 		draft_piste = Piste.create(heightfield, waypoints)
+		ski_area.check_piste(draft_piste)
 	elif tool == TOOL_LIFTS and lift_bottom != null and lift_top != null:
 		draft_lift = Lift.create(heightfield, lift_kind, lift_bottom as Vector2, lift_top as Vector2)
+		ski_area.check_lift(draft_lift)
 	_update_preview()
 	_refresh()
 
@@ -357,12 +395,7 @@ func _ground(xz: Vector2) -> Vector3:
 
 ## « gare d'arrivée du Téléski 1 » si le point est une gare existante, sinon "".
 func _station_name(p: Vector2) -> String:
-	for l: Lift in ski_area.lifts:
-		if Vector2(l.top.x, l.top.z).distance_to(p) < 0.5:
-			return "la gare d'arrivée du %s" % l.name
-		if Vector2(l.bottom.x, l.bottom.z).distance_to(p) < 0.5:
-			return "la gare de départ du %s" % l.name
-	return ""
+	return ski_area.access_label(p)
 
 
 ## Message d'aimantation pour le dernier point aimanté du brouillon.

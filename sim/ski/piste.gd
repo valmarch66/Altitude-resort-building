@@ -15,6 +15,7 @@ const MAX_CLIMB: float = 4.0          ## remontée tolérée sur une fenêtre (m
 const MAX_SLOPE_PCT: float = 100.0    ## 45° : au-delà, c'est de l'alpinisme
 ## Seuils de pente (en %, sur la fenêtre la plus raide) : vert ≤ 25 %, bleu ≤ 40 %, rouge ≤ 60 %, noir au-delà.
 const LIMITS_PCT: Array[float] = [25.0, 40.0, 60.0]
+const MAX_TURN_DEG: float = 115.0     ## changement de direction maximal à un point de passage
 const COST_BASE: int = 500
 const COST_PER_M: int = 6             ## damage, balisage, filets
 
@@ -60,7 +61,7 @@ func rebuild(hf: Heightfield) -> void:
 	length = 0.0
 	for i: int in range(1, path.size()):
 		length += Vector2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z).length()
-	if path.size() < 2:
+	if waypoints.size() < 2 or path.size() < 2:
 		drop = 0.0
 		max_slope_pct = 0.0
 		errors.append("Trace au moins deux points.")
@@ -81,6 +82,10 @@ func rebuild(hf: Heightfield) -> void:
 		errors.append("Trop raide pour une piste (%d %%)." % int(max_slope_pct))
 	if _max_climb() > MAX_CLIMB:
 		errors.append("La piste remonte : les skieurs devraient pousser sur les bâtons.")
+	if _max_turn_deg() > MAX_TURN_DEG:
+		errors.append("Virage trop serré : ajoute un point intermédiaire pour l'arrondir.")
+	if _overlaps_itself():
+		errors.append("La piste se recoupe : écarte les virages.")
 
 
 static func difficulty_for(slope_pct: float) -> int:
@@ -129,6 +134,30 @@ func _measure_slopes() -> void:
 			continue
 		var fall: float = path[i].y - path[j].y
 		max_slope_pct = maxf(max_slope_pct, fall / run * 100.0)
+
+
+## Plus fort changement de direction (°) aux points de passage du joueur.
+func _max_turn_deg() -> float:
+	var worst: float = 0.0
+	for i: int in range(1, waypoints.size() - 1):
+		var a: Vector2 = waypoints[i] - waypoints[i - 1]
+		var b: Vector2 = waypoints[i + 1] - waypoints[i]
+		if a.length() > 0.5 and b.length() > 0.5:
+			worst = maxf(worst, rad_to_deg(absf(a.angle_to(b))))
+	return worst
+
+
+## Vrai si deux portions éloignées le long du tracé se superposent (zig-zag trop serré).
+func _overlaps_itself() -> bool:
+	var gap: int = int(ceil(WIDTH * 2.5 / SAMPLE_STEP))   # points voisins le long du tracé : ignorés
+	var min_d2: float = (WIDTH * 0.8) * (WIDTH * 0.8)
+	for i: int in range(0, path.size(), 2):
+		for j: int in range(i + gap, path.size(), 2):
+			var dx: float = path[i].x - path[j].x
+			var dz: float = path[i].z - path[j].z
+			if dx * dx + dz * dz < min_d2:
+				return true
+	return false
 
 
 ## Plus forte remontée cumulée sur le tracé (m) : un creux entre deux points plus hauts.

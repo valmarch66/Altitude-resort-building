@@ -10,15 +10,16 @@ const SPECS: Dictionary = {
 	Kind.TBAR: {
 		"name": "Téléski", "min_len": 100.0, "max_len": 900.0, "max_slope_pct": 45.0,
 		"speed": 3.0, "capacity": 900, "spacing": 12.0, "pylon_span": 90.0,
-		"clearance": 4.0, "cable_h": 7.0, "cost_base": 6000, "cost_per_m": 9,
+		"clearance": 4.0, "cable_h": 7.0, "station_h": 3.9, "cost_base": 6000, "cost_per_m": 9,
 	},
 	Kind.CHAIR: {
 		"name": "Télésiège", "min_len": 200.0, "max_len": 1600.0, "max_slope_pct": 100.0,
 		"speed": 2.3, "capacity": 1800, "spacing": 18.0, "pylon_span": 140.0,
-		"clearance": 6.0, "cable_h": 11.0, "cost_base": 15000, "cost_per_m": 22,
+		"clearance": 6.0, "cable_h": 11.0, "station_h": 3.6, "cost_base": 15000, "cost_per_m": 22,
 	},
 }
 const PROFILE_STEP: float = 10.0
+const STATION_ZONE: float = 20.0   ## longueur (m) de la descente du câble vers chaque poulie de gare
 
 var id: int = 0
 var name: String = ""
@@ -129,6 +130,9 @@ func _place_pylons(hf: Heightfield) -> void:
 		var steps: int = maxi(2, int(length / PROFILE_STEP))
 		for k: int in range(1, steps):
 			var t: float = float(k) / float(steps)
+			# Près des gares, le câble descend vers la poulie : zone d'embarquement, pas de garde exigée.
+			if t * length < STATION_ZONE or (1.0 - t) * length < STATION_ZONE:
+				continue
 			var c: float = _cable_y_at(hf, stations, t, h)
 			var g: Vector2 = Vector2(bottom.x, bottom.z).lerp(Vector2(top.x, top.z), t)
 			var gap: float = c - hf.height_at(g.x, g.y)
@@ -146,7 +150,7 @@ func _place_pylons(hf: Heightfield) -> void:
 		var foot: Vector3 = Vector3(g.x, hf.height_at(g.x, g.y), g.y)
 		if t > 0.0 and t < 1.0:
 			pylons.append(foot)
-		cable.append(foot + Vector3(0.0, h, 0.0))
+		cable.append(foot + Vector3(0.0, _attach_h(t, h), 0.0))
 
 
 ## Hauteur du câble (tendu en ligne droite entre accroches) à la fraction t de la ligne.
@@ -155,10 +159,15 @@ func _cable_y_at(hf: Heightfield, stations: Array[float], t: float, h: float) ->
 		if t <= stations[i]:
 			var t0: float = stations[i - 1]
 			var t1: float = stations[i]
-			var y0: float = _ground_at_t(hf, t0) + h
-			var y1: float = _ground_at_t(hf, t1) + h
+			var y0: float = _ground_at_t(hf, t0) + _attach_h(t0, h)
+			var y1: float = _ground_at_t(hf, t1) + _attach_h(t1, h)
 			return lerpf(y0, y1, (t - t0) / maxf(t1 - t0, 0.0001))
-	return _ground_at_t(hf, 1.0) + h
+	return _ground_at_t(hf, 1.0) + _attach_h(1.0, h)
+
+
+## Hauteur d'accroche du câble : poulie de gare aux extrémités, sommet de pylône ailleurs.
+func _attach_h(t: float, h: float) -> float:
+	return float(spec()["station_h"]) if t <= 0.0 or t >= 1.0 else h
 
 
 func _ground_at_t(hf: Heightfield, t: float) -> float:

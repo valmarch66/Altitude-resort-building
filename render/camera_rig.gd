@@ -20,7 +20,7 @@ const PITCH_MAX: float = 72.0
 const PITCH_BIAS_MAX: float = 12.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
 const GROUND_CLEARANCE: float = 14.0
 const TAP_MAX_MOVE: float = 14.0
-const TAP_MAX_MS: int = 260
+const TAP_MAX_MS: int = 380  ## large : à faible cadence d'images, un tap rapide peut durer 280 ms
 const DOUBLE_TAP_MS: int = 320
 ## Attente après un tap avant de le confirmer comme simple : si aucun nouvel appui n'a commencé dans ce
 ## délai, ce ne peut plus être un double tap (le second appui doit aussi se relâcher avant DOUBLE_TAP_MS).
@@ -179,21 +179,38 @@ func focus_on(point: Vector3, dist: float, duration: float = 0.6) -> void:
 func screen_to_ground(screen_pos: Vector2) -> Variant:
 	if camera == null or not camera.is_inside_tree():
 		return null
-	var o: Vector3 = camera.project_ray_origin(screen_pos)
-	var d: Vector3 = camera.project_ray_normal(screen_pos)
-	var h: float = _target.y
-	var hit: Variant = ray_plane_y(o, d, h)
-	# Affinage : on recale le plan sur la hauteur réelle du sol au point trouvé (2 itérations).
-	if _height_sampler.is_valid():
-		for i: int in 2:
-			if hit == null:
-				break
-			var p: Vector3 = hit
-			var nh: Variant = ray_plane_y(o, d, _sample(p.x, p.z))
-			if nh == null:
-				break
-			hit = nh
-	return hit
+	return ray_to_ground(camera.project_ray_origin(screen_pos), camera.project_ray_normal(screen_pos))
+
+
+## Intersection d'un rayon avec le relief : on avance le long du rayon jusqu'à passer sous le sol,
+## puis on affine par dichotomie. Sans relief connu, plan horizontal à la hauteur de la cible.
+func ray_to_ground(o: Vector3, d: Vector3) -> Variant:
+	if not _height_sampler.is_valid():
+		return ray_plane_y(o, d, _target.y)
+	var step: float = 8.0
+	var max_t: float = camera.far if camera != null else 9000.0
+	var prev_t: float = 0.0
+	var t: float = 0.0
+	while t < max_t:
+		var p: Vector3 = o + d * t
+		if p.y <= _sample(p.x, p.z):
+			# Le sol est entre prev_t et t : dichotomie.
+			var lo: float = prev_t
+			var hi: float = t
+			for i: int in 24:
+				var mid: float = (lo + hi) * 0.5
+				var q: Vector3 = o + d * mid
+				if q.y <= _sample(q.x, q.z):
+					hi = mid
+				else:
+					lo = mid
+			var hit: Vector3 = o + d * hi
+			hit.y = _sample(hit.x, hit.z)
+			return hit
+		prev_t = t
+		# Pas adaptatif : grands pas quand le rayon est haut au-dessus du sol.
+		t += maxf(step, (p.y - _sample(p.x, p.z)) * 0.5)
+	return null
 
 
 func is_animating() -> bool:
