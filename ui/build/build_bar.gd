@@ -1,10 +1,16 @@
 class_name BuildBar
 extends CanvasLayer
-## Barre d'outil contextuelle de construction (pistes, remontées), en bas de l'écran, à gauche de la
-## barre d'outils du HUD (jamais par-dessus). Style « premium alpine » d'AltitudeTheme.
+## Barre d'outil contextuelle de construction (pistes, remontées), en bas de l'écran, juste au-dessus
+## de la barre d'outils du HUD (Hud.bottom_reserved_px, jamais par-dessus). Style « premium alpine ».
+## Écran large (une ligne) :
 ##   [Téléski | Télésiège]  Consigne courte            [↶] [✕ Annuler] [✓ Construire]
 ##                          Bleue  640 m de long  180 m de dénivelé  (pièce) 4 340
-## Au-dessus : une pastille de message (erreur en rouge, aimantation / succès en clair).
+## Téléphone en portrait (pleine largeur, consigne sur 2 lignes si besoin, jamais coupée) :
+##   Consigne…
+##   Bleue  ↔ 640 m  ↕ 180 m  (pièce) 4 340
+##   [Téléski | Télésiège]                  [↶] [✕] [✓ Construire]
+## Au-dessus : une pastille de message (erreur en rouge, aimantation / succès en clair), avec retour
+## à la ligne : le message se lit toujours en entier.
 ## Tailles en points d'écran, comme le HUD (mêmes règles d'échelle et de zones sûres).
 
 signal confirm_pressed
@@ -24,11 +30,15 @@ const SUCCESS_BG: Color = Color("2E7D57")
 var ui_scale: float = 1.0
 ## Zones sûres simulées en pt (gauche, haut, droite, bas) ; -1 = réelles (voir Hud.simulated_safe_insets).
 var simulated_safe_insets: Vector4 = Vector4(-1, -1, -1, -1)
+## Taille d'écran forcée en pt (tests hors arbre de scène) ; zéro = viewport réel.
+var layout_size_override: Vector2 = Vector2.ZERO
 var mode: String = ""            ## "" (fermée), "pistes", "lifts"
 
 var root: Control
 var _compact: bool = false
+var _narrow: bool = false        ## téléphone en portrait : mise en page sur plusieurs lignes
 var _built_compact: int = -1
+var _hud: Hud
 var _bar: PanelContainer
 var _kind_box: HBoxContainer
 var _kind_buttons: Array[Button] = []
@@ -53,6 +63,7 @@ var _bar_tween: Tween
 var _msg_tween: Tween
 var _state: Dictionary = {}
 var _msg_text: String = ""
+var _title_text: String = ""
 var _msg_tone: Tone = Tone.INFO
 var _was_buildable: bool = false
 var _flash_until_ms: int = 0
@@ -65,8 +76,32 @@ func _ready() -> void:
 	root.name = "BuildBarRoot"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	get_viewport().size_changed.connect(_relayout)
+	if is_inside_tree():
+		get_viewport().size_changed.connect(_relayout)
 	_relayout()
+	_bind_hud.call_deferred()
+
+
+## Les tailles minimales des conteneurs se mettent à jour en différé (textes, mesures masquées…) :
+## on replace la barre dès que sa taille voulue ne correspond plus à sa taille réelle.
+func _process(_delta: float) -> void:
+	if _bar == null or not _bar.visible:
+		return
+	var settled: bool = _bar_tween == null or not _bar_tween.is_running()
+	if not is_equal_approx(_bar.size.y, _bar.get_combined_minimum_size().y) \
+			or (_msg.visible and not is_equal_approx(_msg.size.y, _msg.get_combined_minimum_size().y)) \
+			or (settled and not is_equal_approx(_bar.position.y, _bar_rest_y())):
+		_place()
+
+
+## Se cale sur le HUD de la scène (groupe « altitude_hud ») pour rester au-dessus de sa barre d'outils.
+func _bind_hud() -> void:
+	if _hud != null or not is_inside_tree():
+		return
+	_hud = get_tree().get_first_node_in_group("altitude_hud") as Hud
+	if _hud != null:
+		_hud.layout_changed.connect(_place)
+		_place()
 
 
 # --- API publique ---------------------------------------------------------------------------------
@@ -105,7 +140,8 @@ func show_state(state: Dictionary) -> void:
 	_state = state
 	if _title == null:
 		return
-	_title.text = String(state.get("title", ""))
+	_title_text = String(state.get("title", ""))
+	_title.text = _title_text
 	var diff: int = int(state.get("difficulty", -1))
 	_chip.visible = diff >= 0
 	if diff >= 0:
@@ -182,6 +218,7 @@ func message_text() -> String:
 
 func _build(compact: bool) -> void:
 	for c: Node in root.get_children():
+		root.remove_child(c)
 		c.queue_free()
 	_kind_buttons.clear()
 	var t: Theme = AltitudeTheme.build(compact)
@@ -192,8 +229,18 @@ func _build(compact: bool) -> void:
 	_bar = PanelContainer.new()
 	_bar.theme_type_variation = "BuildPanel"
 	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Portrait : consigne et mesures sur toute la largeur, puis la ligne d'actions en dessous.
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.add_child(col)
 	var row: HBoxContainer = _hbox(6 if compact else 14)
-	_bar.add_child(row)
+	var narrow_info: VBoxContainer = null
+	if _narrow:
+		narrow_info = VBoxContainer.new()
+		narrow_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(narrow_info)
+	col.add_child(row)
 
 	# Choix du type de remontée (segmenté).
 	_kind_box = HBoxContainer.new()
@@ -214,7 +261,12 @@ func _build(compact: bool) -> void:
 		_kind_box.add_child(b)
 	var kwrap: HBoxContainer = _hbox(0)
 	kwrap.add_child(kpanel)
-	row.add_child(kwrap)
+	if _narrow:
+		# Portrait : le choix Téléski / Télésiège a sa propre ligne, au-dessus de la consigne.
+		kwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+		narrow_info.add_child(kwrap)
+	else:
+		row.add_child(kwrap)
 	_kind_box = kwrap  # on masque l'ensemble (pilule comprise) hors outil remontées
 
 	# Consigne + mesures.
@@ -223,10 +275,17 @@ func _build(compact: bool) -> void:
 	info.add_theme_constant_override("separation", 1 if compact else 3)
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(info)
+	if _narrow:
+		narrow_info.add_child(info)
+		var fill: Control = Control.new()
+		fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(fill)
+	else:
+		row.add_child(info)
 	_title = Label.new()
 	_title.theme_type_variation = "BuildTitle"
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Jamais coupée : retour à la ligne calculé dans _place (AltitudeTheme.wrap_text).
 	info.add_child(_title)
 	_stats = _hbox(8 if compact else 12)
 	_stats.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -286,6 +345,8 @@ func _build(compact: bool) -> void:
 	mh.add_child(_msg_icon)
 	_msg_label = Label.new()
 	_msg_label.theme_type_variation = "MessageLabel"
+	_msg_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_msg_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mh.add_child(_msg_label)
 	root.add_child(_msg)
 	_msg.visible = false
@@ -312,11 +373,11 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	kp.set_content_margin_all(3.0)
 	t.set_stylebox("panel", "KindPill", kp)
 
-	_label_type(t, "BuildTitle", semi, 13 if compact else 17, AltitudeTheme.SLATE, 1)
+	_label_type(t, "BuildTitle", semi, (15 if _narrow else 13) if compact else 17, AltitudeTheme.SLATE, 1)
 	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
 	_label_type(t, "ChipLabel", semi, 10 if compact else 12, AltitudeTheme.SNOW_WHITE, 1)
-	_label_type(t, "MessageLabel", semi, 12 if compact else 14, AltitudeTheme.SNOW_WHITE, 1)
+	_label_type(t, "MessageLabel", semi, 13 if compact else 14, AltitudeTheme.SNOW_WHITE, 1)
 
 	_variation(t, "Chip", "PanelContainer")
 	var chip: StyleBoxFlat = AltitudeTheme._flat(DIFFICULTY_COLORS[1], Color(1, 1, 1, 0.6), 1, 8)
@@ -511,6 +572,9 @@ func _show_message(text: String, tone: Tone) -> void:
 	if _msg_tween != null and _msg_tween.is_valid():
 		_msg_tween.kill()
 	if text == "" or mode == "":
+		if not is_inside_tree():
+			_msg.visible = false
+			return
 		_msg_tween = create_tween()
 		_msg_tween.tween_property(_msg, "modulate:a", 0.0, 0.15)
 		_msg_tween.tween_callback(func() -> void: _msg.visible = false)
@@ -537,6 +601,9 @@ func _show_message(text: String, tone: Tone) -> void:
 	_msg.add_theme_stylebox_override("panel", sb)
 	_msg.visible = true
 	_place()
+	if not is_inside_tree():
+		_msg.modulate.a = 1.0
+		return
 	if not was_visible:
 		_msg.modulate.a = 0.0
 		_msg_tween = create_tween()
@@ -567,6 +634,11 @@ func _animate_bar(show: bool) -> void:
 		_bar_tween.kill()
 	_place()
 	var rest_y: float = _bar_rest_y()
+	if not is_inside_tree():  # hors arbre (tests) : état final sans animation
+		_bar.visible = show
+		_bar.modulate.a = 1.0
+		_bar.position.y = rest_y
+		return
 	_bar_tween = create_tween().set_parallel(true)
 	if show:
 		_bar.visible = true
@@ -584,40 +656,26 @@ func _animate_bar(show: bool) -> void:
 
 # --- Mise en page (mêmes règles que le HUD) -------------------------------------------------------
 
-func _units_per_pt() -> float:
-	var vp: Vector2 = get_viewport().get_visible_rect().size
-	var win: Vector2 = Vector2(DisplayServer.window_get_size())
-	var pt_h: float = win.y / maxf(DisplayServer.screen_get_scale(), 0.01)
-	if pt_h <= 0.0:
-		return 1.0
-	return vp.y / pt_h
-
-
 func _safe_insets_pt() -> Vector4:
 	if simulated_safe_insets.x >= 0.0:
 		return simulated_safe_insets
-	var win: Rect2i = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
-	var safe: Rect2i = DisplayServer.get_display_safe_area()
-	var inter: Rect2i = win.intersection(safe)
-	if inter.size.x <= 0 or inter.size.y <= 0:
-		return Vector4.ZERO
-	var sc: float = maxf(DisplayServer.screen_get_scale(), 0.01)
-	return Vector4(
-		float(inter.position.x - win.position.x),
-		float(inter.position.y - win.position.y),
-		float(win.end.x - inter.end.x),
-		float(win.end.y - inter.end.y)) / sc
+	return AltitudeTheme.safe_insets_pt()
 
 
 func _relayout() -> void:
 	if root == null:
 		return
-	var u: float = _units_per_pt() * ui_scale
-	var vis: Rect2 = get_viewport().get_visible_rect()
+	var u: float = 1.0
+	var vis: Rect2 = Rect2(Vector2.ZERO, layout_size_override)
+	if layout_size_override == Vector2.ZERO and is_inside_tree():
+		u = AltitudeTheme.units_per_pt(get_viewport()) * ui_scale
+		vis = get_viewport().get_visible_rect()
 	var pt_size: Vector2 = vis.size / u
-	_compact = pt_size.y / ui_scale < 480.0
-	if _built_compact != int(_compact):
-		_built_compact = int(_compact)
+	_compact = AltitudeTheme.is_phone(pt_size * ui_scale)
+	_narrow = _compact and pt_size.x < pt_size.y
+	var key: int = int(_compact) + 2 * int(_narrow)
+	if _built_compact != key:
+		_built_compact = key
 		_build(_compact)
 	root.position = vis.position
 	root.scale = Vector2(u, u)
@@ -625,24 +683,34 @@ func _relayout() -> void:
 	_place.call_deferred()
 
 
-## Zone horizontale libre : de la marge gauche jusqu'avant la barre d'outils verticale du HUD.
+## Zone horizontale libre (pt) : toute la largeur moins les marges et les zones sûres.
 func _free_span() -> Vector2:
 	var ins: Vector4 = _safe_insets_pt()
-	var m: float = 8.0 if _compact else 16.0
-	# Largeur de la barre d'outils du HUD : bouton (64 / 76 pt) + marges de la pilule + liseré.
-	var toolbar_w: float = (64.0 + 8.0) if _compact else (76.0 + 10.0)
-	return Vector2(ins.x + m, root.size.x - ins.z - m - toolbar_w - m)
+	var m: float = 10.0 if _compact else 16.0
+	return Vector2(ins.x + m, root.size.x - ins.z - m)
 
 
-## Largeur minimale du bloc consigne + mesures, hors consigne (la ligne de mesures peut être plus large).
-func _info_min_without_title(title_min: float) -> float:
-	return maxf(title_min, _stats.get_combined_minimum_size().x if _stats.visible else 0.0)
+## Bas de la zone utilisable (pt) : au-dessus de la barre d'outils du HUD.
+func _bottom_limit() -> float:
+	if _hud != null and is_instance_valid(_hud) and root.scale.y > 0.0:
+		return root.size.y - _hud.bottom_reserved_px() / root.scale.y
+	var ins: Vector4 = _safe_insets_pt()
+	return root.size.y - ins.w - (6.0 + 56.0 + 6.0 + 6.0 if _compact else 12.0 + 72.0 + 6.0 + 6.0)
 
 
 func _bar_rest_y() -> float:
-	var ins: Vector4 = _safe_insets_pt()
-	var b: float = ins.w + (6.0 if _compact else 16.0)
-	return root.size.y - b - _bar.size.y
+	return _bottom_limit() - 4.0 - _bar.size.y
+
+
+## Applique un retour à la ligne calculé au texte d'un Label pour qu'il tienne dans max_w (pt).
+func _wrap_into(label: Label, text: String, max_w: float) -> void:
+	label.text = AltitudeTheme.wrap_text(text, label.get_theme_font("font"),
+			label.get_theme_font_size("font_size"), maxf(max_w, 40.0))
+
+
+func _text_w(label: Label, text: String) -> float:
+	return label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+			label.get_theme_font_size("font_size")).x + 2.0
 
 
 func _place() -> void:
@@ -650,26 +718,69 @@ func _place() -> void:
 		return
 	var span: Vector2 = _free_span()
 	var avail: float = span.y - span.x
-	# La consigne prend toute sa largeur si la place le permet, sinon elle s'abrège (…).
-	var base: float = _bar.get_combined_minimum_size().x
-	var font: Font = _title.get_theme_font("font")
-	var full: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
-			_title.get_theme_font_size("font_size")).x + 4.0
-	# (les tailles minimales des conteneurs se recalculent en différé : on additionne nous-mêmes)
-	var info_min: float = _info_min_without_title(_title.get_minimum_size().x)
-	var title_w: float = minf(full, maxf(info_min, avail - base + info_min))
-	var want: float = base + maxf(0.0, title_w - info_min)
-	var min_w: float = 560.0 if _compact else 760.0
-	var w: float = minf(maxf(want, min_w), avail)
+	var sb: StyleBox = _bar.get_theme_stylebox("panel")
+	var pad: float = sb.content_margin_left + sb.content_margin_right
+	var w: float
+	if _narrow:
+		# Pleine largeur ; la consigne passe à la ligne si besoin.
+		w = avail
+		_wrap_into(_title, _title_text, w - pad)
+	else:
+		# Une ligne : la consigne prend la place restante, et passe à la ligne plutôt que d'être coupée.
+		_title.text = _title_text
+		var info: Control = _title.get_parent() as Control
+		var base: float = _bar.get_combined_minimum_size().x - info.get_combined_minimum_size().x
+		var stats_w: float = _stats.get_combined_minimum_size().x if _stats.visible else 0.0
+		var room: float = maxf(avail - base, stats_w)
+		_wrap_into(_title, _title_text, room)
+		var info_w: float = maxf(_title.get_minimum_size().x, stats_w)
+		var min_w: float = 560.0 if _compact else 760.0
+		w = minf(maxf(base + info_w, min_w), avail)
 	_bar.size = Vector2(w, 0.0)
 	_bar.size = Vector2(w, _bar.get_combined_minimum_size().y)
 	var cx: float = root.size.x * 0.5 - w * 0.5
-	_bar.position.x = clampf(cx, span.x, span.y - w)
+	_bar.position.x = clampf(cx, span.x, maxf(span.x, span.y - w))
 	if _bar_tween == null or not _bar_tween.is_running():
 		_bar.position.y = _bar_rest_y()
 	if _msg != null and _msg.visible:
+		var msb: StyleBox = _msg.get_theme_stylebox("panel")
+		var icon_w: float = _msg_icon.custom_minimum_size.x + (6.0 if _compact else 8.0)
+		var max_text: float = avail - msb.content_margin_left - msb.content_margin_right - icon_w
+		_wrap_into(_msg_label, _msg_text, max_text)
+		_msg.size = Vector2.ZERO
 		_msg.size = _msg.get_combined_minimum_size()
-		if _msg.size.x > avail:
-			_msg.size.x = avail
 		var mx: float = _bar.position.x + w * 0.5 - _msg.size.x * 0.5
-		_msg.position = Vector2(clampf(mx, span.x, span.y - _msg.size.x), _bar_rest_y() - _msg.size.y - (6.0 if _compact else 10.0))
+		_msg.position = Vector2(clampf(mx, span.x, maxf(span.x, span.y - _msg.size.x)),
+				_bar_rest_y() - _msg.size.y - (6.0 if _compact else 10.0))
+
+
+## Rectangles de la barre et du message (pixels du viewport), pour les tests.
+func panel_rects() -> Dictionary:
+	var out: Dictionary = {}
+	if _bar != null and _bar.visible:
+		out["bar"] = _vp_rect(_bar)
+	if _msg != null and _msg.visible:
+		out["message"] = _vp_rect(_msg)
+	return out
+
+
+## Vrai si la consigne et le message s'affichent en entier : chaque ligne tient dans son panneau.
+func texts_fit() -> bool:
+	var ok: bool = _lines_fit(_title, _bar)
+	if _msg.visible:
+		ok = ok and _lines_fit(_msg_label, _msg)
+	return ok
+
+
+func _lines_fit(label: Label, panel: Control) -> bool:
+	var sb: StyleBox = panel.get_theme_stylebox("panel")
+	var room: float = panel.size.x - sb.content_margin_left - sb.content_margin_right
+	for line: String in label.text.split("\n"):
+		if _text_w(label, line) - 2.0 > room + 0.5:
+			return false
+	return label.text.replace("\n", " ").strip_edges() == (_title_text if label == _title else _msg_text).strip_edges()
+
+
+## Rectangle d'un enfant direct de root, en pixels du viewport (fonctionne aussi hors arbre).
+func _vp_rect(c: Control) -> Rect2:
+	return Rect2(root.position + c.position * root.scale, c.size * root.scale)

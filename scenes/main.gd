@@ -59,8 +59,10 @@ func _ready() -> void:
 	add_child(rig)
 	rig.set_height_sampler(heightfield.height_at)
 	rig.max_distance = 1900.0
-	rig.pitch_far_deg = 20.0  # = PITCH_MIN : vue panoramique basse au loin (courbe inversée volontairement)
-	rig.pitch_near_deg = 26.0
+	# Portrait : vue plongeante au loin (la combe se lit de bas en haut), un peu plus basse au plus près.
+	# Le relief peut encore relever l'angle (CameraRig.view_is_clear) : jamais de facettes au premier plan.
+	rig.pitch_far_deg = 44.0
+	rig.pitch_near_deg = 32.0
 	rig.bounds_min = Vector3(s * 0.2, -100.0, s * 0.15)
 	rig.bounds_max = Vector3(s * 0.8, 1200.0, s * 0.95)
 	_apply_start_view(village_area)
@@ -134,7 +136,8 @@ func _apply_start_view(village_area: Rect2) -> void:
 			rig.distance = 420.0
 			rig.yaw_deg = 10.0
 		_:
-			var zf: float = s * 0.6
+			# Portrait : la combe de bas en haut, le village au-dessus de la barre d'outils.
+			var zf: float = s * 0.64
 			rig.target = Vector3(s * 0.5, heightfield.height_at(s * 0.5, zf), zf)
-			rig.distance = 1500.0
-			rig.yaw_deg = 16.0
+			rig.distance = 1550.0
+			rig.yaw_deg = 8.0

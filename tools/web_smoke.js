@@ -1,12 +1,19 @@
 // Ouvre l'export web dans Chromium headless, attend le rendu et fait une capture.
-// Usage : node tools/web_smoke.js <url> <out.png> [mobile]
+// Usage : node tools/web_smoke.js <url> <out.png> [mobile|landscape]
+//   mobile    : iPhone en portrait (390x844 pt, Retina ×3, tactile) — la cible du jeu
+//   landscape : iPhone en paysage (contrôle de secours)
 const { chromium, devices } = require('playwright');
 (async () => {
   const [url, out, mode] = process.argv.slice(2);
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const iphone = devices['iPhone 13'];
   const ctx = mode === 'mobile'
-    ? await browser.newContext({ ...devices['iPhone 13 landscape'] })
-    : await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    ? await browser.newContext({
+      ...iphone, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+    })
+    : mode === 'landscape'
+      ? await browser.newContext({ ...devices['iPhone 13 landscape'] })
+      : await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const page = await ctx.newPage();
   const logs = [];
   page.on('console', (m) => logs.push(m.type() + ': ' + m.text()));

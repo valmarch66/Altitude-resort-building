@@ -2,7 +2,7 @@ class_name HudIcon
 extends Control
 ## Icônes vectorielles dessinées en code (aucune image, aucun emoji), dans un carré unité mis à l'échelle.
 
-enum Kind { COIN, CLOCK, STAR, PAUSE, SPEED1, SPEED2, SPEED3, PISTE, LIFT, VILLAGE, ROAD, DEMOLISH }
+enum Kind { COIN, CLOCK, STAR, PAUSE, SPEED1, SPEED2, SPEED3, PISTE, LIFT, VILLAGE, ROAD, DEMOLISH, VISITOR, FLAG }
 
 @export var kind: Kind = Kind.COIN:
 	set(v):
@@ -111,6 +111,17 @@ func _draw() -> void:
 			# Éclats.
 			draw_line(_p(0.88, 0.62), _p(0.96, 0.7), color, w * 0.6, true)
 			draw_line(_p(0.82, 0.72), _p(0.86, 0.84), color, w * 0.6, true)
+		Kind.VISITOR:
+			# Skieur stylisé : tête + buste (bonnet laiton), sans visage.
+			draw_circle(_p(0.5, 0.3), _s * 0.15, color, true, -1.0, true)
+			_poly([_p(0.38, 0.2), _p(0.5, 0.1), _p(0.62, 0.2)], accent)
+			_poly([_p(0.22, 0.9), _p(0.3, 0.58), _p(0.5, 0.5), _p(0.7, 0.58), _p(0.78, 0.9)], color)
+		Kind.FLAG:
+			# Fanion d'objectif sur un mât, petit sommet au pied.
+			draw_line(_p(0.3, 0.08), _p(0.3, 0.92), color, w, true)
+			_poly([_p(0.3, 0.1), _p(0.84, 0.24), _p(0.3, 0.4)], accent)
+			draw_polyline(PackedVector2Array([_p(0.3, 0.1), _p(0.84, 0.24), _p(0.3, 0.4)]), AltitudeTheme.BRASS_DARK, maxf(1.0, w * 0.5), true)
+			draw_line(_p(0.14, 0.92), _p(0.62, 0.92), color, w, true)
 
 
 func _p(x: float, y: float) -> Vector2:

@@ -162,3 +162,179 @@ func test_ray_to_ground_round_trip_on_slopes() -> void:
 			worst = maxf(worst, (hit as Vector3).distance_to(g))
 	runner.check(worst < 2.0, "le point touché est le point visé (écart max %.2f m)" % worst)
 	rig.free()
+
+
+# --- Dégagement du relief (portrait, retours de Valentin : facettes géantes au premier plan) -------
+
+## Hauteur max du relief le long du segment a → b (échantillonné finement).
+func _max_ground_excess(hf: Heightfield, a: Vector3, b: Vector3) -> float:
+	var worst: float = -INF
+	for i: int in range(1, 64):
+		var p: Vector3 = a.lerp(b, float(i) / 64.0)
+		worst = maxf(worst, hf.height_at(p.x, p.z) - p.y)
+	return worst
+
+
+func test_camera_never_grazes_terrain() -> void:
+	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var rig: CameraRig = _make_rig()
+	rig.set_height_sampler(hf.height_at)
+	rig.max_distance = 1900.0
+	rig.pitch_far_deg = 44.0
+	rig.pitch_near_deg = 32.0
+	var s: float = hf.world_size()
+	var tested: int = 0
+	var below: int = 0
+	var crossed: int = 0
+	var unclear: int = 0
+	var worst_msg: String = ""
+	for u: float in [0.22, 0.36, 0.5, 0.64, 0.78]:
+		for v: float in [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]:
+			for d: float in [60.0, 160.0, 420.0, 900.0, 1900.0]:
+				for yaw: float in [0.0, 90.0, 180.0, 270.0]:
+					rig.yaw_deg = yaw
+					rig.focus_on(Vector3(u * s, 0.0, v * s), d, 0.0)
+					var cam: Vector3 = rig.camera.position
+					var tgt: Vector3 = rig.target
+					tested += 1
+					# Sous la caméra : au moins la marge de base au-dessus du sol.
+					if cam.y < hf.height_at(cam.x, cam.z) + CameraRig.GROUND_CLEARANCE - 0.01:
+						below += 1
+						worst_msg = "sous le sol en %s" % str(cam)
+					# Segment caméra → cible (hors voisinage immédiat de la cible) : jamais traversé.
+					var mid_from: Vector3 = tgt.lerp(cam, 0.1)
+					if _max_ground_excess(hf, mid_from, cam) > 0.0:
+						crossed += 1
+						worst_msg = "relief traversé (u=%.2f v=%.2f d=%d yaw=%d)" % [u, v, int(d), int(yaw)]
+					if not rig.view_is_clear(cam):
+						unclear += 1
+	runner.check(below == 0, "caméra au-dessus du sol partout (%d/%d) %s" % [below, tested, worst_msg])
+	runner.check(crossed == 0, "aucun relief entre caméra et cible (%d/%d) %s" % [crossed, tested, worst_msg])
+	# Marge confortable (sol sous la caméra, segment et bas de l'écran) : partout sauf cas extrêmes.
+	runner.check(unclear * 50 <= tested, "vue dégagée avec marge dans ≥ 98 %% des cas (%d/%d non dégagées)" % [unclear, tested])
+	rig.queue_free()
+
+
+func test_bottom_of_screen_does_not_hit_close_ground() -> void:
+	# Cible au pied d'un mur raide, caméra en contrebas : l'angle doit se relever.
+	var rig: CameraRig = _make_rig()
+	rig.set_height_sampler(func(_x: float, z: float) -> float: return maxf(0.0, (z - 520.0) * 1.2))
+	rig.yaw_deg = 0.0
+	rig.focus_on(Vector3(500.0, 0.0, 500.0), 400.0, 0.0)
+	runner.check(rig.view_pitch_deg > rig.pitch_deg + 1.0, "inclinaison relevée par le relief (%.1f° > %.1f°)" % [rig.view_pitch_deg, rig.pitch_deg])
+	runner.check(rig.view_is_clear(rig.camera.position) or rig.view_pitch_deg >= CameraRig.PITCH_SAFE_MAX - 0.01, "vue dégagée après relèvement")
+	rig.queue_free()
+
+
+func test_inertia_is_short_and_capped() -> void:
+	var rig: CameraRig = _make_rig()
+	rig._track_velocity(Vector2(400.0, 0.0), Vector2(20000.0, 0.0))
+	runner.check(rig._velocity.length() <= CameraRig.FLING_MAX + 0.01, "vitesse de lancer bornée (%.0f px/s)" % rig._velocity.length())
+	var x0: float = rig.target.x
+	_run(rig, 1.2)
+	runner.check(rig._velocity.length() < 2.5, "l'inertie s'arrête en ~1 s")
+	var travelled: float = absf(rig.target.x - x0)
+	runner.check(travelled < 200.0, "glissade d'inertie courte (%.0f m à 400 m de distance)" % travelled)
+	rig.queue_free()
+
+
+func test_portrait_lens_keeps_width() -> void:
+	var rig: CameraRig = CameraRig.new()
+	rig._ready()
+	rig.aspect_override = 390.0 / 844.0
+	rig._update_lens()
+	runner.check(rig.camera.keep_aspect == Camera3D.KEEP_WIDTH, "portrait : angle horizontal constant")
+	runner.check(rig.vertical_fov() > rig.camera.fov and rig.vertical_fov() < 100.0, "angle vertical déduit (%.1f°)" % rig.vertical_fov())
+	rig.aspect_override = 1600.0 / 900.0
+	rig._update_lens()
+	runner.check(rig.camera.keep_aspect == Camera3D.KEEP_HEIGHT and is_equal_approx(rig.vertical_fov(), CameraRig.FOV_LANDSCAPE), "paysage : angle vertical constant")
+	rig.free()
+
+
+# --- HUD et barre de construction : aucun chevauchement sur iPhone ---------------------------------
+
+## Le lanceur de tests tourne avant que l'arbre de scène soit actif (thèmes et conteneurs inactifs) :
+## la mise en page est mesurée dans un second processus Godot (tools/capture.gd --layout-check).
+func _measure_layout(w: int, h: int) -> Dictionary:
+	var out: Array = []
+	var args: PackedStringArray = ["--headless", "--path", ProjectSettings.globalize_path("res://"),
+			"--script", "res://tools/capture.gd", "--", "--layout-check=%dx%d" % [w, h]]
+	OS.execute(OS.get_executable_path(), args, out, true)
+	for chunk: Variant in out:
+		for line: String in String(chunk).split("\n"):
+			if line.begins_with("LAYOUT_JSON "):
+				var parsed: Variant = JSON.parse_string(line.substr(12))
+				if parsed is Dictionary:
+					return parsed
+	return {}
+
+
+func _rect(a: Variant) -> Rect2:
+	var v: Array = a
+	return Rect2(float(v[0]), float(v[1]), float(v[2]), float(v[3]))
+
+
+func _overlaps(rects: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	var keys: Array = rects.keys()
+	for i: int in keys.size():
+		for j: int in range(i + 1, keys.size()):
+			var a: Rect2 = rects[keys[i]]
+			var b: Rect2 = rects[keys[j]]
+			if a.grow(-0.5).intersects(b.grow(-0.5)):
+				out.append("%s/%s" % [keys[i], keys[j]])
+	return out
+
+
+func _check_hud_at(w: int, h: int) -> void:
+	var data: Dictionary = _measure_layout(w, h)
+	runner.check(not data.is_empty(), "%dx%d : mesure de la mise en page obtenue" % [w, h])
+	if data.is_empty():
+		return
+	var ins: Array = data["insets"]
+	var screen: Rect2 = Rect2(Vector2.ZERO, Vector2(w, h))
+	var rects: Dictionary = {}
+	for k: String in (data["rects"] as Dictionary):
+		rects[k] = _rect(data["rects"][k])
+	for need: String in ["money", "time", "stars", "speed", "visitors", "objectives", "hint", "tools", "build_bar", "build_message"]:
+		runner.check(rects.has(need), "%dx%d : %s visible" % [w, h, need])
+	var ov: Array[String] = _overlaps(rects)
+	runner.check(ov.is_empty(), "%dx%d : aucun chevauchement (HUD + barre de construction) %s" % [w, h, str(ov)])
+	for k2: String in rects:
+		var r: Rect2 = rects[k2]
+		runner.check(screen.encloses(r), "%dx%d : %s dans l'écran %s" % [w, h, k2, str(r)])
+		runner.check(r.position.y >= float(ins[1]) - 0.01 and r.end.y <= h - float(ins[3]) + 0.01,
+				"%dx%d : %s hors encoche et barre d'accueil" % [w, h, k2])
+		if not k2.begins_with("build_"):
+			runner.check(r.size.y >= Hud.TOUCH_MIN - 0.01, "%dx%d : %s ≥ 44 pt de haut (%.1f)" % [w, h, k2, r.size.y])
+	for m: Variant in (data["tools"] as Array):
+		var t: Array = m
+		runner.check(float(t[0]) >= 44.0 and float(t[1]) >= 44.0 and float(t[2]) <= float(t[0]),
+				"%dx%d : bouton d'outil ≥ 44 pt, légende entière (%s)" % [w, h, str(t)])
+	for sp: Variant in (data["speeds"] as Array):
+		var b: Array = sp
+		runner.check(float(b[0]) >= 44.0 and float(b[1]) >= 44.0, "%dx%d : bouton de vitesse ≥ 44 pt (%s)" % [w, h, str(b)])
+	var tools: Rect2 = rects.get("tools", Rect2())
+	runner.check(float(data["bottom_reserved"]) >= h - tools.position.y - 0.01, "%dx%d : zone réservée en bas" % [w, h])
+	var top_bottom: float = 0.0
+	for k3: String in ["money", "time", "stars", "speed", "visitors", "objectives", "hint"]:
+		top_bottom = maxf(top_bottom, (rects.get(k3, Rect2()) as Rect2).end.y)
+	var top_res: float = float(data["top_reserved"])
+	runner.check(top_res >= top_bottom - 0.01 and top_res < tools.position.y, "%dx%d : zone réservée en haut (%.0f)" % [w, h, top_res])
+	var bar: Rect2 = rects.get("build_bar", Rect2())
+	runner.check(bar.end.y <= h - float(data["bottom_reserved"]) + 0.01, "%dx%d : barre de construction au-dessus des outils" % [w, h])
+	runner.check(bool(data["texts_fit"]), "%dx%d : consigne et message lisibles en entier" % [w, h])
+func test_hud_portrait_iphone_390x844() -> void:
+	_check_hud_at(390, 844)
+
+
+func test_hud_portrait_iphone_430x932() -> void:
+	_check_hud_at(430, 932)
+
+
+func test_hud_portrait_iphone_se_375x667() -> void:
+	_check_hud_at(375, 667)
+
+
+func test_hud_landscape_desktop_1280x720() -> void:
+	_check_hud_at(1280, 720)
