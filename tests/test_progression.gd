@@ -1,0 +1,377 @@
+extends RefCounted
+## Progression guidée : chaîne d'objectifs avancée par des états simulés, récompenses versées une seule
+## fois, déblocages, paliers, sauvegarde ; panneaux (objectifs, bilan, bandeau, tutoriel) instanciés
+## sans erreur et lisibles à 390×844 pt.
+
+var runner: Object
+
+
+## État de départ : village de départ (billetterie), rien d'autre.
+func _base() -> Dictionary:
+	return {
+		"lifts_by_kind": {"tbar": 0, "chair": 0},
+		"pistes_by_color": {"green": 0, "blue": 0, "red": 0, "black": 0},
+		"linked_by_color": {"green": 0, "blue": 0, "red": 0, "black": 0},
+		"buildings_by_type": {"tickets": 1, "parking": 1, "hotel": 2},
+		"max_building_level": 1, "visitors_today": 0, "money": 12500, "satisfaction": 20, "stars": 0,
+		"day": 1, "days_completed": 0, "ticket_price_changed": false, "lifts_open": false,
+	}
+
+
+## Collecte des signaux.
+class Log:
+	var completed: Array[String] = []
+	var rewards: int = 0
+	var started: Array[String] = []
+	var unlocks: Array[String] = []
+	var tiers: Array[int] = []
+
+	func attach(p: Progression) -> void:
+		p.objective_completed.connect(func(o: Dictionary, r: int) -> void:
+			completed.append(String(o["id"]))
+			rewards += r)
+		p.objective_started.connect(func(o: Dictionary) -> void: started.append(String(o["id"])))
+		p.unlocked.connect(func(f: String) -> void: unlocks.append(f))
+		p.tier_completed.connect(func(t: int) -> void: tiers.append(t))
+
+
+func test_catalog_is_consistent() -> void:
+	var ids: Dictionary = {}
+	var last_tier: int = 1
+	runner.check(ObjectiveCatalog.CHAIN.size() >= 15, "une quinzaine d'objectifs au moins")
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		var id: String = String(o["id"])
+		runner.check(not ids.has(id), "id unique : " + id)
+		ids[id] = true
+		runner.check(int(o["tier"]) >= last_tier, "%s : paliers dans l'ordre" % id)
+		last_tier = int(o["tier"])
+		runner.check(String(o["title"]).length() <= 24, "%s : titre court" % id)
+		runner.check(String(o["desc"]).length() > 20, "%s : consigne" % id)
+		runner.check(int(o["reward"]) > 0, "%s : récompense" % id)
+		for f: Variant in o["unlocks"]:
+			runner.check(ObjectiveCatalog.LOCKABLE.has(String(f)), "%s : déblocage connu %s" % [id, f])
+	# Chaque palier se termine par « N étoiles ».
+	for t: int in range(1, ObjectiveCatalog.tier_count() + 1):
+		var last: Dictionary = {}
+		for o: Dictionary in ObjectiveCatalog.CHAIN:
+			if int(o["tier"]) == t:
+				last = o
+		runner.check(String(last["metric"]) == "stars" and int(last["target"]) == t, "palier %d : finit par %d étoile(s)" % [t, t])
+
+
+func test_first_steps_chain() -> void:
+	var p: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(p)
+	runner.check(String(p.current()["id"]) == "tickets_ready", "premier objectif : billetterie")
+	runner.check(not p.is_unlocked("lift_chair"), "télésiège verrouillé au départ")
+	runner.check(p.is_unlocked("lift_tbar") and p.is_unlocked("n_importe_quoi"), "le reste est libre")
+	var s: Dictionary = _base()
+	p.evaluate(s)
+	runner.check(log.completed == ["tickets_ready"], "billetterie déjà là : validée tout de suite (%s)" % [log.completed])
+	runner.check(String(p.current()["id"]) == "first_tbar", "puis le téléski")
+	runner.check(p.active_objectives().size() == 3, "1 principal + 2 secondaires")
+	runner.check(log.started.has("first_tbar") and log.started.has("first_green"), "objectifs annoncés")
+	runner.check(p.hint_text().contains("téléski"), "indice HUD : " + p.hint_text())
+	# Le dernier objectif d'un palier (étoiles) n'est pas proposé en secondaire.
+	for o: Dictionary in p.active_objectives():
+		runner.check(String(o["id"]) != "stars_1", "étoiles : pas en secondaire")
+	# Téléski construit.
+	s["lifts_by_kind"] = {"tbar": 1, "chair": 0}
+	p.evaluate(s)
+	runner.check(p.is_done("first_tbar"), "téléski validé")
+	runner.check(p.is_unlocked("lift_chair") and log.unlocks.has("lift_chair"), "télésiège débloqué")
+	# Une piste verte reliée + remontées ouvertes.
+	s["linked_by_color"] = {"green": 1}
+	s["pistes_by_color"] = {"green": 1}
+	s["lifts_open"] = true
+	s["visitors_today"] = 20
+	p.evaluate(s)
+	runner.check(p.is_done("first_green") and p.is_done("open_day"), "piste verte et ouverture validées")
+	runner.check(not p.is_done("visitors_50"), "50 skieurs pas encore")
+	runner.check(p.progress_of("visitors_50") == Vector2i(20, 50), "progression 20/50 : %s" % p.progress_of("visitors_50"))
+	# La fréquentation retombe la nuit mais le record reste.
+	s["visitors_today"] = 55
+	s["lifts_open"] = false
+	p.evaluate(s)
+	s["visitors_today"] = 0
+	s["stars"] = 0
+	p.evaluate(s)
+	runner.check(p.is_done("visitors_50"), "record de fréquentation retenu")
+	runner.check(String(p.current()["id"]) == "stars_1", "reste les étoiles")
+	runner.check(p.tier() == 0, "palier 1 pas encore fini")
+	s["stars"] = 1
+	p.evaluate(s)
+	runner.check(p.tier() == 1 and log.tiers == [1], "palier 1 franchi (%s)" % [log.tiers])
+	runner.check(String(p.current()["id"]) == "restaurant", "palier 2 : restaurant")
+
+
+func test_rewards_paid_once() -> void:
+	var p: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(p)
+	var s: Dictionary = _base()
+	s["lifts_by_kind"] = {"tbar": 1}
+	for i: int in 5:
+		p.evaluate(s)
+	var expected: int = int(ObjectiveCatalog.find("tickets_ready")["reward"]) + int(ObjectiveCatalog.find("first_tbar")["reward"])
+	runner.check(log.rewards == expected, "récompenses une seule fois : %d attendu %d" % [log.rewards, expected])
+	runner.check(log.completed.size() == 2, "deux objectifs")
+	runner.check(p.total_rewards() == expected, "total des récompenses")
+	# Démolir le téléski ne reprend rien et ne revalide rien.
+	s["lifts_by_kind"] = {"tbar": 0}
+	p.evaluate(s)
+	s["lifts_by_kind"] = {"tbar": 1}
+	p.evaluate(s)
+	runner.check(log.completed.size() == 2, "pas de double validation")
+
+
+func test_objectives_in_order_and_cascade() -> void:
+	var p: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(p)
+	# Un joueur avancé : tout est déjà construit → cascade dans l'ordre jusqu'au bout.
+	var s: Dictionary = {
+		"lifts_by_kind": {"tbar": 2, "chair": 1}, "linked_by_color": {"green": 2, "blue": 2, "red": 2, "black": 1},
+		"buildings_by_type": {"tickets": 1, "restaurant": 1, "rental": 1, "school": 1}, "max_building_level": 3,
+		"visitors_today": 900, "stars": 5, "days_completed": 3, "profit_last_day": 9000,
+		"ticket_price_changed": true, "lifts_open": true, "money": 200000,
+	}
+	var got: Array[Dictionary] = p.evaluate(s)
+	runner.check(got.size() == ObjectiveCatalog.CHAIN.size(), "cascade complète : %d / %d" % [got.size(), ObjectiveCatalog.CHAIN.size()])
+	for i: int in log.completed.size():
+		runner.check(log.completed[i] == String(ObjectiveCatalog.CHAIN[i]["id"]), "ordre de la chaîne (%d)" % i)
+	runner.check(p.is_finished() and p.current().is_empty() and p.hint_text() == "", "chaîne terminée")
+	runner.check(p.tier() == 5 and log.tiers == [1, 2, 3, 4, 5], "5 paliers : %s" % [log.tiers])
+	for f: String in ObjectiveCatalog.LOCKABLE:
+		runner.check(p.is_unlocked(f), "débloqué : " + f)
+
+
+func test_unlocks_follow_tiers() -> void:
+	var p: Progression = Progression.new()
+	var s: Dictionary = _base()
+	s["lifts_by_kind"] = {"tbar": 1}
+	s["linked_by_color"] = {"green": 1}
+	s["lifts_open"] = true
+	s["visitors_today"] = 60
+	s["stars"] = 1
+	p.evaluate(s)
+	runner.check(p.tier() == 1, "palier 1")
+	runner.check(not p.is_unlocked("building_level_2"), "niveau 2 pas encore")
+	runner.check(not p.is_unlocked("building_level_3"), "niveau 3 verrouillé avant 2 étoiles")
+	s["buildings_by_type"] = {"tickets": 1, "restaurant": 1}
+	p.evaluate(s)
+	runner.check(p.is_unlocked("building_level_2"), "niveau 2 avec le restaurant")
+	s["linked_by_color"] = {"green": 1, "blue": 1}
+	s["days_completed"] = 1
+	p.evaluate(s)
+	runner.check(p.is_unlocked("ticket_price"), "prix du forfait après la première journée")
+	s["ticket_price_changed"] = true
+	s["visitors_today"] = 150
+	s["stars"] = 2
+	p.evaluate(s)
+	runner.check(p.tier() == 2, "palier 2 (%d)" % p.tier())
+	runner.check(p.is_unlocked("building_level_3") and p.is_unlocked("building_school"), "niveau 3 et école à 2 étoiles")
+
+
+func test_profit_needs_a_report() -> void:
+	var p: Progression = Progression.new()
+	runner.check(p.metric_value("profit_last_day", {}) < 0, "sans bilan, pas de bénéfice")
+	runner.check(p.metric_value("profit_last_day", {"profit_last_day": 6000}) == 6000, "bénéfice lu")
+	runner.check(p.metric_value("linked.total", {"linked_by_color": {"green": 2, "red": 1}}) == 3, "total des pistes reliées")
+	runner.check(p.metric_value("linked.total", {"linked_pistes": 4}) == 4, "linked_pistes prioritaire")
+	runner.check(p.metric_value("lifts.total", {"lifts_by_kind": {"tbar": 2, "chair": 1}}) == 3, "total des remontées")
+	runner.check(p.metric_value("stars", {"stars": 3.0}) == 3, "nombre flottant accepté")
+
+
+func test_save_and_reload() -> void:
+	var p: Progression = Progression.new()
+	var s: Dictionary = _base()
+	s["lifts_by_kind"] = {"tbar": 1}
+	s["visitors_today"] = 30
+	s["lifts_open"] = true
+	p.evaluate(s)
+	var d: Dictionary = p.to_dict()
+	var json: String = JSON.stringify(d)
+	var q: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(q)
+	q.load_dict(JSON.parse_string(json) as Dictionary)
+	runner.check(log.completed.is_empty() and log.unlocks.is_empty(), "recharger n'émet rien (pas de double récompense)")
+	runner.check(q.is_done("tickets_ready") and q.is_done("first_tbar") and q.is_done("open_day"), "objectifs remplis rechargés")
+	runner.check(q.is_unlocked("lift_chair"), "déblocage rechargé")
+	runner.check(String(q.current()["id"]) == String(p.current()["id"]), "même objectif en cours")
+	runner.check(int(q.records()["best_visitors"]) == 30, "record rechargé")
+	# Après rechargement, les objectifs déjà annoncés ne sont pas ré-annoncés et rien n'est re-payé.
+	var s2: Dictionary = _base()
+	s2["lifts_by_kind"] = {"tbar": 1}
+	q.evaluate(s2)
+	runner.check(log.completed.is_empty(), "pas de re-validation après rechargement")
+	runner.check(log.started.is_empty(), "pas de ré-annonce : %s" % [log.started])
+	# Un id inconnu (ancienne version) est ignoré.
+	var r: Progression = Progression.new()
+	r.load_dict({"done": ["objectif_disparu", "tickets_ready"], "unlocked": ["truc"]})
+	runner.check(r.done_count() == 1 and not r.is_unlocked("lift_chair"), "sauvegarde ancienne tolérée")
+
+
+func test_advice_and_headline() -> void:
+	runner.check(DayReport.advice_for("Pas de restaurant").contains("restaurant"), "conseil restaurant")
+	runner.check(DayReport.advice_for("Files d'attente trop longues au Téléski 1 (14 min)").contains("remontée"), "conseil files")
+	runner.check(DayReport.advice_for("Forfait trop cher (prix conseillé : 35 €)").contains("prix"), "conseil prix")
+	runner.check(DayReport.advice_for("Quelque chose d'inconnu") != "", "conseil par défaut")
+	var tips: Array[Dictionary] = DayReport.advice_list(["Pas de restaurant", "Aucune piste verte pour les débutants", "Parking plein : des visiteurs ont fait demi-tour", "x"], 3)
+	runner.check(tips.size() == 3, "3 conseils au plus")
+	runner.check(DayReport.headline({"visitors": 100, "profit": 500, "satisfaction": 70}) == "Belle journée !", "titre positif")
+	runner.check(DayReport.headline({"visitors": 100, "profit": -500, "satisfaction": 30}) == "Journée difficile", "titre négatif")
+
+
+## Les panneaux se construisent hors de l'arbre, à 390×844 pt, sans erreur ni débordement horizontal.
+func test_panels_instantiate() -> void:
+	var size: Vector2 = Vector2(390, 844)
+	var p: Progression = Progression.new()
+	p.evaluate(_base())
+
+	var obj: ObjectivesPanel = ObjectivesPanel.new()
+	obj.layout_size_override = size
+	obj.simulated_safe_insets = Vector4(0, 47, 0, 34)
+	_attach(obj)
+	obj.bind(p)
+	obj.open()
+	runner.check(obj.is_open(), "objectifs : ouvert")
+	runner.check(obj.find_child("MainCard", true, false) != null, "objectifs : carte principale")
+	_check_fits(obj, size, "objectifs")
+	obj.close()
+	runner.check(not obj.is_open(), "objectifs : fermé")
+	obj.free()
+
+	var rep: DayReport = DayReport.new()
+	rep.layout_size_override = size
+	rep.simulated_safe_insets = Vector4(0, 47, 0, 34)
+	_attach(rep)
+	var prices: Array[int] = []
+	var nexts: Array[int] = [0]
+	rep.ticket_price_requested.connect(func(v: int) -> void: prices.append(v))
+	rep.next_day_pressed.connect(func() -> void: nexts[0] += 1)
+	rep.show_report(_report(), {"suggested_price": 35})
+	runner.check(rep.is_open(), "bilan : ouvert")
+	_check_fits(rep, size, "bilan")
+	rep._change_price(5)
+	rep._change_price(5)
+	runner.check(prices == [40, 45], "bilan : prix +5 (%s)" % [prices])
+	rep.price = Economy.MIN_TICKET_PRICE
+	rep._change_price(-5)
+	runner.check(prices.size() == 2, "bilan : prix borné")
+	(rep.find_child("NextButton", true, false) as Button).pressed.emit()
+	runner.check(nexts[0] == 1 and not rep.is_open(), "bilan : journée suivante")
+	var neg: Dictionary = _report()
+	neg["profit"] = -1200
+	rep.show_report(neg, {"price_enabled": false})
+	var pl: Label = rep.find_child("ProfitValue", true, false) as Label
+	runner.check(pl != null and pl.text.contains("1 200") and pl.get_theme_color("font_color") == ProgressionSheet.NEGATIVE, "bilan : perte en rouge")
+	rep.free()
+
+	var toast: RewardToast = RewardToast.new()
+	toast.layout_size_override = size
+	_attach(toast)
+	toast.show_objective(ObjectiveCatalog.find("first_tbar"), 3000)
+	toast.show_unlock("lift_chair")
+	runner.check(toast.is_showing() and toast.queued() == 2, "bandeau : file d'attente (%d)" % toast.queued())
+	toast._dismiss()
+	runner.check(toast.queued() == 1, "bandeau : suivant")
+	toast.free()
+
+	var tuto: Tutorial = Tutorial.new()
+	tuto.save_path = ""
+	tuto.layout_size_override = size
+	_attach(tuto)
+	tuto.set_target_provider(func(id: String) -> Variant:
+		return Rect2(100, 760, 70, 56) if id.begins_with("tool:") else null)
+	tuto.start()
+	runner.check(tuto.is_running() and tuto.current_id() == "welcome", "tutoriel : bienvenue")
+	runner.check(tuto.notify("built:piste") and tuto.current_id() == "speed", "événement en avance : saut à l'étape suivante")
+	tuto.free()
+
+
+func test_tutorial_flow() -> void:
+	var tuto: Tutorial = Tutorial.new()
+	tuto.save_path = ""
+	tuto.layout_size_override = Vector2(390, 844)
+	_attach(tuto)
+	var ends: Array[bool] = []
+	tuto.finished.connect(func(skipped: bool) -> void: ends.append(skipped))
+	tuto.start()
+	runner.check(tuto.notify("tool_selected:pistes") and tuto.current_id() == "draw_piste", "saut en avant cohérent")
+	tuto.start(true)
+	runner.check(tuto.notify("next") and tuto.current_id() == "open_lifts", "étape 2")
+	runner.check(not tuto.notify("speed:1"), "événement sans effet ignoré")
+	tuto.notify("tool_selected:lifts")
+	runner.check(tuto.current_id() == "place_lift", "étape 3")
+	tuto.notify("built:lift")
+	tuto.notify("tool_selected:pistes")
+	tuto.notify("built:piste")
+	runner.check(tuto.current_id() == "speed", "étape vitesse")
+	tuto.notify("speed:2")
+	runner.check(tuto.current_id() == "objectives", "dernière étape")
+	tuto.notify("next")
+	runner.check(tuto.is_done() and ends == [false], "fini sans passer (%s)" % [ends])
+	runner.check(not tuto.notify("next"), "plus rien après la fin")
+	runner.check(tuto.to_dict()["done"] == true, "état sauvegardable")
+	tuto.free()
+	# « Passer » termine tout de suite et l'état « fini » est enregistré.
+	var path: String = "user://test_tutorial.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var t2: Tutorial = Tutorial.new()
+	t2.save_path = path
+	t2.layout_size_override = Vector2(390, 844)
+	_attach(t2)
+	t2.start()
+	t2.skip()
+	runner.check(t2.is_done(), "passé")
+	runner.check(Tutorial.was_completed(path), "« tutoriel fini » enregistré")
+	t2.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _report() -> Dictionary:
+	return {
+		"day": 3, "visitors": 312,
+		"revenue": {"tickets": 9360, "rental": 1215, "food": 2400, "lodging": 1500}, "revenue_total": 14475,
+		"expenses": {"lifts": 700, "pistes": 300, "village": 420}, "expenses_total": 1420,
+		"profit": 13055, "satisfaction": 64, "stars": 3,
+		"complaints": ["Files d'attente trop longues au Téléski des Marmottes (14 min)", "Pas de magasin de location de skis", "Aucune piste verte pour les débutants"],
+		"money": 41200, "ticket_price": 35,
+	}
+
+
+## La feuille tient dans l'écran et chaque ligne de texte tient dans la largeur intérieure de la feuille.
+## (Les tailles minimales des Label ne se recalculent pas pendant le lanceur de tests : on mesure les lignes.)
+func _check_fits(sheet: ProgressionSheet, size: Vector2, what: String) -> void:
+	if sheet._sheet_tween != null:
+		sheet._sheet_tween.kill()
+	sheet._place_sheet()
+	var panel: PanelContainer = sheet._sheet
+	var sb: StyleBox = panel.get_theme_stylebox("panel")
+	var want_w: float = sheet.sheet_inner_width() + sb.content_margin_left + sb.content_margin_right
+	runner.check(panel.position.x >= 0.0 and panel.position.x + want_w <= size.x + 0.5, "%s : feuille dans l'écran en largeur" % what)
+	runner.check(panel.position.y + panel.size.y <= size.y - 34.0 + 0.5, "%s : feuille au-dessus de la barre d'accueil (%s)" % [what, panel.get_rect()])
+	var inner: float = sheet.sheet_inner_width()
+	var widest: float = 0.0
+	var worst: String = ""
+	for n: Node in sheet._content.find_children("*", "Label", true, false):
+		var l: Label = n
+		var f: Font = l.get_theme_font("font")
+		var fs: int = l.get_theme_font_size("font_size")
+		for line: String in l.text.split("\n"):
+			var w: float = f.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+			if w > widest:
+				widest = w
+				worst = line
+	runner.check(widest <= inner, "%s : ligne trop large (%.0f > %.0f) « %s »" % [what, widest, inner, worst])
+
+
+## Ajoute le panneau à l'arbre (thème hérité comme en jeu) et le construit tout de suite
+## (_ready n'est pas appelé pendant _initialize du lanceur).
+func _attach(n: ProgressionSheet) -> void:
+	(runner as SceneTree).root.add_child(n)
+	if n._built_key < 0:
+		n._relayout()

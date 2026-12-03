@@ -1,0 +1,338 @@
+class_name DayReport
+extends ProgressionSheet
+## Bilan de fin de journée, en feuille du bas (portrait d'abord) :
+##   BILAN DU JOUR 3 · Belle journée !                         ★★★☆☆
+##   [ Bénéfice +4 250 (pièce) | Visiteurs 312 ]
+##   Recettes (forfaits, location, restauration, hébergement) / Dépenses (remontées, pistes, village)
+##   Satisfaction ▬▬▬▬▬▭▭ 68 %
+##   Conseils : 2-3 plaintes principales, chacune avec une action concrète
+##   Prix du forfait  [–] 30 € [+]   (conseillé 35 €)        (facultatif)
+##   [ Journée suivante ]
+## Le toucher hors de la feuille ne la ferme pas (le bilan attend « Journée suivante »).
+##
+## Branchement : resort.day_ended(report) → pause, day_report.show_report(report, {suggested_price, price_enabled}) ;
+## next_day_pressed → reprendre ; ticket_price_requested(p) → resort.set_ticket_price(p).
+
+signal next_day_pressed
+signal ticket_price_requested(price: int)
+
+const PRICE_STEP: int = 5
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"]]
+const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
+
+var report: Dictionary = {}
+var options: Dictionary = {}
+var price: int = Economy.DEFAULT_TICKET_PRICE
+var _price_label: Label
+var _price_minus: Button
+var _price_plus: Button
+
+
+func _ready() -> void:
+	layer = 20
+	close_on_outside = false
+	super._ready()
+
+
+## report : dictionnaire de ResortSim.daily_report() / day_ended. options (facultatives) :
+##   suggested_price: int (prix conseillé, ResortSim.suggested_ticket_price()),
+##   price_enabled: bool (réglage du prix visible ; ex. progression.is_unlocked("ticket_price")), défaut true.
+func show_report(p_report: Dictionary, p_options: Dictionary = {}) -> void:
+	report = p_report.duplicate(true)
+	options = p_options.duplicate()
+	price = int(report.get("ticket_price", Economy.DEFAULT_TICKET_PRICE))
+	_rebuild()
+	open_sheet()
+
+
+func hide_report() -> void:
+	close_sheet()
+
+
+func _build_content(_c: bool) -> void:
+	_make_sheet()
+	_rebuild()
+
+
+func _rebuild() -> void:
+	if _content == null:
+		return
+	for c: Node in _content.get_children():
+		_content.remove_child(c)
+		c.queue_free()
+	_price_label = null
+	var w: float = sheet_inner_width()
+	var profit: int = int(report.get("profit", 0))
+	var stars: int = int(report.get("stars", 0))
+
+	# En-tête.
+	var head: HBoxContainer = make_hbox(8)
+	var hv: VBoxContainer = make_vbox(-2)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_child(make_label("BILAN DU JOUR %d" % int(report.get("day", 1)), "OverLabel"))
+	hv.add_child(make_label(headline(report), "SheetTitle"))
+	head.add_child(hv)
+	var st: HBoxContainer = make_stars(stars, 18.0)
+	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(st)
+	_content.add_child(head)
+
+	# Bénéfice et visiteurs.
+	var hero: PanelContainer = PanelContainer.new()
+	hero.theme_type_variation = "CardPanel"
+	var hh: HBoxContainer = make_hbox(10)
+	hero.add_child(hh)
+	var pv: VBoxContainer = make_vbox(-2)
+	pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pv.add_child(make_label("Bénéfice" if profit >= 0 else "Perte", "SoftLabel"))
+	var ph: HBoxContainer = make_hbox(6)
+	var arrow: TrendArrow = TrendArrow.new(profit >= 0)
+	ph.add_child(arrow)
+	var pl: Label = make_label(signed_money(profit), "ProfitLabel")
+	pl.name = "ProfitValue"
+	if profit < 0:
+		pl.add_theme_color_override("font_color", NEGATIVE)
+		pl.add_theme_color_override("font_outline_color", NEGATIVE)
+	ph.add_child(pl)
+	pv.add_child(ph)
+	hh.add_child(pv)
+	var sep: ColorRect = ColorRect.new()
+	sep.color = Color(AltitudeTheme.BRASS, 0.45)
+	sep.custom_minimum_size = Vector2(1.0, 40.0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hh.add_child(sep)
+	var vv: VBoxContainer = make_vbox(-2)
+	vv.add_child(make_label("Visiteurs", "SoftLabel", HORIZONTAL_ALIGNMENT_RIGHT))
+	var vh: HBoxContainer = make_hbox(6, BoxContainer.ALIGNMENT_END)
+	var vi: HudIcon = HudIcon.new(HudIcon.Kind.VISITOR, 22.0)
+	vi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vh.add_child(vi)
+	vh.add_child(make_label(Hud.format_thousands(int(report.get("visitors", 0))), "ValueLabel"))
+	vv.add_child(vh)
+	hh.add_child(vv)
+	_content.add_child(hero)
+
+	# Recettes et dépenses, côte à côte.
+	var money_row: HBoxContainer = make_hbox(16)
+	var rev: VBoxContainer = _money_block("Recettes", REVENUE_ROWS, report.get("revenue", {}),
+			int(report.get("revenue_total", 0)), true)
+	var exp_box: VBoxContainer = _money_block("Dépenses", EXPENSE_ROWS, report.get("expenses", {}),
+			int(report.get("expenses_total", 0)), false)
+	rev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	exp_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rev.size_flags_stretch_ratio = 1.0
+	exp_box.size_flags_stretch_ratio = 1.0
+	money_row.add_child(rev)
+	money_row.add_child(exp_box)
+	_content.add_child(money_row)
+
+	# Satisfaction.
+	var sat: int = int(report.get("satisfaction", 0))
+	var sh: HBoxContainer = make_hbox(10)
+	sh.add_child(make_label("Satisfaction", "StrongLabel"))
+	var bar: ProgressBarPt = ProgressBarPt.new(8.0)
+	bar.ratio = float(sat) / 100.0
+	bar.fill = POSITIVE if sat >= 60 else (AltitudeTheme.BRASS if sat >= 40 else NEGATIVE)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sh.add_child(bar)
+	sh.add_child(make_label("%d %%" % sat, "StrongLabel"))
+	_content.add_child(sh)
+
+	# Conseils.
+	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
+	var tv: VBoxContainer = make_vbox(6)
+	tv.add_child(make_label("CONSEILS POUR DEMAIN", "OverLabel"))
+	if tips.is_empty():
+		tv.add_child(make_wrapped("Tes skieurs sont ravis. Continue d'agrandir le domaine !", "BodyLabel", w))
+	for tip: Dictionary in tips:
+		var row: HBoxContainer = make_hbox(10)
+		var dot: Bullet = Bullet.new()
+		row.add_child(dot)
+		var rv: VBoxContainer = make_vbox(0)
+		rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rv.add_child(make_wrapped(String(tip["problem"]), "StrongLabel", w - 22.0))
+		rv.add_child(make_wrapped(String(tip["advice"]), "SoftLabel", w - 22.0))
+		row.add_child(rv)
+		tv.add_child(row)
+	_content.add_child(tv)
+
+	# Prix du forfait.
+	if bool(options.get("price_enabled", true)):
+		var pp: PanelContainer = PanelContainer.new()
+		pp.theme_type_variation = "SoftPanel"
+		var prow: HBoxContainer = make_hbox(8)
+		pp.add_child(prow)
+		var pvb: VBoxContainer = make_vbox(-2)
+		pvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pvb.add_child(make_label("Prix du forfait", "StrongLabel"))
+		if options.has("suggested_price"):
+			pvb.add_child(make_label("Conseillé : %d €" % int(options["suggested_price"]), "SoftLabel"))
+		prow.add_child(pvb)
+		_price_minus = make_button("–", "RoundButton")
+		_price_minus.tooltip_text = "Baisser le prix"
+		_price_minus.pressed.connect(_change_price.bind(-PRICE_STEP))
+		prow.add_child(_price_minus)
+		_price_label = make_label("", "BigLabel", HORIZONTAL_ALIGNMENT_CENTER)
+		_price_label.custom_minimum_size.x = 64.0
+		prow.add_child(_price_label)
+		_price_plus = make_button("+", "RoundButton")
+		_price_plus.tooltip_text = "Augmenter le prix"
+		_price_plus.pressed.connect(_change_price.bind(PRICE_STEP))
+		prow.add_child(_price_plus)
+		_content.add_child(pp)
+		_update_price()
+
+	# Pied toujours visible : le bouton ne défile jamais hors de l'écran.
+	for c: Node in _footer.get_children():
+		_footer.remove_child(c)
+		c.queue_free()
+	var next: Button = make_button("Journée suivante", "PrimaryButton", Vector2(0.0, 52.0))
+	next.name = "NextButton"
+	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	next.pressed.connect(_on_next)
+	_footer.add_child(next)
+	_footer.visible = true
+	_place_sheet()
+
+
+func _money_block(title: String, rows: Array[Array], values: Variant, total: int, income: bool) -> VBoxContainer:
+	var v: VBoxContainer = make_vbox(2)
+	var vals: Dictionary = values if values is Dictionary else {}
+	var head: HBoxContainer = make_hbox(8)
+	var t: Label = make_label(title, "StrongLabel")
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var tot: Label = make_label(signed_money(total if income else -total), "PositiveLabel" if income else "NegativeLabel")
+	head.add_child(tot)
+	v.add_child(head)
+	var line: ColorRect = ColorRect.new()
+	line.color = Color(AltitudeTheme.BRASS, 0.35)
+	line.custom_minimum_size = Vector2(0.0, 1.0)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(line)
+	for r: Array in rows:
+		var amount: int = int(vals.get(String(r[0]), 0))
+		if amount == 0 and not income:
+			continue
+		var h: HBoxContainer = make_hbox(8)
+		var l: Label = make_label(String(r[1]), "SoftLabel")
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(make_label(Hud.format_thousands(amount) if amount == 0 else signed_money(amount if income else -amount), "SoftLabel"))
+		v.add_child(h)
+	return v
+
+
+func _change_price(delta: int) -> void:
+	var np: int = clampi(price + delta, Economy.MIN_TICKET_PRICE, Economy.MAX_TICKET_PRICE)
+	if np == price:
+		return
+	price = np
+	_update_price()
+	if _price_label != null and is_inside_tree():
+		_price_label.pivot_offset = _price_label.size * 0.5
+		var tw: Tween = _price_label.create_tween()
+		tw.tween_property(_price_label, "scale", Vector2(1.12, 1.12), 0.07)
+		tw.tween_property(_price_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK)
+	ticket_price_requested.emit(price)
+
+
+func _update_price() -> void:
+	if _price_label == null:
+		return
+	_price_label.text = "%d €" % price
+	_price_minus.disabled = price <= Economy.MIN_TICKET_PRICE
+	_price_plus.disabled = price >= Economy.MAX_TICKET_PRICE
+
+
+func _on_next() -> void:
+	next_day_pressed.emit()
+	close_sheet()
+
+
+## Titre court selon la journée.
+static func headline(r: Dictionary) -> String:
+	var profit: int = int(r.get("profit", 0))
+	var sat: int = int(r.get("satisfaction", 0))
+	if int(r.get("visitors", 0)) == 0:
+		return "Station encore vide"
+	if profit >= 0 and sat >= 60:
+		return "Belle journée !"
+	if profit >= 0:
+		return "Journée rentable"
+	if sat >= 60:
+		return "Skieurs contents, caisse vide"
+	return "Journée difficile"
+
+
+## Transforme les plaintes de ResortSim.top_complaints en {problem, advice} : une action concrète.
+static func advice_list(complaints: Variant, count: int = 3) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not complaints is Array:
+		return out
+	for c: Variant in complaints:
+		if out.size() >= count:
+			break
+		var text: String = String(c)
+		out.append({"problem": text, "advice": advice_for(text)})
+	return out
+
+
+static func advice_for(complaint: String) -> String:
+	var c: String = complaint.to_lower()
+	var rules: Array[Array] = [
+		["aucune remontée", "Touche Remontées et trace un téléski depuis le village."],
+		["aucune piste reliée", "Trace une piste qui part du sommet d'une remontée."],
+		["aucune piste facile", "Trace une piste en pente douce : elle sera verte ou bleue."],
+		["aucune piste verte", "Ajoute une piste verte, en pente douce, pour les débutants."],
+		["desservie par aucune", "Fais partir cette piste près du sommet d'une remontée."],
+		["ne part du sommet", "Trace une piste qui démarre au sommet de cette remontée."],
+		["files d'attente", "Ajoute une remontée à côté, ou un télésiège qui transporte plus."],
+		["coincés", "Ajoute une piste facile qui part de ce sommet."],
+		["pas de restaurant", "Ouvre Village et construis un restaurant."],
+		["restaurants saturés", "Améliore ton restaurant ou construis-en un deuxième."],
+		["pas de magasin de location", "Construis une location de skis au village."],
+		["plus de skis", "Améliore la location de skis pour louer plus de paires."],
+		["forfait trop cher", "Baisse le prix du forfait vers le prix conseillé."],
+		["parking plein", "Agrandis le parking ou construis-en un autre."],
+		["billetterie saturée", "Améliore la billetterie pour vendre plus de forfaits."],
+	]
+	for r: Array in rules:
+		if c.contains(String(r[0])):
+			return String(r[1])
+	return "Regarde ce point en priorité demain."
+
+
+## Flèche de tendance (haut = bénéfice, bas = perte) : la forme double la couleur.
+class TrendArrow extends Control:
+	var up: bool = true
+
+	func _init(p_up: bool = true) -> void:
+		up = p_up
+		custom_minimum_size = Vector2(18.0, 18.0)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var s: float = minf(size.x, size.y) * 0.5
+		var col: Color = ProgressionSheet.POSITIVE if up else ProgressionSheet.NEGATIVE
+		var d: float = -1.0 if up else 1.0
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, d * s), c + Vector2(s * 0.9, 0),
+				c + Vector2(-s * 0.9, 0)]), col)
+		var y0: float = c.y if up else c.y - s
+		draw_rect(Rect2(c.x - s * 0.28, y0, s * 0.56, s), col)
+
+
+## Puce laiton (losange) devant un conseil.
+class Bullet extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(12.0, 18.0)
+		size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c: Vector2 = Vector2(size.x * 0.5, 10.0)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(5, 0), c + Vector2(0, 5), c + Vector2(-5, 0)]), AltitudeTheme.BRASS)
