@@ -157,6 +157,9 @@ var cable_triangles: int = 0
 var carrier_triangles: int = 0     ## par agrès
 var skier_triangles: int = 0       ## par skieur
 var riders_visible: int = 0
+## Taux de remplissage des agrès sur la ligne montante (0..1), fourni par la scène d'après la simulation
+## (skieurs réellement en montée ÷ up_line_places()). -1 = remplissage décoratif par défaut (≈ 60 %).
+var occupancy: float = -1.0
 
 var _kind: int = Lift.Kind.TBAR
 var _committed: bool = false
@@ -624,7 +627,14 @@ func _update_dynamic() -> void:
 		if s < _s_top1:
 			var hsh: int = SimRng.hash2(i, lap, lift_id * 7919 + 13)
 			var u: float = float(hsh & 0xFFFF) / 65535.0
-			if tbar:
+			if occupancy >= 0.0:
+				# Remplissage piloté : en moyenne occupancy × places, réparti au hasard (déterministe).
+				var occ_s: int = clampi(int(floor(occupancy * float(_seats) + u)), 0, _seats)
+				if tbar:
+					mask = 3 if occ_s == 2 else ((1 << ((hsh >> 16) & 1)) if occ_s == 1 else 0)
+				else:
+					mask = _seat_mask(occ_s, (hsh >> 16) & 7)
+			elif tbar:
 				var occ_t: int = 0 if u < 0.3 else (1 if u < 0.74 else 2)
 				mask = 3 if occ_t == 2 else ((1 << ((hsh >> 16) & 1)) if occ_t == 1 else 0)
 			else:
@@ -698,6 +708,13 @@ func _update_dynamic() -> void:
 	skm.buffer = sb
 	skm.visible_instance_count = riders
 	riders_visible = riders
+
+
+## Nombre de places offertes sur la ligne montante (agrès en montée × places par agrès).
+func up_line_places() -> int:
+	if not _built or _loop_len <= 0.0:
+		return 0
+	return maxi(1, int(round(float(carrier_count) * (_s_up1 - _s_up0) / _loop_len)) * _seats)
 
 
 ## Places occupées sur un siège 4 places (bits 0..3), réparties de façon plausible.

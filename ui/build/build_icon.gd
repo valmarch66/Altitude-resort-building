@@ -3,7 +3,7 @@ extends Control
 ## Icônes vectorielles de la barre de construction (dessinées en code, aucune image ni emoji),
 ## dans le même esprit que HudIcon : trait ardoise, accents laiton.
 
-enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO }
+enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH }
 
 var kind: Kind = Kind.CHECK:
 	set(v):
@@ -90,6 +90,22 @@ func _draw() -> void:
 			draw_circle(_p(0.5, 0.5), _s * 0.46, color, true, -1.0, true)
 			draw_line(_p(0.5, 0.24), _p(0.5, 0.58), AltitudeTheme.SNOW_WHITE, w * 1.1, true)
 			draw_circle(_p(0.5, 0.74), w * 0.65, AltitudeTheme.SNOW_WHITE, true, -1.0, true)
+		Kind.ROTATE:
+			# Flèche circulaire (quart de tour dans le sens horaire).
+			var rp: PackedVector2Array = PackedVector2Array()
+			for i: int in 15:
+				var a: float = lerpf(-PI * 0.95, PI * 0.45, float(i) / 14.0)
+				rp.append(_p(0.5, 0.52) + Vector2(cos(a), sin(a)) * _s * 0.3)
+			draw_polyline(rp, color, w, true)
+			var tip: Vector2 = rp[rp.size() - 1]
+			_poly([tip + Vector2(_s * 0.16, -_s * 0.04), tip + Vector2(-_s * 0.1, -_s * 0.12), tip + Vector2(-_s * 0.04, _s * 0.14)], color)
+		Kind.TRASH:
+			# Pelle de démolition stylisée : poubelle à couvercle.
+			draw_line(_p(0.2, 0.26), _p(0.8, 0.26), color, w, true)
+			draw_line(_p(0.4, 0.26), _p(0.42, 0.14), color, w * 0.8, true)
+			draw_line(_p(0.42, 0.14), _p(0.58, 0.14), color, w * 0.8, true)
+			draw_line(_p(0.58, 0.14), _p(0.6, 0.26), color, w * 0.8, true)
+			_poly([_p(0.27, 0.34), _p(0.73, 0.34), _p(0.67, 0.9), _p(0.33, 0.9)], color)
 		Kind.INFO:
 			draw_circle(_p(0.5, 0.5), _s * 0.46, color, true, -1.0, true)
 			draw_polyline(PackedVector2Array([_p(0.27, 0.52), _p(0.44, 0.68), _p(0.74, 0.34)]), AltitudeTheme.SNOW_WHITE, w * 1.1, true)

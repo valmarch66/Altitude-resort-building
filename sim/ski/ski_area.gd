@@ -17,6 +17,12 @@ var heightfield: Heightfield
 var pistes: Array[Piste] = []
 var lifts: Array[Lift] = []
 var _next_id: int = 1
+## Obstacles extérieurs au domaine (bâtiments du village…), fournis par la scène sans que sim/ski
+## dépende de sim/village. Callable sans argument qui renvoie un Array de Dictionary :
+## {"rect": Rect2 (emprise xz), "label": String (« la Billetterie »)}. Invalide = aucun obstacle.
+var obstacle_provider: Callable = Callable()
+
+const BUILDING_CLEAR: float = 3.0  ## marge (m) entre le bord damé d'une piste et un bâtiment
 
 
 func _init(hf: Heightfield) -> void:
@@ -149,6 +155,14 @@ func check_piste(p: Piste) -> void:
 					break
 			if not p.errors.is_empty() and p.errors[p.errors.size() - 1].begins_with("La piste passe sur"):
 				break
+	for ob: Dictionary in _obstacles():
+		var r: Rect2 = (ob["rect"] as Rect2).grow(Piste.WIDTH * 0.5 + BUILDING_CLEAR)
+		for q: Vector3 in p.path:
+			if r.has_point(Vector2(q.x, q.z)):
+				p.errors.append("La piste passe sur %s : contourne le bâtiment." % str(ob.get("label", "un bâtiment")))
+				break
+		if not p.errors.is_empty() and p.errors[p.errors.size() - 1].contains("contourne le bâtiment"):
+			break
 
 
 func check_lift(l: Lift) -> void:
@@ -157,6 +171,11 @@ func check_lift(l: Lift) -> void:
 		l.errors.append("Les gares ne peuvent pas être construites dans le village.")
 	var a0: Vector2 = Vector2(l.bottom.x, l.bottom.z)
 	var a1: Vector2 = Vector2(l.top.x, l.top.z)
+	for ob: Dictionary in _obstacles():
+		var r: Rect2 = (ob["rect"] as Rect2).grow(STATION_CLEAR)
+		if r.has_point(a0) or r.has_point(a1):
+			l.errors.append("Une gare touche %s : déplace-la un peu." % str(ob.get("label", "un bâtiment")))
+			break
 	for o: Lift in lifts:
 		if o == l:
 			continue
@@ -164,6 +183,70 @@ func check_lift(l: Lift) -> void:
 		if d < LIFT_SPACING:
 			l.errors.append("Trop près du %s (%d m) : écarte la ligne d'au moins %d m." % [o.name, int(d), int(LIFT_SPACING)])
 			break
+
+
+## Obstacles extérieurs (voir obstacle_provider), entrées invalides ignorées.
+func _obstacles() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not obstacle_provider.is_valid():
+		return out
+	var list: Variant = obstacle_provider.call()
+	if not (list is Array):
+		return out
+	for item: Variant in list:
+		if item is Dictionary and (item as Dictionary).get("rect") is Rect2:
+			out.append(item)
+	return out
+
+
+## Emprises interdites aux bâtiments, au format de Village.set_blockers : pistes (largeur damée),
+## gares (ponctuelles) et lignes de remontée.
+func blockers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p: Piste in pistes:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for q: Vector3 in p.path:
+			pts.append(Vector2(q.x, q.z))
+		out.append({"points": pts, "width": Piste.WIDTH, "label": "la piste %s" % p.name})
+	for l: Lift in lifts:
+		var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+		var t: Vector2 = Vector2(l.top.x, l.top.z)
+		out.append({"points": PackedVector2Array([b]), "width": STATION_CLEAR * 2.0 + 6.0, "label": "la gare de départ du %s" % l.name})
+		out.append({"points": PackedVector2Array([t]), "width": STATION_CLEAR * 2.0 + 6.0, "label": "la gare d'arrivée du %s" % l.name})
+		out.append({"points": PackedVector2Array([b, t]), "width": 10.0, "label": "la ligne du %s" % l.name})
+	return out
+
+
+## Remontée touchée au point xz : gare à moins de `station_r` m ou ligne à moins de `line_r` m.
+## Renvoie la plus proche, ou null.
+func lift_at(xz: Vector2, station_r: float = 16.0, line_r: float = 9.0) -> Lift:
+	var best: Lift = null
+	var best_d: float = INF
+	for l: Lift in lifts:
+		var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+		var t: Vector2 = Vector2(l.top.x, l.top.z)
+		var d: float = minf(xz.distance_to(b), xz.distance_to(t))
+		if d > station_r:
+			d = _pt_seg(xz, b, t)
+			if d > line_r:
+				continue
+		if d < best_d:
+			best_d = d
+			best = l
+	return best
+
+
+## Piste touchée au point xz (à moins de la demi-largeur damée + `margin`), la plus proche, ou null.
+func piste_at(xz: Vector2, margin: float = 2.0) -> Piste:
+	var best: Piste = null
+	var best_d: float = Piste.WIDTH * 0.5 + margin
+	for p: Piste in pistes:
+		for i: int in range(1, p.path.size()):
+			var d: float = _pt_seg(xz, Vector2(p.path[i - 1].x, p.path[i - 1].z), Vector2(p.path[i].x, p.path[i].z))
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
 
 
 ## Distance minimale entre deux segments du plan (0 s'ils se croisent).

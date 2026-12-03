@@ -1,11 +1,21 @@
 class_name BuildController
 extends Node
-## Outils de construction des pistes et des remontées.
-## - Branché sur Hud.tool_selected (« pistes », « lifts », « » = aucun) et sur CameraRig.tapped.
+## Outils de construction : pistes, remontées, bâtiments du village, démolition.
+## - Branché sur Hud.tool_selected (« pistes », « lifts », « village », « demolish », « » = aucun) et sur
+##   CameraRig.tapped. Les outils « village » et « demolish » des bâtiments demandent setup_village().
 ## - Chaque tap sur la carte devient un point du sol (CameraRig.screen_to_ground), aimanté sur les gares
 ##   existantes (SkiArea.snap_point) ; le brouillon (Piste / Lift) est recalculé en direct avec son aperçu
 ##   (PisteView / LiftView) et la barre contextuelle (BuildBar) affiche consigne, mesures, coût, erreurs.
 ## - confirm() : ajout au domaine, débit de l'argent (refus clair s'il manque de l'argent), vue définitive.
+## - Pistes : touches successives OU glisser du doigt depuis la dernière épingle (un point tous les
+##   DRAG_STEP m) : le glisser qui part de l'épingle trace, ailleurs il déplace la caméra.
+## - Village : carte choisie dans BuildingPicker (BuildBar) → toucher le sol → fantôme vert/rouge aimanté
+##   à la grille → Tourner / Construire. Toucher un bâtiment (outil Village ou aucun outil) ouvre sa fiche
+##   (BuildingSheet) : niveau, effets, Améliorer.
+## - Démolir : toucher une piste, une remontée ou un bâtiment → confirmation → suppression et
+##   remboursement de REFUND_RATE (50 %). La dernière billetterie est protégée.
+## Argent : si set_economy() a été appelé, Economy est la seule source de vérité (money lit et écrit
+## economy.money) ; sinon un compteur interne (tests de l'étape 2).
 ## Toute la logique est accessible par des méthodes publiques (testable sans écran : tap_ground, confirm…).
 
 signal money_changed(amount: int)
@@ -13,9 +23,22 @@ signal built(id: int)
 signal state_changed
 ## ✕ Annuler sur un brouillon vide : l'outil doit se fermer (la scène désélectionne le bouton du HUD).
 signal exit_requested
+## Bâtiment du village construit (id du Village, distinct des ids du domaine skiable).
+signal building_built(id: int)
+## Bâtiment amélioré (nouveau niveau).
+signal building_upgraded(id: int, level: int)
+## Fiche d'un bâtiment ouverte (la scène peut cadrer la caméra dessus).
+signal sheet_opened(id: int)
+## Démolition effectuée : kind = "piste" | "lift" | "building", remboursement crédité.
+signal demolished(kind: String, id: int, refund: int)
 
 const TOOL_PISTES: String = "pistes"
 const TOOL_LIFTS: String = "lifts"
+const TOOL_VILLAGE: String = "village"
+const TOOL_DEMOLISH: String = "demolish"
+const REFUND_RATE: float = 0.5
+const DRAG_STEP: float = 40.0        ## glisser : un point de passage tous les 40 m
+const DRAG_GRAB_PT: float = 40.0     ## rayon (pt) autour de la dernière épingle pour commencer à glisser
 
 var heightfield: Heightfield
 var ski_area: SkiArea
@@ -25,11 +48,22 @@ var markers: BuildMarkers
 ## Nœud 3D qui reçoit les vues (aperçu puis vues construites).
 var world: Node3D
 
-var money: int = 0:
+## Économie de la station (source de vérité de l'argent) ; null = compteur interne.
+var economy: Economy
+var village: Village
+var village_view: PlayerVillageView
+var sheet: BuildingSheet
+
+var money: int:
+	get:
+		return economy.money if economy != null else _money
 	set(v):
-		money = v
-		money_changed.emit(v)
-		_refresh()
+		if economy != null:
+			economy.set_money(v)   # émet money_changed → _on_economy_money
+		else:
+			_money = v
+			money_changed.emit(v)
+			_refresh()
 ## Vitesse du jeu transmise aux LiftView (0 = pause, 1..3).
 var time_scale: float = 1.0:
 	set(v):
@@ -56,11 +90,23 @@ var lift_top: Variant = null
 var draft_piste: Piste
 var draft_lift: Lift
 var last_error: String = ""                                ## message affiché (français), "" si aucun
+var building_type: String = ""                             ## carte choisie (outil Village)
+var building_rotation: int = 0
+var building_pos: Variant = null                           ## Vector2 ou null : emplacement touché
+var draft_building: Building
+## Cible de démolition : {} ou {kind, id, name, refund, pos: Vector3, blocked: String}.
+var demolish_target: Dictionary = {}
+var sheet_id: int = 0                                      ## bâtiment dont la fiche est ouverte (0 = aucune)
+var dragging: bool = false                                 ## glisser de tracé de piste en cours
 
 var _preview: Node3D
 var _views: Dictionary = {}           ## id → vue construite
 var _snapped: PackedVector2Array = PackedVector2Array()  ## points aimantés du brouillon
 var _committing: bool = false          ## vrai pendant confirm() : la vue d'aperçu devient la vue définitive
+var _money: int = 0
+var _refresh_due: bool = false         ## argent changé : barre et fiche à rafraîchir (au plus 4 fois/s)
+var _refresh_timer: float = 0.0
+var _drag_touch: int = -1
 
 
 ## hf/area : simulation ; p_rig : caméra (taps) ; p_world : parent des vues ; p_bar : barre (facultative,
@@ -81,20 +127,56 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 		bar.cancel_pressed.connect(_on_cancel_pressed)
 		bar.undo_pressed.connect(undo_point)
 		bar.kind_selected.connect(set_lift_kind)
+		bar.rotate_pressed.connect(rotate_building)
+		bar.building_type_selected.connect(select_building_type)
 	area.piste_removed.connect(_on_removed)
 	area.lift_removed.connect(_on_removed)
 	area.piste_added.connect(_on_piste_added)
 	area.lift_added.connect(_on_lift_added)
 
 
+## L'argent devient celui de l'économie (un seul compteur dans tout le jeu).
+func set_economy(e: Economy) -> void:
+	economy = e
+	e.money_changed.connect(_on_economy_money)
+	money_changed.emit(e.money)
+	_refresh()
+
+
+## Branche le village : outil Village, fiches, démolition des bâtiments, et règles d'emprise croisées
+## (les bâtiments évitent pistes, gares et lignes ; les pistes et gares évitent les bâtiments).
+func setup_village(v: Village, view: PlayerVillageView = null) -> void:
+	village = v
+	village_view = view
+	v.set_blockers(ski_area.blockers)
+	ski_area.obstacle_provider = _building_obstacles
+	v.building_removed.connect(func(id: int) -> void:
+		if id == sheet_id:
+			close_sheet())
+
+
+func set_sheet(s: BuildingSheet) -> void:
+	sheet = s
+	s.upgrade_pressed.connect(func(id: int) -> void: upgrade_building(id))
+	s.close_pressed.connect(close_sheet)
+
+
 # --- API publique ---------------------------------------------------------------------------------
 
-## Branché sur Hud.tool_selected. Tout autre outil (village, routes…) ferme la construction de pistes.
+## Branché sur Hud.tool_selected. Outils inconnus (routes…) : aucun outil.
 func select_tool(tool_id: String) -> void:
-	var t: String = tool_id if tool_id in [TOOL_PISTES, TOOL_LIFTS] else ""
+	var allowed: Array[String] = [TOOL_PISTES, TOOL_LIFTS]
+	if village != null:
+		allowed.append_array([TOOL_VILLAGE, TOOL_DEMOLISH])
+	elif tool_id == TOOL_DEMOLISH:
+		allowed.append(TOOL_DEMOLISH)   # pistes et remontées seulement
+	var t: String = tool_id if tool_id in allowed else ""
 	if t == tool:
 		return
 	cancel()
+	close_sheet()
+	building_type = ""
+	building_rotation = 0
 	tool = t
 	if bar != null:
 		bar.open(tool)
@@ -104,7 +186,7 @@ func select_tool(tool_id: String) -> void:
 
 ## Branché sur CameraRig.tapped : position écran → point du sol.
 func tap_screen(screen_pos: Vector2) -> void:
-	if tool == "" or rig == null:
+	if rig == null or (tool == "" and village == null):
 		return
 	var hit: Variant = rig.screen_to_ground(screen_pos)
 	if hit == null:
@@ -116,6 +198,23 @@ func tap_screen(screen_pos: Vector2) -> void:
 ## Ajoute un point (plan xz, mètres monde) au tracé en cours, aimanté sur une gare proche.
 func tap_ground(xz: Vector2) -> void:
 	if tool == "":
+		_open_sheet_at(xz)
+		return
+	if tool == TOOL_VILLAGE:
+		var hit: Building = village.building_at(xz, 0.0)
+		if hit != null and (draft_building == null or not draft_building.rect().has_point(xz)):
+			cancel()
+			open_sheet(hit.id)
+			return
+		close_sheet()
+		if building_type == "":
+			_refresh()
+			return
+		building_pos = xz
+		_rebuild_draft()
+		return
+	if tool == TOOL_DEMOLISH:
+		pick_demolish(xz)
 		return
 	var snapped: Variant = ski_area.snap_point(xz)
 	var pt: Vector2 = xz
@@ -147,7 +246,267 @@ func cancel() -> void:
 	waypoints = PackedVector2Array()
 	lift_bottom = null
 	lift_top = null
+	building_pos = null
+	demolish_target = {}
+	dragging = false
 	_rebuild_draft()
+
+
+# --- Glisser pour tracer une piste ------------------------------------------------------------------
+
+## Début d'un glisser depuis la dernière épingle (outil Pistes, au moins un point posé).
+func drag_begin() -> bool:
+	if tool != TOOL_PISTES or waypoints.is_empty():
+		return false
+	dragging = true
+	return true
+
+
+## Le doigt passe sur le sol en xz : un point de passage tous les DRAG_STEP m.
+func drag_ground(xz: Vector2) -> void:
+	if not dragging:
+		return
+	if xz.distance_to(waypoints[waypoints.size() - 1]) >= DRAG_STEP:
+		waypoints.append(xz)
+		_rebuild_draft()
+
+
+## Fin du glisser : dernier point posé (aimanté sur une gare proche).
+func drag_end_ground(xz: Variant) -> void:
+	if not dragging:
+		return
+	dragging = false
+	if xz is Vector2:
+		var p: Vector2 = xz
+		var snapped: Variant = ski_area.snap_point(p)
+		if snapped != null:
+			p = snapped
+		if p.distance_to(waypoints[waypoints.size() - 1]) >= 12.0:
+			waypoints.append(p)
+		elif snapped != null and waypoints.size() > 1:
+			waypoints[waypoints.size() - 1] = p
+	_rebuild_draft()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if tool != TOOL_PISTES or rig == null or rig.camera == null:
+		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		if t.pressed and not dragging and _near_last_pin(t.position) and drag_begin():
+			_drag_touch = t.index
+			get_viewport().set_input_as_handled()
+		elif not t.pressed and dragging and t.index == _drag_touch:
+			drag_end_ground(_ground_at(t.position))
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var d: InputEventScreenDrag = event
+		if dragging and d.index == _drag_touch:
+			var g: Variant = _ground_at(d.position)
+			if g != null:
+				drag_ground(g)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		var b: InputEventMouseButton = event
+		if b.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if b.pressed and not dragging and _near_last_pin(b.position) and drag_begin():
+			_drag_touch = -2
+			get_viewport().set_input_as_handled()
+		elif not b.pressed and dragging and _drag_touch == -2:
+			drag_end_ground(_ground_at(b.position))
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and dragging and _drag_touch == -2:
+		var g2: Variant = _ground_at((event as InputEventMouseMotion).position)
+		if g2 != null:
+			drag_ground(g2)
+		get_viewport().set_input_as_handled()
+
+
+func _near_last_pin(screen_pos: Vector2) -> bool:
+	if waypoints.is_empty():
+		return false
+	var w: Vector3 = _ground(waypoints[waypoints.size() - 1])
+	if rig.camera.is_position_behind(w):
+		return false
+	var px: float = DRAG_GRAB_PT * AltitudeTheme.units_per_pt(get_viewport())
+	return rig.camera.unproject_position(w).distance_to(screen_pos) <= px
+
+
+func _ground_at(screen_pos: Vector2) -> Variant:
+	var hit: Variant = rig.screen_to_ground(screen_pos)
+	if hit == null:
+		return null
+	var p: Vector3 = hit
+	return Vector2(p.x, p.z)
+
+
+# --- Village -----------------------------------------------------------------------------------------
+
+## Carte touchée dans le sélecteur : le fantôme (s'il est posé) change de type.
+func select_building_type(type_id: String) -> void:
+	if not BuildingCatalog.has_type(type_id):
+		return
+	building_type = type_id
+	close_sheet()
+	_rebuild_draft()
+
+
+## Tourne le bâtiment en cours de pose d'un quart de tour.
+func rotate_building() -> void:
+	building_rotation = (building_rotation + 90) % 360
+	_rebuild_draft()
+
+
+## Fiche du bâtiment : ouverte (si une BuildingSheet est branchée), sheet_id mémorisé dans tous les cas.
+func open_sheet(id: int) -> void:
+	if village == null or village.get_building(id) == null:
+		return
+	sheet_id = id
+	if sheet != null:
+		sheet.show_info(building_info(id))
+	sheet_opened.emit(id)
+	state_changed.emit()
+
+
+func close_sheet() -> void:
+	if sheet_id == 0:
+		return
+	sheet_id = 0
+	if sheet != null:
+		sheet.hide_sheet()
+	state_changed.emit()
+
+
+## Contenu de la fiche (voir BuildingSheet.show_info).
+func building_info(id: int) -> Dictionary:
+	var b: Building = village.get_building(id) if village != null else null
+	if b == null:
+		return {}
+	var cost: int = b.upgrade_cost()
+	return {
+		"id": b.id, "type_id": b.type_id, "name": b.display_name(), "level": b.level, "max_level": b.max_level(),
+		"now": BuildingSheet.effects_summary(b.type_id, b.level),
+		"next_title": BuildingCatalog.level_text(b.type_id, b.level + 1) if cost >= 0 else "",
+		"next": BuildingSheet.effects_summary(b.type_id, b.level + 1) if cost >= 0 else "",
+		"upgrade_cost": cost, "can_afford": cost >= 0 and cost <= money, "missing": maxi(cost - money, 0),
+	}
+
+
+## Améliore un bâtiment : débite le prix et renvoie le coût, ou -1 (last_error explique pourquoi).
+func upgrade_building(id: int) -> int:
+	if village == null:
+		return -1
+	var cost: int = village.upgrade_cost(id)
+	if cost < 0:
+		var b: Building = village.get_building(id)
+		last_error = "%s est déjà au niveau maximum." % b.display_name() if b != null else "Bâtiment introuvable."
+		return -1
+	if cost > money:
+		last_error = "Pas assez d'argent : il manque %s." % Hud.format_thousands(cost - money)
+		return -1
+	if not _spend(cost):
+		return -1
+	if village.upgrade(id) < 0:
+		_credit(cost)
+		last_error = village.last_error
+		return -1
+	last_error = ""
+	var nb: Building = village.get_building(id)
+	if bar != null and bar.is_open():
+		bar.flash_success("%s niveau %d : −%s" % [nb.display_name(), nb.level, Hud.format_thousands(cost)])
+	building_upgraded.emit(id, nb.level)
+	if sheet_id == id and sheet != null:
+		sheet.show_info(building_info(id))
+	return cost
+
+
+func _open_sheet_at(xz: Vector2) -> void:
+	if village == null:
+		return
+	var b: Building = village.building_at(xz, 2.0)
+	if b != null:
+		open_sheet(b.id)
+	else:
+		close_sheet()
+
+
+## « la Billetterie », « l'École de ski »… (messages d'erreur).
+static func building_label(type_id: String) -> String:
+	var n: String = BuildingCatalog.display_name(type_id)
+	match type_id:
+		BuildingCatalog.TICKETS, BuildingCatalog.RENTAL:
+			return "la " + n
+		BuildingCatalog.SCHOOL:
+			return "l'" + n
+	return "le " + n
+
+
+## Emprises des bâtiments pour SkiArea.obstacle_provider.
+func _building_obstacles() -> Array:
+	var out: Array = []
+	if village == null:
+		return out
+	for b: Building in village.buildings:
+		out.append({"rect": b.rect(), "label": building_label(b.type_id)})
+	return out
+
+
+# --- Démolition ---------------------------------------------------------------------------------------
+
+## Choisit ce qui sera démoli au point touché (bâtiment, puis remontée, puis piste).
+func pick_demolish(xz: Vector2) -> void:
+	demolish_target = {}
+	var b: Building = village.building_at(xz, 2.0) if village != null else null
+	if b != null:
+		var blocked: String = ""
+		if b.type_id == BuildingCatalog.TICKETS and village.count_type(BuildingCatalog.TICKETS) <= 1:
+			blocked = "La station a besoin d'au moins une billetterie : construis-en une autre d'abord."
+		demolish_target = {"kind": "building", "id": b.id, "name": building_label(b.type_id),
+			"refund": int(round(b.invested() * REFUND_RATE)), "pos": _ground(b.xz), "blocked": blocked}
+	else:
+		var l: Lift = ski_area.lift_at(xz)
+		if l != null:
+			demolish_target = {"kind": "lift", "id": l.id, "name": "le %s" % l.name,
+				"refund": int(round(l.cost() * REFUND_RATE)), "pos": l.bottom.lerp(l.top, 0.5), "blocked": ""}
+		else:
+			var p: Piste = ski_area.piste_at(xz)
+			if p != null:
+				demolish_target = {"kind": "piste", "id": p.id, "name": "la piste %s" % p.name,
+					"refund": int(round(p.cost() * REFUND_RATE)), "pos": p.path[p.path.size() / 2], "blocked": ""}
+	_update_markers()
+	_refresh()
+
+
+## Démolit la cible choisie : renvoie le remboursement crédité, ou -1.
+func confirm_demolish() -> int:
+	if demolish_target.is_empty() or String(demolish_target.get("blocked", "")) != "":
+		_refresh()
+		return -1
+	var kind: String = demolish_target["kind"]
+	var id: int = demolish_target["id"]
+	var refund: int = demolish_target["refund"]
+	var name_txt: String = demolish_target["name"]
+	var ok: bool = false
+	if kind == "building":
+		ok = village.remove(id)
+		if not ok:
+			last_error = village.last_error
+	else:
+		ok = ski_area.remove(id)
+	if not ok:
+		_refresh()
+		return -1
+	_credit(refund)
+	demolish_target = {}
+	_update_markers()
+	_refresh()
+	if bar != null:
+		bar.flash_success("Démolition de %s : +%s remboursés" % [name_txt, Hud.format_thousands(refund)])
+	demolished.emit(kind, id, refund)
+	return refund
 
 
 func set_lift_kind(kind: int) -> void:
@@ -158,7 +517,7 @@ func set_lift_kind(kind: int) -> void:
 
 
 func has_draft() -> bool:
-	return not waypoints.is_empty() or lift_bottom != null
+	return not waypoints.is_empty() or lift_bottom != null or building_pos != null or not demolish_target.is_empty()
 
 
 ## Coût du brouillon (0 s'il n'y a rien à construire).
@@ -167,6 +526,8 @@ func current_cost() -> int:
 		return draft_piste.cost()
 	if tool == TOOL_LIFTS and draft_lift != null:
 		return draft_lift.cost()
+	if tool == TOOL_VILLAGE and building_type != "":
+		return BuildingCatalog.build_cost(building_type)
 	return 0
 
 
@@ -177,6 +538,11 @@ func can_build() -> bool:
 
 ## Construit le brouillon : renvoie l'id créé, ou 0 (last_error explique pourquoi).
 func confirm() -> int:
+	if tool == TOOL_DEMOLISH:
+		var did: int = int(demolish_target.get("id", 0))
+		return did if confirm_demolish() >= 0 else 0
+	if tool == TOOL_VILLAGE:
+		return _confirm_building()
 	if not _draft_valid():
 		_refresh()
 		return 0
@@ -210,7 +576,7 @@ func confirm() -> int:
 	_preview.name = "Built%d" % id
 	_views[id] = _preview
 	_preview = null
-	money -= cost
+	_spend(cost)
 	waypoints = PackedVector2Array()
 	lift_bottom = null
 	lift_top = null
@@ -218,6 +584,28 @@ func confirm() -> int:
 	if bar != null:
 		bar.flash_success("%s : −%s" % [label, Hud.format_thousands(cost)])
 	built.emit(id)
+	return id
+
+
+func _confirm_building() -> int:
+	if not _draft_valid():
+		_refresh()
+		return 0
+	var cost: int = current_cost()
+	if cost > money:
+		_refresh()
+		return 0
+	var b: Building = Building.create(draft_building.type_id, draft_building.xz, draft_building.rotation)
+	var id: int = village.add_building(b)
+	if id == 0:
+		_refresh()
+		return 0
+	_spend(cost)
+	building_pos = null
+	_rebuild_draft()
+	if bar != null:
+		bar.flash_success("%s construit : −%s" % [b.display_name(), Hud.format_thousands(cost)])
+	building_built.emit(id)
 	return id
 
 
@@ -242,9 +630,9 @@ func status() -> Dictionary:
 			if not ski_area.lifts.is_empty():
 				info = "Pars d'une gare d'arrivée : le départ s'y accroche tout seul."
 		elif n == 1:
-			st["title"] = "Touche plus bas pour tracer"
+			st["title"] = "Glisse le doigt depuis l'épingle, ou touche plus bas"
 		else:
-			st["title"] = "Continue plus bas, ou construis"
+			st["title"] = "Continue plus bas (touche ou glisse), ou construis"
 			# La couleur n'a de sens que si la piste descend vraiment.
 			st["difficulty"] = draft_piste.difficulty if draft_piste.drop > 0.0 else -1
 			st["length"] = draft_piste.length
@@ -266,6 +654,40 @@ func status() -> Dictionary:
 			if not draft_lift.is_valid():
 				err = draft_lift.errors[0]
 		info = _snap_info(info)
+	elif tool == TOOL_VILLAGE:
+		st["money"] = money
+		st["building_type"] = building_type
+		st["can_rotate"] = building_type != ""
+		st["can_undo"] = building_pos != null
+		if building_type == "":
+			st["title"] = "Choisis un bâtiment dans les cartes"
+			info = "Touche un bâtiment existant pour voir sa fiche et l'améliorer."
+		else:
+			var nm: String = BuildingCatalog.display_name(building_type)
+			st["cost"] = BuildingCatalog.build_cost(building_type)
+			if building_pos == null:
+				st["title"] = "Touche le sol du village pour placer : %s" % nm
+				info = BuildingCatalog.explain(building_type)
+			else:
+				st["title"] = "%s : Construire, ou touche ailleurs pour déplacer" % nm
+				if draft_building != null and not draft_building.is_valid():
+					err = draft_building.errors[0]
+			if err == "" and BuildingCatalog.build_cost(building_type) > money:
+				err = "Pas assez d'argent pour %s : il manque %s." % [nm, Hud.format_thousands(BuildingCatalog.build_cost(building_type) - money)]
+				st["too_expensive"] = true
+	elif tool == TOOL_DEMOLISH:
+		st["confirm_text"] = "Démolir"
+		if demolish_target.is_empty():
+			st["title"] = "Touche ce que tu veux démolir"
+			info = "Piste, remontée ou bâtiment : tu récupères la moitié de son prix."
+		else:
+			st["title"] = "Démolir %s ?" % String(demolish_target["name"])
+			info = "Remboursement : %s (la moitié du prix)." % Hud.format_thousands(int(demolish_target["refund"]))
+			err = String(demolish_target.get("blocked", ""))
+		st["error"] = err
+		st["info"] = info
+		st["can_build"] = _draft_valid()
+		return st
 	var cost: int = current_cost()
 	if err == "" and _draft_valid() and cost > money:
 		err = "Pas assez d'argent : il manque %s." % Hud.format_thousands(cost - money)
@@ -307,10 +729,41 @@ func _on_lift_added(l: Lift) -> void:
 
 # --- Interne --------------------------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _refresh_due:
+		_refresh_timer -= delta
+		if _refresh_timer <= 0.0:
+			_refresh_due = false
+			_refresh_timer = 0.25
+			_refresh()
+			if sheet_id != 0 and sheet != null:
+				sheet.show_info(building_info(sheet_id))
 	if markers != null and rig != null:
 		# Épingles de taille constante à l'écran (≈ 3 % de la hauteur), quel que soit le zoom.
 		markers.marker_scale = clampf(rig.distance * 0.011, 1.6, 22.0)
+
+
+## L'argent de l'économie a changé (recettes, dépenses) : la barre et la fiche suivent, sans excès.
+func _on_economy_money(m: int) -> void:
+	money_changed.emit(m)
+	if tool != "" or sheet_id != 0:
+		_refresh_due = true
+
+
+## Débite l'argent (économie ou compteur interne). Faux si l'argent manque.
+func _spend(amount: int) -> bool:
+	if economy != null:
+		var ok: bool = economy.spend(amount)
+		_refresh()
+		return ok
+	if amount > _money:
+		return false
+	money = _money - amount
+	return true
+
+
+func _credit(amount: int) -> void:
+	money = money + amount
 
 
 func _draft_valid() -> bool:
@@ -318,12 +771,20 @@ func _draft_valid() -> bool:
 		return draft_piste != null and waypoints.size() >= 2 and draft_piste.is_valid()
 	if tool == TOOL_LIFTS:
 		return draft_lift != null and lift_top != null and draft_lift.is_valid()
+	if tool == TOOL_VILLAGE:
+		return draft_building != null and building_pos != null and draft_building.is_valid()
+	if tool == TOOL_DEMOLISH:
+		return not demolish_target.is_empty() and String(demolish_target.get("blocked", "")) == ""
 	return false
 
 
 func _rebuild_draft() -> void:
 	draft_piste = null
 	draft_lift = null
+	draft_building = null
+	if tool == TOOL_VILLAGE and village != null and building_type != "" and building_pos != null:
+		draft_building = Building.create(building_type, building_pos as Vector2, building_rotation)
+		village.check_building(draft_building)
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
 		draft_piste = Piste.create(heightfield, waypoints)
 		ski_area.check_piste(draft_piste)
@@ -335,6 +796,11 @@ func _rebuild_draft() -> void:
 
 
 func _update_preview() -> void:
+	if village_view != null:
+		if draft_building != null:
+			village_view.show_preview(draft_building, draft_building.is_valid())
+		else:
+			village_view.clear_preview()
 	var want_piste: bool = draft_piste != null and waypoints.size() >= 2
 	var want_lift: bool = draft_lift != null
 	if _preview != null and ((want_piste and not _preview is PisteView) or (want_lift and not _preview is LiftView)
@@ -377,10 +843,12 @@ func _update_markers() -> void:
 		pins.append(_ground(p))
 		if _station_name(p) != "":
 			_snapped.append(p)
+	if tool == TOOL_DEMOLISH and not demolish_target.is_empty():
+		pins.append(demolish_target["pos"] as Vector3)
 	markers.set_pins(pins)
 	var stations: PackedVector3Array = PackedVector3Array()
 	var snapped3: PackedVector3Array = PackedVector3Array()
-	if tool != "":
+	if tool == TOOL_PISTES or tool == TOOL_LIFTS:
 		for l: Lift in ski_area.lifts:
 			stations.append(l.bottom)
 			stations.append(l.top)

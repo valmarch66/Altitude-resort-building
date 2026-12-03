@@ -17,6 +17,8 @@ signal confirm_pressed
 signal cancel_pressed
 signal undo_pressed
 signal kind_selected(kind: int)   ## Lift.Kind
+signal rotate_pressed             ## outil Village : tourner le bâtiment de 90°
+signal building_type_selected(type_id: String)   ## outil Village : carte touchée
 
 enum Tone { INFO, ERROR, SUCCESS }
 
@@ -32,7 +34,7 @@ var ui_scale: float = 1.0
 var simulated_safe_insets: Vector4 = Vector4(-1, -1, -1, -1)
 ## Taille d'écran forcée en pt (tests hors arbre de scène) ; zéro = viewport réel.
 var layout_size_override: Vector2 = Vector2.ZERO
-var mode: String = ""            ## "" (fermée), "pistes", "lifts"
+var mode: String = ""            ## "" (fermée), "pistes", "lifts", "village", "demolish"
 
 var root: Control
 var _compact: bool = false
@@ -56,6 +58,9 @@ var _undo_button: Button
 var _cancel_button: Button
 var _build_button: Button
 var _build_icon: BuildIcon
+var _build_label: Label
+var _rotate_button: Button
+var picker: BuildingPicker
 var _msg: PanelContainer
 var _msg_icon: BuildIcon
 var _msg_label: Label
@@ -113,7 +118,7 @@ func open(p_mode: String) -> void:
 		return
 	var was_open: bool = mode != ""
 	mode = p_mode
-	_kind_box.visible = mode == "lifts"
+	_apply_mode()
 	_place.call_deferred()
 	if was_open:
 		return
@@ -124,6 +129,8 @@ func close() -> void:
 	if mode == "":
 		return
 	mode = ""
+	if picker != null:
+		picker.visible = false
 	_animate_bar(false)
 	_show_message("", Tone.INFO)
 
@@ -132,10 +139,23 @@ func is_open() -> bool:
 	return mode != ""
 
 
+## Éléments propres à chaque outil : type de remontée, annuler le point, tourner, cartes de bâtiments.
+func _apply_mode() -> void:
+	if _kind_box == null:
+		return
+	_kind_box.visible = mode == "lifts"
+	_undo_button.visible = mode == "pistes" or mode == "lifts"
+	_rotate_button.visible = mode == "village"
+	if picker != null:
+		picker.visible = mode == "village"
+
+
 ## Met à jour l'affichage. Clés reconnues (toutes facultatives) :
 ##   title: String (consigne), difficulty: int (-1 = pas d'étiquette), length: float, height: float,
 ##   height_word: String ("dénivelé"), cost: int (-1 = masqué), too_expensive: bool,
-##   error: String, info: String, can_build: bool, can_undo: bool, kind: int (Lift.Kind)
+##   error: String, info: String, can_build: bool, can_undo: bool, kind: int (Lift.Kind),
+##   confirm_text: String (libellé du bouton principal, « Construire » par défaut), can_rotate: bool,
+##   money: int (cartes grisées si trop cher), building_type: String (carte sélectionnée).
 func show_state(state: Dictionary) -> void:
 	_state = state
 	if _title == null:
@@ -172,9 +192,19 @@ func show_state(state: Dictionary) -> void:
 	_build_button.disabled = not can_build
 	var bc: Color = AltitudeTheme.BRASS_LIGHT if can_build else Color(AltitudeTheme.SNOW_WHITE, 0.92)
 	_build_icon.color = bc
-	var bl: Label = _build_button.get_child(0).get_child(1) as Label
+	var bl: Label = _build_label
 	bl.add_theme_color_override("font_color", bc)
 	bl.add_theme_color_override("font_outline_color", bc)
+	var ctext: String = String(state.get("confirm_text", "Construire"))
+	if bl.text != ctext:
+		bl.text = ctext
+		_build_icon.kind = BuildIcon.Kind.TRASH if ctext == "Démolir" else BuildIcon.Kind.CHECK
+	_rotate_button.disabled = not bool(state.get("can_rotate", false))
+	(_rotate_button.get_child(0).get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _rotate_button.disabled else 0.3)
+	if picker != null:
+		if state.has("money"):
+			picker.set_money(int(state["money"]))
+		picker.set_selected(String(state.get("building_type", "")))
 	_undo_button.disabled = not bool(state.get("can_undo", false))
 	# ✕ efface le tracé en cours ; sans tracé, il ferme l'outil : le libellé le dit.
 	var cancel_text: String = "Annuler" if not _undo_button.disabled else "Fermer"
@@ -323,6 +353,10 @@ func _build(compact: bool) -> void:
 	_undo_button.tooltip_text = "Annuler le dernier point"
 	_undo_button.pressed.connect(func() -> void: undo_pressed.emit())
 	row.add_child(_undo_button)
+	_rotate_button = _icon_button(BuildIcon.Kind.ROTATE, "Tourner", "GhostButton", Vector2(0.0, btn_h), 20.0 if compact else 22.0)
+	_rotate_button.tooltip_text = "Tourner le bâtiment d'un quart de tour"
+	_rotate_button.pressed.connect(func() -> void: rotate_pressed.emit())
+	row.add_child(_rotate_button)
 	# Compact : Annuler en icône seule (cible 44 pt), le libellé reste dans l'infobulle.
 	_cancel_button = _icon_button(BuildIcon.Kind.CROSS, "" if compact else "Annuler", "GhostButton",
 			Vector2(btn_h if compact else 0.0, btn_h), 20.0 if compact else 18.0)
@@ -331,9 +365,17 @@ func _build(compact: bool) -> void:
 	row.add_child(_cancel_button)
 	_build_button = _icon_button(BuildIcon.Kind.CHECK, "Construire", "PrimaryButton", Vector2(0.0, btn_h), 18.0 if compact else 20.0)
 	_build_icon = _build_button.get_child(0).get_child(0) as BuildIcon
+	_build_label = _build_button.get_child(0).get_child(1) as Label
 	_build_button.pressed.connect(func() -> void: confirm_pressed.emit())
 	row.add_child(_build_button)
 	root.add_child(_bar)
+
+	# Cartes des bâtiments (outil Village), au-dessus de la barre.
+	picker = BuildingPicker.new(compact)
+	picker.name = "BuildingPicker"
+	picker.visible = false
+	picker.type_selected.connect(func(t_id: String) -> void: building_type_selected.emit(t_id))
+	root.add_child(picker)
 
 	# Pastille de message au-dessus de la barre.
 	_msg = PanelContainer.new()
@@ -352,8 +394,7 @@ func _build(compact: bool) -> void:
 	_msg.visible = false
 
 	_bar.visible = mode != ""
-	if mode != "":
-		_kind_box.visible = mode == "lifts"
+	_apply_mode()
 	_msg_text = ""
 	show_state(_state)
 
@@ -742,6 +783,12 @@ func _place() -> void:
 	_bar.position.x = clampf(cx, span.x, maxf(span.x, span.y - w))
 	if _bar_tween == null or not _bar_tween.is_running():
 		_bar.position.y = _bar_rest_y()
+	var top_y: float = _bar_rest_y()
+	if picker != null and picker.visible:
+		var ph: float = picker.wanted_height()
+		picker.size = Vector2(w, ph)
+		picker.position = Vector2(_bar.position.x, _bar_rest_y() - 6.0 - ph)
+		top_y = _bar_rest_y() - 6.0 - ph
 	if _msg != null and _msg.visible:
 		var msb: StyleBox = _msg.get_theme_stylebox("panel")
 		var icon_w: float = _msg_icon.custom_minimum_size.x + (6.0 if _compact else 8.0)
@@ -751,7 +798,7 @@ func _place() -> void:
 		_msg.size = _msg.get_combined_minimum_size()
 		var mx: float = _bar.position.x + w * 0.5 - _msg.size.x * 0.5
 		_msg.position = Vector2(clampf(mx, span.x, maxf(span.x, span.y - _msg.size.x)),
-				_bar_rest_y() - _msg.size.y - (6.0 if _compact else 10.0))
+				top_y - _msg.size.y - (6.0 if _compact else 10.0))
 
 
 ## Rectangles de la barre et du message (pixels du viewport), pour les tests.
@@ -761,6 +808,8 @@ func panel_rects() -> Dictionary:
 		out["bar"] = _vp_rect(_bar)
 	if _msg != null and _msg.visible:
 		out["message"] = _vp_rect(_msg)
+	if picker != null and picker.visible:
+		out["picker"] = _vp_rect(picker)
 	return out
 
 

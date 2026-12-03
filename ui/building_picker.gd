@@ -1,0 +1,209 @@
+class_name BuildingPicker
+extends PanelContainer
+## Sélecteur horizontal des bâtiments du village (outil « Village »), affiché par BuildBar juste
+## au-dessus de sa barre. Une carte par type (ordre BuildingCatalog.ORDER) :
+##   [pastille couleur + pictogramme]  Nom
+##                                      (pièce) prix
+##   Phrase courte : à quoi ça sert.
+## Carte grisée (et prix en rouge) quand l'argent manque : on peut la toucher pour lire, mais la
+## barre refusera de construire. La rangée défile au doigt si elle dépasse la largeur de l'écran.
+## Couleur toujours doublée d'un pictogramme et d'un mot (bible graphique).
+
+signal type_selected(type_id: String)
+
+## Phrases de carte (courtes : 3 lignes au plus sur téléphone). Le texte long reste dans la fiche.
+const CARD_TEXT: Dictionary = {
+	"tickets": "Vend les forfaits : plus de skieurs chaque jour.",
+	"parking": "Des places pour les visiteurs à la journée.",
+	"hotel": "Des lits : les vacanciers restent et skient.",
+	"restaurant": "Des repas : skieurs contents, recettes en plus.",
+	"rental": "Loue les skis : plus de clients, et ça rapporte.",
+	"school": "Attire les débutants et les familles.",
+}
+const SHORT_RED: Color = Color("B5483D")
+
+var compact: bool = true
+var selected: String = ""
+var _money: int = 0
+var _cards: Dictionary = {}     ## type_id → Button
+var _prices: Dictionary = {}    ## type_id → Label
+var _scroll: ScrollContainer
+
+
+## Pastille ronde de couleur avec le pictogramme crème du bâtiment (mêmes formes que les repères 3D).
+class Badge extends Control:
+	var type_id: String = ""
+
+	func _init(p_type: String, p_size: float) -> void:
+		type_id = p_type
+		custom_minimum_size = Vector2(p_size, p_size)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	func _draw() -> void:
+		var s: float = minf(size.x, size.y)
+		var c: Vector2 = size * 0.5
+		var r: float = s * 0.5
+		draw_circle(c, r, Color(0.26, 0.17, 0.11), true, -1.0, true)
+		draw_circle(c, r * 0.9, BuildingCatalog.color_of(type_id), true, -1.0, true)
+		var g: float = r * 0.58
+		for poly: PackedVector2Array in BuildingGlyphs.polys(BuildingCatalog.glyph_of(type_id)):
+			var pts: PackedVector2Array = PackedVector2Array()
+			for p: Vector2 in poly:
+				pts.append(c + Vector2(p.x, -p.y) * g)
+			if pts.size() >= 3:
+				draw_colored_polygon(pts, Color(0.96, 0.95, 0.93))
+
+
+func _init(p_compact: bool = true) -> void:
+	compact = p_compact
+	theme_type_variation = "BuildPanel"
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _ready() -> void:
+	_build_cards()
+
+
+func _build_cards() -> void:
+	for c: Node in get_children():
+		remove_child(c)
+		c.queue_free()
+	_cards.clear()
+	_prices.clear()
+	_scroll = ScrollContainer.new()
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.scroll_deadzone = 8
+	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_scroll)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6 if compact else 10)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_scroll.add_child(row)
+	var card_w: float = 128.0 if compact else 168.0
+	var t: Theme = _theme()
+	for type_id: String in BuildingCatalog.ORDER:
+		var b: Button = Button.new()
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_filter = Control.MOUSE_FILTER_PASS   # le glisser fait défiler la rangée
+		b.custom_minimum_size = Vector2(card_w, 0.0)
+		row.add_child(b)
+		b.tooltip_text = BuildingCatalog.display_name(type_id)
+		_style_card(b)
+		var col: VBoxContainer = VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", 3)
+		var m: MarginContainer = MarginContainer.new()
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side: String in ["left", "right", "top", "bottom"]:
+			m.add_theme_constant_override("margin_" + side, 7 if compact else 9)
+		b.add_child(m)
+		m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		m.add_child(col)
+		var head: HBoxContainer = HBoxContainer.new()
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_theme_constant_override("separation", 6)
+		col.add_child(head)
+		head.add_child(Badge.new(type_id, 30.0 if compact else 36.0))
+		var names: VBoxContainer = VBoxContainer.new()
+		names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		names.add_theme_constant_override("separation", 0)
+		head.add_child(names)
+		var nl: Label = Label.new()
+		nl.theme_type_variation = "StatStrong"
+		nl.text = String(BuildingCatalog.spec(type_id).get("short", BuildingCatalog.display_name(type_id)))
+		names.add_child(nl)
+		var pr: HBoxContainer = HBoxContainer.new()
+		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pr.add_theme_constant_override("separation", 3)
+		names.add_child(pr)
+		pr.add_child(HudIcon.new(HudIcon.Kind.COIN, 13.0 if compact else 15.0))
+		var pl: Label = Label.new()
+		pl.theme_type_variation = "StatLabel"
+		pl.text = Hud.format_thousands(BuildingCatalog.build_cost(type_id))
+		pr.add_child(pl)
+		_prices[type_id] = pl
+		var ex: Label = Label.new()
+		ex.theme_type_variation = "StatLabel"
+		var font: Font = t.get_font("font", "StatLabel") if t != null else ThemeDB.fallback_font
+		var fs: int = t.get_font_size("font_size", "StatLabel") if t != null else 11
+		var inner: float = card_w - 2.0 * (7.0 if compact else 9.0)
+		ex.text = AltitudeTheme.wrap_text(String(CARD_TEXT.get(type_id, BuildingCatalog.explain(type_id))), font, fs, inner)
+		col.add_child(ex)
+		b.custom_minimum_size.y = m.get_combined_minimum_size().y
+		b.pressed.connect(_on_card.bind(type_id))
+		_cards[type_id] = b
+	_refresh()
+
+
+## Hauteur voulue (pt) : celle des cartes plus le cadre.
+func wanted_height() -> float:
+	return get_combined_minimum_size().y
+
+
+func set_money(amount: int) -> void:
+	if amount == _money and not _cards.is_empty():
+		return
+	_money = amount
+	_refresh()
+
+
+func set_selected(type_id: String) -> void:
+	if type_id == selected:
+		return
+	selected = type_id
+	_refresh()
+	var b: Button = _cards.get(type_id, null)
+	if b != null and _scroll != null and is_inside_tree():
+		_scroll.ensure_control_visible.call_deferred(b)
+
+
+## Vrai si la carte est grisée (argent insuffisant).
+func is_card_dimmed(type_id: String) -> bool:
+	var b: Button = _cards.get(type_id, null)
+	return b != null and b.modulate.a < 0.99
+
+
+func card_count() -> int:
+	return _cards.size()
+
+
+func _refresh() -> void:
+	for type_id: String in _cards:
+		var b: Button = _cards[type_id]
+		var short: bool = BuildingCatalog.build_cost(type_id) > _money
+		b.set_pressed_no_signal(type_id == selected)
+		b.modulate = Color(1, 1, 1, 0.55) if short else Color.WHITE
+		var pl: Label = _prices[type_id]
+		var col: Color = SHORT_RED if short else AltitudeTheme.SLATE
+		pl.add_theme_color_override("font_color", col)
+		pl.add_theme_color_override("font_outline_color", col)
+
+
+func _on_card(type_id: String) -> void:
+	selected = type_id
+	_refresh()
+	type_selected.emit(type_id)
+
+
+func _theme() -> Theme:
+	var n: Node = self
+	while n != null:
+		if n is Control and (n as Control).theme != null:
+			return (n as Control).theme
+		n = n.get_parent()
+	return null
+
+
+func _style_card(b: Button) -> void:
+	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.72), Color(AltitudeTheme.BRASS, 0.55), 1, 12)
+	var hover: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.92), AltitudeTheme.BRASS, 1, 12)
+	var sel: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS_DARK, 2, 12)
+	for st: String in ["normal", "disabled"]:
+		b.add_theme_stylebox_override(st, normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", sel)
+	b.add_theme_stylebox_override("hover_pressed", sel)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())

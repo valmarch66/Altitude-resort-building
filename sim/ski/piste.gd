@@ -11,7 +11,7 @@ const SLOPE_WINDOW: float = 30.0      ## pente mesurée sur 30 m (lisse les boss
 const WIDTH: float = 28.0             ## largeur damée (m)
 const MIN_LENGTH: float = 120.0
 const MIN_DROP: float = 25.0          ## dénivelé minimal départ → arrivée
-const MAX_CLIMB: float = 4.0          ## remontée tolérée sur une fenêtre (m) : au-delà, on pousse sur les bâtons
+const MAX_CLIMB: float = 8.0          ## remontée tolérée (m) : petites bosses permises ; au-delà, on pousse sur les bâtons
 const MAX_SLOPE_PCT: float = 100.0    ## 45° : au-delà, c'est de l'alpinisme
 ## Seuils de pente (en %, sur la fenêtre la plus raide) : vert ≤ 25 %, bleu ≤ 40 %, rouge ≤ 60 %, noir au-delà.
 const LIMITS_PCT: Array[float] = [25.0, 40.0, 60.0]
@@ -72,16 +72,16 @@ func rebuild(hf: Heightfield) -> void:
 	var s: float = hf.world_size()
 	for wp: Vector2 in waypoints:
 		if wp.x < 0.0 or wp.y < 0.0 or wp.x > s or wp.y > s:
-			errors.append("La piste sort de la carte.")
+			errors.append("La piste sort de la carte : reste dans la vallée.")
 			break
 	if length < MIN_LENGTH:
-		errors.append("Piste trop courte (%d m, minimum %d m)." % [int(length), int(MIN_LENGTH)])
+		errors.append("Piste trop courte (%d m sur %d) : touche plus bas pour l'allonger." % [int(length), int(MIN_LENGTH)])
 	if drop < MIN_DROP:
-		errors.append("Une piste doit descendre : dénivelé de %d m seulement." % int(drop))
+		errors.append("La piste doit descendre (%d m seulement) : finis-la plus bas dans la pente." % int(drop))
 	if max_slope_pct > MAX_SLOPE_PCT:
-		errors.append("Trop raide pour une piste (%d %%)." % int(max_slope_pct))
+		errors.append("Trop raide (%d %%) : passe en biais, ou ajoute un virage pour adoucir." % int(max_slope_pct))
 	if _max_climb() > MAX_CLIMB:
-		errors.append("La piste remonte : les skieurs devraient pousser sur les bâtons.")
+		errors.append("La piste remonte de %d m : évite le creux en passant à côté, ou annule le dernier point." % int(round(_max_climb())))
 	if _max_turn_deg() > MAX_TURN_DEG:
 		errors.append("Virage trop serré : ajoute un point intermédiaire pour l'arrondir.")
 	if _overlaps_itself():

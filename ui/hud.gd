@@ -6,7 +6,7 @@ extends CanvasLayer
 ##              [objectifs] [visiteurs]                  [vitesse ‖ ▶ ▶▶ ▶▶▶]
 ##            Écran large → 1 ligne (argent, visiteurs, objectifs | heure | étoiles, vitesse).
 ##            Sous la barre : pastille « prochain objectif » (si un texte est fourni), touchable.
-##   bas    : barre d'outils horizontale, à portée du pouce (Pistes, Remontées, Village, Routes | Démolir).
+##   bas    : barre d'outils horizontale, à portée du pouce (Pistes, Remontées, Village | Démolir ; Routes masqué : SHOW_ROADS).
 ## Les tailles sont en points d'écran (pt) : le HUD calcule l'échelle pt → unités du viewport, pour
 ## garder des cibles tactiles ≥ 44 pt quel que soit l'étirement du projet. Les zones sûres (encoche,
 ## barre d'accueil) viennent de DisplayServer.get_display_safe_area().
@@ -25,6 +25,8 @@ const TOOLS: Array[Dictionary] = [
 	{"id": "roads", "label": "Routes", "icon": HudIcon.Kind.ROAD},
 	{"id": "demolish", "label": "Démolir", "icon": HudIcon.Kind.DEMOLISH},
 ]
+## Bouton « Routes » : masqué tant que l'outil n'existe pas (pas de bouton mort). Le code reste prêt.
+const SHOW_ROADS: bool = false
 const SPEED_ICONS: Array[HudIcon.Kind] = [HudIcon.Kind.PAUSE, HudIcon.Kind.SPEED1, HudIcon.Kind.SPEED2, HudIcon.Kind.SPEED3]
 const SPEED_NAMES: Array[String] = ["Pause", "Vitesse ×1", "Vitesse ×2", "Vitesse ×3"]
 const LONG_PRESS_S: float = 1.5
@@ -77,6 +79,10 @@ var _star_count: int = 0
 var _speed: int = 1
 var _visitors: int = 0
 var _hint: String = ""
+var _money_shown: float = 12500.0   ## valeur affichée pendant le défilement du compteur
+var _money_target: int = 12500
+var _money_rolling: bool = false
+var _last_pulse_ms: int = -100000
 
 
 func _ready() -> void:
@@ -100,6 +106,53 @@ func _ready() -> void:
 
 func set_money(amount: int) -> void:
 	_money = amount
+	_money_target = amount
+	_money_shown = float(amount)
+	_money_rolling = false
+	_show_money(amount)
+
+
+## Comme set_money, mais le compteur défile jusqu'à la nouvelle valeur (≈ 0,4 s) et pulse doucement
+## quand l'argent rentre (au plus une pulsation toutes les 0,7 s ; dorée pour un gain).
+func set_money_animated(amount: int) -> void:
+	if amount == _money_target:
+		return
+	var gain: bool = amount > _money_target
+	_money = amount
+	_money_target = amount
+	_money_rolling = true
+	var now: int = Time.get_ticks_msec()
+	if _money_panel != null and is_inside_tree() and now - _last_pulse_ms > 700:
+		_last_pulse_ms = now
+		_money_panel.pivot_offset = _money_panel.size * 0.5
+		var tw: Tween = create_tween()
+		var tint: Color = Color(1.0, 0.93, 0.72) if gain else Color(1.0, 0.86, 0.84)
+		tw.tween_property(_money_panel, "scale", Vector2(1.05, 1.05), 0.08)
+		tw.parallel().tween_property(_money_panel, "modulate", tint, 0.08)
+		tw.tween_property(_money_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK)
+		tw.parallel().tween_property(_money_panel, "modulate", Color.WHITE, 0.3)
+
+
+## Valeur actuellement affichée par le compteur (tests).
+func money_shown() -> int:
+	return int(round(_money_shown))
+
+
+func _process(delta: float) -> void:
+	if not _money_rolling:
+		return
+	var diff: float = float(_money_target) - _money_shown
+	if absf(diff) < 1.0:
+		_money_shown = float(_money_target)
+		_money_rolling = false
+	else:
+		_money_shown += diff * clampf(delta * 9.0, 0.0, 1.0)
+		if absf(float(_money_target) - _money_shown) < 1.0:
+			_money_shown = float(_money_target)
+	_show_money(int(round(_money_shown)))
+
+
+func _show_money(amount: int) -> void:
 	if _money_label != null:
 		_money_label.text = format_money_short(amount) if _compact else format_thousands(amount)
 
@@ -123,7 +176,8 @@ func set_stars(count: int) -> void:
 func set_speed(index: int) -> void:
 	_speed = clampi(index, 0, 3)
 	if _speed < _speed_buttons.size():
-		_speed_buttons[_speed].set_pressed_no_signal(true)
+		for i: int in _speed_buttons.size():
+			_speed_buttons[i].set_pressed_no_signal(i == _speed)
 		for b: HudButton in _speed_buttons:
 			b.queue_redraw()
 
@@ -368,15 +422,19 @@ func _build(compact: bool) -> void:
 	_build_panel.add_child(bh)
 	var tool_group: ButtonGroup = ButtonGroup.new()
 	tool_group.allow_unpress = true
-	for i: int in TOOLS.size():
-		var d: Dictionary = TOOLS[i]
+	var tools: Array[Dictionary] = []
+	for d0: Dictionary in TOOLS:
+		if SHOW_ROADS or d0["id"] != "roads":
+			tools.append(d0)
+	for i: int in tools.size():
+		var d: Dictionary = tools[i]
 		var tb: HudButton = HudButton.new(d["icon"] as HudIcon.Kind, d["label"] as String,
 				Vector2(76.0, 60.0), 24.0 if compact else 30.0, "HudButton")
 		tb.button_group = tool_group
 		tb.toggled.connect(_on_tool_toggled.bind(d["id"] as String))
 		_tool_buttons.append(tb)
 		bh.add_child(tb)
-		if i == TOOLS.size() - 2:
+		if i == tools.size() - 2:
 			# Fin liseré laiton avant « Démolir » (action destructive à part).
 			var sep: ColorRect = ColorRect.new()
 			sep.color = Color(AltitudeTheme.BRASS, 0.55)
@@ -392,7 +450,7 @@ func _build(compact: bool) -> void:
 	perf_overlay.visible = was_visible
 	root.add_child(perf_overlay)
 
-	set_money(_money)
+	_show_money(int(round(_money_shown)))
 	set_clock(_day, _minutes)
 	set_stars(_star_count)
 	set_speed(_speed)
