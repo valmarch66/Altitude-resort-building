@@ -33,6 +33,8 @@ func range_float(lo: float, hi: float) -> float:
 
 
 func range_int(lo: int, hi_inclusive: int) -> int:
+	if hi_inclusive <= lo:
+		return lo  # intervalle vide ou réduit à un point : pas de modulo par zéro
 	return lo + next_u32() % (hi_inclusive - lo + 1)
 
 

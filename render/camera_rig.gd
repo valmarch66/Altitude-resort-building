@@ -1,79 +1,400 @@
 class_name CameraRig
 extends Node3D
-## Caméra « maquette » : orbite autour d'un point cible.
-## Tactile : 1 doigt = déplacer, 2 doigts = pincer pour zoomer + tourner. Souris : clic gauche = déplacer,
-## clic droit = tourner, molette = zoom. Inertie douce.
+## Caméra « maquette » : orbite autour d'un point cible posé sur le relief.
+## Tactile : 1 doigt = déplacer (inertie douce), 2 doigts = pincer pour zoomer + tourner (lissé),
+## double tap = zoom vers le point touché. Souris : clic gauche = déplacer, clic droit = tourner
+## (horizontal) / incliner (vertical), molette = zoom vers le curseur, double clic = zoom vers le point.
+## L'inclinaison suit le zoom (voir pitch_for_distance) : par défaut loin = plongeant, proche = rasant ;
+## une scène peut inverser la courbe (ex. vue panoramique basse au loin). Bornes : PITCH_MIN..PITCH_MAX.
+## Les limites (bounds, distance) sont souples : on peut les dépasser un peu au doigt, puis ça revient.
 
-@export var distance: float = 520.0
+signal focus_finished
+
+const PITCH_NEAR: float = 28.0      ## inclinaison (°) au zoom maximal (proche, rasant)
+const PITCH_FAR: float = 55.0       ## inclinaison (°) au zoom minimal (loin, plongeant)
+const PITCH_MIN: float = 20.0
+const PITCH_MAX: float = 72.0
+const PITCH_BIAS_MAX: float = 12.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
+const GROUND_CLEARANCE: float = 14.0
+const TAP_MAX_MOVE: float = 14.0
+const TAP_MAX_MS: int = 260
+const DOUBLE_TAP_MS: int = 320
+
+@export var distance: float = 520.0:
+	get:
+		return _distance
+	set(v):
+		_distance = v
+		_raw_distance = v
 @export var min_distance: float = 60.0
 @export var max_distance: float = 1100.0
+## Si vrai, pitch_deg est recalculé à partir de la distance (+ biais manuel).
+@export var auto_pitch: bool = true
+## Courbe zoom → inclinaison : angle au plus près / au plus loin.
+@export var pitch_near_deg: float = PITCH_NEAR
+@export var pitch_far_deg: float = PITCH_FAR
 @export var pitch_deg: float = 38.0
-@export var yaw_deg: float = 0.0
+@export var yaw_deg: float = 0.0:
+	get:
+		return _yaw
+	set(v):
+		_yaw = v
+		_goal_yaw = v
+## Réactivité du lissage (1/s) : plus grand = plus vif.
+@export var smoothing: float = 14.0
+## Amortissement de l'inertie (1/s).
+@export var inertia_damping: float = 4.5
 
-var target: Vector3 = Vector3.ZERO
+var target: Vector3 = Vector3.ZERO:
+	get:
+		return _target
+	set(v):
+		_target = v
+		_raw_target = v
 var bounds_min: Vector3 = Vector3(-INF, -INF, -INF)
 var bounds_max: Vector3 = Vector3(INF, INF, INF)
 var camera: Camera3D
-var _velocity: Vector2 = Vector2.ZERO
+
+var _distance: float = 520.0
+var _raw_distance: float = 520.0      ## distance « voulue », peut dépasser les limites (élastique)
+var _yaw: float = 0.0
+var _goal_yaw: float = 0.0
+var _target: Vector3 = Vector3.ZERO
+var _raw_target: Vector3 = Vector3.ZERO  ## cible voulue, peut dépasser les bounds (élastique)
+var _pitch_bias: float = 0.0
+var _height_sampler: Callable = Callable()
+var _velocity: Vector2 = Vector2.ZERO    ## vitesse de déplacement écran (px/s)
 var _touches: Dictionary = {}
 var _pinch_start_dist: float = 0.0
 var _pinch_start_angle: float = 0.0
+var _dragging_mouse: bool = false
+var _tap_start_ms: int = 0
+var _tap_start_pos: Vector2 = Vector2.ZERO
+var _tap_moved: bool = false
+var _last_tap_ms: int = -100000
+var _last_tap_pos: Vector2 = Vector2.ZERO
+var _tween: Tween
+var _focus_from_target: Vector3
+var _focus_to_target: Vector3
+var _focus_from_dist: float
+var _focus_to_dist: float
 
+
+# --- Logique pure (testée sans écran) -------------------------------------------------------------
+
+## Courbe zoom → inclinaison : loin = plongeant (pitch_far), proche = rasant (pitch_near).
+## Interpolation douce (smoothstep) sur une échelle logarithmique de distance (perçue linéaire au pincement).
+static func pitch_for_distance(d: float, dmin: float, dmax: float,
+		pitch_near: float = PITCH_NEAR, pitch_far: float = PITCH_FAR) -> float:
+	if dmax <= dmin:
+		return pitch_far
+	var t: float = (log(maxf(d, 0.001)) - log(dmin)) / (log(dmax) - log(dmin))
+	t = clampf(t, 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	return lerpf(pitch_near, pitch_far, t)
+
+
+## Élastique : identité dans [lo, hi], au-delà le dépassement est compressé et ne dépasse jamais `give`.
+static func rubber_band(x: float, lo: float, hi: float, give: float) -> float:
+	if give <= 0.0:
+		return clampf(x, lo, hi)
+	if x < lo:
+		var o: float = lo - x
+		return lo - give * (1.0 - 1.0 / (1.0 + o / give))
+	if x > hi:
+		var o2: float = x - hi
+		return hi + give * (1.0 - 1.0 / (1.0 + o2 / give))
+	return x
+
+
+## Applique rubber_band sur x et z (y libre : il suit le relief).
+static func rubber_band_xz(p: Vector3, bmin: Vector3, bmax: Vector3, give: float) -> Vector3:
+	return Vector3(rubber_band(p.x, bmin.x, bmax.x, give), p.y, rubber_band(p.z, bmin.z, bmax.z, give))
+
+
+static func clamp_xz(p: Vector3, bmin: Vector3, bmax: Vector3) -> Vector3:
+	return Vector3(clampf(p.x, bmin.x, bmax.x), p.y, clampf(p.z, bmin.z, bmax.z))
+
+
+## Intersection d'un rayon avec le plan horizontal y = h. Renvoie null si parallèle ou derrière.
+static func ray_plane_y(origin: Vector3, dir: Vector3, h: float) -> Variant:
+	if absf(dir.y) < 0.0001:
+		return null
+	var t: float = (h - origin.y) / dir.y
+	if t < 0.0:
+		return null
+	return origin + dir * t
+
+
+## Facteur de mouvement exponentiel indépendant du framerate.
+static func smooth_factor(rate: float, delta: float) -> float:
+	return 1.0 - exp(-rate * delta)
+
+
+# --- API publique ---------------------------------------------------------------------------------
+
+## f(x: float, z: float) -> float : hauteur du sol. La cible suit le relief et la caméra reste au-dessus.
+func set_height_sampler(f: Callable) -> void:
+	_height_sampler = f
+
+
+## Transition animée vers un point, à une distance donnée.
+func focus_on(point: Vector3, dist: float, duration: float = 0.6) -> void:
+	_kill_tween()
+	_velocity = Vector2.ZERO
+	var goal: Vector3 = clamp_xz(point, bounds_min, bounds_max)
+	var gd: float = clampf(dist, min_distance, max_distance)
+	if duration <= 0.0 or not is_inside_tree():
+		_raw_target = goal
+		_target = goal
+		_raw_distance = gd
+		_distance = gd
+		_apply()
+		focus_finished.emit()
+		return
+	_focus_from_target = _raw_target
+	_focus_to_target = goal
+	_focus_from_dist = _raw_distance
+	_focus_to_dist = gd
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(_focus_step, 0.0, 1.0, duration)
+	_tween.finished.connect(func() -> void: focus_finished.emit())
+
+
+## Point du sol sous une position écran (coordonnées du viewport), ou null.
+func screen_to_ground(screen_pos: Vector2) -> Variant:
+	if camera == null or not camera.is_inside_tree():
+		return null
+	var o: Vector3 = camera.project_ray_origin(screen_pos)
+	var d: Vector3 = camera.project_ray_normal(screen_pos)
+	var h: float = _target.y
+	var hit: Variant = ray_plane_y(o, d, h)
+	# Affinage : on recale le plan sur la hauteur réelle du sol au point trouvé (2 itérations).
+	if _height_sampler.is_valid():
+		for i: int in 2:
+			if hit == null:
+				break
+			var p: Vector3 = hit
+			var nh: Variant = ray_plane_y(o, d, _sample(p.x, p.z))
+			if nh == null:
+				break
+			hit = nh
+	return hit
+
+
+func is_animating() -> bool:
+	return _tween != null and _tween.is_running()
+
+
+# --- Cycle de vie ---------------------------------------------------------------------------------
 
 func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 40.0
 	camera.near = 1.0
-	camera.far = 6000.0
+	camera.far = 9000.0
 	add_child(camera)
 	_apply()
 
 
 func _process(delta: float) -> void:
-	if _touches.is_empty() and _velocity.length() > 0.01:
-		_pan(_velocity * delta * 60.0)
-		_velocity = _velocity.lerp(Vector2.ZERO, clampf(delta * 6.0, 0.0, 1.0))
+	var touching: bool = not _touches.is_empty() or _dragging_mouse
+	# Inertie du déplacement au doigt.
+	if not touching and not is_animating() and _velocity.length() > 2.0:
+		_pan(_velocity * delta)
+		_velocity *= exp(-inertia_damping * delta)
+	elif not touching:
+		_velocity = Vector2.ZERO
+	# Retour élastique dans les limites quand on lâche.
+	if not touching and not is_animating():
+		var back: float = smooth_factor(9.0, delta)
+		var c: Vector3 = clamp_xz(_raw_target, bounds_min, bounds_max)
+		_raw_target = _raw_target.lerp(c, back)
+		_raw_distance = lerpf(_raw_distance, clampf(_raw_distance, min_distance, max_distance), back)
+	# La cible suit le relief.
+	if _height_sampler.is_valid():
+		_raw_target.y = _sample(_raw_target.x, _raw_target.z)
+	_raw_target.y = clampf(_raw_target.y, bounds_min.y, bounds_max.y)
+	# Lissage des valeurs affichées vers les valeurs voulues.
+	var k: float = smooth_factor(smoothing, delta)
+	var give: float = maxf(40.0, _distance * 0.12)
+	var goal_target: Vector3 = rubber_band_xz(_raw_target, bounds_min, bounds_max, give)
+	_target = _target.lerp(goal_target, k)
+	var dgive: float = (max_distance - min_distance) * 0.08
+	_distance = lerpf(_distance, rubber_band(_raw_distance, min_distance, max_distance, dgive), k)
+	_yaw = lerpf(_yaw, _goal_yaw, k)
 	_apply()
 
 
+# --- Entrées --------------------------------------------------------------------------------------
+
 func _unhandled_input(event: InputEvent) -> void:
+	# Les événements souris émulés depuis le tactile sont ignorés (le tactile est traité directement).
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 	if event is InputEventScreenTouch:
-		var t: InputEventScreenTouch = event
-		if t.pressed:
-			_touches[t.index] = t.position
-		else:
-			_touches.erase(t.index)
-		_reset_pinch()
+		_on_touch(event as InputEventScreenTouch)
 	elif event is InputEventScreenDrag:
-		var d: InputEventScreenDrag = event
-		_touches[d.index] = d.position
-		if _touches.size() == 1:
-			_pan(d.relative)
-			_velocity = d.relative
-		elif _touches.size() == 2:
-			_pinch()
-	elif event is InputEventMouseMotion:
-		var m: InputEventMouseMotion = event
-		if m.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			_pan(m.relative)
-			_velocity = m.relative
-		elif m.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			yaw_deg -= m.relative.x * 0.3
-			pitch_deg = clampf(pitch_deg + m.relative.y * 0.2, 22.0, 70.0)
+		_on_drag(event as InputEventScreenDrag)
 	elif event is InputEventMouseButton:
-		var b: InputEventMouseButton = event
-		if b.button_index == MOUSE_BUTTON_WHEEL_UP:
-			distance = clampf(distance * 0.9, min_distance, max_distance)
-		elif b.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			distance = clampf(distance * 1.1, min_distance, max_distance)
+		_on_mouse_button(event as InputEventMouseButton)
+	elif event is InputEventMouseMotion:
+		_on_mouse_motion(event as InputEventMouseMotion)
+	elif event is InputEventMagnifyGesture:
+		var mg: InputEventMagnifyGesture = event
+		_zoom_at(1.0 / maxf(mg.factor, 0.01), mg.position)
+	elif event is InputEventPanGesture:
+		var pg: InputEventPanGesture = event
+		_pan(-pg.delta * 8.0)
+
+
+func _on_touch(t: InputEventScreenTouch) -> void:
+	if t.pressed:
+		_kill_tween()
+		_touches[t.index] = t.position
+		_velocity = Vector2.ZERO if _touches.size() == 1 else _velocity
+		if _touches.size() == 1:
+			_tap_start_ms = Time.get_ticks_msec()
+			_tap_start_pos = t.position
+			_tap_moved = false
+		else:
+			_tap_moved = true
+	else:
+		_touches.erase(t.index)
+		if _touches.size() == 1:
+			_velocity = Vector2.ZERO  # fin de pincement : pas d'inertie parasite
+		if _touches.is_empty():
+			_register_tap(t.position)
+	_reset_pinch()
+
+
+func _on_drag(d: InputEventScreenDrag) -> void:
+	_touches[d.index] = d.position
+	if d.position.distance_to(_tap_start_pos) > TAP_MAX_MOVE:
+		_tap_moved = true
+	if _touches.size() == 1:
+		_pan(d.relative)
+		_track_velocity(d.relative, d.velocity)
+	elif _touches.size() == 2:
+		_pinch()
+
+
+func _on_mouse_button(b: InputEventMouseButton) -> void:
+	match b.button_index:
+		MOUSE_BUTTON_WHEEL_UP:
+			if b.pressed and not _over_ui():
+				_zoom_at(0.88, b.position)
+		MOUSE_BUTTON_WHEEL_DOWN:
+			if b.pressed and not _over_ui():
+				_zoom_at(1.0 / 0.88, b.position)
+		MOUSE_BUTTON_LEFT:
+			if b.pressed:
+				_kill_tween()
+				_dragging_mouse = true
+				_velocity = Vector2.ZERO
+				if b.double_click:
+					_double_tap(b.position)
+			else:
+				_dragging_mouse = false
+		MOUSE_BUTTON_RIGHT:
+			if b.pressed:
+				_kill_tween()
+
+
+func _on_mouse_motion(m: InputEventMouseMotion) -> void:
+	if m.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_pan(m.relative)
+		_track_velocity(m.relative, m.velocity)
+	elif m.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		_goal_yaw -= m.relative.x * 0.3
+		_pitch_bias = clampf(_pitch_bias + m.relative.y * 0.15, -PITCH_BIAS_MAX, PITCH_BIAS_MAX)
+
+
+func _track_velocity(rel: Vector2, vel: Vector2) -> void:
+	# Vitesse fournie par Godot (px/s), lissée et bornée pour une inertie douce, jamais brutale.
+	var v: Vector2 = vel if vel.length() > 0.0 else rel * 60.0
+	_velocity = _velocity.lerp(v, 0.5).limit_length(2600.0)
+
+
+func _register_tap(pos: Vector2) -> void:
+	var now: int = Time.get_ticks_msec()
+	if _tap_moved or now - _tap_start_ms > TAP_MAX_MS:
+		return
+	if now - _last_tap_ms < DOUBLE_TAP_MS and pos.distance_to(_last_tap_pos) < 60.0:
+		_last_tap_ms = -100000
+		_double_tap(pos)
+	else:
+		_last_tap_ms = now
+		_last_tap_pos = pos
+
+
+func _double_tap(pos: Vector2) -> void:
+	var hit: Variant = screen_to_ground(pos)
+	if hit == null:
+		return
+	focus_on(hit, maxf(min_distance, _raw_distance * 0.5), 0.55)
+
+
+# --- Mouvements -----------------------------------------------------------------------------------
+
+## Mètres monde par pixel écran au niveau de la cible.
+func _world_per_pixel() -> float:
+	var vh: float = 900.0
+	if is_inside_tree():
+		vh = maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	var fov: float = camera.fov if camera != null else 40.0
+	return 2.0 * _distance * tan(deg_to_rad(fov) * 0.5) / vh
 
 
 func _pan(rel: Vector2) -> void:
-	var k: float = distance / 900.0
-	var right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(yaw_deg))
-	var fwd: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(yaw_deg))
-	target += (-right * rel.x + fwd * rel.y) * k
-	target = target.clamp(bounds_min, bounds_max)
+	var k: float = _world_per_pixel()
+	var yaw: float = deg_to_rad(_goal_yaw)
+	var right: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, yaw)
+	var fwd: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, yaw)
+	# Un glissement vertical couvre plus de sol quand la vue est rasante.
+	var vk: float = k / maxf(sin(deg_to_rad(pitch_deg)), 0.35)
+	var move: Vector3 = -right * rel.x * k + fwd * rel.y * vk
+	# Résistance quand on dépasse déjà les limites (sensation d'élastique).
+	move.x *= _resistance(_raw_target.x, bounds_min.x, bounds_max.x, move.x)
+	move.z *= _resistance(_raw_target.z, bounds_min.z, bounds_max.z, move.z)
+	_raw_target += move
+
+
+func _resistance(v: float, lo: float, hi: float, dir: float) -> float:
+	var give: float = maxf(40.0, _distance * 0.12)
+	var over: float = 0.0
+	if v < lo and dir < 0.0:
+		over = lo - v
+	elif v > hi and dir > 0.0:
+		over = v - hi
+	return 1.0 / (1.0 + over / give)
+
+
+## Zoom multiplicatif ancré sur un point écran (le point sous le doigt/curseur reste en place).
+func _zoom_at(factor: float, screen_pos: Vector2) -> void:
+	_kill_tween()
+	var old: float = _raw_distance
+	_raw_distance = clampf(_raw_distance * factor, min_distance * 0.85, max_distance * 1.12)
+	var ratio: float = _raw_distance / old
+	var hit: Variant = screen_to_ground(screen_pos)
+	if hit != null:
+		var p: Vector3 = hit
+		var nt: Vector3 = p + (_raw_target - p) * ratio
+		# Point visé près de l'horizon : l'ancrage peut projeter la cible très loin ; on la borne
+		# aux limites plus la marge élastique pour éviter un long retour à travers toute la carte.
+		var give: float = maxf(40.0, _raw_distance * 0.12)
+		var lo: Vector3 = bounds_min - Vector3(give, 0.0, give)
+		var hi: Vector3 = bounds_max + Vector3(give, 0.0, give)
+		_raw_target.x = clampf(nt.x, lo.x, hi.x)
+		_raw_target.z = clampf(nt.z, lo.z, hi.z)
+
+
+## Vrai si le pointeur survole un élément d'interface (la molette ne doit alors pas zoomer la carte).
+func _over_ui() -> bool:
+	if not is_inside_tree():
+		return false
+	return get_viewport().gui_get_hovered_control() != null
 
 
 func _reset_pinch() -> void:
@@ -85,19 +406,66 @@ func _reset_pinch() -> void:
 
 func _pinch() -> void:
 	var p: Array = _touches.values()
-	var dist: float = (p[0] as Vector2).distance_to(p[1])
-	var angle: float = ((p[1] as Vector2) - (p[0] as Vector2)).angle()
-	if _pinch_start_dist > 0.0:
-		distance = clampf(distance * _pinch_start_dist / dist, min_distance, max_distance)
-		yaw_deg += rad_to_deg(angle - _pinch_start_angle)
+	var a: Vector2 = p[0]
+	var b: Vector2 = p[1]
+	var dist: float = a.distance_to(b)
+	var angle: float = (b - a).angle()
+	if _pinch_start_dist > 1.0 and dist > 1.0:
+		_zoom_at(_pinch_start_dist / dist, (a + b) * 0.5)
+		_goal_yaw += rad_to_deg(wrapf(angle - _pinch_start_angle, -PI, PI))
 	_pinch_start_dist = dist
 	_pinch_start_angle = angle
 
 
+func _focus_step(t: float) -> void:
+	_raw_target = _focus_from_target.lerp(_focus_to_target, t)
+	# Interpolation logarithmique de la distance : le zoom paraît régulier.
+	_raw_distance = exp(lerpf(log(_focus_from_dist), log(_focus_to_dist), t))
+
+
+func _kill_tween() -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+		focus_finished.emit()  # un focus interrompu se termine aussi (les écouteurs ne restent pas en attente)
+	_tween = null
+
+
+## Hauteur minimale de caméra pour que le relief ne cache pas la cible : on échantillonne le segment
+## cible → caméra et, si un relief le coupe, on relève la caméra juste assez pour passer au-dessus.
+func _unoccluded_height(pos: Vector3) -> float:
+	var need: float = -INF
+	for i: int in range(1, 12):
+		var t: float = float(i) / 12.0
+		var p: Vector3 = _target.lerp(pos, t)
+		var h: float = _sample(p.x, p.z) + GROUND_CLEARANCE * 0.5
+		if p.y < h:
+			need = maxf(need, _target.y + (h - _target.y) / t)
+	return need
+
+
+func _sample(x: float, z: float) -> float:
+	return float(_height_sampler.call(x, z))
+
+
 func _apply() -> void:
+	if auto_pitch:
+		pitch_deg = clampf(pitch_for_distance(_distance, min_distance, max_distance, pitch_near_deg, pitch_far_deg) + _pitch_bias, PITCH_MIN, PITCH_MAX)
 	if camera == null:
 		return
-	var dir: Vector3 = Vector3(0.0, sin(deg_to_rad(pitch_deg)), cos(deg_to_rad(pitch_deg)))
-	dir = dir.rotated(Vector3.UP, deg_to_rad(yaw_deg))
-	camera.global_position = target + dir * distance
-	camera.look_at(target, Vector3.UP)
+	var pr: float = deg_to_rad(pitch_deg)
+	var dir: Vector3 = Vector3(0.0, sin(pr), cos(pr)).rotated(Vector3.UP, deg_to_rad(_yaw))
+	var pos: Vector3 = _target + dir * _distance
+	# Ne jamais passer sous le relief.
+	if _height_sampler.is_valid():
+		var ground: float = _sample(pos.x, pos.z) + GROUND_CLEARANCE
+		if pos.y < ground:
+			pos.y = ground
+		pos.y = maxf(pos.y, _unoccluded_height(pos))
+	var xf: Transform3D = Transform3D(Basis.IDENTITY, pos)
+	if not pos.is_equal_approx(_target):
+		xf.basis = Basis.looking_at(_target - pos, Vector3.UP)
+	# Le rig est censé rester à l'origine ; hors arbre (tests), on écrit la transformation locale.
+	if camera.is_inside_tree():
+		camera.global_transform = xf
+	else:
+		camera.transform = xf

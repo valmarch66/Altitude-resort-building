@@ -14,7 +14,8 @@ const { chromium, devices } = require('playwright');
   await page.goto(url);
   await page.waitForFunction(() => {
     const s = document.getElementById('status');
-    return s && getComputedStyle(s).visibility === 'hidden' || (s && s.style.display === 'none');
+    // L'écran de chargement est retiré du DOM une fois le jeu démarré.
+    return !s || getComputedStyle(s).visibility === 'hidden' || s.style.display === 'none';
   }, null, { timeout: 120000 }).catch(() => logs.push('timeout: écran de chargement toujours visible'));
   await page.waitForTimeout(8000);
   await page.screenshot({ path: out });

@@ -8,17 +8,17 @@ signal window_glow_changed(value: float)
 
 ## Images clés : heure, élévation soleil (°), azimut (°), couleur soleil, énergie, ciel haut, horizon, brouillard, ambiance
 const KEYS: Array[Dictionary] = [
-	{"h": 8.0, "elev": 9.0, "azim": 70.0, "sun": Color(1.0, 0.72, 0.48), "energy": 0.75,
-		"top": Color(0.30, 0.42, 0.66), "horizon": Color(0.99, 0.78, 0.60), "fog": Color(0.95, 0.80, 0.70), "amb": 0.32},
-	{"h": 10.5, "elev": 24.0, "azim": 45.0, "sun": Color(1.0, 0.88, 0.72), "energy": 0.85,
-		"top": Color(0.28, 0.48, 0.76), "horizon": Color(0.86, 0.88, 0.92), "fog": Color(0.86, 0.88, 0.93), "amb": 0.34},
-	{"h": 13.0, "elev": 32.0, "azim": 10.0, "sun": Color(1.0, 0.95, 0.88), "energy": 0.9,
-		"top": Color(0.26, 0.50, 0.80), "horizon": Color(0.82, 0.88, 0.95), "fog": Color(0.84, 0.88, 0.95), "amb": 0.35},
-	{"h": 16.0, "elev": 18.0, "azim": -30.0, "sun": Color(1.0, 0.84, 0.62), "energy": 0.82,
-		"top": Color(0.30, 0.45, 0.72), "horizon": Color(0.98, 0.82, 0.64), "fog": Color(0.95, 0.83, 0.72), "amb": 0.32},
-	{"h": 17.3, "elev": 6.0, "azim": -48.0, "sun": Color(1.0, 0.62, 0.38), "energy": 0.62,
+	{"h": 8.0, "elev": 9.0, "azim": 112.0, "sun": Color(1.0, 0.72, 0.48), "energy": 0.75,
+		"top": Color(0.30, 0.42, 0.66), "horizon": Color(0.99, 0.78, 0.60), "fog": Color(0.90, 0.84, 0.80), "amb": 0.46},
+	{"h": 10.5, "elev": 27.0, "azim": 96.0, "sun": Color(1.0, 0.88, 0.72), "energy": 0.85,
+		"top": Color(0.28, 0.48, 0.76), "horizon": Color(0.86, 0.88, 0.92), "fog": Color(0.86, 0.88, 0.93), "amb": 0.46},
+	{"h": 13.0, "elev": 32.0, "azim": 72.0, "sun": Color(1.0, 0.95, 0.88), "energy": 0.9,
+		"top": Color(0.26, 0.50, 0.80), "horizon": Color(0.82, 0.88, 0.95), "fog": Color(0.84, 0.88, 0.95), "amb": 0.46},
+	{"h": 16.0, "elev": 25.0, "azim": -88.0, "sun": Color(1.0, 0.84, 0.62), "energy": 0.82,
+		"top": Color(0.30, 0.45, 0.72), "horizon": Color(0.98, 0.82, 0.64), "fog": Color(0.90, 0.86, 0.82), "amb": 0.46},
+	{"h": 17.3, "elev": 6.0, "azim": -102.0, "sun": Color(1.0, 0.62, 0.38), "energy": 0.62,
 		"top": Color(0.30, 0.34, 0.58), "horizon": Color(1.0, 0.62, 0.42), "fog": Color(0.86, 0.66, 0.62), "amb": 0.26},
-	{"h": 18.5, "elev": -2.0, "azim": -58.0, "sun": Color(0.55, 0.50, 0.75), "energy": 0.12,
+	{"h": 18.5, "elev": -2.0, "azim": -112.0, "sun": Color(0.55, 0.50, 0.75), "energy": 0.12,
 		"top": Color(0.10, 0.13, 0.28), "horizon": Color(0.42, 0.34, 0.52), "fog": Color(0.30, 0.30, 0.45), "amb": 0.22},
 ]
 
@@ -43,7 +43,7 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.82
 	env.fog_enabled = true
-	env.fog_density = 0.00011
+	env.fog_density = 0.00007
 	env.fog_aerial_perspective = 0.3
 	env.fog_sky_affect = 0.2
 	env.glow_enabled = true
@@ -57,9 +57,9 @@ func _ready() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 1400.0
+	sun.directional_shadow_max_distance = 700.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.shadow_blur = 1.5
+	sun.shadow_blur = 2.0
 	sun.shadow_bias = 0.25
 	sun.shadow_normal_bias = 3.0
 	add_child(sun)
@@ -93,7 +93,7 @@ func attach_snowfall(cam: Camera3D, amount: int = 900) -> void:
 	quad.material = mat
 	snow.mesh = quad
 	# Le volume suit la caméra, légèrement devant elle.
-	snow.position = Vector3(0.0, 40.0, -60.0)
+	snow.position = Vector3(0.0, 30.0, -190.0)
 	cam.add_child(snow)
 
 

@@ -1,15 +1,21 @@
 # Statut — reprise de session
 
-**Étape en cours : 0 — preuve technique Godot (2026-12-03)**
+**Étape en cours : 1 — montagne et ambiance premium (2026-12-03), en attente de validation de Valentin**
 
-Fait et vérifié :
-- Godot 4.7.2 + modèles d'export installés et fonctionnels dans le conteneur.
-- Tests sans écran : 5/5 (RNG déterministe avec valeurs de référence, relief reproductible et réaliste).
-- Capture 3D en rendu logiciel (Mesa llvmpipe) : OK en Compatibility et Forward+. Le renderer Mobile sur lavapipe affiche des ombres fausses (tout ombré) → ADR-002.
-- Export web (sans threads) : le moteur démarre et rend la scène dans Chromium headless.
-- Démo web publiée en Artifact (wasm gzip + base64 en .txt, décodé par un intercepteur fetch) : https://claude.ai/artifact/TKNZ8MqcjJHe6msS5KnqkC — ouverture sur iPhone à confirmer par Valentin.
-- Export iOS « projet Xcode seulement » généré depuis Linux (échec seulement faute d'icônes) → build final via Mac dans le cloud.
+Étape 0 validée sur iPhone par Valentin le 2026-12-03.
 
-Bloquant externe : création du dépôt GitHub refusée (403). Valentin doit connecter GitHub ou créer `altitude-resort-builder` (privé).
+Fait et vérifié (étape 1) :
+- Relief du vertical slice (161 × 12 m) : sommet 1 070 m, combe skiable de 600 m de dénivelé, village plat 250 × 150 m.
+- Décor lointain raccordé, forêt (≈ 2 900 sapins, LOD), rochers, village de chalets avec fenêtres allumées au crépuscule.
+- Atmosphère : heure de la journée 8 h → 18 h 30 (soleil, ciel, brouillard), neige qui tombe.
+- Caméra tactile : inertie, pincer pour zoomer et tourner, double tap, limites élastiques, jamais sous le relief ni derrière.
+- HUD premium (argent, horloge, étoiles, vitesses, outils), mode compact en 844 × 390, panneau perf (F3 ou appui long sur l'argent).
+- Tests : 19/19 ; le lanceur compte désormais un test qui plante comme un échec.
+- Contrôle qualité indépendant : 0 bloquant ; les 8 points importants sont corrigés sauf le temps de démarrage.
+- Perf (llvmpipe, 1600 × 900) : 155 à 163 appels de dessin, 215 k à 314 k primitives (budget 400 k). ADR-004.
 
-Prochaine action : retour iPhone de Valentin sur la démo, puis décision go/no-go, puis étape 1 (montagne et ambiance, planche de style).
+Limites connues :
+- Démarrage ≈ 2 s sur PC sans écran de chargement (génération du monde) : à traiter à l'étape 2.
+- Vue d'ensemble : grands champs de neige vides (la combe est réservée aux pistes de l'étape 2), crêtes un peu en escalier.
+
+Prochaine action : validation de Valentin sur la démo web, puis étape 2 (tracer des pistes, téléski et télésiège animés).

@@ -1,78 +1,409 @@
 class_name ForestView
 extends Node3D
-## Forêt de sapins enneigés en MultiMesh (un appel de dessin par couche, quel que soit le nombre d'arbres).
+## Forêt de sapins enneigés low-poly, instanciée en MultiMesh.
+## Un seul maillage (tronc + 4 « jupes » coniques coiffées de neige) et un seul matériau :
+## la teinte du feuillage et la silhouette (répartition des étages) varient par instance via
+## INSTANCE_CUSTOM dans le shader. LOD par arbre : deux MultiMesh (détaillé / simplifié) dont le
+## contenu est réparti selon la distance à la caméra, recalculé quand la caméra s'est déplacée.
+## Total : 2 appels de dessin (hors ombres), quel que soit le nombre d'arbres.
 
-const FOLIAGE: Color = Color(0.16, 0.33, 0.27)
-const FOLIAGE_DARK: Color = Color(0.10, 0.24, 0.21)
-const SNOW_CAP: Color = Color(0.95, 0.95, 0.96)
-const TRUNK: Color = Color(0.32, 0.22, 0.16)
+const MODEL_HEIGHT: float = 10.0
+const TREELINE: float = 540.0
+const MAX_SLOPE: float = 33.0
+const GRID: float = 9.0             ## pas de la grille de candidats (m)
+const LOD_DISTANCE: float = 420.0   ## distance caméra → arbre au-delà de laquelle on simplifie
+const LOD_REFRESH: float = 12.0     ## déplacement de caméra (m) qui déclenche un nouveau tri
+const ROW_STRIDE: int = 20         ## floats par instance : transform 12 + couleur 4 + données 4
+const MAX_DETAILED: int = 700       ## plafond d'arbres détaillés (budget ≤ 150 k triangles pour ~3 000 arbres)
+const CLEAR_FADE: float = 18.0      ## lisière douce autour des zones dégagées (m)
+
+const FOLIAGE_LIGHT: Color = Color(0.22, 0.40, 0.33)
+const FOLIAGE_DARK: Color = Color(0.13, 0.27, 0.24)
+const SNOW: Color = Color(0.95, 0.94, 0.92)
+const TRUNK: Color = Color(0.30, 0.20, 0.15)
+
+const SHADER_CODE: String = """
+shader_type spatial;
+render_mode cull_back, diffuse_burley;
+uniform vec3 foliage_light : source_color;
+uniform vec3 foliage_dark : source_color;
+uniform float model_height = 10.0;
+
+void vertex() {
+	// UV.x : hauteur normalisée ; UV.y : genre (0 tronc, 1 feuillage, 2 neige).
+	float h = UV.x;
+	if (h > 0.0) {
+		// Silhouette : déplace les étages vers le haut ou le bas selon l'instance.
+		VERTEX.y += (pow(h, INSTANCE_CUSTOM.g) - h) * model_height;
+	}
+	if (UV.y > 0.5 && UV.y < 1.5) {
+		COLOR.rgb *= mix(foliage_light, foliage_dark, INSTANCE_CUSTOM.r);
+	}
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.25;
+}
+"""
+
+## Positions (monde) d'arbres en lisière, utiles pour placer rochers et détails.
+var edge_points: PackedVector3Array = PackedVector3Array()
+var tree_count: int = 0
+var lod_distance: float = LOD_DISTANCE
+var near_count: int = 0             ## arbres actuellement en version détaillée
+
+var _near_idx: PackedInt32Array = PackedInt32Array()  ## dernière répartition envoyée au GPU
+var _nearest_dist: float = 0.0    ## distance caméra → arbre le plus proche au dernier tri
+var _rows: PackedFloat32Array = PackedFloat32Array()   ## tampon MultiMesh de référence (tous les arbres)
+var _origins: PackedVector3Array = PackedVector3Array()
+var _mm_high: MultiMesh
+var _mm_low: MultiMesh
+var _last_cam: Vector3 = Vector3(INF, INF, INF)
+
+static var _shared_material: ShaderMaterial
+static var _shared_meshes: Dictionary = {}
 
 
-func build(hf: Heightfield, seed_value: int, max_trees: int = 3500) -> int:
+## Zones dégagées par défaut : domaine skiable et village fournis par le relief s'il les expose
+## (ski_area_rect / village_rect), sinon combe centrale et fond de vallée (ancien comportement).
+static func default_keep_clear(hf: Heightfield) -> Array[Rect2]:
+	var s: float = hf.world_size()
+	var out: Array[Rect2] = []
+	if hf.has_method("ski_area_rect") and hf.has_method("village_rect"):
+		out.append(hf.call("ski_area_rect") as Rect2)
+		out.append((hf.call("village_rect") as Rect2).grow(10.0))
+		return out
+	out.append(Rect2(s * 0.42, 0.0, s * 0.20, s * 0.85))
+	out.append(Rect2(0.0, s * 0.9, s, s * 0.1))
+	return out
+
+
+## Construit la forêt ; renvoie le nombre d'arbres. `keep_clear` : rectangles (x, z en mètres)
+## où aucun arbre ne pousse (vide = zones par défaut).
+func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: Array[Rect2] = []) -> int:
+	var clear: Array[Rect2] = keep_clear if not keep_clear.is_empty() else default_keep_clear(hf)
+	var s: float = hf.world_size()
+	var n: int = int(s / GRID)
+	# 1) Champ de densité « brut » par case (bosquets) et facteurs de terrain.
+	var dens: PackedFloat32Array = PackedFloat32Array()
+	var fade: PackedFloat32Array = PackedFloat32Array()
+	var pos: PackedVector3Array = PackedVector3Array()
+	for gz: int in n:
+		for gx: int in n:
+			var jx: float = float(SimRng.hash2(gx, gz, seed_value)) / 4294967295.0
+			var jz: float = float(SimRng.hash2(gz, gx, seed_value + 5)) / 4294967295.0
+			var x: float = (gx + 0.15 + jx * 0.7) * GRID
+			var z: float = (gz + 0.15 + jz * 0.7) * GRID
+			if x < 4.0 or z < 4.0 or x > s - 4.0 or z > s - 4.0:
+				continue
+			var slope: float = hf.slope_deg(x, z)
+			if slope > MAX_SLOPE:
+				continue
+			var y: float = hf.height_at(x, z)
+			var line: float = TREELINE + (vnoise(x / 90.0, z / 90.0, seed_value + 41) - 0.5) * 90.0
+			var alt_f: float = clampf((line - y) / 130.0, 0.0, 1.0)
+			if alt_f <= 0.0:
+				continue
+			# Lisière irrégulière : la forêt recule de 0 à 35 m selon un bruit (jamais dans la zone).
+			var cf: float = _clear_factor(clear, x, z, vnoise(x / 55.0, z / 55.0, seed_value + 3) * 35.0)
+			if cf <= 0.0:
+				continue
+			var slope_f: float = clampf((MAX_SLOPE - slope) / 7.0, 0.0, 1.0)
+			# Massifs larges + bosquets + détail ; les bas de versants sont plus boisés.
+			var d: float = vnoise(x / 260.0, z / 260.0, seed_value) * 0.55 \
+				+ vnoise(x / 80.0, z / 80.0, seed_value + 17) * 0.30 \
+				+ vnoise(x / 26.0, z / 26.0, seed_value + 29) * 0.15 \
+				+ clampf((TREELINE - y) / TREELINE, 0.0, 1.0) * 0.18
+			dens.append(d)
+			fade.append(sqrt(alt_f) * slope_f * cf)
+			pos.append(Vector3(x, y, z))
+	# 2) Seuil ajusté par dichotomie pour viser max_trees : forêts denses, clairières nettes.
+	var lo: float = 0.0
+	var hi: float = 1.0
+	for it: int in 16:
+		var mid: float = (lo + hi) * 0.5
+		var total: float = 0.0
+		for i: int in dens.size():
+			total += _prob(dens[i], fade[i], mid)
+		if total > float(max_trees) * 0.96:
+			lo = mid
+		else:
+			hi = mid
+	var thr: float = hi
+	# 3) Tirage, taille et variante.
 	var rng: SimRng = SimRng.new(seed_value)
 	var transforms: Array[Transform3D] = []
-	var tints: Array[float] = []
-	var s: float = hf.world_size()
-	var attempts: int = max_trees * 6
-	for i: int in attempts:
-		if transforms.size() >= max_trees:
-			break
-		var x: float = rng.range_float(4.0, s - 4.0)
-		var z: float = rng.range_float(4.0, s - 4.0)
-		var y: float = hf.height_at(x, z)
-		var slope: float = hf.slope_deg(x, z)
-		if slope > 33.0 or y > 470.0:
+	var customs: Array[Color] = []
+	edge_points = PackedVector3Array()
+	for i: int in dens.size():
+		var p: float = _prob(dens[i], fade[i], thr)
+		var r: float = rng.next_float()
+		if r >= p or transforms.size() >= max_trees:
 			continue
-		# Densité par bosquets : bruit basse fréquence + lisière douce vers la limite des arbres.
-		var cluster: float = SimRng.hash2(int(x / 70.0), int(z / 70.0), seed_value) / 4294967295.0
-		var line_fade: float = clampf((470.0 - y) / 120.0, 0.0, 1.0)
-		# Garder la combe centrale et le fond de vallée dégagés (pistes, village).
-		var u: float = x / s
-		var v: float = z / s
-		var corridor: bool = absf(u - 0.52) < 0.10 and v < 0.85
-		if corridor or v > 0.9:
-			continue
-		if rng.next_float() > cluster * line_fade * 1.25:
-			continue
-		var scale: float = rng.range_float(1.3, 2.3) * (1.0 - (1.0 - line_fade) * 0.4)
-		var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(scale, scale * rng.range_float(0.9, 1.15), scale))
-		transforms.append(Transform3D(basis, Vector3(x, y - 0.3, z)))
-		tints.append(rng.next_float())
-	_layer(_cone(0.25, 0.35, 1.6), TRUNK, transforms, tints, 0.0, false)
-	_layer(_cone(2.6, 0.0, 4.2), FOLIAGE, transforms, tints, 1.2, true)
-	_layer(_cone(2.0, 0.0, 3.4), FOLIAGE, transforms, tints, 3.6, true)
-	_layer(_cone(1.35, 0.0, 2.6), SNOW_CAP, transforms, tints, 5.8, false)
-	return transforms.size()
+		var at: Vector3 = pos[i]
+		var interior: float = clampf((dens[i] - thr) / 0.25, 0.0, 1.0)
+		var size: float = lerpf(1.0, 1.85, interior) * lerpf(0.65, 1.0, fade[i]) * rng.range_float(0.8, 1.2)
+		var variant: int = rng.range_int(0, 2)
+		var sx: float = size
+		var sy: float = size
+		var gamma: float = 1.0
+		match variant:
+			0:  # sapin classique
+				gamma = rng.range_float(0.95, 1.05)
+			1:  # épicéa élancé
+				sx *= 0.76
+				sy *= 1.16
+				gamma = rng.range_float(1.08, 1.2)
+			_:  # trapu, étages bas
+				sx *= 1.08
+				sy *= 0.86
+				gamma = rng.range_float(0.82, 0.92)
+		var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(sx, sy, sx))
+		var slope_here: float = hf.slope_deg(at.x, at.z)
+		transforms.append(Transform3D(basis, at + Vector3(0.0, -0.25 - slope_here * 0.02 * size, 0.0)))
+		customs.append(Color(clampf(rng.next_float() * 0.8 + (1.0 - interior) * 0.2, 0.0, 1.0), gamma, 0.0, 0.0))
+		if p < 0.55 and p > 0.08:
+			edge_points.append(at)
+	tree_count = transforms.size()
+	_build_chunks(transforms, customs)
+	return tree_count
 
 
-func _cone(bottom: float, top: float, height: float) -> CylinderMesh:
-	var m: CylinderMesh = CylinderMesh.new()
-	m.bottom_radius = bottom
-	m.top_radius = top
-	m.height = height
-	m.radial_segments = 7
-	m.rings = 1
+static func _prob(d: float, f: float, thr: float) -> float:
+	var t: float = clampf((d - thr) / 0.12, 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	# Quelques arbres isolés hors des bosquets.
+	return (t * 0.99 + 0.004) * f
+
+
+static func _clear_factor(rects: Array[Rect2], x: float, z: float, recede: float = 0.0) -> float:
+	var f: float = 1.0
+	for r: Rect2 in rects:
+		var dx: float = maxf(maxf(r.position.x - x, x - r.end.x), 0.0)
+		var dz: float = maxf(maxf(r.position.y - z, z - r.end.y), 0.0)
+		if dx == 0.0 and dz == 0.0:
+			return 0.0
+		var d: float = sqrt(dx * dx + dz * dz) - recede
+		f = minf(f, clampf(d / CLEAR_FADE, 0.0, 1.0))
+	return f
+
+
+## Bruit de valeur déterministe (entiers hachés), 0..1.
+static func vnoise(px: float, pz: float, s: int) -> float:
+	var x0: int = int(floor(px))
+	var z0: int = int(floor(pz))
+	var tx: float = px - x0
+	var tz: float = pz - z0
+	tx = tx * tx * (3.0 - 2.0 * tx)
+	tz = tz * tz * (3.0 - 2.0 * tz)
+	var inv: float = 1.0 / 4294967295.0
+	var a: float = SimRng.hash2(x0, z0, s) * inv
+	var b: float = SimRng.hash2(x0 + 1, z0, s) * inv
+	var c: float = SimRng.hash2(x0, z0 + 1, s) * inv
+	var d: float = SimRng.hash2(x0 + 1, z0 + 1, s) * inv
+	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), tz)
+
+
+func _build_chunks(transforms: Array[Transform3D], customs: Array[Color]) -> void:
+	for c: Node in get_children():
+		c.queue_free()
+	_mm_high = null
+	_mm_low = null
+	if transforms.is_empty():
+		return
+	# Tampon de référence construit via l'API (format garanti), puis recopié par tranches.
+	var ref: MultiMesh = _new_mm(tree_mesh(true), transforms.size())
+	_origins = PackedVector3Array()
+	for i: int in transforms.size():
+		ref.set_instance_transform(i, transforms[i])
+		ref.set_instance_color(i, Color.WHITE)
+		ref.set_instance_custom_data(i, customs[i])
+		_origins.append(transforms[i].origin)
+	_rows = ref.buffer
+	_mm_high = ref
+	_mm_low = _new_mm(tree_mesh(false), transforms.size())
+	if _rows.size() == transforms.size() * ROW_STRIDE:
+		_mm_low.buffer = _rows
+	else:
+		# Rendu headless : le serveur ne renvoie pas de tampon ; on remplit via l'API.
+		for i: int in transforms.size():
+			_mm_low.set_instance_transform(i, transforms[i])
+			_mm_low.set_instance_color(i, Color.WHITE)
+			_mm_low.set_instance_custom_data(i, customs[i])
+	_mm_high.visible_instance_count = 0
+	for mm: MultiMesh in [_mm_high, _mm_low]:
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		# Seuls les arbres proches (détaillés) projettent une ombre : budget de primitives mobile.
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mm == _mm_high \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+	_last_cam = Vector3(INF, INF, INF)
+	_near_idx = PackedInt32Array([-1])  # force le premier envoi
+
+
+static func _new_mm(mesh: ArrayMesh, count: int) -> MultiMesh:
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true  # requis : sans couleurs, COLOR arrive à zéro en Compatibility
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	return mm
+
+
+func _process(_delta: float) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null:
+		update_lod(cam.global_position)
+
+
+## Répartit les arbres entre version détaillée et simplifiée selon `cam_pos` (repère monde).
+## Le tri n'est relancé qu'après un déplacement proportionnel à la distance de vue, et les tampons
+## ne sont renvoyés au GPU que si la répartition a réellement changé.
+func update_lod(cam_pos: Vector3, force: bool = false) -> void:
+	# Sans tampon (rendu headless) ou sans arbre, il n'y a rien à répartir.
+	if _mm_high == null or _origins.is_empty() or _rows.size() < _origins.size() * ROW_STRIDE:
+		return
+	var local_cam: Vector3 = global_transform.affine_inverse() * cam_pos
+	var refresh: float = maxf(LOD_REFRESH, _nearest_dist * 0.1)
+	if not force and local_cam.distance_squared_to(_last_cam) < refresh * refresh:
+		return
+	_last_cam = local_cam
+	var n: int = _origins.size()
+	var d2: float = lod_distance * lod_distance
+	var dists: PackedFloat32Array = PackedFloat32Array()
+	dists.resize(n)
+	var nearest: float = INF
+	for i: int in n:
+		dists[i] = _origins[i].distance_squared_to(local_cam)
+		nearest = minf(nearest, dists[i])
+	_nearest_dist = sqrt(nearest)
+	if n > MAX_DETAILED and nearest <= d2:
+		# Si trop d'arbres sont proches, on resserre la distance au N-ième plus proche.
+		var sorted: PackedFloat32Array = dists.duplicate()
+		sorted.sort()
+		d2 = minf(d2, sorted[MAX_DETAILED - 1])
+	var near_idx: PackedInt32Array = PackedInt32Array()
+	var far_idx: PackedInt32Array = PackedInt32Array()
+	for i: int in n:
+		if dists[i] <= d2:
+			near_idx.append(i)
+		else:
+			far_idx.append(i)
+	if not force and near_idx == _near_idx:
+		return
+	_near_idx = near_idx
+	near_count = near_idx.size()
+	# Lignes copiées par tranches natives (moins d'opérations interprétées qu'une copie élément par élément).
+	var near_rows: PackedFloat32Array = PackedFloat32Array()
+	for i: int in near_idx:
+		near_rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
+	var far_rows: PackedFloat32Array = PackedFloat32Array()
+	for i: int in far_idx:
+		far_rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
+	var high_buf: PackedFloat32Array = near_rows.duplicate()
+	high_buf.append_array(far_rows)
+	var low_buf: PackedFloat32Array = far_rows
+	low_buf.append_array(near_rows)
+	_mm_high.buffer = high_buf
+	_mm_high.visible_instance_count = near_count
+	_mm_low.buffer = low_buf
+	_mm_low.visible_instance_count = n - near_count
+
+
+## Matériau partagé des sapins (utilisable par d'autres vues, ex. le hameau).
+static func tree_material() -> ShaderMaterial:
+	if _shared_material == null:
+		var sh: Shader = Shader.new()
+		sh.code = SHADER_CODE
+		_shared_material = ShaderMaterial.new()
+		_shared_material.shader = sh
+		_shared_material.set_shader_parameter("foliage_light", FOLIAGE_LIGHT)
+		_shared_material.set_shader_parameter("foliage_dark", FOLIAGE_DARK)
+		_shared_material.set_shader_parameter("model_height", MODEL_HEIGHT)
+	return _shared_material
+
+
+## Maillage de sapin (hauteur MODEL_HEIGHT à l'échelle 1). detailed = proche, sinon simplifié.
+static func tree_mesh(detailed: bool) -> ArrayMesh:
+	if _shared_meshes.has(detailed):
+		return _shared_meshes[detailed]
+	var k: MeshKit = MeshKit.new()
+	if detailed:
+		_trunk(k, 6, 0.32, 0.2, -0.8, 2.6)
+		# base, sommet, rayon, segments, décalage du centre
+		_tier(k, 1.1, 4.7, 3.0, 8, Vector2(0.10, -0.06), 0.0, true, true)
+		_tier(k, 3.5, 7.0, 2.3, 8, Vector2(-0.12, 0.08), 0.4, true, false)
+		_tier(k, 5.7, 8.9, 1.65, 6, Vector2(0.07, 0.10), 0.9, true, false)
+		_tier(k, 7.6, 10.2, 1.0, 6, Vector2(-0.03, -0.05), 1.3, true, false)
+	else:
+		# Loin : silhouettes plus pleines et moins enneigées pour former une masse sombre lisible.
+		_tier(k, 1.0, 6.4, 3.15, 6, Vector2.ZERO, 0.0, false, false)
+		_tier(k, 4.6, 10.2, 1.95, 5, Vector2.ZERO, 0.5, false, false)
+	var m: ArrayMesh = k.commit()
+	m.surface_set_material(0, tree_material())
+	_shared_meshes[detailed] = m
 	return m
 
 
-func _layer(mesh: CylinderMesh, base: Color, transforms: Array[Transform3D], tints: Array[float], lift: float, tinted: bool) -> void:
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.9
-	mesh.material = mat
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-	for i: int in transforms.size():
-		var t: Transform3D = transforms[i]
-		t.origin += t.basis.y * (lift + mesh.height * 0.5)
-		mm.set_instance_transform(i, t)
-		var c: Color = base
-		if tinted:
-			c = FOLIAGE.lerp(FOLIAGE_DARK, tints[i])
-		mm.set_instance_color(i, c)
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
+static func _trunk(k: MeshKit, segs: int, r0: float, r1: float, y0: float, y1: float) -> void:
+	for i: int in segs:
+		var a0: float = TAU * i / segs
+		var a1: float = TAU * (i + 1) / segs
+		var p0: Vector3 = Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+		var p1: Vector3 = Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+		var q0: Vector3 = Vector3(cos(a0) * r1, y1, sin(a0) * r1)
+		var q1: Vector3 = Vector3(cos(a1) * r1, y1, sin(a1) * r1)
+		var out: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
+		var col: Color = MeshKit.jitter(TRUNK, i, 0.12)
+		k.tri(p0, p1, q1, col, MeshKit.KIND_PLAIN, out, 0.0, 0.0, 0.0)
+		k.tri(p0, q1, q0, col, MeshKit.KIND_PLAIN, out, 0.0, 0.0, 0.0)
+
+
+## Un étage : jupe verte dentelée (pointes de branches tombantes) puis calotte de neige
+## légèrement débordante (épaisseur visible).
+static func _tier(k: MeshKit, yb: float, yt: float, r: float, segs: int, off: Vector2, phase: float, jagged: bool, underside: bool) -> void:
+	var hgt: float = yt - yb
+	var f: float = 0.36 if jagged else 0.6
+	var c0: Vector3 = Vector3(off.x * r, 0.0, off.y * r)
+	var apex: Vector3 = Vector3(c0.x * 0.4, yt, c0.z * 0.4)
+	var ring0: Array[Vector3] = []
+	var ring1: Array[Vector3] = []
+	var snow: Array[Vector3] = []
+	for i: int in segs:
+		var a: float = phase + TAU * i / segs
+		var dir: Vector3 = Vector3(cos(a), 0.0, sin(a))
+		var tip: bool = (i % 2 == 0) or not jagged
+		var rr: float = r if tip else r * 0.80
+		var yy: float = yb - 0.25 if tip else yb + 0.2
+		ring0.append(c0 + dir * rr + Vector3(0.0, yy, 0.0))
+		var y1: float = yb + hgt * f
+		var r1: float = r * (1.0 - f)
+		var cm: Vector3 = c0.lerp(apex * Vector3(1, 0, 1), f)
+		ring1.append(cm + dir * r1 * (0.97 if tip else 0.88) + Vector3(0.0, y1 + (0.0 if tip else 0.12), 0.0))
+		# Rebord de neige : un peu plus large et plus bas que la jupe (débord moelleux).
+		var drip: float = -0.22 if tip else 0.05
+		snow.append(cm + dir * r1 * (1.1 if tip else 0.98) + Vector3(0.0, y1 + drip, 0.0))
+	for i: int in segs:
+		var j: int = (i + 1) % segs
+		var shade: float = 0.86 + 0.2 * (float(SimRng.hash2(i, int(yb * 10.0), 77)) / 4294967295.0)
+		var col: Color = Color(shade, shade, shade)
+		var a0: Vector3 = ring0[i]
+		var a1: Vector3 = ring0[j]
+		var b0: Vector3 = ring1[i]
+		var b1: Vector3 = ring1[j]
+		var mid: Vector3 = (a0 + a1 + b0 + b1) * 0.25
+		var out: Vector3 = mid - Vector3(c0.x, mid.y - 0.6, c0.z)
+		k.tri(a0, a1, b1, col, MeshKit.KIND_TINT, out, a0.y / MODEL_HEIGHT, a1.y / MODEL_HEIGHT, b1.y / MODEL_HEIGHT)
+		k.tri(a0, b1, b0, col * 0.94, MeshKit.KIND_TINT, out, a0.y / MODEL_HEIGHT, b1.y / MODEL_HEIGHT, b0.y / MODEL_HEIGHT)
+		var sc: Color = MeshKit.jitter(SNOW, i * 13 + int(yb * 7.0), 0.03)
+		var s0: Vector3 = snow[i]
+		var s1: Vector3 = snow[j]
+		var sout: Vector3 = (s0 + s1 + apex) / 3.0 - Vector3(c0.x, yb, c0.z)
+		k.tri(s0, s1, apex, sc, MeshKit.KIND_SNOW, sout, s0.y / MODEL_HEIGHT, s1.y / MODEL_HEIGHT, apex.y / MODEL_HEIGHT)
+		if underside:
+			var u: Vector3 = Vector3(c0.x, yb + 0.9, c0.z)
+			k.tri(a0, a1, u, Color(0.55, 0.55, 0.55), MeshKit.KIND_TINT, Vector3.DOWN, a0.y / MODEL_HEIGHT, a1.y / MODEL_HEIGHT, u.y / MODEL_HEIGHT)
