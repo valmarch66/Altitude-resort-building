@@ -89,7 +89,7 @@ void fragment() {
 	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.89 - bw * 0.5)));
 	float edge_k = mix(0.55, 0.85, smoothstep(150.0, 900.0, v_dist));
 	col = mix(col, tint, edge * edge_k * (1.0 - preview));
-	float alpha = (1.0 - smoothstep(0.96, 1.06, e)) * COLOR.a;
+	float alpha = (1.0 - smoothstep(0.975, 1.035, e)) * COLOR.a;
 	if (preview > 0.5) {
 		col = mix(groomed, preview_color.rgb, 0.85);
 		alpha *= preview_color.a;

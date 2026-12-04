@@ -45,7 +45,10 @@ float vnoise(vec2 p) {
 
 void vertex() {
 	// Couleurs de sommet exprimées en sRGB (même conversion que StandardMaterial3D).
-	COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));
+	// (Compatibility rend en sRGB : pas de conversion, comme le StandardMaterial3D d'origine.)
+	if (!OUTPUT_IS_SRGB) {
+		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));
+	}
 	w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	w_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
@@ -54,19 +57,19 @@ void fragment() {
 	vec3 col = COLOR.rgb;
 	// Part de neige : clair (linéaire) ; la roche, plus sombre, n'est pas touchée.
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
-	float snow = smoothstep(0.22, 0.40, luma);
+	float snow = OUTPUT_IS_SRGB ? smoothstep(0.50, 0.66, luma) : smoothstep(0.22, 0.40, luma);
 	vec3 n = normalize(w_nrm);
 	float ndl = dot(n, normalize(sun_dir));
 	float dist = length(w_pos - CAMERA_POSITION_WORLD);
 	// Orientation : chaud au soleil, bleuté à contre-jour (léger, la lumière fait le reste).
 	float facing = smoothstep(-0.3, 0.55, ndl);
-	vec3 tint = mix(vec3(0.93, 0.965, 1.035), vec3(1.025, 1.0, 0.965), facing);
+	vec3 tint = mix(vec3(0.89, 0.94, 1.05), vec3(1.03, 1.0, 0.955), facing);
 	col = mix(col, col * tint, snow * sun_up);
 	// Grain de neige soufflée (deux échelles), estompé au très loin.
 	vec2 q = w_pos.xz;
 	float g = vnoise(q / vec2(9.0, 5.0)) * 0.55 + vnoise(q / 31.0 + 7.3) * 0.45;
 	float g_k = grain * (1.0 - smoothstep(900.0, 2200.0, dist));
-	col *= 1.0 + (g - 0.5) * 0.07 * snow * g_k;
+	col *= 1.0 + (g - 0.5) * 0.10 * snow * g_k;
 	// Ombres de nuages légers, très douces, qui glissent lentement (de jour seulement).
 	vec2 cq = (q + TIME * vec2(5.0, 1.8)) / 330.0;
 	float cl = smoothstep(0.58, 0.86, vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3);
@@ -74,18 +77,18 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.8, snow);
 	SPECULAR = mix(0.2, 0.32, snow);
-	// Paillettes : cellules de 0,55 m ; une sur ~110 allumée, re-tirée selon la direction de vue.
-	float sp_k = sparkle * sun_up * (1.0 - cl) * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(380.0, 720.0, dist));
+	// Paillettes : cellules de 0,55 m ; une sur ~250 allumée, re-tirée selon la direction de vue.
+	float sp_k = sparkle * sun_up * (1.0 - cl) * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(300.0, 600.0, dist));
 	if (sp_k > 0.001) {
 		vec2 cp = w_pos.xz / 0.55;
 		vec2 cell = floor(cp);
 		vec3 vdir = normalize(CAMERA_POSITION_WORLD - w_pos);
 		float h = hash12(cell + floor(vdir.xz * 9.0) * 17.31);
-		float on = step(0.991, h);
+		float on = step(0.996, h);
 		vec2 c = fract(cp) - 0.5 - (vec2(hash12(cell + 3.1), hash12(cell + 9.7)) - 0.5) * 0.4;
 		float fw = max(fwidth(cp.x), 1e-3);
 		float dotm = 1.0 - smoothstep(0.08, 0.08 + fw * 1.2, length(c));
-		EMISSION = sun_color * on * dotm * sp_k * 1.6;
+		EMISSION = sun_color * on * dotm * sp_k * 1.1;
 	}
 }
 """
