@@ -291,3 +291,26 @@ func test_locks_and_empty_stars() -> void:
 		if String(o["metric"]).begins_with("happy_day."):
 			runner.check(not prog.is_done(String(o["id"])), "%s non validé à 0 visiteur" % o["id"])
 	_done(ctx)
+
+
+## Tracé vide : un glisser qui part de la gare d'arrivée du téléski commence la piste (point aimanté),
+## un glisser parti ailleurs (loin de toute gare) reste pour la caméra.
+func test_drag_starts_from_lift_top() -> void:
+	var ctx: Dictionary = _make(100000)
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var bottom: Vector2 = _axis(0.80)
+	var top: Vector2 = _axis(0.62)
+	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, bottom, top))
+	bc.select_tool("pistes")
+	var start: Variant = bc.drag_start_for_ground(top + Vector2(10.0, 5.0))
+	runner.check(start is Vector2 and area.access_label(start as Vector2) != "", "départ aimanté sur la gare d'arrivée")
+	runner.check(bc.drag_start_for_ground(_axis(0.45, 300.0)) == null, "loin de toute gare : le glisser déplace la caméra")
+	runner.check(bc.drag_begin(start), "glisser commencé depuis le sommet")
+	var a: Vector2 = start as Vector2
+	var end: Vector2 = area.snap_point(bottom) as Vector2
+	for i: int in range(1, 41):
+		bc.drag_ground(a.lerp(end, float(i) / 40.0))
+	bc.drag_end_ground(end)
+	runner.check(bc.waypoints.size() >= 3 and bc.can_build(), "piste glissée du sommet au pied : %s" % bc.last_error)
+	_done(ctx)
