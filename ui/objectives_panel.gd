@@ -6,13 +6,9 @@ extends ProgressionSheet
 ##
 ## Branchement : panel.bind(progression) ; hud.objectives_pressed → panel.toggle().
 ## Le panneau se met à jour seul sur les signaux de Progression ; appeler refresh() après evaluate()
-## pour les barres de progression si le panneau est ouvert (ou laisser refresh_interval le faire).
-
-## Rafraîchissement automatique (s) quand le panneau est ouvert ; 0 = jamais.
-var refresh_interval: float = 0.5
+## pour les barres de progression si le panneau est ouvert (sinon il se relit seul à chaque image).
 
 var progression: Progression
-var _since: float = 0.0
 var _last_key: String = ""
 
 
@@ -61,13 +57,10 @@ func _on_changed2(_o: Dictionary, _r: int) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if is_open() and refresh_interval > 0.0:
-		_since += delta
-		if _since >= refresh_interval:
-			_since = 0.0
-			# Ne reconstruire que si quelque chose a changé (un bouton pressé n'est pas remplacé sous le doigt).
-			if _state_key() != _last_key:
-				refresh()
+	# Une seule source : progression.progress_of, comme la pastille du HUD (hint_text). La clé est relue à
+	# chaque image (quelques objectifs : négligeable) pour que panneau et pastille ne divergent jamais.
+	if is_open() and _state_key() != _last_key:
+		refresh()
 
 
 func _build_content(_c: bool) -> void:

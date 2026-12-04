@@ -295,8 +295,8 @@ func drag_end_ground(xz: Variant) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if tool != TOOL_PISTES or rig == null or rig.camera == null:
 		return
-	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
-		return
+	if rig.ignores_mouse(event):
+		return   # écho souris du tactile (export web) : seul le ScreenDrag trace
 	if event is InputEventScreenTouch:
 		var t: InputEventScreenTouch = event
 		if t.pressed and not dragging and _near_last_pin(t.position) and drag_begin():

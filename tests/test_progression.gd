@@ -275,10 +275,42 @@ func test_panels_instantiate() -> void:
 	_attach(toast)
 	toast.show_objective(ObjectiveCatalog.find("first_tbar"), 3000)
 	toast.show_unlock("lift_chair")
-	runner.check(toast.is_showing() and toast.queued() == 2, "bandeau : file d'attente (%d)" % toast.queued())
+	runner.check(toast.queued() == 2, "bandeau : file d'attente (%d)" % toast.queued())
+	if not toast.is_showing():
+		toast._next()   # ce que fait la fin d'image dans l'arbre
+	runner.check(toast.is_showing() and toast.queued() == 2, "bandeau : un à la fois (%d)" % toast.queued())
 	toast._dismiss()
+	if not toast.is_showing():
+		toast._next()
 	runner.check(toast.queued() == 1, "bandeau : suivant")
 	toast.free()
+	# Regroupement : plusieurs objectifs arrivés ensemble = un seul bandeau, montants additionnés.
+	var many: Array[Dictionary] = [
+		{"over": "OBJECTIF ATTEINT", "text": "A", "reward": 3000, "kind": "objective"},
+		{"over": "NOUVEAU", "text": "Débloqué : X", "names": ["X"], "reward": 0, "kind": "unlock"},
+		{"over": "OBJECTIF ATTEINT", "text": "B", "reward": 2500, "kind": "objective"},
+		{"over": "OBJECTIF ATTEINT", "text": "C", "reward": 1000, "kind": "objective"},
+		{"over": "NOUVEAU", "text": "Débloqué : Y", "names": ["Y"], "reward": 0, "kind": "unlock"},
+	]
+	var merged: Array[Dictionary] = RewardToast.merge(many)
+	runner.check(merged.size() == 2 and int(merged[0]["reward"]) == 6500 and String(merged[0]["over"]) == "3 OBJECTIFS ATTEINTS",
+			"bandeau : 3 objectifs regroupés +6 500 (%s)" % [merged])
+	runner.check(String(merged[1]["text"]) == "Débloqué : X, Y", "bandeau : déblocages regroupés")
+	var again: Array[Dictionary] = merged.duplicate()
+	again.append(many[0])
+	runner.check(RewardToast.merge(again)[0]["over"] == "4 OBJECTIFS ATTEINTS", "bandeau : regroupement cumulable")
+	# Bilan du soir : la file attend.
+	var t3: RewardToast = RewardToast.new()
+	t3.layout_size_override = size
+	_attach(t3)
+	t3.set_held(true)
+	t3.show_objective(ObjectiveCatalog.find("first_tbar"), 3000)
+	runner.check(not t3.is_showing() and t3.queued() == 1, "bandeau retenu pendant le bilan")
+	t3.set_held(false)
+	if not t3.is_showing():
+		t3._next()
+	runner.check(t3.is_showing(), "bandeau affiché après le bilan")
+	t3.free()
 
 	var tuto: Tutorial = Tutorial.new()
 	tuto.save_path = ""
@@ -288,7 +320,7 @@ func test_panels_instantiate() -> void:
 		return Rect2(100, 760, 70, 56) if id.begins_with("tool:") else null)
 	tuto.start()
 	runner.check(tuto.is_running() and tuto.current_id() == "welcome", "tutoriel : bienvenue")
-	runner.check(tuto.notify("built:piste") and tuto.current_id() == "speed", "événement en avance : saut à l'étape suivante")
+	runner.check(not tuto.notify("built:piste") and tuto.current_id() == "welcome", "événement d'une étape ultérieure : pas de saut")
 	tuto.free()
 
 
@@ -300,8 +332,27 @@ func test_tutorial_flow() -> void:
 	var ends: Array[bool] = []
 	tuto.finished.connect(func(skipped: bool) -> void: ends.append(skipped))
 	tuto.start()
-	runner.check(tuto.notify("tool_selected:pistes") and tuto.current_id() == "draw_piste", "saut en avant cohérent")
+	# Mauvais outil pendant l'accueil : on passe à « Remontées », reformulé, sans sauter plus loin.
+	runner.check(tuto.notify("tool_selected:pistes") and tuto.current_id() == "open_lifts", "pas de saut en avant (%s)" % tuto.current_id())
+	runner.check(tuto.is_off_track() and tuto.bubble_text().begins_with("Pas cet outil"), "reformulé : mauvais outil")
+	tuto.notify("tool_selected:")
+	runner.check(tuto.current_id() == "open_lifts" and not tuto.is_off_track(), "texte normal outil refermé")
+	tuto.notify("tool_selected:lifts")
+	runner.check(tuto.current_id() == "place_lift", "étape 3 atteinte")
+	# Pistes pendant la pose du téléski : on reste à l'étape 3, bulle reformulée vers « Remontées ».
+	runner.check(not tuto.notify("tool_selected:pistes") and tuto.current_id() == "place_lift", "pas de saut à la piste")
+	runner.check(tuto.is_off_track() and tuto.bubble_text().contains("Remontées"), "reformulé : rouvre Remontées")
+	runner.check(not tuto.notify("built:piste") and tuto.current_id() == "place_lift", "piste avant téléski : on reste")
+	runner.check(not tuto.notify("speed:3") and tuto.current_id() == "place_lift", "vitesse en avance : on reste")
+	tuto.notify("tool_selected:lifts")
+	runner.check(not tuto.is_off_track(), "texte normal de retour")
+	# Téléski construit : la piste (déjà faite) et la vitesse (déjà ×3) sont enchaînées.
+	runner.check(tuto.notify("built:lift") and tuto.current_id() == "objectives", "étapes déjà faites enchaînées (%s)" % tuto.current_id())
 	tuto.start(true)
+	tuto._has_lift = false
+	tuto._has_piste = false
+	tuto._speed = 1
+	tuto._tool = ""
 	runner.check(tuto.notify("next") and tuto.current_id() == "open_lifts", "étape 2")
 	runner.check(not tuto.notify("speed:1"), "événement sans effet ignoré")
 	tuto.notify("tool_selected:lifts")

@@ -6,7 +6,8 @@ extends PanelContainer
 ##                                      (pièce) prix
 ##   Phrase courte : à quoi ça sert.
 ## Carte grisée (et prix en rouge) quand l'argent manque : on peut la toucher pour lire, mais la
-## barre refusera de construire. La rangée défile au doigt si elle dépasse la largeur de l'écran.
+## barre refusera de construire. La rangée défile au doigt si elle dépasse la largeur de l'écran :
+## la dernière carte visible est coupée, un dégradé et une flèche au bord indiquent qu'il y en a d'autres.
 ## Couleur toujours doublée d'un pictogramme et d'un mot (bible graphique).
 
 signal type_selected(type_id: String)
@@ -32,6 +33,38 @@ var _locks: Dictionary = {}     ## type_id → BuildIcon (cadenas)
 var _locked: Dictionary = {}    ## type_id → raison du verrou (progression)
 var _card_w: float = 128.0
 var _scroll: ScrollContainer
+var _hint: ScrollHint
+
+
+## Indice de défilement : dégradé vers le fond du panneau au bord droit (et gauche si on a défilé),
+## avec un chevron dans une pastille. N'intercepte aucun toucher.
+class ScrollHint extends Control:
+	var more_right: bool = false
+	var more_left: bool = false
+	var bg: Color = Color(0.975, 0.978, 0.985, 0.95)   ## fond de BuildPanel
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		if more_right:
+			_side(size.x, -1.0)
+		if more_left:
+			_side(0.0, 1.0)
+
+	func _side(x0: float, dir: float) -> void:
+		var w: float = 34.0
+		var steps: int = 8
+		for i: int in steps:
+			var a0: float = float(i) / float(steps)
+			var r: Rect2 = Rect2(x0 + dir * w * a0 - (w / float(steps) if dir < 0.0 else 0.0), 0.0, w / float(steps) + 0.5, size.y)
+			draw_rect(r, Color(bg, bg.a * pow(1.0 - a0, 1.3)))
+		# Pastille + chevron, centrés verticalement, côté bord.
+		var c: Vector2 = Vector2(x0 + dir * 13.0, size.y * 0.5)
+		draw_circle(c, 11.0, Color(AltitudeTheme.SLATE, 0.82), true, -1.0, true)
+		var k: float = -dir   # > 0 : chevron vers la droite
+		var pts: PackedVector2Array = PackedVector2Array([c + Vector2(-2.5 * k, -5.0), c + Vector2(2.5 * k, 0.0), c + Vector2(-2.5 * k, 5.0)])
+		draw_polyline(pts, AltitudeTheme.SNOW_WHITE, 2.2, true)
 
 
 ## Pastille ronde de couleur avec le pictogramme crème du bâtiment (mêmes formes que les repères 3D).
@@ -83,6 +116,11 @@ func _build_cards() -> void:
 	_scroll.scroll_deadzone = 8
 	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_scroll)
+	_hint = ScrollHint.new()
+	add_child(_hint)   # PanelContainer : l'indice recouvre exactement la zone de défilement
+	_scroll.get_h_scroll_bar().value_changed.connect(func(_v: float) -> void: _update_hint())
+	_scroll.get_h_scroll_bar().changed.connect(_update_hint)
+	_scroll.resized.connect(_update_hint)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6 if compact else 10)
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -215,6 +253,22 @@ func _refresh() -> void:
 		var col: Color = SHORT_RED if short else AltitudeTheme.SLATE
 		pl.add_theme_color_override("font_color", col)
 		pl.add_theme_color_override("font_outline_color", col)
+
+
+## Met à jour l'indice de défilement (plus de cartes à droite / à gauche).
+func _update_hint() -> void:
+	if _hint == null or _scroll == null:
+		return
+	var sb: ScrollBar = _scroll.get_h_scroll_bar()
+	var v: float = sb.value
+	_hint.more_right = v + sb.page < sb.max_value - 2.0
+	_hint.more_left = v > 2.0
+	_hint.queue_redraw()
+
+
+## Vrai si des cartes restent cachées à droite (indice affiché).
+func has_more_right() -> bool:
+	return _hint != null and _hint.more_right
 
 
 func _on_card(type_id: String) -> void:

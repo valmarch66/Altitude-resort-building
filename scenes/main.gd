@@ -242,7 +242,12 @@ func _setup_progression() -> void:
 	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
 	build.built.connect(func(id: int) -> void:
 		tutorial.notify("built:lift" if ski_area.get_lift(id) != null else "built:piste"))
+	build.exit_requested.connect(func() -> void: tutorial.notify("tool_selected:"))
 	tutorial.set_target_provider(tutorial_target)
+	tutorial.set_zone_provider(tutorial_zone)
+	tutorial.step_changed.connect(_on_tutorial_step)
+	# Pendant le tutoriel, la pastille d'objectif est masquée (la bulle dit la même chose) ; elle revient après.
+	tutorial.finished.connect(func(_skipped: bool) -> void: evaluate_progression())
 	tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
 	evaluate_progression()
 
@@ -294,7 +299,7 @@ func evaluate_progression() -> void:
 	if progression == null:
 		return
 	progression.evaluate(progression_state())
-	hud.set_objective_hint(progression.hint_text())
+	hud.set_objective_hint("" if tutorial != null and tutorial.is_running() else progression.hint_text())
 
 
 ## Récompense d'objectif : versée dans l'économie (un seul compteur), annoncée par le bandeau.
@@ -313,6 +318,8 @@ func _on_day_ended(report: Dictionary) -> void:
 	build.select_tool("")
 	hud.clear_tool()
 	tutorial.visible = false   # la bulle ne recouvre pas le bilan ; elle revient au matin
+	tutorial.notify("tool_selected:")
+	toast.set_held(true)       # aucun bandeau par-dessus le bilan : la file attend sa fermeture
 	objectives.close()
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
 		"price_enabled": progression.is_unlocked("ticket_price")})
@@ -321,6 +328,7 @@ func _on_day_ended(report: Dictionary) -> void:
 
 func _on_next_day() -> void:
 	tutorial.visible = true
+	toast.set_held(false)
 	set_speed(_speed_before_report)
 
 
@@ -345,6 +353,54 @@ func tutorial_target(id: String) -> Variant:
 			var l: Lift = ski_area.lifts[0]
 			return _screen_point(Vector2(l.top.x, l.top.z))
 	return null
+
+
+## Zone libre pour la bulle du tutoriel (pixels du viewport) : sous le HUD du haut et le bandeau de
+## récompense, au-dessus de la barre d'outils, de la barre de construction et de ses messages.
+func tutorial_zone() -> Dictionary:
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var top: float = hud.top_reserved_px()
+	var bottom: float = vh - hud.bottom_reserved_px()
+	var tr: Rect2 = toast.panel_rect_px()
+	if tr.size.y > 0.0:
+		top = maxf(top, tr.end.y)
+	for r: Rect2 in build_bar.panel_rects().values():
+		if r.size.y > 0.0 and r.position.y > vh * 0.3:
+			bottom = minf(bottom, r.position.y)
+	return {"top": top, "bottom": bottom}
+
+
+## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
+## (la bulle se cale en haut), avec le village et la pente au-dessus visibles, même en 375×667.
+func _on_tutorial_step(_index: int, id: String) -> void:
+	match id:
+		"place_lift":
+			var z: Rect2 = village.buildable_rect()
+			_frame_point(Vector2(z.get_center().x, z.position.y - 25.0), 520.0, 0.74)
+		"draw_piste":
+			if ski_area.lifts.is_empty():
+				return
+			var l: Lift = ski_area.lifts[0]
+			var span: float = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z).length()
+			# Le sommet du téléski vers le haut de la zone, le pied et le village en dessous.
+			_frame_point(Vector2(l.top.x, l.top.z), clampf(span * 1.6, 420.0, 900.0), 0.42)
+
+
+## Cadre la caméra pour que le point du sol xz apparaisse à la fraction `frac` de la zone libre du
+## tutoriel (0 = haut, 1 = bas). Approximation sol plat, suffisante pour un cadrage.
+func _frame_point(xz: Vector2, dist: float, frac: float) -> void:
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var top: float = hud.top_reserved_px()
+	var bottom: float = vh - hud.bottom_reserved_px() - 150.0 * AltitudeTheme.units_per_pt(get_viewport())
+	var y: float = lerpf(top, maxf(top + 1.0, bottom), frac)
+	var f: float = clampf((y - vh * 0.5) / (vh * 0.5), -0.9, 0.9)   # > 0 : sous le centre de l'écran
+	var pitch: float = deg_to_rad(CameraRig.pitch_for_distance(dist, rig.min_distance, rig.max_distance,
+			rig.pitch_near_deg, rig.pitch_far_deg))
+	var a: float = pitch + atan(f * tan(deg_to_rad(rig.vertical_fov()) * 0.5))
+	var x: float = dist * cos(pitch) - dist * sin(pitch) / tan(clampf(a, 0.05, PI * 0.5))
+	var yaw: float = deg_to_rad(rig.yaw_deg)
+	var t: Vector2 = xz - Vector2(sin(yaw), cos(yaw)) * x
+	rig.focus_on(Vector3(t.x, heightfield.height_at(t.x, t.y), t.y), dist, 0.8)
 
 
 func _screen_point(xz: Vector2) -> Variant:
@@ -495,6 +551,11 @@ func _next_frame() -> void:
 	await get_tree().process_frame
 
 
+## Vue de départ (portrait) : distance caméra (m) et hauteur du village à l'écran (fraction, 0 = haut).
+const START_DISTANCE: float = 760.0
+const START_VILLAGE_Y: float = 0.66
+
+
 func _apply_start_view(village_area: Rect2) -> void:
 	var s: float = heightfield.world_size()
 	var view: String = OS.get_environment("ALTITUDE_VIEW")
@@ -510,8 +571,19 @@ func _apply_start_view(village_area: Rect2) -> void:
 			rig.distance = 420.0
 			rig.yaw_deg = 10.0
 		_:
-			# Portrait : la combe de bas en haut, le village au-dessus de la barre d'outils.
-			var zf: float = s * 0.64
-			rig.target = Vector3(s * 0.5, heightfield.height_at(s * 0.5, zf), zf)
-			rig.distance = 1550.0
+			# Portrait : vue rapprochée sur le bas de la combe. Le village se lit (bâtiments, pas des
+			# épingles) dans le tiers bas, au-dessus de la barre d'outils ; la pente à équiper au-dessus.
+			var env_d: String = OS.get_environment("ALTITUDE_START_DIST")
+			var dist: float = float(env_d) if env_d != "" else START_DISTANCE
 			rig.yaw_deg = 8.0
+			var pitch: float = deg_to_rad(CameraRig.pitch_for_distance(dist, rig.min_distance, rig.max_distance,
+					rig.pitch_near_deg, rig.pitch_far_deg))
+			# Le centre du village à START_VILLAGE_Y de la hauteur de l'écran (sol supposé plat).
+			var vfov: float = deg_to_rad(rig.vertical_fov())
+			var f: float = (START_VILLAGE_Y - 0.5) * 2.0
+			var a: float = pitch + atan(f * tan(vfov * 0.5))
+			var x: float = dist * cos(pitch) - dist * sin(pitch) / tan(clampf(a, 0.05, PI * 0.5))
+			var yaw: float = deg_to_rad(8.0)
+			var t: Vector2 = c - Vector2(sin(yaw), cos(yaw)) * x
+			rig.target = Vector3(t.x, heightfield.height_at(t.x, t.y), t.y)
+			rig.distance = dist

@@ -338,3 +338,74 @@ func test_hud_portrait_iphone_se_375x667() -> void:
 
 func test_hud_landscape_desktop_1280x720() -> void:
 	_check_hud_at(1280, 720)
+
+
+# --- Filtre d'entrée : échos souris du tactile (export web) ----------------------------------------
+
+func test_touch_echo_filter_pure() -> void:
+	var mm: InputEventMouseMotion = InputEventMouseMotion.new()
+	mm.device = 32   # souris du navigateur (export web) : réelle sur PC, écho du doigt sur téléphone
+	runner.check(not CameraRig.is_touch_echo(mm, 0, 100000), "souris réelle (aucun doigt) : gardée")
+	runner.check(CameraRig.is_touch_echo(mm, 1, 100000), "souris pendant qu'un doigt est posé : ignorée")
+	runner.check(CameraRig.is_touch_echo(mm, 0, 100), "souris juste après un doigt levé : ignorée")
+	mm.device = InputEvent.DEVICE_ID_EMULATION
+	runner.check(CameraRig.is_touch_echo(mm, 0, 100000), "souris émulée par Godot : ignorée")
+	mm.device = 0
+	runner.check(not CameraRig.is_touch_echo(mm, 0, 100000), "souris PC (device 0) : gardée")
+	runner.check(not CameraRig.is_touch_echo(InputEventScreenDrag.new(), 1, 0), "le tactile n'est jamais filtré")
+
+
+## Sur l'export web, un glisser arrive en ScreenDrag ET en MouseMotion (device 32) : un seul déplacement.
+func test_web_drag_moves_once() -> void:
+	var rig: CameraRig = _make_rig()
+	var start: Vector3 = rig._raw_target
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = Vector2(300, 600)
+	rig._input(touch)
+	rig._unhandled_input(touch)
+	for i: int in 10:
+		var d: InputEventScreenDrag = InputEventScreenDrag.new()
+		d.position = Vector2(300, 600 - 10 * (i + 1))
+		d.relative = Vector2(0, -10)
+		rig._input(d)
+		rig._unhandled_input(d)
+		var m: InputEventMouseMotion = InputEventMouseMotion.new()
+		m.device = 32
+		m.position = d.position
+		m.relative = d.relative
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		rig._input(m)
+		rig._unhandled_input(m)
+	var touch_only: float = rig._raw_target.distance_to(start)
+	# Même glisser, tactile seul, sur une caméra neuve : même déplacement.
+	var rig2: CameraRig = _make_rig()
+	var start2: Vector3 = rig2._raw_target
+	rig2._input(touch)
+	rig2._unhandled_input(touch)
+	for i: int in 10:
+		var d2: InputEventScreenDrag = InputEventScreenDrag.new()
+		d2.position = Vector2(300, 600 - 10 * (i + 1))
+		d2.relative = Vector2(0, -10)
+		rig2._input(d2)
+		rig2._unhandled_input(d2)
+	var ref: float = rig2._raw_target.distance_to(start2)
+	runner.check(ref > 1.0 and absf(touch_only - ref) < 0.01, "glisser web : 1:1 (%.2f m contre %.2f m)" % [touch_only, ref])
+	# Souris réelle (aucun doigt depuis longtemps) : elle déplace toujours la caméra.
+	rig2._last_finger_up_ms = -100000
+	rig2._fingers.clear()
+	var before: Vector3 = rig2._raw_target
+	var b: InputEventMouseButton = InputEventMouseButton.new()
+	b.device = 32
+	b.button_index = MOUSE_BUTTON_LEFT
+	b.pressed = true
+	rig2._unhandled_input(b)
+	var mm: InputEventMouseMotion = InputEventMouseMotion.new()
+	mm.device = 32
+	mm.relative = Vector2(0, -40)
+	mm.position = Vector2(300, 400)
+	mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+	rig2._unhandled_input(mm)
+	runner.check(rig2._raw_target.distance_to(before) > 1.0, "souris réelle du navigateur : la carte bouge")
+	rig.queue_free()
+	rig2.queue_free()

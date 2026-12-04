@@ -4,13 +4,16 @@ extends ProgressionSheet
 ##   [médaille dorée]  OBJECTIF ATTEINT
 ##                     Premier téléski              (pièce) +3 000
 ## Entrée : glisse du haut avec un léger rebond, reflet doré qui balaie le bandeau, éclats d'or.
-## Plusieurs annonces à la suite sont mises en file (une à la fois).
+## File d'attente : une annonce à la fois ; celles qui arrivent ensemble (même image, ou pendant qu'une
+## autre est affichée) sont regroupées : « 3 OBJECTIFS ATTEINTS … +6 500 », « Débloqué : A, B ».
+## set_held(true) (bilan du soir ouvert) : le bandeau s'efface et la file attend set_held(false).
+## Toujours sous la barre du HUD et sous la pastille d'objectif (set_top_px = hud.top_reserved_px()).
 ##
 ## Branchement : progression.objective_completed → toast.show_objective(obj, reward) ;
 ## progression.unlocked → toast.show_unlock(feature) ; progression.tier_completed → toast.show_tier(n).
 
 ## Durée d'affichage (s), hors animations.
-var hold_time: float = 2.4
+var hold_time: float = 2.2
 
 var _queue: Array[Dictionary] = []
 var _busy: bool = false
@@ -23,6 +26,9 @@ var _medal: Medal
 var _shine: Shine
 var _tween: Tween
 var _top_px: float = -1.0
+var _held: bool = false
+var _current: Dictionary = {}
+var _start_queued: bool = false
 
 
 func _ready() -> void:
@@ -41,7 +47,8 @@ func show_objective(obj: Dictionary, reward: int) -> void:
 
 
 func show_unlock(feature: String) -> void:
-	_push({"over": "NOUVEAU", "text": "Débloqué : " + ObjectiveCatalog.feature_name(feature), "reward": 0, "kind": "unlock"})
+	var n: String = ObjectiveCatalog.feature_name(feature)
+	_push({"over": "NOUVEAU", "text": "Débloqué : " + n, "names": [n], "reward": 0, "kind": "unlock"})
 
 
 func show_tier(tier: int) -> void:
@@ -54,8 +61,83 @@ func show_message(over: String, text: String, reward: int = 0) -> void:
 	_push({"over": over, "text": text, "reward": reward, "kind": "message"})
 
 
+## Nombre d'annonces en attente ou affichée (avant regroupement).
 func queued() -> int:
 	return _queue.size() + (1 if _busy else 0)
+
+
+## Bandeau affiché (pixels du viewport), Rect2() s'il n'y en a pas : la bulle du tutoriel l'évite.
+func panel_rect_px() -> Rect2:
+	if _panel == null or not _panel.visible or not _busy:
+		return Rect2()
+	return Rect2(root.position + _panel.position * root.scale, _panel.size * root.scale)
+
+
+## Retient la file (bilan du soir ouvert) : l'annonce en cours s'efface et reviendra ensuite.
+func set_held(held: bool) -> void:
+	if held == _held:
+		return
+	_held = held
+	if held:
+		if _busy and _current.size() > 0:
+			_queue.push_front(_current)
+		_current = {}
+		if _tween != null and _tween.is_valid():
+			_tween.kill()
+		if _panel != null:
+			_panel.visible = false
+		_busy = false
+	else:
+		_schedule()
+
+
+func is_held() -> bool:
+	return _held
+
+
+## Regroupe les annonces de même nature en attente : objectifs (montants additionnés), déblocages.
+static func merge(items: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var objs: Array[Dictionary] = []
+	var unlocks: Array[String] = []
+	var first_obj: int = -1
+	var first_unlock: int = -1
+	for it: Dictionary in items:
+		match String(it["kind"]):
+			"objective":
+				if first_obj < 0:
+					first_obj = out.size()
+					out.append({})
+				objs.append(it)
+			"unlock":
+				if first_unlock < 0:
+					first_unlock = out.size()
+					out.append({})
+				for n: String in (it.get("names", [String(it["text"])]) as Array):
+					unlocks.append(n)
+			_:
+				out.append(it)
+	if first_obj >= 0:
+		if objs.size() == 1:
+			out[first_obj] = objs[0]
+		else:
+			var total: int = 0
+			var titles: PackedStringArray = PackedStringArray()
+			for o: Dictionary in objs:
+				total += int(o["reward"])
+				for t: String in (o.get("titles", [String(o["text"])]) as Array):
+					titles.append(t)
+			var txt: String = " · ".join(titles.slice(0, 2)) + (" …" if titles.size() > 2 else "")
+			out[first_obj] = {"over": "%d OBJECTIFS ATTEINTS" % titles.size(), "text": txt, "reward": total,
+				"kind": "objective", "titles": Array(titles)}
+	if first_unlock >= 0:
+		if unlocks.size() == 1:
+			out[first_unlock] = {"over": "NOUVEAU", "text": "Débloqué : " + unlocks[0], "names": unlocks,
+				"reward": 0, "kind": "unlock"}
+		else:
+			out[first_unlock] = {"over": "NOUVEAUTÉS", "text": "Débloqué : " + ", ".join(PackedStringArray(unlocks)),
+				"reward": 0, "kind": "unlock", "names": unlocks}
+	return out
 
 
 func is_showing() -> bool:
@@ -64,8 +146,18 @@ func is_showing() -> bool:
 
 func _push(item: Dictionary) -> void:
 	_queue.append(item)
-	if not _busy:
+	_schedule()
+
+
+## Démarre l'annonce suivante à la fin de l'image : celles qui arrivent ensemble sont regroupées.
+func _schedule() -> void:
+	if _busy or _held or _start_queued:
+		return
+	if not is_inside_tree():
 		_next()
+		return
+	_start_queued = true
+	_next.call_deferred()
 
 
 func _build_content(_c: bool) -> void:
@@ -130,11 +222,14 @@ func _place() -> void:
 
 
 func _next() -> void:
-	if _queue.is_empty() or _panel == null:
+	_start_queued = false
+	if _queue.is_empty() or _panel == null or _held:
 		_busy = false
 		return
 	_busy = true
+	_queue = merge(_queue)
 	var item: Dictionary = _queue.pop_front()
+	_current = item
 	_over.text = String(item["over"])
 	var sr: Rect2 = safe_rect()
 	var max_text: float = minf(sr.size.x - 20.0, 440.0) - 28.0 - 52.0 - 12.0 \
@@ -174,6 +269,7 @@ func _next() -> void:
 func _dismiss() -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
+	_current = {}
 	if not is_inside_tree():
 		_panel.visible = false
 		_next()
@@ -183,7 +279,8 @@ func _dismiss() -> void:
 	_tween.tween_property(_panel, "modulate:a", 0.0, 0.22)
 	_tween.chain().tween_callback(func() -> void:
 		_panel.visible = false
-		_next())
+		_busy = false
+		_schedule())
 
 
 ## Toucher le bandeau le fait partir tout de suite.

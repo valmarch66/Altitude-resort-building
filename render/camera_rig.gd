@@ -118,9 +118,28 @@ var _mouse_down_pos: Vector2 = Vector2.ZERO
 var _mouse_moved: bool = false
 var _pitch_floor: float = -INF          ## inclinaison minimale imposée par le relief (relâchée lentement)
 var _pinch_rot_accum: float = 0.0       ## rotation cumulée du pincement en cours (zone morte)
+var _fingers: Dictionary = {}           ## doigts posés (index → vrai), vus dans _input avant toute interface
+var _last_finger_up_ms: int = -100000   ## dernier doigt levé (les navigateurs émettent ensuite des clics)
 
 
 # --- Logique pure (testée sans écran) -------------------------------------------------------------
+
+## Délai après le dernier doigt levé pendant lequel la souris est encore tenue pour un écho du tactile
+## (les navigateurs mobiles envoient mousedown / mouseup / mousemove « de compatibilité » après un tap).
+const TOUCH_MOUSE_GRACE_MS: int = 700
+
+## Vrai si un événement souris n'est qu'un écho du tactile et doit être ignoré : souris émulée par Godot
+## (device -1), ou toute souris pendant qu'un doigt est posé et juste après (souris « de compatibilité »
+## du navigateur). On ne peut pas trier par device : sur l'export web, la souris réelle d'un PC et les
+## échos du doigt portent le même device (32) ; seul l'état des doigts les distingue. Sans ce filtre,
+## sur l'export web, chaque glisser arrive deux fois (ScreenDrag + MouseMotion) : caméra 2× trop rapide.
+static func is_touch_echo(event: InputEvent, fingers_down: int, ms_since_finger_up: int) -> bool:
+	if not (event is InputEventMouse):
+		return false
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return true
+	return fingers_down > 0 or ms_since_finger_up < TOUCH_MOUSE_GRACE_MS
+
 
 ## Courbe zoom → inclinaison : loin = plongeant (pitch_far), proche = rasant (pitch_near).
 ## Interpolation douce (smoothstep) sur une échelle logarithmique de distance (perçue linéaire au pincement).
@@ -291,9 +310,29 @@ func _process(delta: float) -> void:
 
 # --- Entrées --------------------------------------------------------------------------------------
 
+## Suivi des doigts posés avant l'interface (un doigt posé sur un bouton compte aussi).
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		if t.pressed:
+			_fingers[t.index] = true
+		else:
+			_fingers.erase(t.index)
+			_last_finger_up_ms = Time.get_ticks_msec()
+	elif event is InputEventScreenDrag:
+		_fingers[(event as InputEventScreenDrag).index] = true
+
+
+## Vrai si cet événement souris est un écho du tactile (voir is_touch_echo). Utilisé aussi par BuildController.
+func ignores_mouse(event: InputEvent) -> bool:
+	return is_touch_echo(event, _fingers.size(), Time.get_ticks_msec() - _last_finger_up_ms)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	# Les événements souris émulés depuis le tactile sont ignorés (le tactile est traité directement).
-	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+	# Les échos souris du tactile sont ignorés (le tactile est traité directement).
+	if ignores_mouse(event):
+		if event is InputEventMouseButton and _dragging_mouse:
+			_dragging_mouse = false
 		return
 	if event is InputEventScreenTouch:
 		_on_touch(event as InputEventScreenTouch)
