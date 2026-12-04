@@ -16,6 +16,9 @@ const ROCK_DARK: Color = Color(0.28, 0.29, 0.34)
 const ROCK_START: float = 41.0                     ## pente (°) où la roche commence à percer (neige soufflée)
 const ROCK_FULL: float = 60.0                      ## pente (°) au-delà de laquelle tout est roche
 const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage de la pente par sommet
+## Part de la normale lissée du sommet mêlée à la normale plate de la facette : les facettes restent
+## lisibles (low-poly) mais la limite ombre / lumière ne dessine plus de marches de 12 m sur les versants.
+const NORMAL_SOFTEN: float = 0.5
 
 
 func build(hf: Heightfield) -> void:
@@ -27,6 +30,7 @@ func build(hf: Heightfield) -> void:
 		for x: int in n:
 			slopes[hf.idx(x, z)] = hf.slope_deg(x * hf.cell, z * hf.cell)
 	var vcols: PackedColorArray = _vertex_colors(hf, ao, _smooth(hf, slopes, SLOPE_SMOOTH_R))
+	_vnorms = _vertex_normals(hf)
 	var verts: PackedVector3Array = PackedVector3Array()
 	var norms: PackedVector3Array = PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
@@ -163,6 +167,22 @@ func _vertex_colors(hf: Heightfield, ao: PackedFloat32Array, slopes: PackedFloat
 	return out
 
 
+var _vnorms: PackedVector3Array = PackedVector3Array()
+
+
+## Normale lissée de chaque sommet (différences centrées sur le relief).
+static func _vertex_normals(hf: Heightfield) -> PackedVector3Array:
+	var n: int = hf.size
+	var out: PackedVector3Array = PackedVector3Array()
+	out.resize(n * n)
+	for z: int in n:
+		for x: int in n:
+			var dx: float = hf.height_at_vertex(x + 1, z) - hf.height_at_vertex(x - 1, z)
+			var dz: float = hf.height_at_vertex(x, z + 1) - hf.height_at_vertex(x, z - 1)
+			out[hf.idx(x, z)] = Vector3(-dx, 2.0 * hf.cell, -dz).normalized()
+	return out
+
+
 func _tri(hf: Heightfield, vcols: PackedColorArray, ia: Vector2i, ib: Vector2i, ic: Vector2i,
 		verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int) -> int:
 	var a: Vector3 = Vector3(ia.x * hf.cell, hf.height_at_vertex(ia.x, ia.y), ia.y * hf.cell)
@@ -181,6 +201,7 @@ func _tri(hf: Heightfield, vcols: PackedColorArray, ia: Vector2i, ib: Vector2i, 
 	var ids: Array[Vector2i] = [ia, ib, ic]
 	for j: int in 3:
 		verts[k + j] = pts[j]
-		norms[k + j] = nrm
+		var vn: Vector3 = _vnorms[hf.idx(ids[j].x, ids[j].y)] if not _vnorms.is_empty() else nrm
+		norms[k + j] = nrm.lerp(vn, NORMAL_SOFTEN).normalized()
 		cols[k + j] = vcols[hf.idx(ids[j].x, ids[j].y)]
 	return k + 3
