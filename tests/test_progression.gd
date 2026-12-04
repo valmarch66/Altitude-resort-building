@@ -59,7 +59,7 @@ func test_catalog_is_consistent() -> void:
 	for t: int in range(2, ObjectiveCatalog.tier_count() + 1):
 		var last: Dictionary = {}
 		for o: Dictionary in ObjectiveCatalog.CHAIN:
-			if int(o["tier"]) == t:
+			if int(o["tier"]) == t and not ObjectiveCatalog.is_optional(o):
 				last = o
 		var m: String = String(last["metric"])
 		runner.check(m.begins_with("happy_day."), "palier %d : finit par une journée de skieurs contents (%s)" % [t, m])
@@ -82,7 +82,7 @@ func test_first_steps_chain() -> void:
 	runner.check(log.completed == ["tickets_ready"], "billetterie déjà là : validée tout de suite (%s)" % [log.completed])
 	runner.check(String(p.current()["id"]) == "first_tbar", "puis le téléski")
 	runner.check(p.active_objectives().size() == 3, "1 principal + 2 secondaires")
-	runner.check(log.started.has("first_tbar") and log.started.has("first_green"), "objectifs annoncés")
+	runner.check(log.started.has("first_tbar") and log.started.has("first_piste"), "objectifs annoncés")
 	runner.check(p.hint_text().contains("téléski"), "indice HUD : " + p.hint_text())
 	# Le dernier objectif d'un palier n'est pas proposé en secondaire.
 	for o: Dictionary in p.active_objectives():
@@ -98,7 +98,7 @@ func test_first_steps_chain() -> void:
 	s["lifts_open"] = true
 	s["visitors_today"] = 20
 	p.evaluate(s)
-	runner.check(p.is_done("first_green") and p.is_done("open_day"), "piste verte et ouverture validées")
+	runner.check(p.is_done("first_piste") and p.is_done("first_green") and p.is_done("open_day"), "piste verte (et bonus) et ouverture validées")
 	runner.check(not p.is_done("visitors_50"), "50 skieurs pas encore")
 	runner.check(p.progress_of("visitors_50") == Vector2i(20, 50), "progression 20/50 : %s" % p.progress_of("visitors_50"))
 	# La fréquentation retombe la nuit mais le record reste.
@@ -566,3 +566,61 @@ func test_tutorial_world_bubble_placement() -> void:
 	br = tuto.bubble_rect_px()
 	runner.check(br.end.y < 500.0 and tuto._text.visible, "piste : bulle complète au-dessus")
 	tuto.free()
+
+
+## Retour de Valentin (jour 3, 0 étoile) : une noire et une rouge le long du téléski, pas de verte.
+## La progression ne doit pas rester bloquée : la première descente accepte toutes les couleurs, la
+## verte devient un bonus, et « Pistes variées » se remplit avec rouge + noire.
+func test_black_before_green_does_not_block() -> void:
+	var p: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(p)
+	var s: Dictionary = _base()
+	s["lifts_by_kind"] = {"tbar": 1, "chair": 0}
+	s["linked_by_color"] = {"green": 0, "blue": 0, "red": 0, "black": 1}
+	p.evaluate(s)
+	runner.check(p.is_done("first_piste"), "une noire reliée remplit la première descente")
+	runner.check(not p.is_done("first_green"), "la verte reste à faire (bonus)")
+	runner.check(String(p.current()["id"]) == "open_day", "objectif suivant : ouverture (%s)" % p.current().get("id", ""))
+	var ids: Array[String] = []
+	for o: Dictionary in p.active_objectives():
+		ids.append(String(o["id"]))
+	runner.check(ids.has("first_green"), "bonus verte affiché en secondaire (%s)" % [ids])
+	s["lifts_open"] = true
+	s["visitors_today"] = 60
+	s["days_completed"] = 1
+	s["last_day_visitors"] = 60
+	s["last_day_satisfaction"] = 40
+	p.evaluate(s)
+	runner.check(p.tier() == 1 and log.tiers == [1], "1 étoile sans piste verte (%d)" % p.tier())
+	s["linked_by_color"] = {"green": 0, "blue": 0, "red": 1, "black": 1}
+	p.evaluate(s)
+	runner.check(p.is_done("two_colors"), "rouge + noire : pistes variées")
+	runner.check(p.tier_progress() == Vector2i(1, 5), "le bonus ne compte pas dans le palier (%s)" % p.tier_progress())
+	# Plus tard, le bonus se remplit en parallèle, sans changer l'objectif principal.
+	var main_before: String = String(p.current()["id"])
+	s["linked_by_color"] = {"green": 1, "blue": 0, "red": 1, "black": 1}
+	p.evaluate(s)
+	runner.check(p.is_done("first_green") and String(p.current()["id"]) == main_before, "bonus verte rempli en parallèle")
+	runner.check(p.metric_value("linked.red|linked.black", {"linked_by_color": {"black": 1}}) == 1, "plusieurs façons de réussir")
+	runner.check(p.metric_value("linked.colors", {"linked_by_color": {"green": 2, "red": 1, "blue": 0}}) == 2, "couleurs différentes")
+
+
+## Barre de tracé : ce que la piste prévue apporte aux objectifs actifs.
+func test_piste_feedback_for_objectives() -> void:
+	var p: Progression = Progression.new()
+	var s: Dictionary = _base()
+	s["lifts_by_kind"] = {"tbar": 1, "chair": 0}
+	p.evaluate(s)
+	var f: Dictionary = p.piste_feedback(Piste.Difficulty.BLACK, true)
+	runner.check(bool(f.get("ok", false)) and String(f["text"]).contains("Première descente"), "noire reliée : remplit la première descente (%s)" % f)
+	f = p.piste_feedback(Piste.Difficulty.GREEN, false)
+	runner.check(not bool(f.get("ok", true)) and String(f["text"]).contains("sommet"), "non reliée : explique (%s)" % f)
+	# Après la première descente (noire), le bonus verte : une rouge est trop raide, et la barre le dit.
+	s["linked_by_color"] = {"black": 1}
+	s["lifts_open"] = true
+	p.evaluate(s)
+	f = p.piste_feedback(Piste.Difficulty.GREEN, true)
+	runner.check(bool(f.get("ok", false)) and String(f["text"]).begins_with("✓"), "verte reliée : ✓ (%s)" % f)
+	f = p.piste_feedback(Piste.Difficulty.BLACK, true)
+	runner.check(not bool(f.get("ok", true)) and String(f["text"]).contains("Trop raide pour une verte"), "noire : trop raide pour une verte (%s)" % f)

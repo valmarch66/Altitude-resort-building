@@ -4,7 +4,9 @@ extends RefCounted
 ## de paliers terminés (Progression.tier(), 0 à 5). À partir du palier 2, chaque palier se termine par
 ## un objectif « Skieurs contents » : une journée complète assez fréquentée avec une satisfaction
 ## suffisante (grandeur happy_day.<visiteurs minimum>, cible = satisfaction en %).
-## Les objectifs se suivent dans l'ordre de CHAIN.
+## Les objectifs se suivent dans l'ordre de CHAIN. Un objectif « optional » (bonus) rapporte sa récompense
+## mais ne compte pas pour finir le palier : il avance en parallèle, jamais bloquant.
+## Une grandeur peut accepter plusieurs façons de réussir : « linked.red|linked.black » (la meilleure compte).
 ##
 ## Champs d'un objectif :
 ##   id      : identifiant stable (sauvegarde)
@@ -15,6 +17,7 @@ extends RefCounted
 ##   target  : seuil à atteindre (≥)
 ##   reward  : récompense en argent, versée une seule fois
 ##   unlocks : fonctionnalités débloquées à la réussite (voir LOCKABLE)
+##   optional: (facultatif) bonus hors palier : jamais objectif principal, ne bloque rien
 
 ## Fonctionnalités verrouillées en début de partie. Toute autre clé passée à is_unlocked() est libre.
 const LOCKABLE: Dictionary = {
@@ -43,9 +46,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "first_tbar", "tier": 1, "title": "Premier téléski",
 		"desc": "Touche Remontées et trace un téléski depuis le village vers la pente.",
 		"metric": "lifts.tbar", "target": 1, "reward": 3000, "unlocks": ["lift_chair"]},
-	{"id": "first_green", "tier": 1, "title": "Première piste verte",
-		"desc": "Trace une piste douce du sommet du téléski jusqu'en bas : elle sera verte.",
-		"metric": "linked.green", "target": 1, "reward": 2000, "unlocks": []},
+	{"id": "first_piste", "tier": 1, "title": "Première descente",
+		"desc": "Touche Pistes et glisse le doigt du sommet du téléski jusqu'à son pied. Toutes les couleurs comptent.",
+		"metric": "linked.total", "target": 1, "reward": 2000, "unlocks": []},
 	{"id": "open_day", "tier": 1, "title": "Ouverture !",
 		"desc": "Lance le temps : les remontées ouvrent et les skieurs arrivent.",
 		"metric": "lifts_opened", "target": 1, "reward": 1000, "unlocks": []},
@@ -55,13 +58,16 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "first_day", "tier": 1, "title": "Première journée",
 		"desc": "Va jusqu'à 17 h 30 et lis le bilan de ta journée.",
 		"metric": "days_completed", "target": 1, "reward": 1500, "unlocks": ["ticket_price"]},
+	{"id": "first_green", "tier": 1, "optional": true, "title": "Bonus : piste verte",
+		"desc": "Bonus : une piste verte pour les débutants (pente de 25 % au plus). Descends en lacets, en travers de la pente : la barre affiche la couleur pendant le tracé.",
+		"metric": "linked.green", "target": 1, "reward": 2000, "unlocks": []},
 	# --- Palier 2 : Le village s'anime ---
 	{"id": "restaurant", "tier": 2, "title": "Un bon repas",
 		"desc": "Ouvre Village et construis un restaurant près des pistes.",
 		"metric": "buildings.restaurant", "target": 1, "reward": 3000, "unlocks": ["building_level_2"]},
-	{"id": "first_blue", "tier": 2, "title": "Première bleue",
-		"desc": "Monte plus haut dans la combe : pose un télésiège jusqu'à mi-pente, puis descends à son pied. Une bleue demande un passage à plus de 25 % (au-delà de 40 %, elle devient rouge).",
-		"metric": "linked.blue", "target": 1, "reward": 3000, "unlocks": []},
+	{"id": "two_colors", "tier": 2, "title": "Pistes variées",
+		"desc": "Relie des pistes de 2 couleurs différentes à tes remontées : une pente plus douce ou plus raide change la couleur.",
+		"metric": "linked.colors", "target": 2, "reward": 3000, "unlocks": []},
 	{"id": "ticket_price", "tier": 2, "title": "Le juste prix",
 		"desc": "Dans le bilan du soir, ajuste le prix du forfait avec – ou +.",
 		"metric": "ticket_price_changed", "target": 1, "reward": 1000, "unlocks": []},
@@ -71,6 +77,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "happy_60", "tier": 2, "title": "Skieurs contents",
 		"desc": "Termine une journée d'au moins 80 visiteurs avec une satisfaction de 60 % ou plus.",
 		"metric": "happy_day.80", "target": 60, "reward": 5000, "unlocks": ["building_level_3", "building_school"]},
+	{"id": "first_blue", "tier": 2, "optional": true, "title": "Bonus : piste bleue",
+		"desc": "Bonus : monte plus haut dans la combe : pose un télésiège jusqu'à mi-pente, puis descends à son pied. Une bleue demande un passage à plus de 25 % (au-delà de 40 %, elle devient rouge).",
+		"metric": "linked.blue", "target": 1, "reward": 3000, "unlocks": []},
 	# --- Palier 3 : Vraie station ---
 	{"id": "first_chair", "tier": 3, "title": "Télésiège",
 		"desc": "Construis un télésiège : il monte plus haut et transporte deux fois plus.",
@@ -88,9 +97,9 @@ const CHAIN: Array[Dictionary] = [
 		"desc": "Termine une journée d'au moins 150 visiteurs avec une satisfaction de 70 % ou plus.",
 		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": []},
 	# --- Palier 4 : Grand domaine ---
-	{"id": "first_red", "tier": 4, "title": "Première rouge",
-		"desc": "Trace une piste raide reliée à une remontée : elle sera rouge.",
-		"metric": "linked.red", "target": 1, "reward": 6000, "unlocks": []},
+	{"id": "first_red", "tier": 4, "title": "Piste sportive",
+		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %.",
+		"metric": "linked.red|linked.black", "target": 1, "reward": 6000, "unlocks": []},
 	{"id": "pistes_6", "tier": 4, "title": "Six pistes",
 		"desc": "Relie 6 pistes à tes remontées.",
 		"metric": "linked.total", "target": 6, "reward": 8000, "unlocks": []},
@@ -151,3 +160,7 @@ static func index_of(id: String) -> int:
 		if String(CHAIN[i]["id"]) == id:
 			return i
 	return -1
+
+
+static func is_optional(o: Dictionary) -> bool:
+	return bool(o.get("optional", false))
