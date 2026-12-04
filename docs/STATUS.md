@@ -1,5 +1,15 @@
 # Statut — reprise de session
 
+**Étape 8, lot H (raccord, branche e8-raccord)** : plus de départs numérotés. Chaque gare amont a une aire de
+départ (cercle doré, 55 m, `SkiArea.START_AREA`) ; une piste part de n'importe où dedans ou d'une piste
+existante (embranchement, `Piste.branch_of`, pris en descente par les skieurs : `ResortSim._take_branch`).
+Toucher + couleur = tracé auto jusqu'au pied de remontée le plus proche en aval ou jonction (`SkiArea.auto_piste`) ;
+glisser = tracé à la main, arrivée raccordée automatiquement (`SkiArea.auto_finish`). Seul l'anti-tresse limite
+(15 pistes depuis une même gare en test). Remontées : fiche (toucher une remontée sans outil, `ui/lift_sheet.gd`),
+« Améliorer » vitesse (+25/+50 %) et capacité (télésiège 2 → 4 → 6 places débrayable), coût et entretien croissants,
+effet sur débit et files (`Lift.capacity()`, `Lift.speed()`), rendu via `Lift.look()` lu par LiftView.
+Limite : un toucher qui échoue peut coûter ~1-2 s de calcul quand la gare porte déjà 10+ pistes (borné à 4 tracés).
+
 **Étapes 6 et 7 (début) fusionnées le 4 déc. 2026 au soir. Démo v10 publiée, en attente du retour de Valentin.**
 
 Étape 6 (docs/STEP6_BRIEF.md) : tapis, télécabine, téléphérique ; 8 bâtiments, niveaux 4-5 ; neige par secteur, canons, damage, personnel, saison 15 déc.-15 avril ; QA avec vraie partie v7 (fixture save_v1_advanced.json) ; perf (forêt/relief en tuiles, étiquettes en couche 2D, bâtiments fusionnés) : ~309 k triangles / 156 appels en vue station (HUD ~55 appels).

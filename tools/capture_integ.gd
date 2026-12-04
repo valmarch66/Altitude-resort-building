@@ -52,6 +52,8 @@ func _initialize() -> void:
 	elif scenario != "start":
 		if scenario == "lifts6" or scenario == "town6":
 			_build_step6(main, scenario)
+		elif scenario == "raccord" or scenario == "liftup":
+			_build_raccord(main, scenario == "liftup")
 		elif scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones" or scenario == "snow":
 			_build_colors(main, scenario == "many" or scenario == "focus")
 			if scenario == "zones":
@@ -106,6 +108,16 @@ func _initialize() -> void:
 			for i: int in 10:
 				await process_frame
 			b.set_piste_color(BuildController.ZONE_CHOICE)
+		"raccord":
+			hud._tool_buttons[0].button_pressed = true
+			for i: int in 10:
+				await process_frame
+			_frame_station(main, scenario)
+		"liftup":
+			var sa4: SkiArea = main.get("ski_area")
+			hud.clear_tool()
+			b.select_tool("")
+			b.focus_at(Vector2(sa4.lifts[0].top.x, sa4.lifts[0].top.z))
 		"focus":
 			var sa2: SkiArea = main.get("ski_area")
 			if sa2.lifts.size() > 1:
@@ -263,6 +275,69 @@ func _build_colors(main: Node, many: bool = false) -> void:
 	print("CONSTRUIT ", log, " argent ", b.money)
 
 
+## Étape 8 (raccord) : un télésiège, 6+ pistes tracées depuis son aire de départ, un embranchement ;
+## liftup : en plus, télésiège amélioré (débrayable 6 places, moteur renforcé).
+func _build_raccord(main: Node, upgrade: bool) -> void:
+	var dom: Domain = main.get("domain")
+	if dom != null:
+		dom.open_all()
+	var hf: Heightfield = main.get("heightfield")
+	var b: BuildController = main.get("build")
+	b.money = 3000000
+	(main.get("progression") as Progression)._unlocked["lift_chair"] = true
+	var top_d: float = Heightfield.difficulty_band(Piste.Difficulty.RED, Heightfield.Lane.CENTER).y - 130.0
+	b.select_tool("lifts")
+	b.set_lift_kind(Lift.Kind.CHAIR)
+	b.tap_ground(hf.fall_line(20.0) + Vector2(60.0, 0.0))
+	b.tap_ground(hf.fall_line(top_d) + Vector2(60.0, 0.0))
+	var lid: int = b.confirm()
+	var sa: SkiArea = main.get("ski_area")
+	var l: Lift = sa.get_lift(lid)
+	var log: Array[String] = ["télésiège=%d %s" % [lid, b.last_error]]
+	if l == null:
+		print("CONSTRUIT ", log)
+		return
+	var t: Vector2 = Vector2(l.top.x, l.top.z)
+	var n: int = 0
+	var br: int = 0
+	for k: int in 12:
+		if n >= 1 and br == 0:
+			br = _raccord_branch(b, sa)
+		if n >= 7:
+			break
+		for c: int in [1, 2, 3]:
+			b.select_tool("pistes")
+			b.set_piste_color(c)
+			b.tap_ground(t + Vector2.from_angle(TAU * float(k) / 12.0) * 40.0)
+			if b.confirm() > 0:
+				n += 1
+				break
+			b.cancel()
+	log.append("pistes de la gare=%d" % n)
+	log.append("embranchement=%d (de %d)" % [br, sa.get_piste(br).branch_of if br > 0 else 0])
+	if upgrade:
+		log.append("amélioré %d %d %d" % [b.upgrade_lift(lid, "capacity"), b.upgrade_lift(lid, "capacity"), b.upgrade_lift(lid, "speed")])
+	b.select_tool("")
+	print("CONSTRUIT ", log)
+
+
+## Embranchement : toucher une piste existante (à 25-50 % de sa longueur), puis une couleur.
+func _raccord_branch(b: BuildController, sa: SkiArea) -> int:
+	for p: Piste in sa.pistes.duplicate():
+		for f: float in [0.4, 0.5, 0.3, 0.6]:
+			var q: Vector3 = p.path[int(p.path.size() * f)]
+			for c2: int in [1, 2, 3, 0]:
+				b.select_tool("pistes")
+				b.set_piste_color(c2)
+				b.tap_ground(Vector2(q.x, q.z))
+				var id: int = b.confirm()
+				if id > 0 and sa.get_piste(id).branch_of != 0:
+					return id
+				print("embranchement refusé : ", b.last_error)
+				b.cancel()
+	return 0
+
+
 ## Étape 6 : nouvelles remontées (et bâtiments pour town6), tout débloqué, argent illimité.
 func _build_step6(main: Node, scenario: String) -> void:
 	var hf: Heightfield = main.get("heightfield")
@@ -342,6 +417,13 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		rig.target = Vector3(a.x, hf.height_at(a.x, a.z), a.z)
 		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 120.0
 		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 200.0
+		return
+	if scenario == "raccord" or scenario == "liftup":
+		var lr: Lift = sa6.lifts[0]
+		var tp: Vector3 = lr.top if scenario == "raccord" else lr.point_on_cable(0.93)
+		rig.target = Vector3(tp.x, hf.height_at(tp.x, tp.z), tp.z) + (Vector3(0.0, 0.0, 200.0) if scenario == "raccord" else Vector3.ZERO)
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else (560.0 if scenario == "raccord" else 70.0)
+		rig.yaw_deg = 0.0 if scenario == "raccord" else 160.0
 		return
 	if scenario == "town6":
 		# Cadré sur les nouveaux bâtiments du village (barycentre des bâtiments de l'étape 6, hors montagne).

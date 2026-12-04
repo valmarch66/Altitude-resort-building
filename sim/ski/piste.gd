@@ -32,6 +32,10 @@ var errors: PackedStringArray = PackedStringArray()       ## raisons d'invalidit
 ## et premier échantillon de la queue commune avec elle (-1 = aucune). Le rendu ne redessine pas la queue.
 var join_id: int = 0
 var shared_from: int = -1
+## Embranchement (calculé par SkiArea, jamais sauvegardé) : piste dont celle-ci part (0 = départ d'une
+## gare) et échantillon de cette piste où elle s'en détache (-1 = aucun).
+var branch_of: int = 0
+var branch_at: int = -1
 
 
 ## Construit une piste à partir de points de passage. Vérifier `is_valid()` ensuite.

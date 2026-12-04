@@ -9,6 +9,8 @@ signal lift_added(l: Lift)
 signal lift_removed(id: int)
 signal zone_added(z: SpecialZone)
 signal zone_removed(id: int)
+## Remontée améliorée (vitesse ou capacité) : le rendu la reconstruit.
+signal lift_changed(l: Lift)
 
 const LINK_RADIUS: float = 45.0   ## distance max (m) pour relier une piste à une gare
 const ACCESS_OFFSET: float = 24.0  ## point d'accès d'une piste : à 24 m de la gare, sur le côté de la ligne
@@ -46,6 +48,15 @@ func add_piste(p: Piste) -> int:
 	pistes.append(p)
 	piste_added.emit(p)
 	return p.id
+
+
+## Améliore une remontée (track "speed" ou "capacity") sans payer : l'appelant débite. Faux si impossible.
+func upgrade_lift(id: int, track: String) -> bool:
+	var l: Lift = get_lift(id)
+	if l == null or not l.apply_upgrade(track):
+		return false
+	lift_changed.emit(l)
+	return true
 
 
 func add_lift(l: Lift) -> int:
@@ -160,13 +171,215 @@ func get_lift(id: int) -> Lift:
 	return null
 
 
-## Remontées dont la gare amont dessert le départ de la piste (le skieur peut y accéder).
+## Remontées qui desservent la piste : celles dont l'aire de départ contient son départ, ou, pour un
+## embranchement, celles qui desservent la piste dont elle part (en remontant la chaîne).
 func lifts_serving(p: Piste) -> Array[Lift]:
+	var out: Array[Lift] = lifts_at_top(p)
+	var cur: Piste = p
+	var guard: int = 0
+	while out.is_empty() and cur != null and cur.branch_of != 0 and guard < 16:
+		cur = get_piste(cur.branch_of)
+		guard += 1
+		if cur != null:
+			out = lifts_at_top(cur)
+	return out
+
+
+## Remontées dont l'aire de départ (gare amont) contient le départ de la piste (sans les embranchements).
+func lifts_at_top(p: Piste) -> Array[Lift]:
 	var out: Array[Lift] = []
+	if p.path.is_empty():
+		return out
 	for l: Lift in lifts:
-		if Vector2(l.top.x, l.top.z).distance_to(Vector2(p.start().x, p.start().z)) <= LINK_RADIUS:
+		if Vector2(l.top.x, l.top.z).distance_to(Vector2(p.start().x, p.start().z)) <= START_AREA + 2.0:
 			out.append(l)
 	return out
+
+
+## Pistes qui partent de la piste `parent_id` (embranchements), triées par point de départ.
+func branches_of(parent_id: int) -> Array[Piste]:
+	var out: Array[Piste] = []
+	for p: Piste in pistes:
+		if p.branch_of == parent_id and p.branch_at >= 0:
+			out.append(p)
+	out.sort_custom(func(a: Piste, b: Piste) -> bool: return a.branch_at < b.branch_at)
+	return out
+
+
+# --- Aires de départ et embranchements (étape 8) -----------------------------------------------------
+
+## Aire de départ autour de chaque gare amont : une piste part de n'importe quel point de ce disque
+## (hors du bâtiment de la gare). Plus aucun plafond de départs : seul l'anti-tresse limite.
+const START_AREA: float = 55.0
+const START_MIN: float = 16.0      ## un départ reste à 16 m au moins du centre de la gare
+const BRANCH_TAIL: int = 8         ## un embranchement part au moins 8 échantillons (80 m) avant l'arrivée
+const AUTO_FROMS: int = 4          ## tracé automatique : point touché + 3 points voisins de l'aire
+const AUTO_TRIES: int = 4          ## au plus 4 tracés complets essayés par toucher (fluidité sur téléphone)
+
+
+## Remontée dont l'aire de départ contient `xz` (la gare amont la plus proche), ou null.
+func start_area_lift(xz: Vector2) -> Lift:
+	var best: Lift = null
+	var best_d: float = START_AREA
+	for l: Lift in lifts:
+		var d: float = Vector2(l.top.x, l.top.z).distance_to(xz)
+		if d <= best_d:
+			best_d = d
+			best = l
+	return best
+
+
+## Départ possible au point touché : {"xz": Vector2, "lift": Lift|null, "parent": Piste|null, "index": int}
+## dans l'aire d'une gare amont (point repoussé hors du bâtiment), ou sur une piste existante (point ramené
+## sur son axe : embranchement) ; {} sinon. `margin` : tolérance du toucher sur une piste (m).
+func start_at(xz: Vector2, margin: float = 6.0) -> Dictionary:
+	var l: Lift = start_area_lift(xz)
+	if l != null:
+		var t: Vector2 = Vector2(l.top.x, l.top.z)
+		var v: Vector2 = xz - t
+		if v.length() < START_MIN:
+			var up: Vector2 = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z)
+			v = (v if v.length() > 1.0 else up).normalized() * START_MIN
+		return {"xz": t + v, "lift": l, "parent": null, "index": -1}
+	var p: Piste = piste_at(xz, margin)
+	if p == null:
+		return {}
+	var k: int = nearest_sample(p, xz)
+	if k < 1 or k > p.path.size() - 1 - BRANCH_TAIL:
+		return {}
+	return {"xz": Vector2(p.path[k].x, p.path[k].z), "lift": null, "parent": p, "index": k}
+
+
+## Échantillon du tracé de `p` le plus proche de `xz`.
+static func nearest_sample(p: Piste, xz: Vector2) -> int:
+	var best: int = 0
+	var best_d: float = INF
+	for i: int in p.path.size():
+		var d: float = Vector2(p.path[i].x, p.path[i].z).distance_squared_to(xz)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+## Embranchement d'une piste (calculé, jamais sauvegardé) : piste dont elle part et échantillon de départ.
+## Une piste qui part de l'aire d'une gare n'est pas un embranchement.
+func annotate_branch(p: Piste) -> void:
+	p.branch_of = 0
+	p.branch_at = -1
+	if p.path.size() < 2:
+		return
+	var s: Vector2 = Vector2(p.start().x, p.start().z)
+	if start_area_lift(s) != null:
+		return
+	var best_d: float = 4.0
+	for o: Piste in pistes:
+		if o == p or o.id == p.id or o.path.size() < 2:
+			continue
+		var k: int = nearest_sample(o, s)
+		var d: float = Vector2(o.path[k].x, o.path[k].z).distance_to(s)
+		if d < best_d and k <= o.path.size() - 1 - BRANCH_TAIL / 2:
+			best_d = d
+			p.branch_of = o.id
+			p.branch_at = k
+
+
+## Arrivées possibles en aval de `from` (xz) : côtés des gares aval plus bas d'au moins MIN_DROP,
+## les plus proches d'abord (au plus `limit`).
+func finish_targets(from: Vector2, limit: int = 4) -> Array[Vector2]:
+	var h0: float = heightfield.height_at(from.x, from.y)
+	var cand: Array[Vector2] = []
+	for l: Lift in lifts:
+		for f: Vector2 in finish_points(l):
+			if heightfield.height_at(f.x, f.y) < h0 - Piste.MIN_DROP and f.distance_to(from) >= Piste.MIN_LENGTH * 0.7:
+				cand.append(f)
+	cand.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
+	if cand.size() > limit:
+		cand.resize(limit)
+	return cand
+
+
+## Tracé automatique depuis un départ (aire de gare ou piste) dans la couleur voulue : arrivée au pied de
+## remontée le plus proche en aval, sinon jonction avec une piste existante. Si le départ touché ne donne
+## rien, essaie d'autres points de la même aire (les plus proches d'abord).
+## Renvoie {"points", "join_id", "from"} ou {"error": String, "suggest"?: int}.
+func auto_piste(start: Dictionary, difficulty: int) -> Dictionary:
+	var froms: Array[Vector2] = [start["xz"] as Vector2]
+	var l: Lift = start.get("lift") as Lift
+	if l != null:
+		var t: Vector2 = Vector2(l.top.x, l.top.z)
+		var alt: Array[Vector2] = []
+		for r: float in [30.0, 46.0]:
+			for k: int in 12:
+				alt.append(t + Vector2.from_angle(TAU * float(k) / 12.0 + (0.0 if r < 40.0 else PI / 12.0)) * r)
+		var s0: Vector2 = froms[0]
+		alt.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(s0) < b.distance_squared_to(s0))
+		# Points de l'aire qui descendent : les plus proches du toucher d'abord (au plus 8).
+		for a: Vector2 in alt:
+			if froms.size() >= AUTO_FROMS:
+				break
+			if heightfield.height_at(a.x, a.y) < l.top.y - 2.0:
+				froms.append(a)
+	var parent_id: int = (start.get("parent") as Piste).id if start.get("parent") is Piste else 0
+	var first: Dictionary = {}
+	var tries: int = 0
+	for f: Vector2 in froms:
+		if tries >= AUTO_TRIES:
+			break
+		var ends: Array[Vector2] = finish_targets(f, 2)
+		var need_join: bool = ends.is_empty()
+		if need_join:
+			# Aucun pied de remontée en aval : seule une jonction avec une piste existante convient.
+			ends.append(f + _downhill(f) * 400.0)
+		for e: Vector2 in ends:
+			tries += 1
+			var r: Dictionary = route_piste(f, e, difficulty, parent_id)
+			if r.has("points") and (not need_join or int(r.get("join_id", 0)) != 0):
+				r["from"] = f
+				return r
+			if first.is_empty() and r.has("error") and not need_join:
+				first = r
+			if r.has("suggest"):
+				return r   # la pente interdit cette couleur ici : inutile d'essayer les points voisins
+		if parent_id != 0:
+			break
+	if first.is_empty():
+		return {"error": "Aucun pied de remontée ni piste à rejoindre en aval d'ici : pose une remontée plus bas, ou pars d'une autre gare."}
+	return first
+
+
+## Direction de plus grande pente (xz) au point donné.
+func _downhill(xz: Vector2) -> Vector2:
+	var e: float = 12.0
+	var g: Vector2 = Vector2(heightfield.height_at(xz.x + e, xz.y) - heightfield.height_at(xz.x - e, xz.y),
+			heightfield.height_at(xz.x, xz.y + e) - heightfield.height_at(xz.x, xz.y - e))
+	return (-g).normalized() if g.length() > 1e-4 else Vector2.DOWN
+
+
+## Arrivée automatique d'un tracé à la main qui s'arrête en `end` : aimantée au pied d'une remontée
+## proche, ou jetée dans la piste touchée (suite de cette piste jusqu'à son arrivée), ou prolongée
+## jusqu'au pied de remontée le plus proche en aval. Renvoie les points à ajouter après `end`
+## ({"points": PackedVector2Array, "how": String}) ou {"error": String}.
+func auto_finish(end: Vector2, exclude_id: int = 0) -> Dictionary:
+	var snapped: Variant = snap_point(end, "finish")
+	if snapped != null:
+		return {"points": PackedVector2Array([snapped as Vector2]), "how": "lift"}
+	var p: Piste = piste_at(end, 4.0)
+	if p != null and p.id != exclude_id:
+		var k: int = nearest_sample(p, end)
+		var tail: PackedVector2Array = PackedVector2Array()
+		for i: int in range(k, p.path.size() - 1, 3):
+			tail.append(Vector2(p.path[i].x, p.path[i].z))
+		tail.append(Vector2(p.finish().x, p.finish().z))
+		return {"points": tail, "how": "piste", "id": p.id}
+	for f: Vector2 in finish_targets(end, 2):
+		if f.distance_to(end) < 700.0:
+			var pts: PackedVector2Array = PackedVector2Array()
+			var n: int = maxi(1, int(f.distance_to(end) / 60.0))
+			for i: int in range(1, n + 1):
+				pts.append(end.lerp(f, float(i) / float(n)))
+			return {"points": pts, "how": "lift"}
+	return {"error": "Rien à rejoindre en aval : finis la piste au pied d'une remontée ou sur une autre piste."}
 
 
 ## Pistes qui ramènent à la gare aval de la remontée.
@@ -279,7 +492,7 @@ const ROUTE_SWING: Array[float] = [0.0, 30.0, 50.0, 75.0, 100.0, 130.0, 170.0, 2
 ## n'existe, ou si le meilleur double une piste voisine, la piste rejoint une piste existante de même
 ## direction (jonction) et finit avec elle.
 ## Renvoie {"points": PackedVector2Array, "join_id": int (0 = sans jonction)} ou {"error": String}.
-func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
+func route_piste(from: Vector2, to: Vector2, difficulty: int, parent_id: int = 0) -> Dictionary:
 	var d: int = clampi(difficulty, 0, 3)
 	var lo: int = 99
 	var hi: int = -1
@@ -287,6 +500,7 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 	if span.length() < Piste.MIN_LENGTH * 0.5:
 		return {"error": "Arrivée trop proche du départ : finis la piste plus bas."}
 	var router: PisteRouter = PisteRouter.new(self)
+	router.branch_parent = parent_id
 	var perp: Vector2 = Vector2(-span.y, span.x).normalized()
 	var best: Dictionary = {}
 	var right_color: int = 0
@@ -295,12 +509,14 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 		for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
 			var pts: PackedVector2Array = _zigzag(from, to, perp * side, int(sh.x), sh.y)
 			var p: Piste = Piste.create(heightfield, pts)
-			check_piste(p)
 			if not p.is_valid():
 				continue
 			lo = mini(lo, p.difficulty)
 			hi = maxi(hi, p.difficulty)
 			if p.difficulty != d:
+				continue
+			check_piste(p)   # emprise (gares, bâtiments) : seulement pour la bonne couleur
+			if not p.is_valid():
 				continue
 			right_color += 1
 			var a: Dictionary = router.analyze(p.path)
@@ -382,8 +598,10 @@ func _route_join(router: PisteRouter, from: Vector2, to: Vector2, d: int) -> Dic
 				var pts: PackedVector2Array = own.duplicate()
 				pts.append_array(jc["tail"] as PackedVector2Array)
 				var p: Piste = Piste.create(heightfield, pts)
-				check_piste(p)
 				if not p.is_valid() or p.difficulty != d:
+					continue
+				check_piste(p)
+				if not p.is_valid():
 					continue
 				var a: Dictionary = router.analyze(p.path)
 				if String(a["error"]) != "" or int(a["join_id"]) == 0:
@@ -444,31 +662,37 @@ func _zigzag(from: Vector2, to: Vector2, perp: Vector2, legs: int, swing: float,
 	return pts
 
 
-## Règles d'une piste NOUVELLE (outil de tracé) : emprise (check_piste), départ libre (un départ ne porte
-## qu'une piste) et anti-tresse (PisteRouter : pas de piste qui en longe une autre, une seule traversée à
+## Règles d'une piste NOUVELLE (outil de tracé) : emprise (check_piste) et anti-tresse (PisteRouter : pas de piste qui en longe une autre, une seule traversée à
 ## angle franc). Les pistes déjà construites ou chargées n'y sont pas soumises (aucune perte au chargement).
 func check_new_piste(p: Piste) -> void:
 	check_piste(p)
 	if p.path.size() < 2:
 		return
 	var s: Vector2 = Vector2(p.start().x, p.start().z)
-	var owner: Piste = piste_at_start(s)
-	if owner != null and owner != p:
-		p.errors.append("Ce départ porte déjà la piste %s : choisis un autre départ numéroté." % owner.name)
-	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
+	annotate_branch(p)   # le départ (aire de gare ou piste) est imposé par l'outil (SkiArea.start_at)
+	var router: PisteRouter = PisteRouter.new(self, p.id)
+	router.branch_parent = p.branch_of
+	var a: Dictionary = router.analyze(p.path)
 	if String(a["error"]) != "":
 		p.errors.append(String(a["error"]))
 	if p.difficulty != Piste.Difficulty.GREEN:
-		var src: Lift = lift_at_start(s)
+		var src: Lift = start_area_lift(s)
+		if src == null:
+			var srv: Array[Lift] = lifts_serving(p)
+			src = srv[0] if not srv.is_empty() else null
 		if src != null and src.green_only():
 			p.errors.append("Depuis le %s, seules les pistes vertes sont permises." % String(src.spec()["name"]).to_lower())
 	p.join_id = int(a["join_id"])
 	p.shared_from = int(a["shared_from"])
 
 
-## Calcule la jonction éventuelle d'une piste (queue commune avec une piste existante), sans la valider.
+## Calcule la jonction éventuelle d'une piste (queue commune avec une piste existante) et son
+## embranchement (piste dont elle part), sans la valider.
 func annotate_join(p: Piste) -> void:
-	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
+	annotate_branch(p)
+	var router: PisteRouter = PisteRouter.new(self, p.id)
+	router.branch_parent = p.branch_of
+	var a: Dictionary = router.analyze(p.path)
 	p.join_id = int(a["join_id"])
 	p.shared_from = int(a["shared_from"])
 
@@ -515,6 +739,8 @@ func chain_of(kind: String, id: int) -> Dictionary:
 			for l: Lift in lifts_serving(p):
 				if not ls.has(l.id):
 					ls.append(l.id)
+			if p.branch_of != 0 and not ps.has(p.branch_of):
+				ps.append(p.branch_of)
 			_add_piste_ends(p, ls, ps)
 	return {"lifts": ls, "pistes": ps}
 
@@ -670,15 +896,20 @@ func load_dict(d: Dictionary) -> void:
 		remove(l.id)
 	for z: SpecialZone in zones.duplicate():
 		remove(z.id)
+	var loaded: Array[Piste] = []
 	for pd: Dictionary in d.get("pistes", []):
-		var p: Piste = Piste.from_dict(heightfield, pd)
-		annotate_join(p)
-		pistes.append(p)
-		piste_added.emit(p)
+		loaded.append(Piste.from_dict(heightfield, pd))
 	for ld: Dictionary in d.get("lifts", []):
 		var l: Lift = Lift.from_dict(heightfield, ld)
 		lifts.append(l)
 		lift_added.emit(l)
+	# Pistes après les remontées : l'embranchement se déduit des aires de départ et des autres pistes.
+	for p: Piste in loaded:
+		pistes.append(p)
+	for p: Piste in loaded:
+		annotate_join(p)
+	for p: Piste in loaded:
+		piste_added.emit(p)
 	# Zones (clé absente des anciennes sauvegardes) : ignorées si leur piste n'existe plus.
 	var zraw: Variant = d.get("zones", [])
 	for zd: Variant in (zraw as Array if zraw is Array else []):

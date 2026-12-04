@@ -38,6 +38,12 @@ var _mat_stick: StandardMaterial3D
 var _mat_outline: StandardMaterial3D
 var _mat_ring: StandardMaterial3D
 var _mat_ring_snap: StandardMaterial3D
+var _areas: Array[Node3D] = []
+var _area_disc: CylinderMesh
+var _area_ring: TorusMesh
+var _mat_area: StandardMaterial3D
+var _mat_area_on: StandardMaterial3D
+var _mat_area_ring: StandardMaterial3D
 
 
 func _init() -> void:
@@ -89,6 +95,49 @@ func set_pins(points: PackedVector3Array) -> void:
 		pin.position = points[i]
 		pin.scale = Vector3.ONE * marker_scale
 		(pin.get_child(1) as MeshInstance3D).material_override = _mat_start if i == 0 else _mat_head
+
+
+## Aires de départ (étape 8) : disque laiton translucide cerclé autour de chaque gare amont (rayon
+## SkiArea.START_AREA) ; une piste part de n'importe où dedans. `active` : indice de l'aire où le départ
+## du tracé en cours s'est aimanté (-1 = aucune), plus marquée.
+func set_start_areas(centers: PackedVector3Array, active: int = -1) -> void:
+	if _area_disc == null:
+		_area_disc = CylinderMesh.new()
+		_area_disc.top_radius = SkiArea.START_AREA
+		_area_disc.bottom_radius = SkiArea.START_AREA
+		_area_disc.height = 0.1
+		_area_disc.radial_segments = 40
+		_area_disc.rings = 1
+		_area_ring = TorusMesh.new()
+		_area_ring.inner_radius = SkiArea.START_AREA - 2.0
+		_area_ring.outer_radius = SkiArea.START_AREA
+		_area_ring.rings = 56
+		_area_ring.ring_segments = 4
+		_mat_area = _mat(Color(PIN_START_COLOR, 0.16))
+		_mat_area_on = _mat(Color(PIN_START_COLOR, 0.3))
+		_mat_area_ring = _mat(Color(PIN_START_COLOR, 0.85))
+	while _areas.size() > centers.size():
+		_areas.pop_back().queue_free()
+	while _areas.size() < centers.size():
+		var n: Node3D = Node3D.new()
+		var d: MeshInstance3D = MeshInstance3D.new()
+		d.mesh = _area_disc
+		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(d)
+		var r: MeshInstance3D = MeshInstance3D.new()
+		r.mesh = _area_ring
+		r.material_override = _mat_area_ring
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(r)
+		add_child(n)
+		_areas.append(n)
+	for i: int in centers.size():
+		_areas[i].position = centers[i] + Vector3(0.0, 1.0, 0.0)
+		(_areas[i].get_child(0) as MeshInstance3D).material_override = _mat_area_on if i == active else _mat_area
+
+
+func area_count() -> int:
+	return _areas.size()
 
 
 ## Points de départ numérotés (positions sur le relief), `used[i]` vrai si une piste en part déjà.
@@ -173,6 +222,7 @@ func set_stations(stations: PackedVector3Array, snapped: PackedVector3Array) -> 
 func clear() -> void:
 	set_pins(PackedVector3Array())
 	set_start_points(PackedVector3Array(), [] as Array[bool])
+	set_start_areas(PackedVector3Array())
 	set_stations(PackedVector3Array(), PackedVector3Array())
 
 

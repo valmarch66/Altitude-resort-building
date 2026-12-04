@@ -312,7 +312,7 @@ func test_drag_starts_from_lift_top() -> void:
 	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, bottom, top))
 	bc.select_tool("pistes")
 	var start: Variant = bc.drag_start_for_ground(top + Vector2(10.0, 5.0))
-	runner.check(start is Vector2 and area.access_label(start as Vector2) != "", "départ aimanté sur la gare d'arrivée")
+	runner.check(start is Vector2 and area.start_area_lift(start as Vector2) != null, "départ pris dans l'aire de la gare d'arrivée")
 	runner.check(bc.drag_start_for_ground(_up(690, 300.0)) == null, "loin de toute gare : le glisser déplace la caméra")
 	runner.check(bc.drag_begin(start), "glisser commencé depuis le sommet")
 	var a: Vector2 = start as Vector2

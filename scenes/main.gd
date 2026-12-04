@@ -285,6 +285,11 @@ func _setup_building() -> void:
 	build.set_economy(sim.economy)
 	build.setup_village(village, village_view)
 	build.set_sheet(sheet)
+	# Fiche des remontées et améliorations (étape 8, lot H).
+	var lift_sheet: LiftSheet = LiftSheet.new()
+	add_child(lift_sheet)
+	build.set_lift_sheet(lift_sheet)
+	build.wait_provider = func(lid: int) -> float: return sim.queue_wait_minutes(lid)
 	hud.tool_selected.connect(build.select_tool)
 	hud.tool_selected.connect(_on_tool_for_camera)
 	build.sheet_opened.connect(_on_sheet_for_camera)

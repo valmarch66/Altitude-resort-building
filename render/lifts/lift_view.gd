@@ -188,6 +188,9 @@ var _wheel_h: float = 3.9
 var _speed: float = 3.0
 var _spacing: float = 12.0
 var _seats: int = 2
+## Améliorations de la remontée (Lift.look(), étape 8) : largeur des sièges et emprise des gares.
+var _seat_w: float = 1.0
+var _station_k: float = 1.0
 var _phase: float = 0.0
 var _dir: Vector3 = Vector3.FORWARD     ## horizontal, aval → amont
 var _right: Vector3 = Vector3.RIGHT     ## côté de la ligne montante
@@ -254,7 +257,13 @@ func build(lift: Lift) -> void:
 	_offset = offset_of(_kind)
 	_wheel_h = float(sp["station_h"])
 	_seats = seats_of(_kind)
-	_speed = float(sp["speed"])
+	_speed = lift.speed()
+	# Améliorations (Lift.look) : télésiège 6 places plus large, gares agrandies.
+	var look: Dictionary = lift.look()
+	_seat_w = float(look.get("seat_scale", 1.0)) if _kind != Lift.Kind.CHAIR else (1.5 if int(look.get("seats", 4)) >= 6 else 1.0)
+	_station_k = float(look.get("station_scale", 1.0))
+	if _kind == Lift.Kind.CHAIR and int(look.get("seats", 4)) >= 6:
+		_seats = 6
 	var h: float = float(sp["cable_h"])
 	var flat: Vector3 = Vector3(lift.top.x - lift.bottom.x, 0.0, lift.top.z - lift.bottom.z)
 	_dir = flat.normalized() if flat.length() > 0.5 else Vector3.FORWARD
@@ -556,8 +565,9 @@ func _build_static(lift: Lift, h: float) -> void:
 	var b_top: Basis = Basis(-_right, Vector3.UP, _dir)
 	var st_b: Vector3 = lift.bottom + Vector3.UP * _station_raise[0]
 	var st_t: Vector3 = lift.top + Vector3.UP * _station_raise[1]
-	acc.add(_part("station_%d_%d" % [_kind, 1]), Transform3D(b_bottom, st_b))
-	acc.add(_part("station_%d_%d" % [_kind, -1]), Transform3D(b_top, st_t))
+	var sk: Basis = Basis.from_scale(Vector3(_station_k, 1.0, _station_k))   # gares agrandies (améliorations)
+	acc.add(_part("station_%d_%d" % [_kind, 1]), Transform3D(b_bottom * sk, st_b))
+	acc.add(_part("station_%d_%d" % [_kind, -1]), Transform3D(b_top * sk, st_t))
 	# Socles en béton sous les gares surélevées (de 1 m sous le sol jusqu'au plancher).
 	var r: float = _offset * 2.0 + 3.0
 	for i: int in 2:
@@ -718,7 +728,7 @@ func _update_dynamic() -> void:
 				elif tbar:
 					mask = 3 if occ_s == 2 else ((1 << ((hsh >> 16) & 1)) if occ_s == 1 else 0)
 				else:
-					mask = _seat_mask(occ_s, (hsh >> 16) & 7)
+					mask = _seat_mask(mini(occ_s, 4), (hsh >> 16) & 7) | ((1 << (occ_s - 4)) - 1 << 4 if occ_s > 4 else 0)
 			elif carpet:
 				mask = 1 if u < 0.4 else 0
 			elif tbar:
@@ -745,7 +755,7 @@ func _update_dynamic() -> void:
 				g = _ground(p - fwd * tilt).x
 				full = maxf(p.y - TBAR_BASE - TBAR_HIP - g, 0.0)
 				ext = full * f
-		_write_row(cb, o, x, Vector3.UP, -fwd, p)
+		_write_row(cb, o, x * _seat_w, Vector3.UP, -fwd, p)
 		cb[o + 12] = 1.0
 		cb[o + 13] = 1.0
 		cb[o + 14] = 1.0
@@ -777,7 +787,7 @@ func _update_dynamic() -> void:
 			elif tbar:
 				local = Vector3(-0.42 if seat == 0 else 0.42, 0.0, 0.0)
 			else:
-				local = Vector3((float(seat) - 1.5) * SEAT_PITCH, -SEAT_DROP + 0.02, 0.06)
+				local = Vector3((float(seat) - float(_seats - 1) * 0.5) * SEAT_PITCH * (_seat_w * 4.0 / float(_seats) if _seats > 4 else 1.0), -SEAT_DROP + 0.02, 0.06)
 			var at: Vector3 = base * local
 			var bb: Basis = base.basis
 			var so: int = riders * STRIDE

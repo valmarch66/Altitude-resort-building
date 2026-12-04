@@ -50,6 +50,12 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   prévision jusqu'à la première nuit. Test : `tests/test_hotel.gd::test_old_save_loads_without_loss`
   (fixture `save_v1_advanced.json` : argent conservé, tous les hébergements listés).
 
+## Étape 8 (raccordements, remontées améliorables) : clés facultatives, sans changement de version
+- Remontées : `speed_lv` et `cap_lv` (0 à 2) ; absentes = remontée d'origine.
+- Pistes : rien de nouveau n'est écrit. Le départ (aire de la gare amont, rayon 55 m, au lieu des départs
+  numérotés à 34 m) et l'embranchement (piste dont une piste part) se déduisent du tracé au chargement :
+  toute piste qui partait d'un ancien départ numéroté reste desservie.
+- Test : `tests/test_raccord.gd::test_old_save_keeps_links` (fixture v7 avancée : aucune piste ne perd sa remontée).
 ## Étape 8 (scénarios, lot J) : emplacements séparés, carrière intacte
 - La carrière reste dans `user://save.json` (clé web `altitude:/userfs/save.json` inchangée) ; aucun champ
   ajouté à son format. Scénarios : `user://scenario_<id>.json` ; bac à sable : `user://sandbox.json` ;

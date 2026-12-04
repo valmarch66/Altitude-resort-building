@@ -173,6 +173,7 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 	area.lift_added.connect(_on_lift_added)
 	area.zone_added.connect(_on_zone_added)
 	area.zone_removed.connect(_on_removed)
+	area.lift_changed.connect(_on_lift_changed)
 
 
 ## L'argent devient celui de l'économie (un seul compteur dans tout le jeu).
@@ -206,6 +207,106 @@ func set_sheet(s: BuildingSheet) -> void:
 	s.close_pressed.connect(close_sheet)
 
 
+# --- Fiche d'une remontée et améliorations (étape 8) ----------------------------------------------
+
+## Fiche des remontées (facultative : absente en test headless).
+var lift_sheet: LiftSheet
+var lift_sheet_id: int = 0
+## Remontée améliorée : (id, track "speed"/"capacity", nouveau niveau).
+signal lift_upgraded(id: int, track: String, level: int)
+
+
+func set_lift_sheet(s: LiftSheet) -> void:
+	lift_sheet = s
+	s.upgrade_pressed.connect(func(id: int, track: String) -> void: upgrade_lift(id, track))
+	s.close_pressed.connect(close_lift_sheet)
+
+
+func open_lift_sheet(id: int) -> void:
+	if ski_area.get_lift(id) == null:
+		return
+	close_sheet()
+	lift_sheet_id = id
+	if lift_sheet != null:
+		lift_sheet.show_info(lift_info(id))
+	state_changed.emit()
+
+
+func close_lift_sheet() -> void:
+	if lift_sheet_id == 0:
+		return
+	lift_sheet_id = 0
+	if lift_sheet != null:
+		lift_sheet.hide_sheet()
+	state_changed.emit()
+
+
+## Contenu de la fiche d'une remontée (voir LiftSheet.show_info).
+func lift_info(id: int) -> Dictionary:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		return {}
+	var upkeep: int = int(round(float(Economy.LIFT_UPKEEP.get(l.kind, 200)) * l.upkeep_factor()))
+	var now: String = "Débit %s skieurs/h · montée %s · %d place%s par %s · entretien %s €/jour" % [
+		Hud.format_thousands(int(round(l.capacity()))), _minutes(l.ride_seconds()), l.seats(), "s" if l.seats() > 1 else "",
+		"perche" if l.kind == Lift.Kind.TBAR else ("siège" if l.kind == Lift.Kind.CHAIR else ("tapis" if l.kind == Lift.Kind.CARPET else "cabine")),
+		Hud.format_thousands(upkeep)]
+	if wait_provider.is_valid():
+		var w: Variant = wait_provider.call(id)
+		if w is float or w is int:
+			now += " · file %d min" % int(round(float(w)))
+	var info: Dictionary = {"id": id, "name": l.name, "now": now}
+	for track: String in LiftSheet.TRACKS:
+		var lv: int = l.upgrade_level(track)
+		var c: int = l.upgrade_cost(track)
+		info[track] = {"level": lv, "max": Lift.MAX_UPGRADE, "title": l.upgrade_title(track, lv),
+			"next_title": l.upgrade_title(track, lv + 1) if c >= 0 else "", "cost": c,
+			"can_afford": c >= 0 and c <= money, "missing": maxi(c - money, 0)}
+	return info
+
+
+## Attente actuelle d'une remontée en minutes de jeu : func(lift_id: int) -> float (ResortSim). Invalide = non affichée.
+var wait_provider: Callable = Callable()
+
+
+static func _minutes(sec: float) -> String:
+	return "%d min %02d s" % [int(sec) / 60, int(sec) % 60] if sec >= 60.0 else "%d s" % int(sec)
+
+
+## Améliore une remontée (vitesse ou capacité) : débite, monte le niveau, reconstruit la vue.
+## Renvoie le coût payé, ou -1 (last_error explique pourquoi).
+func upgrade_lift(id: int, track: String) -> int:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		last_error = "Remontée introuvable."
+		return -1
+	var c: int = l.upgrade_cost(track)
+	if c < 0:
+		last_error = "%s : déjà au niveau maximum." % l.name
+		return -1
+	if c > money:
+		last_error = "Pas assez d'argent : il manque %s." % Hud.format_thousands(c - money)
+		return -1
+	if not _spend(c):
+		return -1
+	if not ski_area.upgrade_lift(id, track):
+		_credit(c)
+		return -1
+	last_error = ""
+	lift_upgraded.emit(id, track, l.upgrade_level(track))
+	if bar != null and bar.is_open():
+		bar.flash_success("%s : %s · −%s" % [l.name, l.upgrade_title(track, l.upgrade_level(track)), Hud.format_thousands(c)])
+	if lift_sheet_id == id and lift_sheet != null:
+		lift_sheet.show_info(lift_info(id))
+	return c
+
+
+func _on_lift_changed(l: Lift) -> void:
+	var v: Variant = _views.get(l.id)
+	if v is LiftView:
+		(v as LiftView).build(l)
+
+
 # --- API publique ---------------------------------------------------------------------------------
 
 ## Branché sur Hud.tool_selected. Outils inconnus (routes…) : aucun outil.
@@ -220,6 +321,7 @@ func select_tool(tool_id: String) -> void:
 		return
 	cancel()
 	close_sheet()
+	close_lift_sheet()
 	if not focus_chain.is_empty():
 		set_focus({})
 	building_type = ""
@@ -299,63 +401,53 @@ func _tap_piste(xz: Vector2) -> void:
 		_refresh()
 		return
 	if waypoints.is_empty():
-		var start: Variant = ski_area.snap_point(xz, "start")
-		if start == null:
+		var st: Dictionary = ski_area.start_at(xz)
+		if st.is_empty():
 			if bar != null:
 				bar.flash_error("Construis d'abord une remontée : les pistes partent de son sommet." if ski_area.lifts.is_empty()
-						else "Touche un point de départ numéroté, au sommet d'une remontée.")
+						else "Touche le cercle de départ d'une gare du haut, ou une piste pour un embranchement.")
 			return
-		var l: Lift = ski_area.lift_of_start(start as Vector2)
-		var owner: Piste = ski_area.piste_at_start(start as Vector2)
-		if owner != null:
-			# Un départ ne porte qu'une piste : on le dit, et on indique s'il reste un départ libre.
-			var free: int = 0
-			for q: Vector2 in ski_area.start_points(l):
-				if ski_area.piste_at_start(q) == null:
-					free += 1
-			_flash_error(("Ce départ porte déjà la piste %s : touche un départ libre du %s." % [owner.name, l.name]) if free > 0
-					else ("Tous les départs du %s sont pris : pose une autre remontée pour ouvrir de nouvelles pistes." % l.name))
-			return
-		var best: Variant = null
-		var best_d: float = INF
-		for f: Vector2 in ski_area.finish_points(l):
-			var d: float = f.distance_to(start as Vector2)
-			if d < best_d:
-				best_d = d
-				best = f
-		_auto_route(start as Vector2, best as Vector2, l)
+		_auto_start(st)
 		return
 	if not auto_route.is_empty():
 		var end: Variant = ski_area.snap_point(xz, "finish")
-		_auto_route(auto_route["from"] as Vector2, (end if end != null else xz) as Vector2, null)
+		_auto_route(auto_route["from"] as Vector2, (end if end != null else xz) as Vector2)
 		return
 	var snapped: Variant = ski_area.snap_point(xz, "finish")
 	waypoints.append((snapped if snapped != null else xz) as Vector2)
+	route_error = ""
 	_rebuild_draft()
 
 
-## Tracé automatique de `from` à `to` dans la couleur choisie. Pour un départ neuf (`lift` donné), essaie
-## aussi l'autre arrivée au pied de la remontée. En cas d'échec, le départ reste posé et la barre dit
-## pourquoi et où aller.
-func _auto_route(from: Vector2, to: Vector2, lift: Lift) -> void:
-	var ends: Array[Vector2] = [to]
-	if lift != null:
-		for f: Vector2 in ski_area.finish_points(lift):
-			if not ends.has(f):
-				ends.append(f)
-	var r: Dictionary = {}
-	for e: Vector2 in ends:
-		r = ski_area.route_piste(from, e, piste_color)
-		if r.has("points"):
-			auto_route = {"from": from, "to": e}
-			route_error = ""
-			waypoints = r["points"] as PackedVector2Array
-			_rebuild_draft()
-			return
-	route_error = String(r.get("error", ""))
-	auto_route = {"from": from, "to": to}
-	if waypoints.is_empty():
-		waypoints = PackedVector2Array([from])
+## Tracé automatique depuis un départ (SkiArea.start_at : aire de gare ou piste) dans la couleur choisie :
+## arrivée au pied de remontée le plus proche en aval, ou jonction avec une piste. En cas d'échec, le
+## départ reste posé et la barre dit pourquoi et où aller.
+func _auto_start(st: Dictionary) -> void:
+	var r: Dictionary = ski_area.auto_piste(st, piste_color)
+	if r.has("points"):
+		var pts: PackedVector2Array = r["points"] as PackedVector2Array
+		auto_route = {"from": r["from"] as Vector2, "to": pts[pts.size() - 1], "start": st}
+		route_error = ""
+		waypoints = pts
+	else:
+		route_error = String(r.get("error", ""))
+		auto_route = {"from": st["xz"] as Vector2, "to": st["xz"] as Vector2, "start": st}
+		waypoints = PackedVector2Array([st["xz"] as Vector2])
+	_rebuild_draft()
+
+
+## Tracé automatique de `from` vers une arrivée choisie au doigt (`to`), dans la couleur choisie.
+func _auto_route(from: Vector2, to: Vector2) -> void:
+	var st: Dictionary = auto_route.get("start", {})
+	var parent_id: int = (st.get("parent") as Piste).id if st.get("parent") is Piste else 0
+	var r: Dictionary = ski_area.route_piste(from, to, piste_color, parent_id)
+	if r.has("points"):
+		auto_route["from"] = from
+		auto_route["to"] = to
+		route_error = ""
+		waypoints = r["points"] as PackedVector2Array
+	else:
+		route_error = String(r.get("error", ""))
 	_rebuild_draft()
 
 
@@ -377,10 +469,8 @@ func set_piste_color(d: int) -> void:
 		zone_kind = -1
 		cancel()
 	piste_color = clampi(d, 0, 3)
-	if tool == TOOL_PISTES and not auto_route.is_empty():
-		var from: Vector2 = auto_route["from"] as Vector2
-		var l: Lift = ski_area.lift_of_start(from)
-		_auto_route(from, auto_route["to"] as Vector2, l)
+	if tool == TOOL_PISTES and not auto_route.is_empty() and auto_route.has("start"):
+		_auto_start(auto_route["start"] as Dictionary)
 	else:
 		_refresh()
 
@@ -456,13 +546,22 @@ func drag_end_ground(xz: Variant) -> void:
 		return
 	if xz is Vector2:
 		var p: Vector2 = xz
-		var snapped: Variant = ski_area.snap_point(p, "finish")
-		if snapped != null:
-			p = snapped
 		if p.distance_to(waypoints[waypoints.size() - 1]) >= 12.0:
 			waypoints.append(p)
-		elif snapped != null and waypoints.size() > 1:
-			waypoints[waypoints.size() - 1] = p
+	# Arrivée automatique : pied de remontée proche, piste touchée (la piste s'y jette), ou prolongée
+	# jusqu'au pied de remontée le plus proche en aval ; sinon un message clair.
+	var last: Vector2 = waypoints[waypoints.size() - 1]
+	var fin: Dictionary = ski_area.auto_finish(last)
+	if fin.has("points"):
+		var add: PackedVector2Array = fin["points"] as PackedVector2Array
+		if waypoints.size() > 1 and add.size() > 0 and String(fin["how"]) == "lift" and add.size() == 1:
+			waypoints[waypoints.size() - 1] = add[0]   # aimantée : la dernière épingle saute sur l'arrivée
+		else:
+			for q: Vector2 in add:
+				if q.distance_to(waypoints[waypoints.size() - 1]) >= 6.0:
+					waypoints.append(q)
+	else:
+		route_error = String(fin.get("error", ""))
 	_rebuild_draft()
 
 
@@ -513,28 +612,16 @@ func _drag_start_ok(screen_pos: Vector2) -> bool:
 func _drag_start_at(screen_pos: Vector2) -> Variant:
 	if not waypoints.is_empty() or ski_area == null:
 		return null
-	var best: Variant = null
-	var best_d: float = DRAG_GRAB_PT * AltitudeTheme.units_per_pt(get_viewport())
-	for ap: Dictionary in ski_area.access_points():
-		if String(ap["kind"]) != "start":
-			continue
-		var w: Vector3 = _ground(ap["xz"] as Vector2)
-		if rig.camera.is_position_behind(w):
-			continue
-		var d: float = rig.camera.unproject_position(w).distance_to(screen_pos)
-		if d <= best_d:
-			best_d = d
-			best = ap["xz"]
-	if best == null:
-		best = drag_start_for_ground(_ground_at(screen_pos))
-	return best
+	return drag_start_for_ground(_ground_at(screen_pos))
 
 
 ## Tracé vide, doigt posé au sol en `xz` : point d'aimantation (gare) sous le doigt, ou null.
 func drag_start_for_ground(xz: Variant) -> Variant:
-	if tool != TOOL_PISTES or not waypoints.is_empty() or not xz is Vector2 or ski_area == null:
+	if tool != TOOL_PISTES or not waypoints.is_empty() or not xz is Vector2 or ski_area == null \
+			or zone_kind >= 0 or snow_mode:
 		return null
-	return ski_area.snap_point(xz as Vector2, "start")
+	var st: Dictionary = ski_area.start_at(xz as Vector2, 10.0)
+	return st["xz"] if not st.is_empty() else null
 
 
 func _near_last_pin(screen_pos: Vector2) -> bool:
@@ -720,6 +807,10 @@ func _open_sheet_at(xz: Vector2) -> void:
 func focus_at(xz: Vector2) -> void:
 	var l: Lift = ski_area.lift_at(xz, 22.0, 12.0)
 	var chain: Dictionary = {}
+	if l != null and lift_sheet_id != l.id:
+		open_lift_sheet(l.id)
+	elif l == null or lift_sheet_id == l.id:
+		close_lift_sheet()
 	if l != null:
 		chain = ski_area.chain_of("lift", l.id)
 		chain["kind"] = "lift"
@@ -784,7 +875,7 @@ func pick_demolish(xz: Vector2) -> void:
 		var l: Lift = ski_area.lift_at(xz)
 		if l != null:
 			demolish_target = {"kind": "lift", "id": l.id, "name": "le %s" % l.name,
-				"refund": int(round(l.cost() * REFUND_RATE)), "pos": l.bottom.lerp(l.top, 0.5), "blocked": ""}
+				"refund": int(round((l.cost() + l.upgrades_spent()) * REFUND_RATE)), "pos": l.bottom.lerp(l.top, 0.5), "blocked": ""}
 		else:
 			var p: Piste = ski_area.piste_at(xz)
 			if p != null:
@@ -1054,8 +1145,8 @@ func status() -> Dictionary:
 			if ski_area.lifts.is_empty():
 				st["title"] = "Construis d'abord une remontée : les pistes partent de son sommet"
 			else:
-				st["title"] = "Piste %s : touche un départ numéroté au sommet d'une remontée" % cname
-				info = "Le tracé se fait seul, dans la couleur choisie. Tu peux aussi glisser le doigt depuis un départ."
+				st["title"] = "Piste %s : touche le cercle de départ d'une gare du haut" % cname
+				info = "Le tracé se fait seul jusqu'au pied d'une remontée. Ou glisse le doigt depuis le cercle (ou depuis une piste) vers le bas."
 		elif n == 1:
 			st["title"] = "Glisse le doigt depuis l'épingle, ou touche plus bas"
 			err = route_error
@@ -1087,6 +1178,8 @@ func status() -> Dictionary:
 				err = route_error
 			elif not draft_piste.is_valid():
 				err = draft_piste.errors[0]
+			elif not dragging and not _finish_linked():
+				err = "Finis la piste au pied d'une remontée (anneau blanc) ou sur une autre piste."
 		info = _snap_info(info)
 	elif tool == TOOL_LIFTS:
 		if lift_bottom == null:
@@ -1232,6 +1325,19 @@ func _credit(amount: int) -> void:
 	money = money + amount
 
 
+## Arrivée du brouillon raccordée : au pied d'une remontée, ou sur une autre piste (jonction).
+func _finish_linked() -> bool:
+	if waypoints.size() < 2:
+		return false
+	var f: Vector2 = waypoints[waypoints.size() - 1]
+	if ski_area.snap_point(f, "finish") != null or ski_area.piste_at(f, 4.0) != null:
+		return true
+	for l: Lift in ski_area.lifts:
+		if Vector2(l.bottom.x, l.bottom.z).distance_to(f) <= SkiArea.LINK_RADIUS:
+			return true
+	return false
+
+
 func _draft_valid() -> bool:
 	if tool == TOOL_PISTES and snow_mode:
 		return snow_target != 0 and ski_area.get_piste(snow_target) != null and snow_provider != null \
@@ -1239,7 +1345,7 @@ func _draft_valid() -> bool:
 	if tool == TOOL_PISTES and zone_kind >= 0:
 		return draft_zone != null and draft_zone.is_valid()
 	if tool == TOOL_PISTES:
-		return draft_piste != null and waypoints.size() >= 2 and draft_piste.is_valid()
+		return draft_piste != null and waypoints.size() >= 2 and draft_piste.is_valid() and _finish_linked()
 	if tool == TOOL_LIFTS:
 		return draft_lift != null and lift_top != null and draft_lift.is_valid()
 	if tool == TOOL_VILLAGE:
@@ -1325,13 +1431,23 @@ func _update_markers() -> void:
 	var snapped3: PackedVector3Array = PackedVector3Array()
 	var starts: PackedVector3Array = PackedVector3Array()
 	var used: Array[bool] = []
-	if tool == TOOL_PISTES:
-		# Pistes : départs numérotés au sommet, anneau d'arrivée au pied (plus aucun autre aimant).
+	var areas: PackedVector3Array = PackedVector3Array()
+	var active: int = -1
+	if tool == TOOL_PISTES and zone_kind < 0 and not snow_mode:
+		# Pistes (étape 8) : aire de départ autour de chaque gare amont, anneau d'arrivée au pied.
+		var s0: Lift = ski_area.start_area_lift(waypoints[0]) if not waypoints.is_empty() else null
 		for l: Lift in ski_area.lifts:
 			stations.append(l.bottom)
-			for q: Vector2 in ski_area.start_points(l):
-				starts.append(_ground(q))
-				used.append(ski_area.start_used(q))
+			if l == s0:
+				active = areas.size()
+			areas.append(l.top)
+		# Arrivée aimantée : l'anneau du pied concerné pulse.
+		if waypoints.size() >= 2:
+			var f: Variant = ski_area.snap_point(waypoints[waypoints.size() - 1], "finish")
+			if f != null:
+				for l: Lift in ski_area.lifts:
+					if Vector2(l.bottom.x, l.bottom.z).distance_to(f as Vector2) <= SkiArea.ACCESS_OFFSET + 1.0:
+						snapped3.append(l.bottom)
 	elif tool == TOOL_LIFTS:
 		for l: Lift in ski_area.lifts:
 			stations.append(l.bottom)
@@ -1340,6 +1456,7 @@ func _update_markers() -> void:
 			snapped3.append(_ground(s))
 	markers.set_stations(stations, snapped3)
 	markers.set_start_points(starts, used)
+	markers.set_start_areas(areas, active)
 
 
 func _ground(xz: Vector2) -> Vector3:
@@ -1348,7 +1465,15 @@ func _ground(xz: Vector2) -> Vector3:
 
 ## « gare d'arrivée du Téléski 1 » si le point est une gare existante, sinon "".
 func _station_name(p: Vector2) -> String:
-	return ski_area.access_label(p)
+	var n: String = ski_area.access_label(p)
+	if n == "" and tool == TOOL_PISTES and not waypoints.is_empty() and p == waypoints[0]:
+		var l: Lift = ski_area.start_area_lift(p)
+		if l != null:
+			return "l'aire de départ du %s" % l.name
+		var st: Dictionary = ski_area.start_at(p, 2.0)
+		if not st.is_empty() and st.get("parent") is Piste:
+			return "la piste %s (embranchement)" % (st["parent"] as Piste).name
+	return n
 
 
 ## Message d'aimantation pour le dernier point aimanté du brouillon.
@@ -1380,6 +1505,8 @@ func _refresh() -> void:
 	last_error = String(st.get("error", ""))
 	if bar != null:
 		bar.show_state(st)
+	if lift_sheet_id != 0 and lift_sheet != null:
+		lift_sheet.show_info(lift_info(lift_sheet_id))
 	state_changed.emit()
 
 
@@ -1392,6 +1519,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_removed(id: int) -> void:
+	if id == lift_sheet_id:
+		close_lift_sheet()
 	if not focus_chain.is_empty():
 		set_focus({})
 	var v: Node3D = _views.get(id, null)

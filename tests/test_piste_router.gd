@@ -46,7 +46,7 @@ func test_router_rules() -> void:
 	runner.check(String(an2["error"]).contains("croise"), "deux traversées refusées : %s" % str(an2["error"]))
 
 
-## Un départ ne porte qu'une piste.
+## Étape 8 : plus de départ réservé ; la même piste posée deux fois reste refusée par l'anti-tresse.
 func test_one_piste_per_start() -> void:
 	var area: SkiArea = SkiArea.new(_h())
 	var l: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(20, -150.0), _up(380, -150.0))
@@ -60,7 +60,7 @@ func test_one_piste_per_start() -> void:
 	runner.check(area.add_piste(Piste.create(_h(), r["points"] as PackedVector2Array)) > 0, "verte construite")
 	var again: Piste = Piste.create(_h(), r["points"] as PackedVector2Array)
 	area.check_new_piste(again)
-	runner.check(not again.is_valid() and ", ".join(again.errors).contains("Ce départ porte déjà"), "deuxième piste sur le même départ refusée : %s" % str(again.errors))
+	runner.check(not again.is_valid() and ", ".join(again.errors).contains("longe"), "même piste en double refusée (anti-tresse) : %s" % str(again.errors))
 
 
 ## Tracés automatiques successifs depuis plusieurs gares hautes (cas du joueur : 10+ pistes) : aucun ne

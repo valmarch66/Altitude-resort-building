@@ -51,6 +51,27 @@ var rise: float = 0.0                  ## dénivelé (m)
 var pylons: PackedVector3Array = PackedVector3Array()  ## pieds des pylônes (sur le relief)
 var cable: PackedVector3Array = PackedVector3Array()   ## points d'accroche du câble : gare aval, pylônes, gare amont
 var errors: PackedStringArray = PackedStringArray()
+## Améliorations (étape 8) : 0 = d'origine, jusqu'à MAX_UPGRADE. Sauvegarde : clés facultatives
+## "speed_lv" et "cap_lv" (absentes d'une ancienne partie = 0).
+var speed_level: int = 0
+var capacity_level: int = 0
+
+const MAX_UPGRADE: int = 2
+## Vitesse du câble par niveau (× la vitesse nominale) : montée plus courte.
+const SPEED_FACTOR: Array[float] = [1.0, 1.25, 1.5]
+## Débit par niveau de capacité, par type : perches biplaces, sièges 2 → 4 → 6 places (débrayable),
+## tapis élargi, cabines 8 → 10 → 12 places, grandes cabines.
+const CAPACITY_FACTOR: Dictionary = {
+	Kind.TBAR: [1.0, 1.4, 1.8], Kind.CHAIR: [1.0, 1.8, 2.6], Kind.CARPET: [1.0, 1.5, 2.0],
+	Kind.GONDOLA: [1.0, 1.25, 1.5], Kind.CABLE_CAR: [1.0, 1.3, 1.6],
+}
+## Places par agrès selon le niveau de capacité (rendu et fiche).
+const SEATS: Dictionary = {
+	Kind.TBAR: [2, 2, 2], Kind.CHAIR: [2, 4, 6], Kind.CARPET: [1, 1, 1],
+	Kind.GONDOLA: [8, 10, 12], Kind.CABLE_CAR: [60, 80, 100],
+}
+## Coût d'un niveau : part du prix de construction de la remontée.
+const UPGRADE_COST_SHARE: Array[float] = [0.35, 0.55]
 
 
 ## Clé courte du type (progression, statistiques) : tbar, chair, carpet, gondola, cable_car.
@@ -102,9 +123,88 @@ func cable_length() -> float:
 	return total
 
 
-## Durée du trajet (s) à vitesse nominale.
+## Durée du trajet (s) à la vitesse du câble (améliorations comprises).
 func ride_seconds() -> float:
-	return cable_length() / float(spec()["speed"])
+	return cable_length() / speed()
+
+
+## Vitesse du câble (m/s), améliorations comprises.
+func speed() -> float:
+	return float(spec()["speed"]) * SPEED_FACTOR[clampi(speed_level, 0, MAX_UPGRADE)]
+
+
+## Débit (skieurs/heure), améliorations comprises.
+func capacity() -> float:
+	var f: Array = CAPACITY_FACTOR.get(kind, [1.0, 1.0, 1.0])
+	return float(spec()["capacity"]) * float(f[clampi(capacity_level, 0, MAX_UPGRADE)])
+
+
+## Places par agrès (siège, cabine) au niveau de capacité actuel.
+func seats() -> int:
+	return int((SEATS.get(kind, [1, 1, 1]) as Array)[clampi(capacity_level, 0, MAX_UPGRADE)])
+
+
+## Niveau d'une piste d'amélioration : track = "speed" ou "capacity".
+func upgrade_level(track: String) -> int:
+	return speed_level if track == "speed" else capacity_level
+
+
+## Prix du prochain niveau (-1 = niveau maximum atteint).
+func upgrade_cost(track: String) -> int:
+	var lv: int = upgrade_level(track)
+	if lv >= MAX_UPGRADE:
+		return -1
+	return int(round(float(cost()) * UPGRADE_COST_SHARE[lv] / 100.0)) * 100
+
+
+## Argent déjà investi en améliorations (remboursement à la démolition).
+func upgrades_spent() -> int:
+	var total: int = 0
+	for lv: int in speed_level:
+		total += int(round(float(cost()) * UPGRADE_COST_SHARE[lv] / 100.0)) * 100
+	for lv: int in capacity_level:
+		total += int(round(float(cost()) * UPGRADE_COST_SHARE[lv] / 100.0)) * 100
+	return total
+
+
+## Monte d'un niveau (sans payer : l'appelant débite). Faux si déjà au maximum.
+func apply_upgrade(track: String) -> bool:
+	if upgrade_level(track) >= MAX_UPGRADE:
+		return false
+	if track == "speed":
+		speed_level += 1
+	else:
+		capacity_level += 1
+	return true
+
+
+## Multiplicateur de l'entretien quotidien (moteur plus puissant, plus de sièges).
+func upkeep_factor() -> float:
+	return 1.0 + 0.2 * float(speed_level) + 0.25 * float(capacity_level)
+
+
+## Nom du prochain niveau, pour la fiche (« Sièges 4 places », « Moteur renforcé »…).
+func upgrade_title(track: String, level: int) -> String:
+	if track == "speed":
+		return ["D'origine", "Moteur renforcé (+25 %)", "Moteur haute vitesse (+50 %)"][clampi(level, 0, MAX_UPGRADE)]
+	match kind:
+		Kind.CHAIR:
+			return ["Sièges 2 places", "Sièges 4 places", "Débrayable 6 places"][clampi(level, 0, MAX_UPGRADE)]
+		Kind.TBAR:
+			return ["Perches simples", "Perches biplaces", "Perches biplaces rapprochées"][clampi(level, 0, MAX_UPGRADE)]
+		Kind.CARPET:
+			return ["Tapis simple", "Tapis élargi", "Double tapis"][clampi(level, 0, MAX_UPGRADE)]
+	return "Cabines %d places" % int((SEATS.get(kind, [1, 1, 1]) as Array)[clampi(level, 0, MAX_UPGRADE)])
+
+
+## Paramètres de rendu lus par LiftView (ajout isolé de l'étape 8) : places par agrès, largeur des
+## sièges et taille des gares selon les améliorations.
+func look() -> Dictionary:
+	var n: int = seats()
+	var base: int = int((SEATS.get(kind, [1, 1, 1]) as Array)[0])
+	return {"seats": n, "seat_scale": float(n) / float(maxi(base, 1)) if kind == Kind.CHAIR else 1.0 + 0.12 * float(capacity_level),
+		"station_scale": 1.0 + 0.1 * float(speed_level + capacity_level), "detachable": kind == Kind.CHAIR and capacity_level >= 2,
+		"level": speed_level + capacity_level}
 
 
 ## Nombre d'agrès (perches ou sièges) sur la boucle aller + retour.
@@ -238,8 +338,13 @@ func _max_climb_back(hf: Heightfield) -> float:
 
 
 func to_dict() -> Dictionary:
-	return {"id": id, "name": name, "kind": kind,
+	var d: Dictionary = {"id": id, "name": name, "kind": kind,
 		"from": [bottom.x, bottom.z], "to": [top.x, top.z]}
+	if speed_level > 0:
+		d["speed_lv"] = speed_level
+	if capacity_level > 0:
+		d["cap_lv"] = capacity_level
+	return d
 
 
 static func from_dict(hf: Heightfield, d: Dictionary) -> Lift:
@@ -252,4 +357,6 @@ static func from_dict(hf: Heightfield, d: Dictionary) -> Lift:
 			Vector2(float(t[0]), float(t[1])))
 	l.id = int(d.get("id", 0))
 	l.name = String(d.get("name", ""))
+	l.speed_level = clampi(int(d.get("speed_lv", 0)), 0, MAX_UPGRADE)
+	l.capacity_level = clampi(int(d.get("cap_lv", 0)), 0, MAX_UPGRADE)
 	return l
