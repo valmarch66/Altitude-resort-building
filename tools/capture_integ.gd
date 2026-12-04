@@ -7,7 +7,7 @@ extends SceneTree
 ##              puis joue quelques secondes à ×3 (skieurs, « +N » dorés, compteur) et cadre la station ;
 ##   village  : idem, puis ouvre l'outil Village (cartes) et pose un fantôme (type : INTEG_BUILDING, défaut école) ;
 ##   sheet    : idem, puis touche un bâtiment sans outil (fiche du bâtiment) ;
-##   colors   : une piste de chaque couleur (téléski + verte, long téléski + bleue, télésiège + rouge, télésiège + noire),
+##   colors   : une piste de chaque couleur (téléski + verte, long téléski du secteur gauche + bleue, télésiège + rouge, télésiège + noire),
 ##              tracées par le contrôleur sur les repères du relief, vue d'ensemble de la station ;
 ##   far      : idem, vue lointaine (distance maximale).
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
@@ -31,6 +31,15 @@ func _initialize() -> void:
 		await process_frame
 	for i: int in 5:
 		await process_frame
+	# Neige (SnowSurface) : tant que TerrainView.make_material() ne la renvoie pas encore (intégration
+	# chez le propriétaire du relief), la capture l'applique elle-même au relief et au décor.
+	# INTEG_SNOW=off : rendu d'origine (captures « avant »).
+	if OS.get_environment("INTEG_SNOW") != "off":
+		for n: Node in main.find_children("*", "MeshInstance3D", true, false):
+			var mi: MeshInstance3D = n as MeshInstance3D
+			var is_relief: bool = mi is TerrainView or mi is BackdropView
+			if is_relief and mi.mesh != null and not (mi.mesh.surface_get_material(0) is ShaderMaterial):
+				mi.material_override = SnowSurface.terrain_material()
 	if scenario.begins_with("tuto"):
 		await _tutorial_flow(main, scenario)
 	elif scenario != "start":
@@ -38,12 +47,16 @@ func _initialize() -> void:
 			_build_colors(main)
 		else:
 			_build_resort(main)
-		main.call("fast_forward_to", float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0)
-		main.call("set_speed", 2)
+		# Heure visée atteinte après le jeu : avance jusqu'à 0,6 h avant, joue, puis pause et complète
+		# (sous llvmpipe une image dure longtemps : jouer à ×2 dépassait l'heure, voire la journée).
+		var target: float = float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0
+		main.call("fast_forward_to", target - 0.6)
+		main.call("set_speed", 1)
 		_frame_station(main, scenario)
 		for i: int in 150:   # ~ quelques secondes de jeu : recettes, textes flottants, compteur
 			await process_frame
-		main.call("set_speed", 1)
+		main.call("set_speed", 0)
+		main.call("fast_forward_to", target)
 	var b: BuildController = main.get("build")
 	var hud: Hud = main.get("hud")
 	var village: Village = main.get("village")
@@ -157,7 +170,7 @@ func _build_colors(main: Node) -> void:
 		[Lift.Kind.TBAR, up.call(20.0, -120.0, c), up.call(290.0, -120.0, c)],
 		[Lift.Kind.CHAIR, up.call(20.0, 60.0, c), up.call(1500.0, 60.0, c)],
 		[Lift.Kind.CHAIR, up.call(20.0, 170.0, c), up.call(1440.0, 0.0, r)],
-		[Lift.Kind.TBAR, up.call(20.0, -280.0, c), up.call(880.0, -280.0, c)],
+		[Lift.Kind.TBAR, up.call(20.0, 0.0, Heightfield.Lane.LEFT), up.call(880.0, 0.0, Heightfield.Lane.LEFT)],
 	]
 	for l: Array in lifts:
 		b.select_tool("lifts")
@@ -167,7 +180,7 @@ func _build_colors(main: Node) -> void:
 		log.append("remontée=%d %s" % [b.confirm(), b.last_error])
 	var pistes: Array = [
 		[up.call(289.0, -139.0), up.call(215.0, -66.0), up.call(95.0, -76.0), up.call(20.0, -170.0)],
-		[up.call(870.0, -255.0), up.call(700.0, -330.0), up.call(500.0, -260.0), up.call(250.0, -340.0), up.call(20.0, -330.0)],
+		[up.call(870.0, 25.0, Heightfield.Lane.LEFT), up.call(700.0, -50.0, Heightfield.Lane.LEFT), up.call(500.0, 20.0, Heightfield.Lane.LEFT), up.call(250.0, -40.0, Heightfield.Lane.LEFT), up.call(20.0, -50.0, Heightfield.Lane.LEFT)],
 		[up.call(1490.0, 80.0), up.call(1300.0, 10.0), up.call(1080.0, 60.0), up.call(900.0, 70.0), up.call(400.0, 90.0), up.call(20.0, 110.0)],
 		[up.call(1430.0, 25.0, r), up.call(1250.0, 50.0, r), up.call(900.0, 40.0, r), up.call(500.0, 40.0, r), up.call(200.0, 300.0), up.call(20.0, 230.0)],
 	]

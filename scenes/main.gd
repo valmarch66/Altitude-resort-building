@@ -640,8 +640,8 @@ func _next_frame() -> void:
 
 
 ## Vue de départ (portrait) : distance caméra (m) et hauteur du village à l'écran (fraction, 0 = haut).
-const START_DISTANCE: float = 760.0
-const START_VILLAGE_Y: float = 0.66
+const START_DISTANCE: float = 900.0
+const START_VILLAGE_Y: float = 0.72
 
 
 func _apply_start_view(village_area: Rect2) -> void:

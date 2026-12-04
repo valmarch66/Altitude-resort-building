@@ -113,15 +113,15 @@ func attach_snowfall(cam: Camera3D, amount: int = 900) -> void:
 	snow.gravity = Vector3(0.6, -2.2, 0.0)
 	snow.initial_velocity_min = 3.0
 	snow.initial_velocity_max = 5.0
-	snow.scale_amount_min = 0.35
-	snow.scale_amount_max = 0.8
+	snow.scale_amount_min = 0.3
+	snow.scale_amount_max = 0.75
 	var quad: QuadMesh = QuadMesh.new()
-	quad.size = Vector2(0.6, 0.6)
+	quad.size = Vector2(0.42, 0.42)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.85)
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.8)
 	mat.albedo_texture = _flake_texture()
 	quad.material = mat
 	snow.mesh = quad
@@ -161,6 +161,9 @@ func set_hour(h: float) -> void:
 	env.ambient_light_color = (a["amb_col"] as Color).lerp(b["amb_col"], t)
 	env.ambient_light_energy = lerpf(a["amb"], b["amb"], t)
 	env.tonemap_exposure = lerpf(a["exposure"], b["exposure"], t)
+	# Neige : orientation au soleil et paillettes (éteintes au crépuscule et la nuit : lune).
+	SnowSurface.set_sun(sun.transform.basis.z, sun.light_color, clampf(inverse_lerp(17.9, 17.0, hour), 0.0, 1.0))
+	ForestView.set_sun(sun.transform.basis.z)
 	# Les fenêtres s'allument quand le soleil descend.
 	var glow: float = clampf(inverse_lerp(16.6, 18.0, hour), 0.0, 1.0)
 	if not is_equal_approx(glow, window_glow):

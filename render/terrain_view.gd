@@ -134,13 +134,9 @@ func _h(hf: Heightfield, i: Vector2i) -> float:
 
 
 ## Matériau commun au terrain et au décor lointain (couleur de sommet, mat).
-static func make_material() -> StandardMaterial3D:
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true  # couleurs de sommet exprimées comme en peinture (sRGB)
-	mat.roughness = 0.95
-	mat.metallic_specular = 0.2
-	return mat
+## Shader de neige partagé (render/materials/snow_surface.gd) : couleurs de sommet sRGB comme avant.
+static func make_material() -> Material:
+	return SnowSurface.terrain_material()
 
 
 ## Couleur du sol : pente (°), occlusion 0..1 (creux), alea 0..1 (variation), patch 0..1 (bruit

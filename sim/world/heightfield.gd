@@ -368,8 +368,8 @@ func _shape(x: float, z: float) -> float:
 		h += spur_a * bump
 	# Ondulations dans le sens de la pente (côtes et couloirs), plus marquées en montant ;
 	# bosses très douces sur le tablier débutant.
-	var rib_a: float = 2.0 + 7.0 * smoothstep(520.0, 1000.0, d) + 6.0 * smoothstep(1250.0, 1800.0, d)
-	h += _fbm(x / 170.0, d / lerpf(650.0, 260.0, smoothstep(1400.0, 2100.0, d)), 23) * rib_a * up
+	var rib_a: float = 2.0 + 6.0 * smoothstep(520.0, 1000.0, d) + 4.0 * smoothstep(1250.0, 1800.0, d)
+	h += _fbm(x / 190.0, d / lerpf(420.0, 240.0, smoothstep(1400.0, 2100.0, d)), 23) * rib_a * up
 	h += _fbm(x / 320.0, z / 320.0, 11) * 2.5 * up * (1.0 - smoothstep(600.0, 1000.0, d))
 	# Cadre : crêtes latérales qui montent vers l'extérieur (plus basses devant, sur la vallée).
 	var edge_l: float = 500.0 + 60.0 * _fbm(z / 380.0, 1.5, 41)
