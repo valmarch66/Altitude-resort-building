@@ -48,6 +48,7 @@ var objectives: ObjectivesPanel
 var day_report: DayReport
 var toast: RewardToast
 var tutorial: Tutorial
+var quality: QualitySettings              ## qualité d'image (Auto / Haute / Économie), adaptative
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
 var speed: int = 1
 ## Journées terminées (bilans reçus) et prix déjà modifié : pour les objectifs.
@@ -135,8 +136,11 @@ func _ready() -> void:
 	_apply_start_view(heightfield.village_rect())
 	atmosphere.attach_snowfall(rig.camera)
 
+	quality = QualitySettings.new()
+	add_child(quality)
 	hud = Hud.new()
 	add_child(hud)
+	hud.quality = quality
 	_setup_resort()
 	_setup_building()
 	_setup_night_fade()
@@ -232,6 +236,7 @@ func _setup_progression() -> void:
 		progression.load_dict(_pending_save.get("progression", {}))
 		_pending_save = {}
 	objectives = ObjectivesPanel.new()
+	objectives.quality = quality
 	add_child(objectives)
 	day_report = DayReport.new()
 	add_child(day_report)

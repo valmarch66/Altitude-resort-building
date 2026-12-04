@@ -9,6 +9,8 @@ const HISTORY: int = 90
 const BUDGET_MS: float = 1000.0 / 30.0
 
 var _label: Label
+## Réglage de qualité (facultatif) : sa ligne s'ajoute au panneau.
+var quality: QualitySettings
 var _graph: Control
 var _times: PackedFloat32Array = PackedFloat32Array()
 var _accum: float = 0.0
@@ -76,6 +78,8 @@ func _process(delta: float) -> void:
 		draws, _k(tris),
 		_mb(mem), _mb(vram),
 		_k(objs), _k(nodes)]
+	if quality != null:
+		_label.text += "\n" + quality.summary()
 	_accum = 0.0
 	_frames = 0
 	_sum_ms = 0.0

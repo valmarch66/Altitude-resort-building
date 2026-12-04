@@ -43,6 +43,12 @@ var layout_size_override: Vector2 = Vector2.ZERO
 
 var root: Control
 var perf_overlay: PerfOverlay
+## Qualité d'image, affichée dans le panneau de performance (appui long sur l'argent).
+var quality: QualitySettings:
+	set(v):
+		quality = v
+		if perf_overlay != null:
+			perf_overlay.quality = v
 
 var _compact: bool = false
 var _two_rows: bool = false
@@ -482,6 +488,7 @@ func _build(compact: bool) -> void:
 	var was_visible: bool = perf_overlay != null and perf_overlay.visible
 	perf_overlay = PerfOverlay.new()
 	perf_overlay.visible = was_visible
+	perf_overlay.quality = quality
 	root.add_child(perf_overlay)
 
 	_show_money(int(round(_money_shown)))
