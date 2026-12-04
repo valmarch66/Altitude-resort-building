@@ -13,8 +13,10 @@ func _h() -> Heightfield:
 	return _hf
 
 
+## Milieu d'un îlot libre (quartier Habitation, entre la Rue du Front et l'Avenue des Chalets) : le
+## centre exact du village est sur la Grande Rue depuis le réseau routier.
 func _center() -> Vector2:
-	return _h().village_rect().get_center()
+	return _h().village_rect().get_center() + Vector2(-144.0, -20.0)
 
 
 func test_catalog_is_complete() -> void:
@@ -92,7 +94,7 @@ func test_slope_refused() -> void:
 	var b: Building = Building.create(BuildingCatalog.HOTEL, c)
 	runner.check(not v.check_building(b), "pente refusée")
 	runner.check(b.errors.size() > 0 and b.errors[0].contains("pentu"), "message de pente : %s" % str(b.errors))
-	var ok: Building = Building.create(BuildingCatalog.HOTEL, c + Vector2(0.0, 66.0))
+	var ok: Building = Building.create(BuildingCatalog.HOTEL, c + Vector2(-60.0, 66.0))
 	runner.check(v.check_building(ok), "terrain plat à côté accepté : %s" % str(ok.errors))
 
 
@@ -193,7 +195,7 @@ func test_save_and_reload() -> void:
 	for b: Building in v.buildings:
 		var o: Building = w.get_building(b.id)
 		runner.check(o != null and o.type_id == b.type_id and o.level == b.level and o.xz == b.xz and o.rotation == b.rotation, "bâtiment %d identique" % b.id)
-	var nid: int = w.add_building(Building.create(BuildingCatalog.RENTAL, c + Vector2(90.0, -40.0)))
+	var nid: int = w.add_building(Building.create(BuildingCatalog.RENTAL, c + Vector2(90.0, 30.0)))
 	runner.check(nid > sid, "pas de collision d'id après rechargement (%d > %d)" % [nid, sid])
 	# Sauvegarde trafiquée : next_id trop petit et id en double.
 	var bad: Dictionary = {"next_id": 1, "buildings": [

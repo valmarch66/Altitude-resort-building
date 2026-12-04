@@ -881,6 +881,11 @@ func visitors_today() -> int:
 	return int(round(float(_today["visitors"])))
 
 
+## Visiteurs du jour refusés faute d'accès (parkings et lits pleins) : lu par TrafficSim (file visible).
+func turned_parking_today() -> float:
+	return float(_today.get("turned_parking", 0.0))
+
+
 ## Personnes en file à la remontée (réelles).
 func queue_people(lift_id: int) -> int:
 	var n: float = 0.0

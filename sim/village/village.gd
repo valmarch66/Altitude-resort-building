@@ -8,7 +8,9 @@ extends RefCounted
 ## - zone constructible = village_rect du relief agrandi (buildable_rect) ;
 ## - terrain assez plat sous toute l'emprise (dénivelé et pente maximum) ;
 ## - pas de chevauchement avec un autre bâtiment (un couloir de GAP m est exigé entre deux bâtiments) ;
-## - pas sur un obstacle fourni par set_blockers (pistes, gares, lignes de remontée…).
+## - pas sur un obstacle fourni par set_blockers (pistes, gares, lignes de remontée…) ;
+## - pas sur une route du réseau fixe (RoadNetwork : route d'accès, rond-point, rues, place).
+## Quartiers (VillageZones) : simple conseil, jamais un refus (voir zone_ok / zone_advice).
 
 signal building_added(b: Building)
 signal building_removed(id: int)
@@ -21,9 +23,13 @@ const GAP: float = 0.0             ## écart minimum entre deux emprises (m) ; 0
 const GROW_LEFT: float = 66.0
 const GROW_TOP: float = 33.0
 const GROW_RIGHT: float = 66.0
-const GROW_BOTTOM: float = 57.0
+const GROW_BOTTOM: float = 75.0   ## jusqu'à l'allée des parkings et l'entrée du village
 
 var heightfield: Heightfield
+## Réseau routier fixe (dérivé du relief, non sauvegardé).
+var roads: RoadNetwork
+## Bâtiments d'une sauvegarde déplacés au chargement parce qu'ils chevauchaient une route.
+var relocated_on_load: int = 0
 var buildings: Array[Building] = []
 ## Dernier message d'erreur de upgrade() / remove() (français), "" si aucun.
 var last_error: String = ""
@@ -33,6 +39,7 @@ var _blockers: Callable = Callable()
 
 func _init(hf: Heightfield) -> void:
 	heightfield = hf
+	roads = RoadNetwork.new(hf)
 
 
 ## Obstacles interdits à la construction. `provider` est appelé à chaque vérification et renvoie un
@@ -89,6 +96,12 @@ func check_building(b: Building) -> bool:
 			if rect_hits_polyline(r, pts, w * 0.5):
 				var label: String = str(d.get("label", "un obstacle"))
 				b.errors.append("Trop près de %s : décale le bâtiment." % label)
+				break
+	if b.errors.is_empty():
+		for item: Variant in roads.blockers():
+			var rd: Dictionary = item
+			if rect_hits_polyline(r, rd["points"], float(rd["width"]) * 0.5):
+				b.errors.append("Sur %s : décale le bâtiment au bord de la rue." % str(rd["label"]))
 				break
 	return b.errors.is_empty()
 
@@ -230,6 +243,9 @@ func load_dict(d: Dictionary) -> void:
 			max_id = maxi(max_id, b.id)
 		buildings.append(b)
 	_next_id = maxi(int(d.get("next_id", 1)), max_id + 1)
+	# Parties d'avant le réseau routier : un bâtiment posé là où passe désormais une route est
+	# déplacé au plus près (niveau, id et type conservés).
+	relocated_on_load = relocate_off_roads()
 	for b: Building in buildings:
 		if b.id == 0:
 			b.id = _next_id
@@ -237,21 +253,25 @@ func load_dict(d: Dictionary) -> void:
 		building_added.emit(b)
 
 
-## Village de départ minimal (1 billetterie, 1 parking, 1 hôtel, 2 chalets), positions valides garanties
-## sur le relief donné. Renvoie des bâtiments sans id, à passer à add_building (ou add_starter_layout).
+## Village de départ (1 billetterie, 1 parking, 1 hôtel, 2 chalets), chacun dans son quartier et en
+## façade sur une rue : billetterie au pied des pistes (haut de la Grande Rue), parking le long de
+## l'allée des parkings, hôtel et chalets de part et d'autre de l'Avenue des Chalets.
+## Positions valides garanties sur le relief donné. Renvoie des bâtiments sans id, à passer à
+## add_building (ou add_starter_layout).
 static func starter_layout(hf: Heightfield) -> Array[Building]:
 	var tmp: Village = Village.new(hf)
-	var c: Vector2 = hf.village_rect().get_center()
+	var k: float = hf.scale()
+	var c: Vector2 = Heightfield.VILLAGE_CENTER * k
 	var wanted: Array[Array] = [
-		[BuildingCatalog.TICKETS, Vector2(0.0, -30.0), 0],
-		[BuildingCatalog.PARKING, Vector2(-36.0, 12.0), 0],
-		[BuildingCatalog.HOTEL, Vector2(30.0, -18.0), 0],
-		[BuildingCatalog.CHALET, Vector2(24.0, 6.0), 0],
-		[BuildingCatalog.CHALET, Vector2(36.0, 6.0), 0],
+		[BuildingCatalog.TICKETS, Vector2(18.0, -78.0), 0],
+		[BuildingCatalog.PARKING, Vector2(-42.0, 120.0), 0],
+		[BuildingCatalog.HOTEL, Vector2(-30.0, 24.0), 0],
+		[BuildingCatalog.CHALET, Vector2(-18.0, 54.0), 180],
+		[BuildingCatalog.CHALET, Vector2(-36.0, 54.0), 180],
 	]
 	var out: Array[Building] = []
 	for w: Array in wanted:
-		var b: Building = tmp.find_spot(str(w[0]), c + (w[1] as Vector2), int(w[2]))
+		var b: Building = tmp.find_spot(str(w[0]), c + (w[1] as Vector2) * k, int(w[2]))
 		if b != null:
 			tmp.add_building(b)
 			var copy: Building = Building.create(b.type_id, b.xz, b.rotation, b.level)
@@ -269,18 +289,60 @@ func add_starter_layout() -> int:
 
 
 ## Emplacement valide le plus proche de `target` (spirale sur la grille, ≤ 120 m), null si aucun.
-## Sert au village de départ et peut servir à proposer une place libre au joueur.
+## Suit les rues : parmi les places valides d'un même anneau et des deux suivants, préfère celles
+## qui sont dans le quartier conseillé puis en façade sur une rue (sans s'éloigner de plus de 12 m).
+## Sert au village de départ, au déplacement des bâtiments d'une sauvegarde, et au joueur.
 func find_spot(type_id: String, target: Vector2, rotation: int) -> Building:
 	var g: float = BuildingCatalog.GRID
+	var best: Building = null
+	var best_score: float = INF
+	var first_ring: int = -1
 	for ring: int in 21:
+		if first_ring >= 0 and ring > first_ring + 2:
+			break
 		for dz: int in range(-ring, ring + 1):
 			for dx: int in range(-ring, ring + 1):
 				if maxi(absi(dx), absi(dz)) != ring:
 					continue
 				var b: Building = Building.create(type_id, target + Vector2(dx, dz) * g, rotation)
-				if check_building(b):
-					return b
-	return null
+				if not check_building(b):
+					continue
+				if first_ring < 0:
+					first_ring = ring
+				var score: float = b.xz.distance_to(target)
+				if not VillageZones.is_good(heightfield, b):
+					score += 40.0
+				if not roads.fronts_street(b.rect()):
+					score += 12.0
+				if score < best_score:
+					best_score = score
+					best = b
+	return best
+
+
+## Vrai si le bâtiment est dans son quartier conseillé (le décor : partout).
+func zone_ok(b: Building) -> bool:
+	return VillageZones.is_good(heightfield, b)
+
+
+## Remet sur une place libre les bâtiments d'une sauvegarde qui chevauchent une route (jamais supprimés :
+## sans place libre, le bâtiment reste où il est). Renvoie le nombre de bâtiments déplacés.
+func relocate_off_roads() -> int:
+	var moved: int = 0
+	for b: Building in buildings.duplicate():
+		if not roads.rect_hits_road(b.rect()):
+			continue
+		var i: int = buildings.find(b)
+		buildings.remove_at(i)
+		var spot: Building = find_spot(b.type_id, b.xz, b.rotation)
+		if spot == null:
+			spot = find_spot(b.type_id, b.xz, (b.rotation + 90) % 360)
+		if spot != null:
+			b.xz = spot.xz
+			b.rotation = spot.rotation
+			moved += 1
+		buildings.insert(i, b)
+	return moved
 
 
 ## (dénivelé max-min, pente max en degrés) sous l'emprise, échantillonnée tous les ~3 m.
