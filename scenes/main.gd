@@ -370,6 +370,10 @@ func tutorial_zone() -> Dictionary:
 	return {"top": top, "bottom": bottom}
 
 
+## Hauteur (pt) sous le haut de la zone libre où poser le sommet du téléski à l'étape 5 (bulle + marge).
+const TUTO_BUBBLE_CLEAR_PT: float = 190.0
+
+
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
 ## (la bulle se cale en haut), avec le village et la pente au-dessus visibles, même en 375×667.
 func _on_tutorial_step(_index: int, id: String) -> void:
@@ -382,8 +386,14 @@ func _on_tutorial_step(_index: int, id: String) -> void:
 				return
 			var l: Lift = ski_area.lifts[0]
 			var span: float = Vector2(l.top.x - l.bottom.x, l.top.z - l.bottom.z).length()
-			# Le sommet du téléski vers le haut de la zone, le pied et le village en dessous.
-			_frame_point(Vector2(l.top.x, l.top.z), clampf(span * 1.6, 420.0, 900.0), 0.42)
+			# Le sommet du téléski juste sous la bulle (calée en haut de la zone libre), le pied et le
+			# village en dessous : le tracé descend vers une zone dégagée.
+			var upp: float = AltitudeTheme.units_per_pt(get_viewport())
+			var vh: float = get_viewport().get_visible_rect().size.y
+			var top: float = hud.top_reserved_px()
+			var bottom: float = vh - hud.bottom_reserved_px() - 150.0 * upp
+			var frac: float = clampf((TUTO_BUBBLE_CLEAR_PT * upp) / maxf(bottom - top, 1.0), 0.3, 0.6)
+			_frame_point(Vector2(l.top.x, l.top.z), clampf(span * 2.2, 420.0, 1000.0), frac)
 
 
 ## Cadre la caméra pour que le point du sol xz apparaisse à la fraction `frac` de la zone libre du

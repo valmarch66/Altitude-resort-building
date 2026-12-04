@@ -217,21 +217,42 @@ func run() -> void:
 	check(tut.is_done(), "tutoriel fini")
 	check((hud._hint_panel as Control).visible, "pastille d'objectif revenue après le tutoriel")
 	await shot("8_fin.png")
+	# Panneau Objectifs et pastille : même compteur.
+	main.call("set_speed", 3)
+	var obj: ObjectivesPanel = main.get("objectives")
+	obj.open()
+	await frames(2)
+	var prog: Progression = main.get("progression")
+	# Pastille et panneau : même compteur, image par image, pendant que le temps file.
+	var mismatch: int = 0
+	var samples: int = 0
+	for i: int in 80:
+		await frames(1)
+		var m: RegExMatch = RegEx.create_from_string("\\((\\d+)/(\\d+)\\)").search(hud._hint)
+		if m == null:
+			continue
+		var want: String = "%s / %s" % [m.get_string(1), m.get_string(2)]
+		samples += 1
+		if _find_text(obj.root, want) == null:
+			mismatch += 1
+	check(mismatch == 0, "pastille et panneau Objectifs : même compteur (%d écarts / %d images)" % [mismatch, samples])
+	print("  pastille=« %s »" % prog.hint_text())
+	await shot("10_objectifs_panneau.png")
+	obj.close()
+	await frames(20)
 	# Village : indice de défilement des cartes.
 	await tap(hud.tool_button_rect("village").get_center())
 	await frames(40)
 	var picker: BuildingPicker = bar.picker
 	check(picker.has_more_right(), "cartes Village : indice « encore des cartes » à droite")
 	await shot("9_village_cartes.png")
-	# Panneau Objectifs et pastille : même compteur.
-	await tap(hud.tool_button_rect("village").get_center())
-	(main.get("sim") as ResortSim).step(1.0)
-	main.call("set_speed", 3)
-	await frames(200)
-	main.call("evaluate_progression")
-	var obj: ObjectivesPanel = main.get("objectives")
-	obj.open()
-	await frames(2)
-	var prog: Progression = main.get("progression")
-	print("  pastille=« %s »" % prog.hint_text())
-	await shot("10_objectifs_panneau.png")
+
+
+func _find_text(n: Node, t: String) -> Label:
+	if n is Label and (n as Label).text == t and (n as Label).is_visible_in_tree():
+		return n as Label
+	for c: Node in n.get_children():
+		var r: Label = _find_text(c, t)
+		if r != null:
+			return r
+	return null
