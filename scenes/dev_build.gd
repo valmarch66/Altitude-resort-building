@@ -86,8 +86,9 @@ func _build_world() -> void:
 	rig.max_distance = 1900.0
 	rig.pitch_far_deg = 20.0
 	rig.pitch_near_deg = 26.0
-	rig.bounds_min = Vector3(s * 0.2, -100.0, s * 0.15)
-	rig.bounds_max = Vector3(s * 0.8, 1200.0, s * 0.95)
+	var dom: Rect2 = heightfield.ski_domain_rect()
+	rig.bounds_min = Vector3(dom.position.x + 80.0, -100.0, dom.position.y + 60.0)
+	rig.bounds_max = Vector3(dom.end.x - 80.0, 1400.0, minf(heightfield.village_rect().end.y + 60.0, s * 0.97))
 	atmosphere.attach_snowfall(rig.camera)
 	hud = Hud.new()
 	add_child(hud)
@@ -106,10 +107,10 @@ func _frame(v: float, dist: float, yaw: float = 8.0) -> void:
 	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), dist, 0.0)
 
 
-## Point sur l'axe de la combe (v = 0 au fond, 1 devant), décalé latéralement de `side` mètres.
+## Point sur l'axe de l'ancienne combe (repère de la carte v1 : v = 0 au fond, 1 devant), transposé sur
+## la carte actuelle (Heightfield.from_v1_uv), décalé latéralement de `side` mètres.
 func axis(v: float, side: float = 0.0) -> Vector2:
-	var s: float = heightfield.world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s + side, v * s)
+	return heightfield.from_v1_uv(0.5, v) + Vector2(side, 0.0)
 
 
 func _press_tool(index: int) -> void:

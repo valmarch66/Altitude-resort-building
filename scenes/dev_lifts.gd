@@ -94,9 +94,9 @@ func _make_view(l: Lift) -> LiftView:
 	return v
 
 
+## Axe de l'ancienne combe (repère v1), transposé sur la carte actuelle.
 func _axis(v: float) -> Vector2:
-	var s: float = heightfield.world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s, v * s)
+	return heightfield.from_v1_uv(0.5, v)
 
 
 func _view_arg() -> String:

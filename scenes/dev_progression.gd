@@ -51,8 +51,9 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	add_child(rig)
 	rig.set_height_sampler(heightfield.height_at)
-	rig.bounds_min = Vector3(s * 0.15, -100.0, s * 0.15)
-	rig.bounds_max = Vector3(s * 0.85, 900.0, s * 0.95)
+	var dom: Rect2 = heightfield.ski_domain_rect()
+	rig.bounds_min = Vector3(dom.position.x + 80.0, -100.0, dom.position.y + 60.0)
+	rig.bounds_max = Vector3(dom.end.x - 80.0, 1400.0, minf(heightfield.village_rect().end.y + 60.0, s * 0.97))
 	rig.yaw_deg = 14.0
 	var vc: Vector2 = heightfield.village_rect().get_center()
 	rig.focus_on(Vector3(vc.x, 0.0, vc.y - 120.0), 520.0, 0.0)

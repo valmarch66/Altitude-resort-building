@@ -50,13 +50,15 @@ func _ready() -> void:
 	village.build(heightfield, village_area, WORLD_SEED * 97)
 
 	area = SkiArea.new(heightfield)
-	var s: float = heightfield.world_size()
 	var ax: Callable = func(v: float, du: float) -> Vector2:
-		return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
+		return heightfield.from_v1_uv(0.5 + du, v)   # repère de la carte v1, transposé
 	area.add_lift(Lift.create(heightfield, Lift.Kind.TBAR, ax.call(0.80, -0.07), ax.call(0.66, -0.07)))
 	area.add_lift(Lift.create(heightfield, Lift.Kind.CHAIR, ax.call(0.80, 0.02), ax.call(0.36, 0.02)))
-	for pts: Array[Vector2] in [GREEN, RED, BLACK]:
-		var p: Piste = Piste.create(heightfield, PackedVector2Array(pts))
+	for pts_v1: Array[Vector2] in [GREEN, RED, BLACK]:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for q: Vector2 in pts_v1:
+			pts.append(heightfield.from_v1(q))   # tracés de la carte v1, transposés
+		var p: Piste = Piste.create(heightfield, pts)
 		print("piste %s : %d" % [Piste.difficulty_name(p.difficulty), area.add_piste(p)])
 		forest.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
 		var pv: PisteView = PisteView.new()

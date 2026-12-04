@@ -6,7 +6,10 @@ extends SceneTree
 ##   resort   : construit par le contrôleur 1 télésiège + 2 pistes + 2 bâtiments, simule ~1/2 journée,
 ##              puis joue quelques secondes à ×3 (skieurs, « +N » dorés, compteur) et cadre la station ;
 ##   village  : idem, puis ouvre l'outil Village (cartes) et pose un fantôme ;
-##   sheet    : idem, puis touche un bâtiment sans outil (fiche du bâtiment).
+##   sheet    : idem, puis touche un bâtiment sans outil (fiche du bâtiment) ;
+##   colors   : une piste de chaque couleur (téléski + verte, télésiège + bleue et rouge, télésiège + noire),
+##              tracées par le contrôleur sur les repères du relief, vue d'ensemble de la station ;
+##   far      : idem, vue lointaine (distance maximale).
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
 
 func _initialize() -> void:
@@ -31,10 +34,13 @@ func _initialize() -> void:
 	if scenario.begins_with("tuto"):
 		await _tutorial_flow(main, scenario)
 	elif scenario != "start":
-		_build_resort(main)
+		if scenario == "colors" or scenario == "far":
+			_build_colors(main)
+		else:
+			_build_resort(main)
 		main.call("fast_forward_to", float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0)
 		main.call("set_speed", 2)
-		_frame_station(main)
+		_frame_station(main, scenario)
 		for i: int in 150:   # ~ quelques secondes de jeu : recettes, textes flottants, compteur
 			await process_frame
 		main.call("set_speed", 1)
@@ -102,20 +108,20 @@ func _tutorial_flow(main: Node, scenario: String) -> void:
 func _build_resort(main: Node) -> void:
 	var hf: Heightfield = main.get("heightfield")
 	var b: BuildController = main.get("build")
-	var s: float = hf.world_size()
-	var ax: Callable = func(v: float, du: float = 0.0) -> Vector2:
-		return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
+	# d = mètres au-dessus du pied du versant (secteur central), side = décalage en x.
+	var ax: Callable = func(d: float, side: float = 0.0) -> Vector2:
+		return hf.fall_line(d) + Vector2(side, 0.0)
 	var log: Array[String] = []
 	# Démonstration : le télésiège est normalement débloqué par l'objectif « Premier téléski ».
 	(main.get("progression") as Progression)._unlocked["lift_chair"] = true
 	b.select_tool("lifts")
 	b.set_lift_kind(Lift.Kind.CHAIR)
-	b.tap_ground(ax.call(0.80, 0.02))
-	b.tap_ground(ax.call(0.64, 0.02))
+	b.tap_ground(ax.call(20.0, 40.0))
+	b.tap_ground(ax.call(330.0, 40.0))
 	log.append("télésiège=%d %s" % [b.confirm(), b.last_error])
 	var pistes: Array = [
-		[ax.call(0.64, 0.0), ax.call(0.70, -0.05), ax.call(0.80, -0.01)],
-		[ax.call(0.64, 0.04), ax.call(0.70, 0.07), ax.call(0.80, 0.04)],
+		[ax.call(330.0, 0.0), ax.call(210.0, -100.0), ax.call(20.0, -20.0)],
+		[ax.call(330.0, 80.0), ax.call(210.0, 130.0), ax.call(20.0, 80.0)],
 	]
 	for pts: Array in pistes:
 		b.select_tool("pistes")
@@ -135,12 +141,57 @@ func _build_resort(main: Node) -> void:
 	print("CONSTRUIT ", log, " argent ", b.money)
 
 
-func _frame_station(main: Node) -> void:
+## Une piste de chaque couleur, sur les repères du relief (Heightfield.fall_line / suggest_run).
+func _build_colors(main: Node) -> void:
+	var hf: Heightfield = main.get("heightfield")
+	var b: BuildController = main.get("build")
+	b.money = 400000
+	(main.get("progression") as Progression)._unlocked["lift_chair"] = true
+	var c: int = Heightfield.Lane.CENTER
+	var r: int = Heightfield.Lane.RIGHT
+	var up: Callable = func(d: float, side: float = 0.0, lane: int = Heightfield.Lane.CENTER) -> Vector2:
+		return hf.fall_line(d, lane) + Vector2(side, 0.0)
+	var log: Array[String] = []
+	var lifts: Array = [
+		[Lift.Kind.TBAR, up.call(20.0, -120.0, c), up.call(290.0, -120.0, c)],
+		[Lift.Kind.CHAIR, up.call(20.0, 60.0, c), up.call(1500.0, 60.0, c)],
+		[Lift.Kind.CHAIR, up.call(20.0, 170.0, c), up.call(1440.0, 0.0, r)],
+	]
+	for l: Array in lifts:
+		b.select_tool("lifts")
+		b.set_lift_kind(int(l[0]))
+		b.tap_ground(l[1])
+		b.tap_ground(l[2])
+		log.append("remontée=%d %s" % [b.confirm(), b.last_error])
+	var pistes: Array = [
+		[up.call(289.0, -139.0), up.call(215.0, -66.0), up.call(95.0, -76.0), up.call(20.0, -170.0)],
+		[up.call(1490.0, 30.0), up.call(1150.0, -60.0), up.call(900.0, -90.0), up.call(600.0, -40.0), up.call(250.0, -10.0), up.call(20.0, 20.0)],
+		[up.call(1490.0, 80.0), up.call(1300.0, 10.0), up.call(1080.0, 60.0), up.call(900.0, 70.0), up.call(400.0, 90.0), up.call(20.0, 110.0)],
+		[up.call(1430.0, 25.0, r), up.call(1250.0, 50.0, r), up.call(900.0, 40.0, r), up.call(500.0, 40.0, r), up.call(200.0, 300.0), up.call(20.0, 230.0)],
+	]
+	var sa: SkiArea = main.get("ski_area")
+	for pts: Array in pistes:
+		b.select_tool("pistes")
+		for p: Vector2 in pts:
+			b.tap_ground(p)
+		var err: String = b.last_error
+		var id: int = b.confirm()
+		var pi: Piste = sa.get_piste(id)
+		log.append("piste=%d %s %s" % [id, Piste.difficulty_name(pi.difficulty) if pi != null else "-", err])
+	b.select_tool("")
+	print("CONSTRUIT ", log, " argent ", b.money)
+
+
+func _frame_station(main: Node, scenario: String = "") -> void:
 	var rig: CameraRig = main.get("rig")
 	var hf: Heightfield = main.get("heightfield")
-	var s: float = hf.world_size()
-	var z: float = s * 0.74
-	var x: float = Heightfield.combe_axis_u(0.74) * s
-	rig.target = Vector3(x, hf.height_at(x, z), z)
-	rig.distance = 520.0
 	rig.yaw_deg = 10.0
+	if scenario == "colors" or scenario == "far":
+		var c: Vector2 = hf.fall_line(780.0) + Vector2(150.0, 0.0)
+		rig.target = Vector3(c.x, hf.height_at(c.x, c.y), c.y)
+		rig.distance = rig.max_distance if scenario == "far" else 1500.0
+		rig.yaw_deg = 0.0
+		return
+	var p: Vector2 = hf.fall_line(330.0)
+	rig.target = Vector3(p.x, hf.height_at(p.x, p.y), p.y)
+	rig.distance = 520.0

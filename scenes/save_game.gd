@@ -21,9 +21,6 @@ const PATH: String = "user://save.json"
 const FORMAT: String = "altitude-save"
 ## Historique : 1 = carte 1 920 m (161 × 12 m) ; 2 = carte 2 880 m (241 × 12 m), migration _v1_to_v2.
 const VERSION: int = 2
-## Carte v1 : centre du village (m monde). Les objets sont translatés de ce centre vers le nouveau :
-## même position par rapport au village et au pied du versant (décalé de 7 m seulement).
-const V1_VILLAGE_CENTER: Vector2 = Vector2(960.0, 1728.0)
 ## Sauvegarde périodique : au plus une fois par heure de jeu et toutes les AUTOSAVE_MIN_REAL s réelles.
 const AUTOSAVE_MIN_REAL: float = 20.0
 ## Base IndexedDB d'Emscripten (IDBFS) qui porte user:// sur le web, et sa version de schéma.
@@ -115,7 +112,7 @@ static func _migrate_step(from: int, d: Dictionary, hf: Heightfield) -> void:
 ## sinon remboursées. Skieurs présents : renvoyés (positions de l'ancienne carte). Argent, horloge,
 ## prix, progression, compteurs : inchangés.
 static func _v1_to_v2(d: Dictionary, hf: Heightfield) -> void:
-	var off: Vector2 = hf.village_rect().get_center() - V1_VILLAGE_CENTER
+	var off: Vector2 = hf.from_v1(Vector2.ZERO)   # translation carte v1 → carte actuelle
 	var refund: int = 0
 	var lost_pistes: int = 0
 	var lost_lifts: int = 0

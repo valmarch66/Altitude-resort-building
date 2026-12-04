@@ -56,7 +56,8 @@ func _ready() -> void:
 func _place_camera(view: String) -> void:
 	var p: Array = VIEWS.get(view, VIEWS["over"])
 	var s: float = heightfield.world_size()
-	var target: Vector3 = Vector3(s * 0.5, 180.0, s * 0.52)
+	var c: Vector2 = heightfield.suggest_zone(Piste.Difficulty.BLUE)
+	var target: Vector3 = Vector3(c.x, heightfield.height_at(c.x, c.y), c.y)
 	var pitch: float = deg_to_rad(float(p[0]))
 	var dir: Vector3 = Vector3(0.0, sin(pitch), cos(pitch)).rotated(Vector3.UP, deg_to_rad(float(p[1])))
 	var cam: Camera3D = Camera3D.new()

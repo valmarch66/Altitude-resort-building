@@ -67,6 +67,8 @@ const SUMMIT_H: float = 1420.0
 const VILLAGE_SIZE: Vector2 = Vector2(420.0, 220.0)
 const VILLAGE_CENTER: Vector2 = Vector2(1440.0, 2650.0)   ## m de conception
 const VILLAGE_CENTER_UV: Vector2 = VILLAGE_CENTER / DESIGN
+const V1_SIZE: float = 1920.0                              ## carte v1 : 161 × 12 m
+const V1_VILLAGE_CENTER: Vector2 = Vector2(960.0, 1728.0)  ## carte v1 : centre du village (m)
 
 var size: int            ## nombre de sommets par côté
 var cell: float          ## taille d'une maille en mètres
@@ -200,6 +202,18 @@ func suggest_run(difficulty: int, points: int = 6) -> PackedVector2Array:
 	for i: int in points:
 		out.append(fall_line(lerpf(band.y - 20.0, band.x + 20.0, float(i) / float(points - 1)), lane))
 	return out
+
+
+## Point (xz) de la carte v1 (1 920 m, sauvegardes de version 1, anciennes scènes de dev) → carte actuelle :
+## translation du centre de l'ancien village vers le nouveau (même position par rapport au village et au
+## pied du versant, à 7 m près).
+func from_v1(p: Vector2) -> Vector2:
+	return p + village_rect().get_center() - V1_VILLAGE_CENTER
+
+
+## Idem en coordonnées normalisées de la carte v1 (u, v de 0 à 1 sur 1 920 m).
+func from_v1_uv(u: float, v: float) -> Vector2:
+	return from_v1(Vector2(u, v) * V1_SIZE)
 
 
 ## Point culminant du relief (sommet de maille le plus haut), en mètres monde.

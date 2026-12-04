@@ -59,7 +59,7 @@ func _ready() -> void:
 	for i: int in PISTES.size():
 		var pts: PackedVector2Array = PackedVector2Array()
 		for uv: Vector2 in PISTES[i]:
-			pts.append(uv * s)
+			pts.append(heightfield.from_v1_uv(uv.x, uv.y))   # repère de la carte v1, transposé
 		var p: Piste = Piste.create(heightfield, pts)
 		p.id = i + 1
 		pistes.append(p)
@@ -103,7 +103,7 @@ func _add_previews(s: float) -> void:
 		add_child(pv)
 		var pts: PackedVector2Array = PackedVector2Array()
 		for uv: Vector2 in pts_uv:
-			pts.append(uv * s)
+			pts.append(heightfield.from_v1_uv(uv.x, uv.y))
 			p.waypoints = pts
 			p.rebuild(heightfield)
 			var t0: int = Time.get_ticks_usec()
@@ -126,8 +126,8 @@ func _look(target: Vector3, pitch: float, yaw: float, dist: float) -> void:
 
 
 func _at(u: float, v: float, up: float = 0.0) -> Vector3:
-	var s: float = heightfield.world_size()
-	return Vector3(u * s, heightfield.height_at(u * s, v * s) + up, v * s)
+	var p: Vector2 = heightfield.from_v1_uv(u, v)   # repère de la carte v1, transposé
+	return Vector3(p.x, heightfield.height_at(p.x, p.y) + up, p.y)
 
 
 func _apply_view(view: String) -> void:
@@ -152,7 +152,7 @@ func _apply_view(view: String) -> void:
 		"preview":
 			_look(_at(0.56, 0.64), 34.0, 8.0, 520.0)
 		_:
-			_look(Vector3(s * 0.5, 180.0, s * 0.52), 30.0, 14.0, 1100.0)
+			_look(_at(0.5, 0.52, 0.0), 30.0, 14.0, 1100.0)
 
 
 func _process(_delta: float) -> void:

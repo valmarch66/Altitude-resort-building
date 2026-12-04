@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var b: BuildController = main.get("build")
 	var s: float = hf.world_size()
 	var ax: Callable = func(v: float, du: float = 0.0) -> Vector2:
-		return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
+		return hf.from_v1_uv(0.5 + du, v)   # repère de la carte v1, transposé
 	var built: Array[String] = []
 	# Télésiège central, téléski débutant à gauche.
 	b.select_tool("lifts")
@@ -50,7 +50,8 @@ func _initialize() -> void:
 			rig.distance = 150.0
 			rig.yaw_deg = 30.0
 		"near":
-			rig.target = Vector3(s * 0.5, hf.height_at(s * 0.5, s * 0.66), s * 0.66)
+			var c: Vector2 = hf.from_v1_uv(0.5, 0.66)
+			rig.target = Vector3(c.x, hf.height_at(c.x, c.y), c.y)
 			rig.distance = 520.0
 			rig.yaw_deg = 14.0
 	for i: int in 40:

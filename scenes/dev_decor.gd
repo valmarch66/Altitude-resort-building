@@ -25,12 +25,8 @@ func _ready() -> void:
 	add_child(terrain)
 	terrain.build(heightfield)
 	# Zones : API du relief si disponible (village_rect / ski_area_rect), sinon valeurs de repli.
-	var village_area: Rect2 = Rect2(s * 0.5 - 125.0, s * 0.9 - 75.0, 250.0, 150.0)
-	var ski: Rect2 = Rect2(s * 0.34, s * 0.1, s * 0.32, s * 0.73)
-	if heightfield.has_method("village_rect"):
-		village_area = heightfield.call("village_rect")
-	if heightfield.has_method("ski_area_rect"):
-		ski = heightfield.call("ski_area_rect")
+	var village_area: Rect2 = heightfield.village_rect()
+	var ski: Rect2 = heightfield.ski_area_rect()
 	var clear: Array[Rect2] = [village_area.grow(10.0), ski]
 	var t0: int = Time.get_ticks_msec()
 	forest = ForestView.new()
@@ -84,15 +80,14 @@ func _apply_view(view: String, village_area: Rect2) -> void:
 		"edge":
 			_look(_edge_point() + Vector3(0.0, 6.0, 0.0), 26.0, 35.0, 150.0)
 		_:
-			_look(Vector3(s * 0.5, 180.0, s * 0.52), 30.0, 14.0, 1100.0)
+			var c: Vector2 = heightfield.suggest_zone(Piste.Difficulty.BLUE)
+			_look(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y), 30.0, 14.0, 1100.0)
 
 
 ## Point de lisière : arbre de bordure le plus proche du bord gauche du domaine skiable, aux 3/4 aval.
 func _edge_point() -> Vector3:
 	var s: float = heightfield.world_size()
-	var ski: Rect2 = Rect2(s * 0.34, s * 0.1, s * 0.32, s * 0.73)
-	if heightfield.has_method("ski_area_rect"):
-		ski = heightfield.call("ski_area_rect")
+	var ski: Rect2 = heightfield.ski_area_rect()
 	var goal: Vector2 = Vector2(ski.position.x - 30.0, ski.position.y + ski.size.y * 0.72)
 	var best: Vector3 = Vector3(goal.x, heightfield.height_at(goal.x, goal.y), goal.y)
 	var best_d: float = INF

@@ -67,12 +67,12 @@ func _initialize() -> void:
 func _draft_piste(scene: Node, hud: Hud, with_error: bool) -> void:
 	var hf: Heightfield = scene.get("heightfield")
 	var b: BuildController = scene.get("build")
-	var s: float = hf.world_size()
 	(hud._tool_buttons[0] as HudButton).button_pressed = true
-	for v: float in [0.40, 0.50, 0.62]:
-		b.tap_ground(Vector2((Heightfield.combe_axis_u(v) - 0.03) * s, v * s))
+	var band: Vector2 = Heightfield.difficulty_band(Piste.Difficulty.BLUE, Heightfield.Lane.CENTER)
+	for t: float in [1.0, 0.6, 0.2]:
+		b.tap_ground(hf.fall_line(lerpf(band.x, band.y, t)) + Vector2(-60.0, 0.0))
 	if with_error:
-		b.tap_ground(Vector2((Heightfield.combe_axis_u(0.45)) * s, 0.45 * s))
+		b.tap_ground(hf.fall_line(lerpf(band.x, band.y, 0.8)))   # remonte : erreur affichée
 
 
 ## Mesure de la mise en page de l'interface (voir --layout-check).
