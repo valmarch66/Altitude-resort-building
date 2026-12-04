@@ -127,7 +127,8 @@ func refresh() -> void:
 	tv.add_child(tbar)
 	tv.add_child(make_wrapped(ObjectiveCatalog.tier_goal(t), "SoftLabel", w - 24.0))
 	if not finished:
-		tv.add_child(make_wrapped("Remplis les %d objectifs du palier pour gagner l'étoile n° %d. Ils peuvent se faire dans n'importe quel ordre ; les bonus rapportent de l'argent sans bloquer." % [tp.y, p.tier() + 1], "SoftLabel", w - 24.0))
+		var prize: String = ("l'étoile n° %d" % (p.tier() + 1)) if p.tier() < ObjectiveCatalog.MAX_STARS else ("le rang %d (%s)" % [ObjectiveCatalog.rank_of(p.tier() + 1), ObjectiveCatalog.tier_name(p.tier() + 1)])
+		tv.add_child(make_wrapped("Remplis les %d objectifs du palier pour gagner %s. Ils peuvent se faire dans n'importe quel ordre ; les bonus rapportent de l'argent sans bloquer." % [tp.y, prize], "SoftLabel", w - 24.0))
 	_content.add_child(tier_box)
 
 	if finished:
@@ -135,7 +136,7 @@ func refresh() -> void:
 		card.theme_type_variation = "CardPanel"
 		var cv: VBoxContainer = make_vbox(6)
 		card.add_child(cv)
-		cv.add_child(make_label("Station de légende !", "BigLabel"))
+		cv.add_child(make_label("%s !" % ObjectiveCatalog.tier_name(ObjectiveCatalog.tier_count()), "BigLabel"))
 		cv.add_child(make_wrapped("Tous les objectifs sont remplis. Continue à faire grandir ton domaine librement.", "BodyLabel", w - 28.0))
 		_content.add_child(card)
 		_add_new_game_button()

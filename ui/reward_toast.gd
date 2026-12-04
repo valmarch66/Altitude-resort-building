@@ -59,7 +59,8 @@ func show_unlock(feature: String) -> void:
 
 
 func show_tier(tier: int) -> void:
-	_push({"over": "PALIER %d ATTEINT" % tier, "text": "%s · %d étoile%s" % [ObjectiveCatalog.tier_name(tier), tier, "s" if tier > 1 else ""],
+	_push({"over": "PALIER %d ATTEINT" % tier, "text": ("%s · %d étoile%s" % [ObjectiveCatalog.tier_name(tier), tier, "s" if tier > 1 else ""]) if tier <= ObjectiveCatalog.MAX_STARS
+			else "%s · 5 étoiles, rang %d" % [ObjectiveCatalog.tier_name(tier), ObjectiveCatalog.rank_of(tier)],
 		"reward": 0, "kind": "tier"})
 
 

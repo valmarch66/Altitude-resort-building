@@ -2,7 +2,11 @@ class_name Progression
 extends RefCounted
 ## Fil conducteur du joueur (simulation pure, aucun Node) : chaîne d'objectifs guidés (ObjectiveCatalog),
 ## récompenses versées une seule fois, déblocages et paliers. Les étoiles de la station sont le nombre de
-## paliers terminés (tier(), 0 à 5) : c'est ce qu'affichent le HUD, la fiche Objectifs et le bilan.
+## paliers terminés (tier(), 0 à 10) : 5 étoiles au plus, puis rangs 1 à 5 (ObjectiveCatalog.rank_of) ;
+## c'est ce qu'affichent le HUD, la fiche Objectifs et le bilan.
+## Clés d'état du domaine (paliers 6 à 10) : sectors_owned (secteurs achetés, Domain.owned_count),
+## pistes_length_m (longueur cumulée des pistes desservies, m),
+## zones_by_kind ({"snowpark": int, "stadium": int}, zones spéciales posées : SkiArea.special_zones).
 ##
 ## Utilisation : l'intégrateur construit un Dictionary d'état (voir ci-dessous) et appelle
 ## `evaluate(state)` régulièrement (ex. 2 fois par seconde, et après chaque construction / fin de journée).
@@ -161,6 +165,8 @@ func metric_value(metric: String, state: Dictionary) -> int:
 			return _sub_count(state.get("linked_by_color", {}), sub)
 		"buildings":
 			return _sub_count(state.get("buildings_by_type", {}), sub)
+		"zones":
+			return _sub_count(state.get("zones_by_kind", {}), sub)
 		"best_visitors":
 			return maxi(int(_records["best_visitors"]), int(state.get("visitors_today", 0)))
 		"lifts_opened":

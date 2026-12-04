@@ -1,7 +1,8 @@
 class_name ObjectiveCatalog
 extends RefCounted
-## Chaîne d'objectifs guidés (données pures). Cinq paliers : les étoiles de la station sont le nombre
-## de paliers terminés (Progression.tier(), 0 à 5). À partir du palier 2, chaque palier se termine par
+## Chaîne d'objectifs guidés (données pures). Dix paliers : les étoiles de la station sont le nombre
+## de paliers terminés (Progression.tier(), 0 à 10) affiché en 5 étoiles au plus, puis en rangs 1 à 5
+## (paliers 6 à 10, liés au domaine : secteurs achetés, kilomètres de pistes, noires, fréquentation). À partir du palier 2, chaque palier se termine par
 ## un objectif « Skieurs contents » : une journée complète assez fréquentée avec une satisfaction
 ## suffisante (grandeur happy_day.<visiteurs minimum>, cible = satisfaction en %).
 ## Les objectifs se suivent dans l'ordre de CHAIN. Un objectif « optional » (bonus) rapporte sa récompense
@@ -36,7 +37,16 @@ const TIERS: Array[Dictionary] = [
 	{"name": "Vraie station", "goal": "Télésiège, location, école : place aux familles."},
 	{"name": "Grand domaine", "goal": "Des pistes pour tous les niveaux et des comptes au vert."},
 	{"name": "Station de légende", "goal": "Le domaine dont tout le monde parle."},
+	# Paliers 6 à 10 (rangs, après 5/5 étoiles) : agrandir le domaine et le remplir.
+	{"name": "Station réputée", "goal": "Agrandis le domaine : un nouveau secteur et des kilomètres de pistes."},
+	{"name": "Station internationale", "goal": "Deux secteurs de plus, des noires et du monde."},
+	{"name": "Grand domaine relié", "goal": "Tout le domaine ouvert, des pistes partout."},
+	{"name": "Station olympique", "goal": "Une station capable d'accueillir le monde entier."},
+	{"name": "Station mythique", "goal": "Le sommet de ta carrière de bâtisseur."},
 ]
+
+## Étoiles affichées : 5 au plus ; au-delà, chaque palier terminé donne un rang (1 à 5).
+const MAX_STARS: int = 5
 
 const CHAIN: Array[Dictionary] = [
 	# --- Palier 1 : Premiers pas ---
@@ -98,7 +108,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": []},
 	# --- Palier 4 : Grand domaine ---
 	{"id": "first_red", "tier": 4, "title": "Piste sportive",
-		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %.",
+		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %. Les pentes raides sont dans les secteurs à acheter (Combe Noire, Les Crêtes, haut du Versant Soleil).",
 		"metric": "linked.red|linked.black", "target": 1, "reward": 6000, "unlocks": []},
 	{"id": "pistes_6", "tier": 4, "title": "Six pistes",
 		"desc": "Relie 6 pistes à tes remontées.",
@@ -114,7 +124,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "happy_day.300", "target": 75, "reward": 15000, "unlocks": []},
 	# --- Palier 5 : Station de légende ---
 	{"id": "first_black", "tier": 5, "title": "Mur noir",
-		"desc": "Trace une piste très raide reliée à une remontée : elle sera noire.",
+		"desc": "Trace une piste très raide reliée à une remontée : elle sera noire (mur de la Combe Noire ou haut des Crêtes).",
 		"metric": "linked.black", "target": 1, "reward": 10000, "unlocks": []},
 	{"id": "upgrade_3", "tier": 5, "title": "Prestige",
 		"desc": "Améliore un bâtiment au niveau 3.",
@@ -125,11 +135,92 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "happy_85", "tier": 5, "title": "Station de rêve",
 		"desc": "Termine une journée d'au moins 600 visiteurs avec une satisfaction de 85 % ou plus.",
 		"metric": "happy_day.600", "target": 85, "reward": 30000, "unlocks": []},
+	# --- Palier 6 (rang 1) : Station réputée ---
+	{"id": "buy_sector_1", "tier": 6, "title": "Nouveau secteur",
+		"desc": "Touche le panneau d'un secteur grisé (Versant Soleil, Combe Noire, Les Crêtes) et achète-le.",
+		"metric": "sectors_owned", "target": 1, "reward": 15000, "unlocks": []},
+	{"id": "km_5", "tier": 6, "title": "5 km de pistes",
+		"desc": "Relie 5 km de pistes au total à tes remontées.",
+		"metric": "pistes_length_m", "target": 5000, "reward": 15000, "unlocks": []},
+	{"id": "visitors_1000", "tier": 6, "title": "1 000 skieurs",
+		"desc": "Accueille 1 000 visiteurs dans la même journée.",
+		"metric": "best_visitors", "target": 1000, "reward": 20000, "unlocks": []},
+	{"id": "happy_r1", "tier": 6, "title": "Réputation établie",
+		"desc": "Termine une journée d'au moins 800 visiteurs avec une satisfaction de 86 % ou plus.",
+		"metric": "happy_day.800", "target": 86, "reward": 30000, "unlocks": []},
+	# --- Palier 7 (rang 2) : Station internationale ---
+	{"id": "buy_sector_2", "tier": 7, "title": "Deux secteurs",
+		"desc": "Achète un deuxième secteur du domaine.",
+		"metric": "sectors_owned", "target": 2, "reward": 20000, "unlocks": []},
+	{"id": "blacks_3", "tier": 7, "title": "Trois noires",
+		"desc": "Relie 3 pistes noires à tes remontées (Combe Noire, Les Crêtes).",
+		"metric": "linked.black", "target": 3, "reward": 20000, "unlocks": []},
+	{"id": "snowpark", "tier": 7, "title": "Snowpark",
+		"desc": "Pose un snowpark (modules et tremplins) sur une piste verte ou bleue.",
+		"metric": "zones.snowpark", "target": 1, "reward": 15000, "unlocks": []},
+	{"id": "lifts_8", "tier": 7, "title": "Huit remontées",
+		"desc": "Construis 8 remontées en tout.",
+		"metric": "lifts.total", "target": 8, "reward": 20000, "unlocks": []},
+	{"id": "happy_r2", "tier": 7, "title": "Skieurs du monde",
+		"desc": "Termine une journée d'au moins 1 100 visiteurs avec une satisfaction de 87 % ou plus.",
+		"metric": "happy_day.1100", "target": 87, "reward": 40000, "unlocks": []},
+	# --- Palier 8 (rang 3) : Grand domaine relié ---
+	{"id": "buy_sector_3", "tier": 8, "title": "Domaine complet",
+		"desc": "Achète tous les secteurs : le domaine entier est ouvert.",
+		"metric": "sectors_owned", "target": 3, "reward": 30000, "unlocks": []},
+	{"id": "km_15", "tier": 8, "title": "15 km de pistes",
+		"desc": "Relie 15 km de pistes au total à tes remontées.",
+		"metric": "pistes_length_m", "target": 15000, "reward": 30000, "unlocks": []},
+	{"id": "stadium", "tier": 8, "title": "Stade de slalom",
+		"desc": "Pose un stade de slalom géant (portes) sur une piste rouge ou noire.",
+		"metric": "zones.stadium", "target": 1, "reward": 20000, "unlocks": []},
+	{"id": "profit_20000", "tier": 8, "title": "Grosse journée",
+		"desc": "Termine une journée avec au moins 20 000 de bénéfice.",
+		"metric": "profit_last_day", "target": 20000, "reward": 30000, "unlocks": []},
+	{"id": "happy_r3", "tier": 8, "title": "Domaine de rêve",
+		"desc": "Termine une journée d'au moins 1 400 visiteurs avec une satisfaction de 88 % ou plus.",
+		"metric": "happy_day.1400", "target": 88, "reward": 50000, "unlocks": []},
+	# --- Palier 9 (rang 4) : Station olympique ---
+	{"id": "pistes_25", "tier": 9, "title": "25 pistes",
+		"desc": "Relie 25 pistes à tes remontées.",
+		"metric": "linked.total", "target": 25, "reward": 40000, "unlocks": []},
+	{"id": "visitors_1800", "tier": 9, "title": "1 800 skieurs",
+		"desc": "Accueille 1 800 visiteurs dans la même journée.",
+		"metric": "best_visitors", "target": 1800, "reward": 40000, "unlocks": []},
+	{"id": "happy_r4", "tier": 9, "title": "Accueil olympique",
+		"desc": "Termine une journée d'au moins 1 700 visiteurs avec une satisfaction de 89 % ou plus.",
+		"metric": "happy_day.1700", "target": 89, "reward": 60000, "unlocks": []},
+	# --- Palier 10 (rang 5) : Station mythique ---
+	{"id": "km_30", "tier": 10, "title": "30 km de pistes",
+		"desc": "Relie 30 km de pistes au total à tes remontées.",
+		"metric": "pistes_length_m", "target": 30000, "reward": 50000, "unlocks": []},
+	{"id": "visitors_2500", "tier": 10, "title": "2 500 skieurs",
+		"desc": "Accueille 2 500 visiteurs dans la même journée.",
+		"metric": "best_visitors", "target": 2500, "reward": 60000, "unlocks": []},
+	{"id": "happy_r5", "tier": 10, "title": "Légende vivante",
+		"desc": "Termine une journée d'au moins 2 200 visiteurs avec une satisfaction de 90 % ou plus.",
+		"metric": "happy_day.2200", "target": 90, "reward": 100000, "unlocks": []},
 ]
 
 
 static func tier_count() -> int:
 	return TIERS.size() - 1
+
+
+## Rang (0 à 5) atteint après les 5 étoiles, pour `tier` paliers terminés.
+static func rank_of(tier: int) -> int:
+	return clampi(tier - MAX_STARS, 0, tier_count() - MAX_STARS)
+
+
+static func stars_of(tier: int) -> int:
+	return clampi(tier, 0, MAX_STARS)
+
+
+## Libellé lisible du niveau de la station : « 3 étoiles », « 5 étoiles · Rang 2 · Station internationale ».
+static func standing_text(tier: int) -> String:
+	if tier <= MAX_STARS:
+		return "%d étoile%s" % [tier, "s" if tier > 1 else ""]
+	return "5 étoiles · Rang %d · %s" % [rank_of(tier), tier_name(tier)]
 
 
 static func tier_name(tier: int) -> String:
