@@ -79,7 +79,8 @@ func build(hf: Heightfield, keep_out: Array[Rect2], road_distance: Callable, bac
 	# vallée sur sa rive ouest (sans jamais la croiser).
 	var river: PackedVector2Array = PackedVector2Array()
 	for q: Vector2 in [Vector2(cx - 820.0 * k_s, _foot + 60.0 * k_s), Vector2(cx - 600.0 * k_s, _foot + 170.0 * k_s),
-			Vector2(cx - 400.0 * k_s, _size - 50.0), Vector2(cx - 200.0 * k_s, _size + 20.0)]:
+			Vector2(cx - 400.0 * k_s, _size - 50.0), Vector2(cx - 220.0 * k_s, _size + 30.0),
+			Vector2(cx - 60.0 * k_s, _size + 140.0), Vector2(cx + 10.0 * k_s, _size + 250.0)]:
 		river.append(q)
 	# Puis parallèle à la route, à 80 m sur sa rive ouest (normale gauche de la route), lissé.
 	for i: int in range(4, road.size() - 1, 3):
