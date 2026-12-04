@@ -102,7 +102,9 @@ static func build(compact: bool = false) -> Theme:
 		t.add_type(type_name)
 		t.set_type_variation(type_name, "Button")
 		var r: int = 11 if type_name == "HudButton" else 10
-		var normal: StyleBoxFlat = _flat(Color(1, 1, 1, 0.0), Color(0, 0, 0, 0), 0, r)
+		# État normal transparent : StyleBoxEmpty (rien à dessiner, pas d'appel de dessin), mêmes marges.
+		var normal: StyleBoxEmpty = StyleBoxEmpty.new()
+		normal.set_content_margin_all(4.0)
 		var hover: StyleBoxFlat = _flat(Color(1, 1, 1, 0.75), Color(BRASS, 0.9), 1, r)
 		var selected: StyleBoxFlat = _flat(SELECTED, BRASS, 1, r)
 		var focus: StyleBoxEmpty = StyleBoxEmpty.new()
@@ -194,7 +196,10 @@ static func base_font() -> Font:
 		_msdf_font = src.duplicate() as FontFile
 		_msdf_font.multichannel_signed_distance_field = true
 		_msdf_font.msdf_pixel_range = 16
-		_msdf_font.msdf_size = 48
+		# 72 (et non 48) : le moteur dimensionne la texture de glyphes à ~8 × msdf_size (puissance de 2),
+		# soit 1024² au lieu de 512². Tous les glyphes du jeu tiennent alors dans UNE texture : un texte
+		# ne se découpe plus en plusieurs appels de dessin (2 à 4 par étiquette avant).
+		_msdf_font.msdf_size = 72
 	return _msdf_font
 
 

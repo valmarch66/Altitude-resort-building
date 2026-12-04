@@ -1,12 +1,14 @@
 class_name Progression
 extends RefCounted
 ## Fil conducteur du joueur (simulation pure, aucun Node) : chaîne d'objectifs guidés (ObjectiveCatalog),
-## récompenses versées une seule fois, déblocages et paliers d'étoiles (1 à 5).
+## récompenses versées une seule fois, déblocages et paliers. Les étoiles de la station sont le nombre de
+## paliers terminés (tier(), 0 à 5) : c'est ce qu'affichent le HUD, la fiche Objectifs et le bilan.
 ##
 ## Utilisation : l'intégrateur construit un Dictionary d'état (voir ci-dessous) et appelle
 ## `evaluate(state)` régulièrement (ex. 2 fois par seconde, et après chaque construction / fin de journée).
-## Les objectifs ne se valident que lorsqu'ils sont actifs (dans l'ordre de la chaîne) ; un objectif
-## déjà rempli au moment où il devient actif se valide aussitôt (et la cascade continue).
+## Tout objectif dont la condition est vraie se valide (une seule fois, dans l'ordre de la chaîne), même
+## s'il n'est pas encore affiché parmi les actifs : un restaurant construit en avance compte tout de suite
+## et débloque ce qu'il doit débloquer. Les objectifs actifs (affichés) restent dans l'ordre de la chaîne.
 ## La récompense n'est PAS versée ici : l'intégrateur l'ajoute à la trésorerie sur objective_completed.
 ##
 ## Dictionary d'état attendu (toutes les clés sont facultatives ; absente = 0 / vide / false) :
@@ -18,15 +20,17 @@ extends RefCounted
 ##   max_building_level   : int         niveau le plus haut parmi les bâtiments (1..3)
 ##   visitors_today       : int         visiteurs de la journée en cours (ResortSim.visitors_today())
 ##   money                : int         trésorerie
-##   satisfaction         : int         0..100
-##   stars                : int         0..5 (ResortSim.stars())
+##   satisfaction         : int         0..100 (satisfaction en cours ; information)
+##   last_day_visitors    : int         visiteurs de la dernière journée terminée (bilan)
+##   last_day_satisfaction: int         satisfaction de la dernière journée terminée (bilan)
 ##   day                  : int         jour en cours
 ##   days_completed       : int         journées terminées (bilans reçus)
 ##   profit_last_day      : int         bénéfice du dernier bilan (daily_report()["profit"])
 ##   ticket_price_changed : bool        le joueur a déjà modifié le prix du forfait
 ##   lifts_open           : bool        remontées ouvertes en ce moment (phase OPEN) avec au moins une remontée
 ## Records mémorisés par Progression (conservés en sauvegarde) : meilleure fréquentation d'une journée
-## (best_visitors), remontées déjà ouvertes une fois (lifts_opened), prix déjà modifié, journées terminées.
+## (best_visitors), remontées déjà ouvertes une fois (lifts_opened), prix déjà modifié, journées terminées,
+## journées « contentes » (happy_days : paires [visiteurs, satisfaction] non dominées des journées terminées).
 
 signal objective_started(obj: Dictionary)
 signal objective_completed(obj: Dictionary, reward: int)
@@ -41,30 +45,27 @@ var _done: Dictionary = {}        ## id -> true
 var _started: Dictionary = {}     ## id -> true (objective_started déjà émis)
 var _unlocked: Dictionary = {}    ## feature -> true
 var _records: Dictionary = {"best_visitors": 0, "lifts_opened": 0, "ticket_price_changed": 0, "days_completed": 0}
+var _happy_days: Array[Vector2i] = []   ## (visiteurs, satisfaction) des journées terminées, non dominées
+var _last_day_recorded: int = 0
 var _state: Dictionary = {}       ## dernier état reçu (pour les barres de progression)
 var _total_rewards: int = 0
 
 
 # --- Évaluation ---------------------------------------------------------------------------------
 
-## Met à jour les records, valide les objectifs actifs remplis (en cascade) et émet les signaux.
-## Renvoie les objectifs validés pendant cet appel.
+## Met à jour les records, valide (dans l'ordre de la chaîne) tout objectif rempli, actif ou non,
+## puis annonce les nouveaux objectifs actifs. Renvoie les objectifs validés pendant cet appel.
 func evaluate(state: Dictionary) -> Array[Dictionary]:
 	_state = state.duplicate(true)
 	_update_records(state)
 	var completed: Array[Dictionary] = []
-	var guard: int = 0
-	while guard < ObjectiveCatalog.CHAIN.size() + 1:
-		guard += 1
-		_emit_started()
-		var any: bool = false
-		for o: Dictionary in active_objectives():
-			if metric_value(String(o["metric"]), state) >= int(o["target"]):
-				_complete(o)
-				completed.append(o)
-				any = true
-		if not any:
-			break
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if _done.has(String(o["id"])):
+			continue
+		if metric_value(String(o["metric"]), state) >= int(o["target"]):
+			_complete(o)
+			completed.append(o)
+	_emit_started()
 	return completed
 
 
@@ -75,6 +76,32 @@ func _update_records(state: Dictionary) -> void:
 	if bool(state.get("ticket_price_changed", false)):
 		_records["ticket_price_changed"] = 1
 	_records["days_completed"] = maxi(int(_records["days_completed"]), int(state.get("days_completed", 0)))
+	var dc: int = int(state.get("days_completed", 0))
+	if dc > _last_day_recorded and state.has("last_day_visitors"):
+		_last_day_recorded = dc
+		add_happy_day(int(state["last_day_visitors"]), int(state.get("last_day_satisfaction", 0)))
+
+
+## Mémorise une journée terminée (visiteurs, satisfaction) ; seules les journées non dominées restent.
+func add_happy_day(visitors: int, satisfaction: int) -> void:
+	var d: Vector2i = Vector2i(maxi(visitors, 0), clampi(satisfaction, 0, 100))
+	for h: Vector2i in _happy_days:
+		if h.x >= d.x and h.y >= d.y:
+			return
+	var kept: Array[Vector2i] = [d]
+	for h: Vector2i in _happy_days:
+		if not (d.x >= h.x and d.y >= h.y):
+			kept.append(h)
+	_happy_days = kept
+
+
+## Meilleure satisfaction d'une journée terminée avec au moins min_visitors visiteurs (-1 : aucune).
+func best_happy_day(min_visitors: int) -> int:
+	var best: int = -1
+	for h: Vector2i in _happy_days:
+		if h.x >= min_visitors:
+			best = maxi(best, h.y)
+	return best
 
 
 func _complete(o: Dictionary) -> void:
@@ -107,8 +134,9 @@ func _emit_started() -> void:
 
 ## Valeur d'une grandeur pour un état donné (records compris). Grandeurs :
 ##   lifts.tbar | lifts.chair | lifts.total, linked.<couleur> | linked.total, pistes.<couleur> | pistes.total,
-##   buildings.<type>, max_building_level, best_visitors, visitors_today, money, satisfaction, stars,
-##   day, days_completed, profit_last_day, ticket_price_changed (0/1), lifts_opened (0/1).
+##   buildings.<type>, max_building_level, best_visitors, visitors_today, money, satisfaction,
+##   day, days_completed, profit_last_day, ticket_price_changed (0/1), lifts_opened (0/1),
+##   happy_day.<N> (meilleure satisfaction d'une journée terminée d'au moins N visiteurs ; -1 sinon).
 func metric_value(metric: String, state: Dictionary) -> int:
 	var parts: PackedStringArray = metric.split(".", true, 1)
 	var head: String = parts[0]
@@ -132,6 +160,8 @@ func metric_value(metric: String, state: Dictionary) -> int:
 			return 1 if int(_records["ticket_price_changed"]) > 0 or bool(state.get("ticket_price_changed", false)) else 0
 		"days_completed":
 			return maxi(int(_records["days_completed"]), int(state.get("days_completed", 0)))
+		"happy_day":
+			return best_happy_day(int(sub))
 		"profit_last_day":
 			# Pas de bilan encore : aucune journée rentable (évite qu'un 0 valide un seuil ≤ 0).
 			return int(state["profit_last_day"]) if state.has("profit_last_day") else -2147483648
@@ -164,7 +194,7 @@ func current() -> Dictionary:
 
 
 ## Objectifs actifs : le principal puis au plus 2 secondaires, tous dans le palier en cours.
-## Le dernier objectif d'un palier (les étoiles) n'est proposé qu'en principal, pour finir le palier.
+## Le dernier objectif d'un palier n'est proposé qu'en principal, pour finir le palier.
 func active_objectives() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var main: Dictionary = current()
@@ -279,7 +309,12 @@ func hint_text() -> String:
 		return ""
 	var p: Vector2i = progress_of(String(o["id"]))
 	var txt: String = String(o["desc"])
-	if p.y > 1 and String(o["metric"]) != "profit_last_day":
+	var metric: String = String(o["metric"])
+	if metric.begins_with("happy_day."):
+		var best: int = metric_value(metric, _state)
+		if best >= 0:
+			txt += " (record : %d %%)" % best
+	elif p.y > 1 and metric != "profit_last_day":
 		txt += " (%d/%d)" % [p.x, p.y]
 	return txt
 
@@ -300,7 +335,15 @@ func to_dict() -> Dictionary:
 		if _done.has(String(o["id"])):
 			done.append(String(o["id"]))
 	return {"version": SAVE_VERSION, "done": done, "unlocked": unlocked_features(),
-		"records": _records.duplicate(), "total_rewards": _total_rewards}
+		"records": _records.duplicate(), "total_rewards": _total_rewards,
+		"happy_days": happy_days_array(), "last_day_recorded": _last_day_recorded}
+
+
+func happy_days_array() -> Array:
+	var out: Array = []
+	for h: Vector2i in _happy_days:
+		out.append([h.x, h.y])
+	return out
 
 
 ## Recharge sans émettre de signal (ni récompense). Les déblocages sont recalculés à partir des
@@ -324,6 +367,11 @@ func load_dict(d: Dictionary) -> void:
 	for k: String in _records:
 		_records[k] = int(r.get(k, 0))
 	_total_rewards = int(d.get("total_rewards", 0))
+	_happy_days.clear()
+	for h: Variant in d.get("happy_days", []):
+		if h is Array and (h as Array).size() >= 2:
+			add_happy_day(int(h[0]), int(h[1]))
+	_last_day_recorded = int(d.get("last_day_recorded", _records["days_completed"]))
 	# Les objectifs actifs au moment de la sauvegarde ont déjà été annoncés.
 	for o: Dictionary in active_objectives():
 		_started[String(o["id"])] = true

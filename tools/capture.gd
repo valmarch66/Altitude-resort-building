@@ -14,6 +14,8 @@ extends SceneTree
 ## ALTITUDE_VIEW / ALTITUDE_HOUR comme pour la scène principale.
 
 func _initialize() -> void:
+	if OS.get_environment("ALTITUDE_SAVE") == "":
+		OS.set_environment("ALTITUDE_SAVE", "off")   # captures reproductibles : jamais la partie sauvegardée
 	var pos: Array[String] = []
 	var opts: Dictionary = {}
 	for a: String in OS.get_cmdline_user_args():

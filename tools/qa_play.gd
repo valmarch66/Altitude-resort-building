@@ -18,6 +18,7 @@ func _initialize() -> void:
 	out_dir = args[1] if args.size() > 1 else out_dir
 	OS.set_environment("ALTITUDE_SCREEN_SCALE", str(sc))
 	OS.set_environment("ALTITUDE_TUTORIAL", "force")
+	OS.set_environment("ALTITUDE_SAVE", "off")
 	var px: Vector2i = Vector2i(780, 1688)
 	if OS.get_environment("QA_SIZE") != "":
 		var wh: PackedStringArray = OS.get_environment("QA_SIZE").split("x")
@@ -182,7 +183,7 @@ func state_line(tag: String) -> void:
 	var b: BuildController = main.get("build")
 	print("[%s] jour=%d %s argent=%d présents=%d visiteurs_jour=%d satisf=%d étoiles=%d objectifs=%d/%d actif=%s indice=« %s » tuto=%s" % [
 		tag, sim.clock.day, sim.clock.label(), sim.economy.money, sim.present(), sim.visitors_today(),
-		sim.satisfaction(), sim.stars(), prog.done_count(), prog.total_count(), prog.current().get("id", "-"),
+		sim.satisfaction(), prog.tier(), prog.done_count(), prog.total_count(), prog.current().get("id", "-"),
 		prog.hint_text(), (main.get("tutorial") as Tutorial).current_id()])
 
 

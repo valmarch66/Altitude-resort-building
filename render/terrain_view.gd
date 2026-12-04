@@ -1,7 +1,10 @@
 class_name TerrainView
 extends MeshInstance3D
 ## Maillage low-poly facetté du relief jouable, construit depuis la simulation (lecture seule).
-## Facettes : normales plates par triangle ; couleurs par sommet (occlusion douce des creux).
+## Facettes : normales plates par triangle (lumière low-poly) ; couleurs PAR SOMMET, continues d'une
+## facette à l'autre : pente lissée sur le voisinage (~2 mailles), bruit doux de plaques de neige et
+## occlusion des creux. La limite neige / roche est ainsi un dégradé qui suit le relief, jamais une
+## suite de marches de 12 m (une couleur par facette basculait d'une maille à l'autre).
 ## Diagonale de chaque maille choisie pour suivre le relief (crêtes nettes, pas d'escalier).
 ## Budget : (taille − 1)² × 2 triangles, soit 51 200 pour 161 × 161.
 
@@ -10,8 +13,12 @@ const SNOW_COOL: Color = Color(0.60, 0.66, 0.80)   ## neige dans les creux, bleu
 const SNOW_DUST: Color = Color(0.68, 0.69, 0.74)   ## neige soufflée sur roche
 const ROCK: Color = Color(0.40, 0.41, 0.47)        ## roche (gris froid : le soleil doré la réchauffe)
 const ROCK_DARK: Color = Color(0.28, 0.29, 0.34)
-const ROCK_START: float = 44.0                     ## pente (°) où la roche commence à percer
-const ROCK_FULL: float = 52.0                      ## pente (°) au-delà de laquelle tout est roche
+const ROCK_START: float = 41.0                     ## pente (°) où la roche commence à percer (neige soufflée)
+const ROCK_FULL: float = 60.0                      ## pente (°) au-delà de laquelle tout est roche
+const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage de la pente par sommet
+## Part de la normale lissée du sommet mêlée à la normale plate de la facette : les facettes restent
+## lisibles (low-poly) mais la limite ombre / lumière ne dessine plus de marches de 12 m sur les versants.
+const NORMAL_SOFTEN: float = 0.5
 
 
 func build(hf: Heightfield) -> void:
@@ -22,6 +29,8 @@ func build(hf: Heightfield) -> void:
 	for z: int in n:
 		for x: int in n:
 			slopes[hf.idx(x, z)] = hf.slope_deg(x * hf.cell, z * hf.cell)
+	var vcols: PackedColorArray = _vertex_colors(hf, ao, _smooth(hf, slopes, SLOPE_SMOOTH_R))
+	_vnorms = _vertex_normals(hf)
 	var verts: PackedVector3Array = PackedVector3Array()
 	var norms: PackedVector3Array = PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
@@ -39,11 +48,11 @@ func build(hf: Heightfield) -> void:
 			var d1: float = absf(hf.height_at_vertex(x, z) - hf.height_at_vertex(x + 1, z + 1))
 			var d2: float = absf(hf.height_at_vertex(x + 1, z) - hf.height_at_vertex(x, z + 1))
 			if d1 <= d2:
-				k = _tri(hf, ao, slopes, i00, i11, i10, verts, norms, cols, k)
-				k = _tri(hf, ao, slopes, i00, i01, i11, verts, norms, cols, k)
+				k = _tri(hf, vcols, i00, i11, i10, verts, norms, cols, k)
+				k = _tri(hf, vcols, i00, i01, i11, verts, norms, cols, k)
 			else:
-				k = _tri(hf, ao, slopes, i00, i01, i10, verts, norms, cols, k)
-				k = _tri(hf, ao, slopes, i10, i01, i11, verts, norms, cols, k)
+				k = _tri(hf, vcols, i00, i01, i10, verts, norms, cols, k)
+				k = _tri(hf, vcols, i10, i01, i11, verts, norms, cols, k)
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -71,8 +80,8 @@ static func make_material() -> StandardMaterial3D:
 ## interpolée entre sommets, la limite neige/roche suit le relief au lieu de dessiner des escaliers.
 ## Partagée avec BackdropView pour un raccord sans couture.
 static func ground_color(slope: float, occl: float, jitter: float, patch: float = 0.5) -> Color:
-	var r: float = clampf((slope + (patch - 0.5) * 8.0 - ROCK_START) / (ROCK_FULL - ROCK_START), 0.0, 1.0)
-	r = smoothstep(0.2, 0.8, r)
+	var r: float = clampf((slope + (patch - 0.5) * 10.0 - ROCK_START) / (ROCK_FULL - ROCK_START), 0.0, 1.0)
+	r = smoothstep(0.0, 1.0, r)
 	var snow: Color = SNOW.lerp(SNOW_COOL, clampf(slope / 40.0 * 0.18 + jitter * 0.10, 0.0, 1.0))
 	var rock: Color = ROCK.lerp(ROCK_DARK, clampf(jitter * 0.35 + occl * 0.4, 0.0, 1.0))
 	var col: Color = snow.lerp(SNOW_DUST, smoothstep(0.0, 0.4, r)).lerp(rock, smoothstep(0.25, 1.0, r))
@@ -116,7 +125,65 @@ func _occlusion(hf: Heightfield) -> PackedFloat32Array:
 	return out
 
 
-func _tri(hf: Heightfield, ao: PackedFloat32Array, slopes: PackedFloat32Array, ia: Vector2i, ib: Vector2i, ic: Vector2i,
+## Pente moyenne pondérée (noyau en tente) sur un carré de rayon r autour de chaque sommet.
+static func _smooth(hf: Heightfield, src: PackedFloat32Array, r: int) -> PackedFloat32Array:
+	var n: int = hf.size
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(n * n)
+	for z: int in n:
+		for x: int in n:
+			var sum: float = 0.0
+			var wsum: float = 0.0
+			for dz: int in range(-r, r + 1):
+				var zz: int = z + dz
+				if zz < 0 or zz >= n:
+					continue
+				for dx: int in range(-r, r + 1):
+					var xx: int = x + dx
+					if xx < 0 or xx >= n:
+						continue
+					var w: float = float(r + 1 - absi(dx)) * float(r + 1 - absi(dz))
+					sum += src[hf.idx(xx, zz)] * w
+					wsum += w
+			# Un peu de la pente locale reste : les arêtes vraiment raides gardent leur roche.
+			out[hf.idx(x, z)] = lerpf(sum / wsum, src[hf.idx(x, z)], 0.3)
+	return out
+
+
+## Couleur de chaque sommet (partagée par toutes ses facettes : aucune marche entre facettes).
+func _vertex_colors(hf: Heightfield, ao: PackedFloat32Array, slopes: PackedFloat32Array) -> PackedColorArray:
+	var n: int = hf.size
+	var out: PackedColorArray = PackedColorArray()
+	out.resize(n * n)
+	var inv: float = 1.0 / 4294967295.0
+	for z: int in n:
+		for x: int in n:
+			var i: int = hf.idx(x, z)
+			var wx: float = x * hf.cell
+			var wz: float = z * hf.cell
+			var jitter: float = SimRng.hash2(x, z, 9) * inv
+			var base: Color = ground_color(slopes[i], 0.0, jitter, patch_noise(wx, wz))
+			out[i] = base.lerp(SNOW_COOL * 0.92, ao[i] * 0.42)
+	return out
+
+
+var _vnorms: PackedVector3Array = PackedVector3Array()
+
+
+## Normale lissée de chaque sommet (différences centrées sur le relief).
+static func _vertex_normals(hf: Heightfield) -> PackedVector3Array:
+	var n: int = hf.size
+	var out: PackedVector3Array = PackedVector3Array()
+	out.resize(n * n)
+	for z: int in n:
+		for x: int in n:
+			var dx: float = hf.height_at_vertex(x + 1, z) - hf.height_at_vertex(x - 1, z)
+			var dz: float = hf.height_at_vertex(x, z + 1) - hf.height_at_vertex(x, z - 1)
+			out[hf.idx(x, z)] = Vector3(-dx, 2.0 * hf.cell, -dz).normalized()
+	return out
+
+
+func _tri(hf: Heightfield, vcols: PackedColorArray, ia: Vector2i, ib: Vector2i, ic: Vector2i,
 		verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int) -> int:
 	var a: Vector3 = Vector3(ia.x * hf.cell, hf.height_at_vertex(ia.x, ia.y), ia.y * hf.cell)
 	var b: Vector3 = Vector3(ib.x * hf.cell, hf.height_at_vertex(ib.x, ib.y), ib.y * hf.cell)
@@ -130,17 +197,11 @@ func _tri(hf: Heightfield, ao: PackedFloat32Array, slopes: PackedFloat32Array, i
 		var ti: Vector2i = ib
 		ib = ic
 		ic = ti
-	var centre: Vector3 = (a + b + c) / 3.0
-	var slope: float = rad_to_deg(acos(clampf(nrm.y, -1.0, 1.0)))
-	# Pente lissée (moyenne facette / sommets) : couleur franche par facette, transitions graduelles.
-	var vslope: float = (slopes[hf.idx(ia.x, ia.y)] + slopes[hf.idx(ib.x, ib.y)] + slopes[hf.idx(ic.x, ic.y)]) / 3.0
-	var jitter: float = SimRng.hash2(int(centre.x * 0.7), int(centre.z * 0.7), 9) / 4294967295.0
-	var base: Color = ground_color(lerpf(slope, vslope, 0.5), 0.0, jitter, patch_noise(centre.x, centre.z))
 	var pts: Array[Vector3] = [a, b, c]
 	var ids: Array[Vector2i] = [ia, ib, ic]
 	for j: int in 3:
-		var occl: float = ao[hf.idx(ids[j].x, ids[j].y)]
 		verts[k + j] = pts[j]
-		norms[k + j] = nrm
-		cols[k + j] = base.lerp(SNOW_COOL * 0.92, occl * 0.42)
+		var vn: Vector3 = _vnorms[hf.idx(ids[j].x, ids[j].y)] if not _vnorms.is_empty() else nrm
+		norms[k + j] = nrm.lerp(vn, NORMAL_SOFTEN).normalized()
+		cols[k + j] = vcols[hf.idx(ids[j].x, ids[j].y)]
 	return k + 3

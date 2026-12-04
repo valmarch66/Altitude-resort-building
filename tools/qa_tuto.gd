@@ -16,6 +16,7 @@ func _initialize() -> void:
 	out_dir = args[0] if args.size() > 0 else out_dir
 	OS.set_environment("ALTITUDE_SCREEN_SCALE", str(sc))
 	OS.set_environment("ALTITUDE_TUTORIAL", "force")
+	OS.set_environment("ALTITUDE_SAVE", "off")   # partie neuve, aucune sauvegarde lue ni écrite
 	var size_s: String = OS.get_environment("QA_SIZE") if OS.get_environment("QA_SIZE") != "" else "390x844"
 	pre = "tuto_" + size_s + "_"
 	var wh: PackedStringArray = size_s.split("x")

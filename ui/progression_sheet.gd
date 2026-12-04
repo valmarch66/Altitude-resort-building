@@ -452,9 +452,10 @@ static func build_theme(compact: bool) -> Theme:
 	_variation(t, "RoundButton", "Button")
 	_button_styles(t, "RoundButton", rn, rh, rp, rn, semi, 20, AltitudeTheme.SLATE, Color(AltitudeTheme.SLATE, 0.3))
 	# Bouton « Passer » du tutoriel : texte clair souligné de laiton, sur bulle sombre.
-	var sn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.0), Color(AltitudeTheme.BRASS, 0.0), 0, 10)
+	var sn: StyleBoxEmpty = StyleBoxEmpty.new()   # transparent : aucun appel de dessin
+	sn.set_content_margin_all(4.0)
 	var sh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.08), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
-	for sb: StyleBoxFlat in [sn, sh]:
+	for sb: StyleBox in [sn, sh]:
 		sb.content_margin_left = 10.0
 		sb.content_margin_right = 10.0
 	_variation(t, "SkipButton", "Button")

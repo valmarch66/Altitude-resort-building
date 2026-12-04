@@ -96,6 +96,12 @@ func set_target_provider(fn: Callable) -> void:
 	_provider = fn
 
 
+## Faits de départ (partie rechargée : téléski / piste déjà construits).
+func set_facts(has_lift: bool, has_piste: bool) -> void:
+	_has_lift = _has_lift or has_lift
+	_has_piste = _has_piste or has_piste
+
+
 ## Zone libre pour la bulle : func() -> Dictionary {"top": px, "bottom": px} en pixels du viewport.
 func set_zone_provider(fn: Callable) -> void:
 	_zone_provider = fn

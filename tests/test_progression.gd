@@ -13,7 +13,7 @@ func _base() -> Dictionary:
 		"pistes_by_color": {"green": 0, "blue": 0, "red": 0, "black": 0},
 		"linked_by_color": {"green": 0, "blue": 0, "red": 0, "black": 0},
 		"buildings_by_type": {"tickets": 1, "parking": 1, "hotel": 2},
-		"max_building_level": 1, "visitors_today": 0, "money": 12500, "satisfaction": 20, "stars": 0,
+		"max_building_level": 1, "visitors_today": 0, "money": 12500, "satisfaction": 20,
 		"day": 1, "days_completed": 0, "ticket_price_changed": false, "lifts_open": false,
 	}
 
@@ -50,13 +50,24 @@ func test_catalog_is_consistent() -> void:
 		runner.check(int(o["reward"]) > 0, "%s : récompense" % id)
 		for f: Variant in o["unlocks"]:
 			runner.check(ObjectiveCatalog.LOCKABLE.has(String(f)), "%s : déblocage connu %s" % [id, f])
-	# Chaque palier se termine par « N étoiles ».
-	for t: int in range(1, ObjectiveCatalog.tier_count() + 1):
+	# Plus aucun objectif « N étoiles » (les étoiles SONT les paliers) ; à partir du palier 2, chaque
+	# palier se termine par « Skieurs contents » : seuils de satisfaction et de fréquentation croissants.
+	var last_sat: int = 0
+	var last_min: int = 0
+	for o2: Dictionary in ObjectiveCatalog.CHAIN:
+		runner.check(String(o2["metric"]) != "stars", "%s : pas d'objectif d'étoiles" % o2["id"])
+	for t: int in range(2, ObjectiveCatalog.tier_count() + 1):
 		var last: Dictionary = {}
 		for o: Dictionary in ObjectiveCatalog.CHAIN:
 			if int(o["tier"]) == t:
 				last = o
-		runner.check(String(last["metric"]) == "stars" and int(last["target"]) == t, "palier %d : finit par %d étoile(s)" % [t, t])
+		var m: String = String(last["metric"])
+		runner.check(m.begins_with("happy_day."), "palier %d : finit par une journée de skieurs contents (%s)" % [t, m])
+		var mins: int = int(m.get_slice(".", 1))
+		runner.check(int(last["target"]) > last_sat and mins > last_min, "palier %d : seuils croissants" % t)
+		runner.check(String(last["desc"]).contains("%d %%" % int(last["target"])), "palier %d : seuil lisible dans la consigne" % t)
+		last_sat = int(last["target"])
+		last_min = mins
 
 
 func test_first_steps_chain() -> void:
@@ -73,9 +84,9 @@ func test_first_steps_chain() -> void:
 	runner.check(p.active_objectives().size() == 3, "1 principal + 2 secondaires")
 	runner.check(log.started.has("first_tbar") and log.started.has("first_green"), "objectifs annoncés")
 	runner.check(p.hint_text().contains("téléski"), "indice HUD : " + p.hint_text())
-	# Le dernier objectif d'un palier (étoiles) n'est pas proposé en secondaire.
+	# Le dernier objectif d'un palier n'est pas proposé en secondaire.
 	for o: Dictionary in p.active_objectives():
-		runner.check(String(o["id"]) != "stars_1", "étoiles : pas en secondaire")
+		runner.check(String(o["id"]) != "first_day", "fin de palier : pas en secondaire")
 	# Téléski construit.
 	s["lifts_by_kind"] = {"tbar": 1, "chair": 0}
 	p.evaluate(s)
@@ -95,12 +106,13 @@ func test_first_steps_chain() -> void:
 	s["lifts_open"] = false
 	p.evaluate(s)
 	s["visitors_today"] = 0
-	s["stars"] = 0
 	p.evaluate(s)
 	runner.check(p.is_done("visitors_50"), "record de fréquentation retenu")
-	runner.check(String(p.current()["id"]) == "stars_1", "reste les étoiles")
-	runner.check(p.tier() == 0, "palier 1 pas encore fini")
-	s["stars"] = 1
+	runner.check(String(p.current()["id"]) == "first_day", "reste la première journée")
+	runner.check(p.tier() == 0, "palier 1 pas encore fini : 0 étoile")
+	s["days_completed"] = 1
+	s["last_day_visitors"] = 55
+	s["last_day_satisfaction"] = 52
 	p.evaluate(s)
 	runner.check(p.tier() == 1 and log.tiers == [1], "palier 1 franchi (%s)" % [log.tiers])
 	runner.check(String(p.current()["id"]) == "restaurant", "palier 2 : restaurant")
@@ -134,7 +146,8 @@ func test_objectives_in_order_and_cascade() -> void:
 	var s: Dictionary = {
 		"lifts_by_kind": {"tbar": 2, "chair": 1}, "linked_by_color": {"green": 2, "blue": 2, "red": 2, "black": 1},
 		"buildings_by_type": {"tickets": 1, "restaurant": 1, "rental": 1, "school": 1}, "max_building_level": 3,
-		"visitors_today": 900, "stars": 5, "days_completed": 3, "profit_last_day": 9000,
+		"visitors_today": 900, "days_completed": 3, "profit_last_day": 9000,
+		"last_day_visitors": 900, "last_day_satisfaction": 92,
 		"ticket_price_changed": true, "lifts_open": true, "money": 200000,
 	}
 	var got: Array[Dictionary] = p.evaluate(s)
@@ -154,24 +167,68 @@ func test_unlocks_follow_tiers() -> void:
 	s["linked_by_color"] = {"green": 1}
 	s["lifts_open"] = true
 	s["visitors_today"] = 60
-	s["stars"] = 1
+	s["days_completed"] = 1
+	s["last_day_visitors"] = 60
+	s["last_day_satisfaction"] = 50
 	p.evaluate(s)
 	runner.check(p.tier() == 1, "palier 1")
+	runner.check(p.is_unlocked("ticket_price"), "prix du forfait après la première journée")
 	runner.check(not p.is_unlocked("building_level_2"), "niveau 2 pas encore")
-	runner.check(not p.is_unlocked("building_level_3"), "niveau 3 verrouillé avant 2 étoiles")
+	runner.check(not p.is_unlocked("building_level_3"), "niveau 3 verrouillé avant les skieurs contents")
 	s["buildings_by_type"] = {"tickets": 1, "restaurant": 1}
 	p.evaluate(s)
 	runner.check(p.is_unlocked("building_level_2"), "niveau 2 avec le restaurant")
 	s["linked_by_color"] = {"green": 1, "blue": 1}
-	s["days_completed"] = 1
-	p.evaluate(s)
-	runner.check(p.is_unlocked("ticket_price"), "prix du forfait après la première journée")
 	s["ticket_price_changed"] = true
 	s["visitors_today"] = 150
-	s["stars"] = 2
+	p.evaluate(s)
+	runner.check(p.tier() == 1, "palier 2 : il manque une journée de skieurs contents")
+	# Journée bien fréquentée mais satisfaction trop basse : ne compte pas.
+	s["days_completed"] = 2
+	s["last_day_visitors"] = 150
+	s["last_day_satisfaction"] = 55
+	p.evaluate(s)
+	runner.check(not p.is_done("happy_60") and p.progress_of("happy_60") == Vector2i(55, 60), "55 %% : pas encore (%s)" % p.progress_of("happy_60"))
+	runner.check(p.hint_text().contains("55 %"), "indice : record de satisfaction (%s)" % p.hint_text())
+	# Même journée rejouée par l'évaluation suivante : pas de double enregistrement ; nouvelle journée contente.
+	s["days_completed"] = 3
+	s["last_day_visitors"] = 90
+	s["last_day_satisfaction"] = 64
 	p.evaluate(s)
 	runner.check(p.tier() == 2, "palier 2 (%d)" % p.tier())
-	runner.check(p.is_unlocked("building_level_3") and p.is_unlocked("building_school"), "niveau 3 et école à 2 étoiles")
+	runner.check(p.is_unlocked("building_level_3") and p.is_unlocked("building_school"), "niveau 3 et école avec les skieurs contents")
+
+
+## Une journée à 0 visiteur (ou trop peu) ne valide jamais un objectif de satisfaction.
+func test_happy_day_needs_visitors() -> void:
+	var p: Progression = Progression.new()
+	runner.check(p.metric_value("happy_day.80", {}) == -1, "aucune journée : -1")
+	p.add_happy_day(0, 100)
+	p.add_happy_day(79, 95)
+	runner.check(p.best_happy_day(80) == -1, "journées trop peu fréquentées ignorées")
+	p.add_happy_day(120, 61)
+	p.add_happy_day(100, 58)   # dominée : oubliée
+	runner.check(p.best_happy_day(80) == 61 and p.best_happy_day(150) == -1, "meilleure journée par seuil")
+	runner.check(p.happy_days_array().size() == 3, "paires non dominées seulement (%s)" % [p.happy_days_array()])
+
+
+## I7 : un objectif dont la condition est déjà vraie se valide même s'il n'est pas encore affiché,
+## une seule fois, et lève son déblocage ; les objectifs affichés restent dans l'ordre.
+func test_objective_done_before_active() -> void:
+	var p: Progression = Progression.new()
+	var log: Log = Log.new()
+	log.attach(p)
+	var s: Dictionary = _base()
+	s["buildings_by_type"] = {"tickets": 1, "restaurant": 1}
+	p.evaluate(s)
+	runner.check(p.is_done("restaurant") and p.is_unlocked("building_level_2"), "restaurant construit en avance : validé et niveau 2 débloqué")
+	runner.check(log.completed == ["tickets_ready", "restaurant"], "ordre de la chaîne (%s)" % [log.completed])
+	runner.check(String(p.current()["id"]) == "first_tbar", "l'objectif principal reste le téléski")
+	for o: Dictionary in p.active_objectives():
+		runner.check(String(o["id"]) != "restaurant", "objectif rempli : plus affiché")
+	p.evaluate(s)
+	runner.check(log.completed.size() == 2 and log.rewards == 500 + 3000, "payé une seule fois (%d)" % log.rewards)
+	runner.check(p.tier() == 0, "palier 1 pas fini : 0 étoile")
 
 
 func test_profit_needs_a_report() -> void:
@@ -202,6 +259,11 @@ func test_save_and_reload() -> void:
 	runner.check(q.is_unlocked("lift_chair"), "déblocage rechargé")
 	runner.check(String(q.current()["id"]) == String(p.current()["id"]), "même objectif en cours")
 	runner.check(int(q.records()["best_visitors"]) == 30, "record rechargé")
+	var hp: Progression = Progression.new()
+	hp.add_happy_day(120, 66)
+	var hq: Progression = Progression.new()
+	hq.load_dict(JSON.parse_string(JSON.stringify(hp.to_dict())) as Dictionary)
+	runner.check(hq.best_happy_day(80) == 66, "journées contentes rechargées")
 	# Après rechargement, les objectifs déjà annoncés ne sont pas ré-annoncés et rien n'est re-payé.
 	var s2: Dictionary = _base()
 	s2["lifts_by_kind"] = {"tbar": 1}
@@ -268,6 +330,25 @@ func test_panels_instantiate() -> void:
 	rep.show_report(neg, {"price_enabled": false})
 	var pl: Label = rep.find_child("ProfitValue", true, false) as Label
 	runner.check(pl != null and pl.text.contains("1 200") and pl.get_theme_color("font_color") == ProgressionSheet.NEGATIVE, "bilan : perte en rouge")
+	# Étoiles = paliers (options.stars) ; sans visiteur, satisfaction neutre « – ».
+	var empty: Dictionary = _report()
+	empty["visitors"] = 0
+	empty["satisfaction"] = 60
+	rep.show_report(empty, {"stars": 2})
+	var sv: Label = rep.find_child("SatisfactionValue", true, false) as Label
+	runner.check(sv != null and sv.text == "–", "bilan : satisfaction neutre sans visiteur (%s)" % (sv.text if sv != null else "?"))
+	var filled: int = 0
+	for n: Node in rep.find_children("*", "HudIcon", true, false):
+		if (n as HudIcon).kind == HudIcon.Kind.STAR and (n as HudIcon).filled:
+			filled += 1
+	runner.check(filled == 2, "bilan : étoiles de la station (%d)" % filled)
+	runner.check(rep.find_child("NewGameButton", true, false) != null, "bilan : lien « Nouvelle partie »")
+	var asked: Array[int] = [0]
+	rep.new_game_requested.connect(func() -> void: asked[0] += 1)
+	(rep.find_child("NewGameButton", true, false) as Button).pressed.emit()
+	runner.check(asked[0] == 0, "nouvelle partie : un toucher ne suffit pas")
+	(rep.find_child("NewGameButton", true, false) as Button).pressed.emit()
+	runner.check(asked[0] == 1, "nouvelle partie : confirmée au second toucher")
 	rep.free()
 
 	var toast: RewardToast = RewardToast.new()
@@ -388,7 +469,7 @@ func _report() -> Dictionary:
 		"day": 3, "visitors": 312,
 		"revenue": {"tickets": 9360, "rental": 1215, "food": 2400, "lodging": 1500}, "revenue_total": 14475,
 		"expenses": {"lifts": 700, "pistes": 300, "village": 420}, "expenses_total": 1420,
-		"profit": 13055, "satisfaction": 64, "stars": 3,
+		"profit": 13055, "satisfaction": 64,
 		"complaints": ["Files d'attente trop longues au Téléski des Marmottes (14 min)", "Pas de magasin de location de skis", "Aucune piste verte pour les débutants"],
 		"money": 41200, "ticket_price": 35,
 	}
@@ -426,3 +507,21 @@ func _attach(n: ProgressionSheet) -> void:
 	(runner as SceneTree).root.add_child(n)
 	if n._built_key < 0:
 		n._relayout()
+
+
+func test_objectives_new_game_button() -> void:
+	var obj: ObjectivesPanel = ObjectivesPanel.new()
+	obj.layout_size_override = Vector2(390, 844)
+	_attach(obj)
+	obj.bind(Progression.new())
+	obj.open()
+	var hits: Array[int] = [0]
+	obj.new_game_requested.connect(func() -> void: hits[0] += 1)
+	var b: Button = obj.find_child("NewGameButton", true, false) as Button
+	runner.check(b != null and b.text == "Nouvelle partie…", "objectifs : bouton « Nouvelle partie… »")
+	if b != null:
+		b.pressed.emit()
+		runner.check(hits[0] == 0 and b.text.begins_with("Toucher encore"), "objectifs : premier toucher arme seulement")
+		b.pressed.emit()
+		runner.check(hits[0] == 1, "objectifs : second toucher confirme")
+	obj.free()

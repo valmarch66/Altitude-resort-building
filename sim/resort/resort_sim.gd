@@ -628,7 +628,7 @@ func _on_day_ended(d: int) -> void:
 	if guests > 0:
 		economy.earn("lodging", guests * Economy.NIGHT_PRICE, village_point())
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
-	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), stars(), top_complaints(5))
+	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), top_complaints(5))
 	day_ended.emit(report)
 
 
@@ -796,17 +796,13 @@ func satisfaction_reasons() -> Array[Dictionary]:
 	return out
 
 
-## Satisfaction 0..100 : 60 + somme des raisons.
+## Satisfaction 0..100 : 60 + somme des raisons. Ce n'est PAS la note de la station (les étoiles sont
+## les paliers d'objectifs, Progression.tier()) : sans visiteur, elle est neutre et ne s'affiche pas.
 func satisfaction() -> int:
 	var total: int = BASE_SATISFACTION
 	for r: Dictionary in satisfaction_reasons():
 		total += int(r["points"])
 	return clampi(total, 0, 100)
-
-
-## Étoiles 0..5 (satisfaction / 20, arrondie).
-func stars() -> int:
-	return clampi(int(round(float(satisfaction()) / 20.0)), 0, 5)
 
 
 ## Plaintes les plus pénalisantes, en phrases courtes.
@@ -867,7 +863,7 @@ func queue_wait_minutes(lift_id: int) -> float:
 
 
 ## Instantané pour l'interface. Clés : day, minutes, time, phase, present, visitors_today,
-## expected_visitors, money, ticket_price, suggested_price, satisfaction, stars, complaints,
+## expected_visitors, money, ticket_price, suggested_price, satisfaction, complaints,
 ## queues {lift_id: {name, people, wait_min}}, simulated (skieurs simulés actifs).
 func stats() -> Dictionary:
 	var qs: Dictionary = {}
@@ -882,7 +878,7 @@ func stats() -> Dictionary:
 		"day": clock.day, "minutes": clock.minute_of_day(), "time": clock.label(), "phase": clock.phase,
 		"present": present(), "visitors_today": visitors_today(), "expected_visitors": expected_visitors(),
 		"money": economy.money, "ticket_price": economy.ticket_price, "suggested_price": suggested_ticket_price(),
-		"satisfaction": satisfaction(), "stars": stars(), "complaints": top_complaints(3),
+		"satisfaction": satisfaction(), "complaints": top_complaints(3),
 		"queues": qs, "simulated": active,
 	}
 
@@ -894,7 +890,7 @@ func daily_report() -> Dictionary:
 
 ## Bilan provisoire de la journée en cours.
 func current_report() -> Dictionary:
-	return economy.current_report(clock.day, visitors_today(), satisfaction(), stars(), top_complaints(5))
+	return economy.current_report(clock.day, visitors_today(), satisfaction(), top_complaints(5))
 
 
 ## Réglage du prix du forfait (borné 5..150 €).

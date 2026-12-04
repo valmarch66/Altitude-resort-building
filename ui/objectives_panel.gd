@@ -7,8 +7,16 @@ extends ProgressionSheet
 ## Branchement : panel.bind(progression) ; hud.objectives_pressed → panel.toggle().
 ## Le panneau se met à jour seul sur les signaux de Progression ; appeler refresh() après evaluate()
 ## pour les barres de progression si le panneau est ouvert (sinon il se relit seul à chaque image).
+## En bas, discret : « Nouvelle partie… » (deux touchers : le second confirme) → new_game_requested.
+
+## Le joueur a confirmé « Nouvelle partie » (tout effacer) ; la scène appelle main.new_game().
+signal new_game_requested
+
+const NEW_GAME_CONFIRM_MS: int = 4000
 
 var progression: Progression
+var _new_game_button: Button
+var _new_game_armed_ms: int = -100000
 var _last_key: String = ""
 
 
@@ -125,6 +133,7 @@ func refresh() -> void:
 		cv.add_child(make_label("Station de légende !", "BigLabel"))
 		cv.add_child(make_wrapped("Tous les objectifs sont remplis. Continue à faire grandir ton domaine librement.", "BodyLabel", w - 28.0))
 		_content.add_child(card)
+		_add_new_game_button()
 		_place_sheet()
 		return
 
@@ -134,8 +143,41 @@ func refresh() -> void:
 		_content.add_child(make_label("ENSUITE", "OverLabel"))
 		for i: int in range(1, actives.size()):
 			_content.add_child(_secondary_row(p, actives[i], w))
+	_add_new_game_button()
 	_place_sheet()
 	_scroll.scroll_vertical = keep_scroll
+
+
+func _add_new_game_button() -> void:
+	_new_game_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
+	_new_game_button.name = "NewGameButton"
+	_new_game_button.add_theme_color_override("font_hover_color", AltitudeTheme.SLATE)
+	_new_game_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_new_game_button.pressed.connect(_on_new_game)
+	_content.add_child(_new_game_button)
+	_update_new_game()
+
+
+## Premier toucher : arme (texte rouge « Toucher encore… ») ; second dans les 4 s : confirme.
+func _on_new_game() -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS:
+		_new_game_armed_ms = -100000
+		close()
+		new_game_requested.emit()
+		return
+	_new_game_armed_ms = now
+	_update_new_game()
+	if is_inside_tree():
+		get_tree().create_timer(float(NEW_GAME_CONFIRM_MS) / 1000.0).timeout.connect(_update_new_game)
+
+
+func _update_new_game() -> void:
+	if _new_game_button == null or not is_instance_valid(_new_game_button):
+		return
+	var armed: bool = Time.get_ticks_msec() - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS
+	_new_game_button.text = "Toucher encore pour tout effacer" if armed else "Nouvelle partie…"
+	_new_game_button.add_theme_color_override("font_color", NEGATIVE if armed else AltitudeTheme.SLATE_SOFT)
 
 
 func _main_card(p: Progression, o: Dictionary, w: float) -> PanelContainer:
