@@ -282,8 +282,12 @@ func test_locks_and_empty_stars() -> void:
 	runner.check(bc.building_type == "" and bc.last_error.contains("verrouillé"), "école verrouillée")
 	var b: Building = (ctx["village"] as Village).buildings[0]
 	runner.check(bc.upgrade_building(b.id) == -1 and String(bc.building_info(b.id)["locked"]) != "", "niveau 2 verrouillé")
-	# À vide (aucun visiteur), la station n'a pas d'étoile : « 1 étoile » ne se valide pas tout seul.
-	runner.check(sim.stars() == 0, "0 étoile sans visiteur (%d)" % sim.stars())
-	prog.evaluate({"stars": sim.stars(), "buildings_by_type": {"tickets": 1}})
-	runner.check(not prog.is_done("stars_1"), "objectif 1 étoile non validé à vide")
+	# À vide (aucun visiteur), la station n'a pas d'étoile (paliers) et aucun objectif de satisfaction
+	# ne se valide, même avec une satisfaction « de base » élevée.
+	prog.evaluate({"satisfaction": sim.satisfaction(), "buildings_by_type": {"tickets": 1},
+		"days_completed": 1, "last_day_visitors": 0, "last_day_satisfaction": 100})
+	runner.check(prog.tier() == 0, "0 étoile sans palier terminé (%d)" % prog.tier())
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if String(o["metric"]).begins_with("happy_day."):
+			runner.check(not prog.is_done(String(o["id"])), "%s non validé à 0 visiteur" % o["id"])
 	_done(ctx)

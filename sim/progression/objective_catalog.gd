@@ -1,7 +1,10 @@
 class_name ObjectiveCatalog
 extends RefCounted
-## Chaîne d'objectifs guidés (données pures). Cinq paliers, un par étoile de la station : chaque palier
-## se termine par « Atteins N étoiles ». Les objectifs se suivent dans l'ordre de CHAIN.
+## Chaîne d'objectifs guidés (données pures). Cinq paliers : les étoiles de la station sont le nombre
+## de paliers terminés (Progression.tier(), 0 à 5). À partir du palier 2, chaque palier se termine par
+## un objectif « Skieurs contents » : une journée complète assez fréquentée avec une satisfaction
+## suffisante (grandeur happy_day.<visiteurs minimum>, cible = satisfaction en %).
+## Les objectifs se suivent dans l'ordre de CHAIN.
 ##
 ## Champs d'un objectif :
 ##   id      : identifiant stable (sauvegarde)
@@ -49,9 +52,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "visitors_50", "tier": 1, "title": "50 skieurs",
 		"desc": "Accueille 50 visiteurs dans la même journée.",
 		"metric": "best_visitors", "target": 50, "reward": 2500, "unlocks": []},
-	{"id": "stars_1", "tier": 1, "title": "Station 1 étoile",
-		"desc": "Rends tes skieurs assez contents pour obtenir 1 étoile.",
-		"metric": "stars", "target": 1, "reward": 2000, "unlocks": []},
+	{"id": "first_day", "tier": 1, "title": "Première journée",
+		"desc": "Va jusqu'à 17 h 30 et lis le bilan de ta journée.",
+		"metric": "days_completed", "target": 1, "reward": 1500, "unlocks": ["ticket_price"]},
 	# --- Palier 2 : Le village s'anime ---
 	{"id": "restaurant", "tier": 2, "title": "Un bon repas",
 		"desc": "Ouvre Village et construis un restaurant près des pistes.",
@@ -59,18 +62,15 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "first_blue", "tier": 2, "title": "Première bleue",
 		"desc": "Trace une piste un peu plus raide, reliée à une remontée : elle sera bleue.",
 		"metric": "linked.blue", "target": 1, "reward": 3000, "unlocks": []},
-	{"id": "first_day", "tier": 2, "title": "Première journée",
-		"desc": "Va jusqu'à 17 h 30 et lis le bilan de ta journée.",
-		"metric": "days_completed", "target": 1, "reward": 1500, "unlocks": ["ticket_price"]},
 	{"id": "ticket_price", "tier": 2, "title": "Le juste prix",
 		"desc": "Dans le bilan du soir, ajuste le prix du forfait avec – ou +.",
 		"metric": "ticket_price_changed", "target": 1, "reward": 1000, "unlocks": []},
 	{"id": "visitors_150", "tier": 2, "title": "150 skieurs",
 		"desc": "Accueille 150 visiteurs dans la même journée.",
 		"metric": "best_visitors", "target": 150, "reward": 4000, "unlocks": []},
-	{"id": "stars_2", "tier": 2, "title": "Station 2 étoiles",
-		"desc": "Fais monter la satisfaction jusqu'à 2 étoiles.",
-		"metric": "stars", "target": 2, "reward": 5000, "unlocks": ["building_level_3", "building_school"]},
+	{"id": "happy_60", "tier": 2, "title": "Skieurs contents",
+		"desc": "Termine une journée d'au moins 80 visiteurs avec une satisfaction de 60 % ou plus.",
+		"metric": "happy_day.80", "target": 60, "reward": 5000, "unlocks": ["building_level_3", "building_school"]},
 	# --- Palier 3 : Vraie station ---
 	{"id": "first_chair", "tier": 3, "title": "Télésiège",
 		"desc": "Construis un télésiège : il monte plus haut et transporte deux fois plus.",
@@ -84,9 +84,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "school", "tier": 3, "title": "École de ski",
 		"desc": "Construis une école de ski pour attirer les familles.",
 		"metric": "buildings.school", "target": 1, "reward": 4000, "unlocks": []},
-	{"id": "stars_3", "tier": 3, "title": "Station 3 étoiles",
-		"desc": "Atteins 3 étoiles : pistes variées, files courtes, ventres pleins.",
-		"metric": "stars", "target": 3, "reward": 8000, "unlocks": []},
+	{"id": "happy_70", "tier": 3, "title": "Skieurs ravis",
+		"desc": "Termine une journée d'au moins 150 visiteurs avec une satisfaction de 70 % ou plus.",
+		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": []},
 	# --- Palier 4 : Grand domaine ---
 	{"id": "first_red", "tier": 4, "title": "Première rouge",
 		"desc": "Trace une piste raide reliée à une remontée : elle sera rouge.",
@@ -100,9 +100,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "visitors_400", "tier": 4, "title": "400 skieurs",
 		"desc": "Accueille 400 visiteurs dans la même journée.",
 		"metric": "best_visitors", "target": 400, "reward": 10000, "unlocks": []},
-	{"id": "stars_4", "tier": 4, "title": "Station 4 étoiles",
-		"desc": "Atteins 4 étoiles : regarde les conseils du bilan du soir.",
-		"metric": "stars", "target": 4, "reward": 15000, "unlocks": []},
+	{"id": "happy_75", "tier": 4, "title": "Réputation solide",
+		"desc": "Termine une journée d'au moins 300 visiteurs avec une satisfaction de 75 % ou plus.",
+		"metric": "happy_day.300", "target": 75, "reward": 15000, "unlocks": []},
 	# --- Palier 5 : Station de légende ---
 	{"id": "first_black", "tier": 5, "title": "Mur noir",
 		"desc": "Trace une piste très raide reliée à une remontée : elle sera noire.",
@@ -113,9 +113,9 @@ const CHAIN: Array[Dictionary] = [
 	{"id": "visitors_800", "tier": 5, "title": "800 skieurs",
 		"desc": "Accueille 800 visiteurs dans la même journée.",
 		"metric": "best_visitors", "target": 800, "reward": 15000, "unlocks": []},
-	{"id": "stars_5", "tier": 5, "title": "Station 5 étoiles",
-		"desc": "Atteins 5 étoiles : ta station est une légende.",
-		"metric": "stars", "target": 5, "reward": 30000, "unlocks": []},
+	{"id": "happy_85", "tier": 5, "title": "Station de rêve",
+		"desc": "Termine une journée d'au moins 600 visiteurs avec une satisfaction de 85 % ou plus.",
+		"metric": "happy_day.600", "target": 85, "reward": 30000, "unlocks": []},
 ]
 
 

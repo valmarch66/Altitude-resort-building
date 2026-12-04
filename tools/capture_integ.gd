@@ -15,6 +15,7 @@ func _initialize() -> void:
 	var scenario: String = args[1] if args.size() > 1 else "resort"
 	var sc: float = 2.0
 	OS.set_environment("ALTITUDE_SCREEN_SCALE", str(sc))
+	OS.set_environment("ALTITUDE_SAVE", "off")
 	var px: Vector2i = Vector2i(780, 1688)
 	DisplayServer.window_set_position(Vector2i.ZERO)
 	DisplayServer.window_set_size(px)

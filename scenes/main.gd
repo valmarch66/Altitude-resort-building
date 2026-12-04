@@ -9,16 +9,23 @@ extends Node3D
 ## Temps : sim.step(delta × vitesse du HUD), vitesse 0 = pause. La nuit est courte (GameClock) : le ciel
 ## reste au crépuscule (fenêtres allumées), puis un court fondu « Jour N » ramène le matin.
 ##
-## Progression (sim/progression) : objectifs par paliers d'étoiles, tutoriel du premier lancement,
+## Progression (sim/progression) : objectifs par paliers (étoiles de la station = paliers terminés), tutoriel du premier lancement,
 ## bilan du soir (pause automatique à 17 h 30), bandeau de récompense, déblocages (télésiège, école,
 ## niveaux de bâtiment, prix du forfait). Voir _setup_progression() et progression_state().
 ## ALTITUDE_TUTORIAL=force relance le tutoriel même s'il a déjà été terminé (captures).
+##
+## Sauvegarde automatique (SaveGame, user://save.json) : chargée au démarrage si elle existe (les vues se
+## recréent par les signaux du domaine et du village ; la forêt est dégagée sur les tracés), écrite à
+## chaque fin de journée, après chaque construction / amélioration / démolition / prix (regroupées sur
+## SAVE_DEBOUNCE s) et quand l'application passe en arrière-plan ou se ferme. new_game() efface tout.
+## ALTITUDE_SAVE=off : ni chargement ni écriture (captures et contrôle qualité reproductibles).
 
 const WORLD_SEED: int = 7
 const START_MONEY: int = 40000
 const UI_REFRESH: float = 0.25          ## étoiles, visiteurs, remplissage des remontées : 4 fois/s
 const PROGRESSION_REFRESH: float = 0.5  ## évaluation des objectifs : 2 fois/s
 const COLORS: Array[String] = ["green", "blue", "red", "black"]   ## index = Piste.Difficulty
+const SAVE_DEBOUNCE: float = 1.5        ## constructions en rafale : une seule écriture
 
 var heightfield: Heightfield
 var rig: CameraRig
@@ -50,6 +57,14 @@ var ticket_price_changed: bool = false
 var _prog_timer: float = 0.0
 var _speed_before_report: int = 1
 var _last_report: Dictionary = {}
+
+## Fichier de sauvegarde ("" = pas de sauvegarde, voir ALTITUDE_SAVE).
+var save_path: String = SaveGame.PATH
+## Vrai quand la partie en cours vient d'une sauvegarde chargée au démarrage.
+var loaded_from_save: bool = false
+var _save_timer: float = -1.0           ## < 0 : aucune écriture en attente
+var _pending_save: Dictionary = {}      ## sauvegarde lue au démarrage, appliquée en deux temps
+var _restarting: bool = false
 
 var _ui_timer: float = 0.0
 var _fade: ColorRect
@@ -123,6 +138,9 @@ func _ready() -> void:
 	_setup_resort()
 	_setup_building()
 	_setup_night_fade()
+	if OS.get_environment("ALTITUDE_SAVE") == "off":
+		save_path = ""
+	_load_world_from_save()
 	_setup_progression()
 
 	var h: String = OS.get_environment("ALTITUDE_HOUR")
@@ -206,6 +224,10 @@ func _on_sheet_for_camera(id: int) -> void:
 ## Progression : objectifs, récompenses, déblocages, bilan du soir, tutoriel.
 func _setup_progression() -> void:
 	progression = Progression.new()
+	if not _pending_save.is_empty():
+		# Avant toute évaluation : les objectifs déjà remplis ne sont ni revalidés ni re-payés.
+		progression.load_dict(_pending_save.get("progression", {}))
+		_pending_save = {}
 	objectives = ObjectivesPanel.new()
 	add_child(objectives)
 	day_report = DayReport.new()
@@ -231,12 +253,19 @@ func _setup_progression() -> void:
 	day_report.ticket_price_requested.connect(func(p: int) -> void:
 		sim.set_ticket_price(p)
 		ticket_price_changed = true
-		evaluate_progression())
+		evaluate_progression()
+		request_save())
+	day_report.new_game_requested.connect(new_game)
 	# Évaluation immédiate après chaque construction, amélioration ou démolition.
 	build.built.connect(func(_id: int) -> void: evaluate_progression())
 	build.building_built.connect(func(_id: int) -> void: evaluate_progression())
 	build.building_upgraded.connect(func(_id: int, _l: int) -> void: evaluate_progression())
 	build.demolished.connect(func(_k: String, _id: int, _r: int) -> void: evaluate_progression())
+	# Sauvegarde (regroupée) après chaque changement du domaine ou du village.
+	build.built.connect(func(_id: int) -> void: request_save())
+	build.building_built.connect(func(_id: int) -> void: request_save())
+	build.building_upgraded.connect(func(_id: int, _l: int) -> void: request_save())
+	build.demolished.connect(func(_k: String, _id: int, _r: int) -> void: request_save())
 	# Tutoriel : événements et cibles.
 	hud.tool_selected.connect(func(id: String) -> void: tutorial.notify("tool_selected:" + id))
 	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
@@ -252,7 +281,8 @@ func lock_reason(feature: String) -> String:
 	if progression == null or progression.is_unlocked(feature):
 		return ""
 	for o: Dictionary in ObjectiveCatalog.CHAIN:
-		if (o["unlocks"] as Array).has(feature):
+		# Jamais un objectif déjà rempli (son déblocage serait déjà levé).
+		if (o["unlocks"] as Array).has(feature) and not progression.is_done(String(o["id"])):
 			return "débloqué par l'objectif « %s »" % String(o["title"])
 	return "pas encore débloqué"
 
@@ -281,12 +311,14 @@ func progression_state() -> Dictionary:
 		"lifts_by_kind": lifts, "pistes_by_color": by_color, "linked_by_color": linked,
 		"linked_pistes": linked_list.size(), "buildings_by_type": types, "max_building_level": max_level,
 		"visitors_today": sim.visitors_today(), "money": sim.economy.money, "satisfaction": sim.satisfaction(),
-		"stars": sim.stars(), "day": sim.clock.day, "days_completed": days_completed,
+		"day": sim.clock.day, "days_completed": days_completed,
 		"ticket_price_changed": ticket_price_changed,
 		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
 	}
 	if not _last_report.is_empty():
 		st["profit_last_day"] = int(_last_report.get("profit", 0))
+		st["last_day_visitors"] = int(_last_report.get("visitors", 0))
+		st["last_day_satisfaction"] = int(_last_report.get("satisfaction", 0))
 	return st
 
 
@@ -314,9 +346,11 @@ func _on_day_ended(report: Dictionary) -> void:
 	hud.clear_tool()
 	tutorial.visible = false   # la bulle ne recouvre pas le bilan ; elle revient au matin
 	objectives.close()
-	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
-		"price_enabled": progression.is_unlocked("ticket_price")})
+	# Objectifs d'abord (première journée, skieurs contents…) : le bilan montre les étoiles à jour.
 	evaluate_progression()
+	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
+		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier()})
+	save_now()
 
 
 func _on_next_day() -> void:
@@ -387,10 +421,15 @@ func _process(delta: float) -> void:
 	if _prog_timer <= 0.0:
 		_prog_timer = PROGRESSION_REFRESH
 		evaluate_progression()
+	if _save_timer >= 0.0:
+		_save_timer -= delta
+		if _save_timer < 0.0:
+			save_now()
 
 
 func _refresh_ui() -> void:
-	hud.set_stars(sim.stars())
+	# Étoiles de la station = paliers d'objectifs terminés (pas la satisfaction).
+	hud.set_stars(progression.tier() if progression != null else 0)
 	hud.set_visitors(sim.present())
 	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
 	_update_lift_riders()
@@ -515,3 +554,81 @@ func _apply_start_view(village_area: Rect2) -> void:
 			rig.target = Vector3(s * 0.5, heightfield.height_at(s * 0.5, zf), zf)
 			rig.distance = 1550.0
 			rig.yaw_deg = 8.0
+
+
+# --- Sauvegarde -----------------------------------------------------------------------------------
+
+## Mise en arrière-plan (mobile), perte du focus (onglet web masqué) ou fermeture : on écrit tout de suite.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST, \
+				NOTIFICATION_WM_GO_BACK_REQUEST:
+			save_now()
+
+
+## Programme une écriture dans SAVE_DEBOUNCE s (les demandes rapprochées n'en font qu'une).
+func request_save() -> void:
+	if save_path != "" and not _restarting:
+		_save_timer = SAVE_DEBOUNCE
+
+
+## État complet de la partie, compatible JSON (voir SaveGame pour l'enveloppe format / version).
+func save_data() -> Dictionary:
+	return SaveGame.capture(ski_area, village, sim, progression, {
+		"days_completed": days_completed, "ticket_price_changed": ticket_price_changed,
+		"last_report": _last_report.duplicate(true),
+	})
+
+
+## Écrit la sauvegarde maintenant. Renvoie true si elle est écrite.
+func save_now() -> bool:
+	_save_timer = -1.0
+	if save_path == "" or sim == null or progression == null or _restarting:
+		return false
+	return SaveGame.write(save_data(), save_path)
+
+
+## Premier temps du chargement (avant la progression) : village, domaine, station. Les vues se recréent
+## par les signaux (building_added, piste_added, lift_added → BuildController.built → forêt dégagée).
+func _load_world_from_save() -> void:
+	if save_path == "":
+		return
+	var d: Dictionary = SaveGame.read(save_path)
+	if d.is_empty():
+		return
+	apply_world(d)
+	_pending_save = d
+	loaded_from_save = true
+
+
+## Recharge le monde d'une sauvegarde (village, domaine, station, compteurs) dans la scène en place.
+func apply_world(d: Dictionary) -> void:
+	SaveGame.restore_world(d, ski_area, village, sim)
+	days_completed = int(d.get("days_completed", 0))
+	ticket_price_changed = bool(d.get("ticket_price_changed", false))
+	var lr: Variant = d.get("last_report", {})
+	_last_report = (lr as Dictionary).duplicate(true) if lr is Dictionary else {}
+	hud.set_money(sim.economy.money)
+	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+
+
+## Nouvelle partie : efface la sauvegarde (et l'état « tutoriel fini ») puis recrée la scène principale.
+func new_game() -> void:
+	_restarting = true
+	_save_timer = -1.0
+	if save_path != "":
+		SaveGame.erase(save_path)
+	if tutorial != null and tutorial.save_path != "" and FileAccess.file_exists(tutorial.save_path):
+		DirAccess.remove_absolute(tutorial.save_path)
+	var tree: SceneTree = get_tree()
+	var parent: Node = get_parent()
+	var packed: PackedScene = load(scene_file_path) as PackedScene if scene_file_path != "" else null
+	if tree == null or parent == null or packed == null:
+		return
+	var was_current: bool = tree.current_scene == self
+	var fresh: Node = packed.instantiate()
+	parent.remove_child(self)
+	queue_free()
+	parent.add_child(fresh)
+	if was_current:
+		tree.current_scene = fresh

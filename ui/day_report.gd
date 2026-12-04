@@ -10,13 +10,20 @@ extends ProgressionSheet
 ##   [ Journée suivante ]
 ## Le toucher hors de la feuille ne la ferme pas (le bilan attend « Journée suivante »).
 ##
-## Branchement : resort.day_ended(report) → pause, day_report.show_report(report, {suggested_price, price_enabled}) ;
+## Les étoiles affichées sont celles de la station (paliers d'objectifs terminés, options.stars), jamais
+## la satisfaction ; la satisfaction a sa propre jauge en %, neutre (« – ») sans visiteur.
+## En bas, discret : « Nouvelle partie… » (deux touchers : le second confirme) → new_game_requested.
+##
+## Branchement : resort.day_ended(report) → pause, day_report.show_report(report, {suggested_price, price_enabled, stars}) ;
 ## next_day_pressed → reprendre ; ticket_price_requested(p) → resort.set_ticket_price(p).
 
 signal next_day_pressed
 signal ticket_price_requested(price: int)
+## Le joueur a confirmé « Nouvelle partie » (tout effacer).
+signal new_game_requested
 
 const PRICE_STEP: int = 5
+const NEW_GAME_CONFIRM_MS: int = 4000
 const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"]]
 const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
 
@@ -26,6 +33,8 @@ var price: int = Economy.DEFAULT_TICKET_PRICE
 var _price_label: Label
 var _price_minus: Button
 var _price_plus: Button
+var _new_game_button: Button
+var _new_game_armed_ms: int = -100000
 
 
 func _ready() -> void:
@@ -36,7 +45,8 @@ func _ready() -> void:
 
 ## report : dictionnaire de ResortSim.daily_report() / day_ended. options (facultatives) :
 ##   suggested_price: int (prix conseillé, ResortSim.suggested_ticket_price()),
-##   price_enabled: bool (réglage du prix visible ; ex. progression.is_unlocked("ticket_price")), défaut true.
+##   price_enabled: bool (réglage du prix visible ; ex. progression.is_unlocked("ticket_price")), défaut true,
+##   stars: int (étoiles de la station = Progression.tier()), new_game: bool (lien « Nouvelle partie », défaut true).
 func show_report(p_report: Dictionary, p_options: Dictionary = {}) -> void:
 	report = p_report.duplicate(true)
 	options = p_options.duplicate()
@@ -63,7 +73,7 @@ func _rebuild() -> void:
 	_price_label = null
 	var w: float = sheet_inner_width()
 	var profit: int = int(report.get("profit", 0))
-	var stars: int = int(report.get("stars", 0))
+	var stars: int = int(options.get("stars", report.get("stars", 0)))
 
 	# En-tête.
 	var head: HBoxContainer = make_hbox(8)
@@ -128,16 +138,21 @@ func _rebuild() -> void:
 	_content.add_child(money_row)
 
 	# Satisfaction.
+	# Sans visiteur, la satisfaction n'a pas de sens : jauge vide et « – », jamais un faux succès.
 	var sat: int = int(report.get("satisfaction", 0))
+	var nobody: bool = int(report.get("visitors", 0)) <= 0
 	var sh: HBoxContainer = make_hbox(10)
 	sh.add_child(make_label("Satisfaction", "StrongLabel"))
 	var bar: ProgressBarPt = ProgressBarPt.new(8.0)
-	bar.ratio = float(sat) / 100.0
+	bar.name = "SatisfactionBar"
+	bar.ratio = 0.0 if nobody else float(sat) / 100.0
 	bar.fill = POSITIVE if sat >= 60 else (AltitudeTheme.BRASS if sat >= 40 else NEGATIVE)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sh.add_child(bar)
-	sh.add_child(make_label("%d %%" % sat, "StrongLabel"))
+	var sl: Label = make_label("–" if nobody else "%d %%" % sat, "StrongLabel")
+	sl.name = "SatisfactionValue"
+	sh.add_child(sl)
 	_content.add_child(sh)
 
 	# Conseils.
@@ -183,6 +198,19 @@ func _rebuild() -> void:
 		prow.add_child(_price_plus)
 		_content.add_child(pp)
 		_update_price()
+
+	# Nouvelle partie : discret, en bas du bilan, confirmé par un second toucher.
+	_new_game_button = null
+	if bool(options.get("new_game", true)):
+		_new_game_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
+		_new_game_button.name = "NewGameButton"
+		_new_game_button.add_theme_color_override("font_color", AltitudeTheme.SLATE_SOFT)
+		_new_game_button.add_theme_color_override("font_hover_color", AltitudeTheme.SLATE)
+		_new_game_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_new_game_button.pressed.connect(_on_new_game)
+		_content.add_child(_new_game_button)
+		_new_game_armed_ms = -100000
+		_update_new_game()
 
 	# Pied toujours visible : le bouton ne défile jamais hors de l'écran.
 	for c: Node in _footer.get_children():
@@ -237,6 +265,27 @@ func _change_price(delta: int) -> void:
 		tw.tween_property(_price_label, "scale", Vector2(1.12, 1.12), 0.07)
 		tw.tween_property(_price_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK)
 	ticket_price_requested.emit(price)
+
+
+func _on_new_game() -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS:
+		_new_game_armed_ms = -100000
+		new_game_requested.emit()
+		close_sheet()
+		return
+	_new_game_armed_ms = now
+	_update_new_game()
+	if is_inside_tree():
+		get_tree().create_timer(float(NEW_GAME_CONFIRM_MS) / 1000.0).timeout.connect(_update_new_game)
+
+
+func _update_new_game() -> void:
+	if _new_game_button == null or not is_instance_valid(_new_game_button):
+		return
+	var armed: bool = Time.get_ticks_msec() - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS
+	_new_game_button.text = "Toucher encore pour tout effacer" if armed else "Nouvelle partie…"
+	_new_game_button.add_theme_color_override("font_color", NEGATIVE if armed else AltitudeTheme.SLATE_SOFT)
 
 
 func _update_price() -> void:

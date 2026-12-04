@@ -95,7 +95,7 @@ static func daily_costs(area: SkiArea, village_upkeep: int) -> Dictionary:
 
 
 ## Clôture la journée : prélève les dépenses, fige le bilan et le renvoie. Le jour suivant repart à zéro.
-func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int, stars: int,
+func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int,
 		complaints: Array[String]) -> Dictionary:
 	var spent: int = 0
 	for k: String in EXPENSE_KEYS:
@@ -103,7 +103,7 @@ func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int, st
 		spent += int(expenses[k])
 	money -= spent
 	money_changed.emit(money)
-	var report: Dictionary = current_report(day, visitors, satisfaction, stars, complaints)
+	var report: Dictionary = current_report(day, visitors, satisfaction, complaints)
 	last_report = report
 	history.append(report)
 	while history.size() > HISTORY_MAX:
@@ -114,8 +114,9 @@ func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int, st
 
 ## Bilan lisible (jour en cours, ou celui renvoyé par close_day). Clés :
 ## day, visitors, revenue {tickets, rental, food, lodging}, revenue_total,
-## expenses {lifts, pistes, village}, expenses_total, profit, satisfaction, stars, complaints, money, ticket_price.
-func current_report(day: int, visitors: int, satisfaction: int, stars: int, complaints: Array[String]) -> Dictionary:
+## expenses {lifts, pistes, village}, expenses_total, profit, satisfaction, complaints, money, ticket_price.
+## Les étoiles de la station (paliers d'objectifs) ne sont pas dans le bilan : voir Progression.tier().
+func current_report(day: int, visitors: int, satisfaction: int, complaints: Array[String]) -> Dictionary:
 	var spent: int = 0
 	for k: String in EXPENSE_KEYS:
 		spent += int(expenses.get(k, 0))
@@ -124,7 +125,7 @@ func current_report(day: int, visitors: int, satisfaction: int, stars: int, comp
 		"day": day, "visitors": visitors,
 		"revenue": income.duplicate(), "revenue_total": earned,
 		"expenses": expenses.duplicate(), "expenses_total": spent,
-		"profit": earned - spent, "satisfaction": satisfaction, "stars": stars,
+		"profit": earned - spent, "satisfaction": satisfaction,
 		"complaints": complaints.duplicate(), "money": money, "ticket_price": ticket_price,
 	}
 
