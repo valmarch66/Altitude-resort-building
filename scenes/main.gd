@@ -372,6 +372,8 @@ func _linked_length(list: Array[Piste]) -> int:
 
 func _setup_domain() -> void:
 	domain = Domain.new(heightfield)
+	if OS.get_environment("ALTITUDE_DOMAIN") == "open":
+		domain.open_all()   # outils de QA / démonstration : tout le domaine constructible
 	build.domain = domain
 	domain_overlay = DomainOverlay.new()
 	add_child(domain_overlay)

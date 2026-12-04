@@ -108,7 +108,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": []},
 	# --- Palier 4 : Grand domaine ---
 	{"id": "first_red", "tier": 4, "title": "Piste sportive",
-		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %.",
+		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %. Les pentes raides sont dans les secteurs à acheter (Combe Noire, Les Crêtes, haut du Versant Soleil).",
 		"metric": "linked.red|linked.black", "target": 1, "reward": 6000, "unlocks": []},
 	{"id": "pistes_6", "tier": 4, "title": "Six pistes",
 		"desc": "Relie 6 pistes à tes remontées.",
@@ -124,7 +124,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "happy_day.300", "target": 75, "reward": 15000, "unlocks": []},
 	# --- Palier 5 : Station de légende ---
 	{"id": "first_black", "tier": 5, "title": "Mur noir",
-		"desc": "Trace une piste très raide reliée à une remontée : elle sera noire.",
+		"desc": "Trace une piste très raide reliée à une remontée : elle sera noire (mur de la Combe Noire ou haut des Crêtes).",
 		"metric": "linked.black", "target": 1, "reward": 10000, "unlocks": []},
 	{"id": "upgrade_3", "tier": 5, "title": "Prestige",
 		"desc": "Améliore un bâtiment au niveau 3.",
