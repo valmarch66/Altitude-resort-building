@@ -332,7 +332,7 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 	var hf: Heightfield = main.get("heightfield")
 	rig.yaw_deg = 10.0
 	var sa6: SkiArea = main.get("ski_area")
-	if scenario == "lifts6" and sa6.lifts.size() >= 2:
+	if (scenario == "lifts6" and sa6.lifts.size() >= 2) or (OS.get_environment("INTEG_LIFT") != "" and sa6.lifts.size() >= 1):
 		# INTEG_LIFT : index de la remontée cadrée (0 télécabine, 1 téléphérique, 2 tapis), INTEG_T : point du câble.
 		var li: int = clampi(int(OS.get_environment("INTEG_LIFT")) if OS.get_environment("INTEG_LIFT") != "" else 0, 0, sa6.lifts.size() - 1)
 		var tt: float = float(OS.get_environment("INTEG_T")) if OS.get_environment("INTEG_T") != "" else 0.97

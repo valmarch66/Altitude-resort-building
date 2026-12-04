@@ -29,9 +29,11 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float glow = 0.0;
 varying float kind;
+varying float lit_at;
 
 void vertex() {
 	kind = UV.y;
+	lit_at = UV.x;
 }
 
 void fragment() {
@@ -49,10 +51,12 @@ void fragment() {
 		ROUGHNESS = 0.5;
 	} else if (kind > 2.5) {
 		// Verre : bleu sombre le jour, chaud et lumineux la nuit.
-		ALBEDO = mix(vec3(0.12, 0.17, 0.26), COLOR.rgb * 0.55, clamp(glow, 0.0, 1.0));
+		// UV.x = seuil d'allumage propre à la vitre : allumage échelonné, ~1 vitre sur 6 reste éteinte.
+		float on = smoothstep(lit_at * 0.75, lit_at * 0.75 + 0.18, glow) * (lit_at > 0.8 ? 0.12 : 1.0);
+		ALBEDO = mix(vec3(0.12, 0.17, 0.26), COLOR.rgb * 0.55, clamp(glow * on, 0.0, 1.0));
 		ROUGHNESS = 0.2;
 		SPECULAR = 0.6;
-		EMISSION = COLOR.rgb * (0.04 + glow * 2.6);
+		EMISSION = COLOR.rgb * (0.04 + glow * 2.6 * on);
 	}
 }
 """
