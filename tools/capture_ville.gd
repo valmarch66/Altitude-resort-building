@@ -12,6 +12,7 @@ func _initialize() -> void:
 	OS.set_environment("ALTITUDE_SCREEN_SCALE", "2")
 	OS.set_environment("ALTITUDE_SAVE", "off")
 	var px: Vector2i = Vector2i(780, 1688)
+	DisplayServer.window_set_position(Vector2i.ZERO)  # sinon la fenêtre déborde de l'écran (fausse zone sûre)
 	DisplayServer.window_set_size(px)
 	root.size = px
 	for i: int in 3:
@@ -20,6 +21,12 @@ func _initialize() -> void:
 	root.add_child(main)
 	while main.get("build") == null:
 		await process_frame
+	# Zone sûre d'iPhone (île dynamique + barre d'accueil), comme tools/capture.gd.
+	var ins: Vector4 = Vector4(0.0, 47.0, 0.0, 34.0)
+	(main.get("hud") as Hud).simulated_safe_insets = ins
+	(main.get("build_bar") as BuildBar).simulated_safe_insets = ins
+	(main.get("hud") as Hud).call("_relayout")
+	(main.get("build_bar") as BuildBar).call("_relayout")
 	for i: int in 5:
 		await process_frame
 	for n: Node in main.find_children("*", "MeshInstance3D", true, false):

@@ -325,9 +325,12 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 		return {"error": "Pas de tracé %s d'ici sans gêner une autre piste (%s). Choisis un autre départ, une autre couleur, ou démolis la piste qui gêne." % [name, why.trim_suffix(".")]}
 	if hi < 0:
 		return {"error": "Aucun tracé possible d'ici : choisis un autre départ ou finis plus bas."}
+	# Message au joueur : pourquoi (seuil de pente) et quelle couleur est possible d'ici (« suggest »).
 	if lo > d:
-		return {"error": "Trop raide ici pour une %s, même en lacets : pars d'une remontée plus basse, où la pente est douce." % name}
-	return {"error": "Pente trop douce ici pour une %s (il faut plus de %d %%) : pose une remontée plus haut, dans la partie raide." % [name, int(Piste.LIMITS_PCT[d - 1])]}
+		return {"suggest": lo, "error": "Pas de %s possible ici : la pente dépasse %d %%, même en lacets. Essaie une %s, ou pars d'une remontée plus basse." % [
+				name, int(Piste.LIMITS_PCT[d]), Piste.difficulty_name(lo).to_lower()]}
+	return {"suggest": hi, "error": "Pas de %s possible ici : la pente reste sous %d %%. Essaie une %s, ou pose une remontée plus haut, dans la partie raide." % [
+			name, int(Piste.LIMITS_PCT[d - 1]), Piste.difficulty_name(hi).to_lower()]}
 
 
 ## Formes essayées (branches, écart latéral), ligne directe d'abord.

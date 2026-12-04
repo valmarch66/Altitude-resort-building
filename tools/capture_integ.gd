@@ -268,6 +268,8 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		if scenario == "many" or scenario == "focus":
 			rig.distance = 1250.0
 			rig.yaw_deg = 12.0
+		if OS.get_environment("INTEG_DIST") != "":   # ex. 800 : noms de pistes visibles (< 950 m)
+			rig.distance = float(OS.get_environment("INTEG_DIST"))
 		return
 	if scenario == "zones":
 		var zs: Array[Dictionary] = (main.get("ski_area") as SkiArea).special_zones()

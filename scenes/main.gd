@@ -226,13 +226,30 @@ func _on_tool_for_camera(tool_id: String) -> void:
 		var q: Vector2 = Vector2(zc.get_center().x, zc.position.y - 260.0)
 		rig.focus_on(Vector3(q.x, heightfield.height_at(q.x, q.y), q.y), 820.0, 0.8)
 		return
-	if tool_id != BuildController.TOOL_VILLAGE or rig.distance < 300.0:
+	if tool_id != BuildController.TOOL_VILLAGE:
 		return
-	var c: Vector2 = village.buildable_rect().get_center()
-	# Cible un peu en aval du centre : le village remonte dans la moitié haute de l'écran.
-	# (étape 5 : cartes plus hautes et calque des quartiers, la cible descend vers le rond-point).
-	var p: Vector2 = c + Vector2(0.0, 130.0)
-	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), 330.0, 0.8)
+	# Les cartes et la barre se placent d'abord (une ou deux images) : on cadre ensuite le village et ses
+	# quartiers colorés dans la zone libre entre le HUD du haut et le haut des panneaux.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if build.tool != BuildController.TOOL_VILLAGE:
+		return
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var top: float = hud.top_reserved_px()
+	var bottom: float = vh - hud.bottom_reserved_px()
+	for key: String in ["picker", "bar"]:
+		var r: Rect2 = build_bar.panel_rects().get(key, Rect2())
+		if r.size.y > 0.0 and r.position.y > top:
+			bottom = minf(bottom, r.position.y)
+	var z: Rect2 = VillageZones.rect_of(heightfield, VillageZones.ALL[0])
+	for zone: String in VillageZones.ALL:
+		z = z.merge(VillageZones.rect_of(heightfield, zone))
+	# Zone libre basse (téléphone en portrait) : un peu plus loin pour voir tous les quartiers.
+	var free_frac: float = clampf((bottom - top) / vh, 0.2, 1.0)
+	var dist: float = clampf(maxf(z.size.x, z.size.y) * 0.62 / maxf(free_frac, 0.35), 330.0, 620.0)
+	if rig.distance < 300.0:
+		dist = maxf(rig.distance, 220.0)
+	_frame_point(z.get_center(), dist, 0.42, top, bottom)
 
 
 ## Fiche d'un bâtiment : le bâtiment remonte au-dessus de la fiche (cadrage doux, sans zoom si déjà proche).
@@ -532,10 +549,13 @@ func _on_tutorial_step(_index: int, id: String) -> void:
 
 ## Cadre la caméra pour que le point du sol xz apparaisse à la fraction `frac` de la zone libre du
 ## tutoriel (0 = haut, 1 = bas). Approximation sol plat, suffisante pour un cadrage.
-func _frame_point(xz: Vector2, dist: float, frac: float) -> void:
+## top/bottom (pixels du viewport) remplacent au besoin la zone libre du tutoriel.
+func _frame_point(xz: Vector2, dist: float, frac: float, top: float = -1.0, bottom: float = -1.0) -> void:
 	var vh: float = get_viewport().get_visible_rect().size.y
-	var top: float = hud.top_reserved_px()
-	var bottom: float = vh - hud.bottom_reserved_px() - 150.0 * AltitudeTheme.units_per_pt(get_viewport())
+	if top < 0.0:
+		top = hud.top_reserved_px()
+	if bottom < 0.0:
+		bottom = vh - hud.bottom_reserved_px() - 150.0 * AltitudeTheme.units_per_pt(get_viewport())
 	var y: float = lerpf(top, maxf(top + 1.0, bottom), frac)
 	var f: float = clampf((y - vh * 0.5) / (vh * 0.5), -0.9, 0.9)   # > 0 : sous le centre de l'écran
 	var pitch: float = deg_to_rad(CameraRig.pitch_for_distance(dist, rig.min_distance, rig.max_distance,

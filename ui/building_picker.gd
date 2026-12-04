@@ -5,7 +5,7 @@ extends PanelContainer
 ## en dessous, une rangée de cartes de la catégorie choisie (ordre BuildingCatalog.ORDER) :
 ##   [pastille couleur + pictogramme]  Nom complet (2 lignes au plus)
 ##                                      (pièce) prix
-##   Phrase courte : à quoi ça sert.
+##   Phrase courte : à quoi ça sert (tablette/PC ; sur téléphone la carte reste basse, sans phrase).
 ## Carte grisée (et prix en rouge) quand l'argent manque : on peut la toucher pour lire, mais la
 ## barre refusera de construire. La rangée défile au doigt si elle dépasse la largeur de l'écran :
 ## la dernière carte visible est coupée, un dégradé et une flèche au bord indiquent qu'il y en a d'autres.
@@ -108,7 +108,7 @@ func _build_cards() -> void:
 	_tabs.clear()
 	var t: Theme = _theme()
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 4 if compact else 6)
 	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(box)
 	# Onglets des catégories : largeur partagée, mot toujours visible (couleur doublée d'un mot).
@@ -124,8 +124,8 @@ func _build_cards() -> void:
 		tb.clip_text = false
 		tb.theme_type_variation = "ToolLabel"
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0.0, 32.0 if compact else 38.0)
-		tb.add_theme_font_size_override("font_size", 13 if compact else 15)
+		tb.custom_minimum_size = Vector2(0.0, 28.0 if compact else 38.0)
+		tb.add_theme_font_size_override("font_size", 12 if compact else 15)
 		_style_tab(tb)
 		tb.pressed.connect(set_category.bind(str(cat[0])))
 		tabs.add_child(tb)
@@ -149,9 +149,9 @@ func _build_cards() -> void:
 	row.add_theme_constant_override("separation", 6 if compact else 10)
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_scroll.add_child(row)
-	var card_w: float = 140.0 if compact else 176.0
-	var margin: float = 7.0 if compact else 9.0
-	var badge: float = 30.0 if compact else 36.0
+	var card_w: float = 134.0 if compact else 176.0
+	var margin: float = 6.0 if compact else 9.0
+	var badge: float = 28.0 if compact else 36.0
 	var name_font: Font = t.get_font("font", "StatStrong") if t != null else ThemeDB.fallback_font
 	var name_fs: int = t.get_font_size("font_size", "StatStrong") if t != null else 14
 	var font: Font = t.get_font("font", "StatLabel") if t != null else ThemeDB.fallback_font
@@ -212,11 +212,14 @@ func _build_cards() -> void:
 			zl.text = "● " + VillageZones.zone_name(zone)
 			zl.add_theme_color_override("font_color", VillageZones.zone_color(zone).darkened(0.3))
 			names.add_child(zl)
-		var ex: Label = Label.new()
-		ex.theme_type_variation = "StatLabel"
-		ex.text = AltitudeTheme.wrap_text(BuildingCatalog.card_text(type_id), font, fs, card_w - 2.0 * margin)
-		col.add_child(ex)
-		_texts[type_id] = ex
+		# Téléphone : pas de phrase sur la carte (rangée basse, le village reste visible au-dessus) ;
+		# la phrase s'affiche dans la consigne de la barre une fois la carte touchée.
+		if not compact:
+			var ex: Label = Label.new()
+			ex.theme_type_variation = "StatLabel"
+			ex.text = AltitudeTheme.wrap_text(BuildingCatalog.card_text(type_id), font, fs, card_w - 2.0 * margin)
+			col.add_child(ex)
+			_texts[type_id] = ex
 		var lock: BuildIcon = BuildIcon.new(BuildIcon.Kind.LOCK, 16.0)
 		lock.color = AltitudeTheme.SLATE
 		lock.visible = false
