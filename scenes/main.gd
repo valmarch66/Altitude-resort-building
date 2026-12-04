@@ -49,6 +49,7 @@ var progression: Progression
 var objectives: ObjectivesPanel
 var day_report: DayReport
 var toast: RewardToast
+var event_banner: EventBanner
 var tutorial: Tutorial
 var quality: QualitySettings              ## qualité d'image (Auto / Haute / Économie), adaptative
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
@@ -269,9 +270,9 @@ func _setup_events() -> void:
 	ev_view.name = "Events"
 	add_child(ev_view)
 	ev_view.setup(sim, atmosphere)
-	var banner: EventBanner = EventBanner.new()
-	add_child(banner)
-	banner.setup(sim, hud)
+	event_banner = EventBanner.new()
+	add_child(event_banner)
+	event_banner.setup(sim, hud)
 	day_report.event_accept_requested.connect(func() -> void:
 		day_report.set_event_choice("accepted" if sim.accept_event() else "no_money")
 		request_save())
@@ -342,8 +343,13 @@ func _setup_progression() -> void:
 	tutorial.set_facts(not ski_area.lifts.is_empty(), not sim.linked_pistes().is_empty())  # partie rechargée
 	tutorial.set_target_provider(tutorial_target)
 	tutorial.set_zone_provider(tutorial_zone)
+	# Le bandeau de récompense se range sous la bulle du tutoriel et sous le bandeau d'événement du jour.
 	toast.set_avoid_provider(func() -> Rect2:
-		return tutorial.bubble_rect_px() if tutorial.is_running() and tutorial.visible else Rect2())
+		var r: Rect2 = tutorial.bubble_rect_px() if tutorial.is_running() and tutorial.visible else Rect2()
+		var e: Rect2 = event_banner.rect_px() if event_banner != null else Rect2()
+		if e.size.y <= 0.0:
+			return r
+		return e if r.size.y <= 0.0 else r.merge(e))
 	tutorial.step_changed.connect(_on_tutorial_step)
 	# Pendant le tutoriel, la pastille d'objectif est masquée (la bulle dit la même chose) ; elle revient après.
 	tutorial.finished.connect(func(_skipped: bool) -> void:

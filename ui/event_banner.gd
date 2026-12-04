@@ -56,3 +56,10 @@ func _process(_delta: float) -> void:
 	var vp: Rect2 = get_viewport().get_visible_rect()
 	var top: float = hud.top_reserved_px() if hud != null else 60.0
 	_panel.position = Vector2(vp.position.x + (vp.size.x - _panel.size.x * u) * 0.5, top + 2.0 * u)
+
+
+## Rectangle du bandeau (pixels du viewport), Rect2() s'il est caché : le bandeau de récompense l'évite.
+func rect_px() -> Rect2:
+	if _panel == null or not _panel.visible:
+		return Rect2()
+	return Rect2(_panel.position, _panel.size * _panel.scale)
