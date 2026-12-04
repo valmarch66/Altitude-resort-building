@@ -196,8 +196,10 @@ static func _v1_to_v2(d: Dictionary, hf: Heightfield) -> void:
 	var notice: String = "Ta montagne s'est agrandie !"
 	if not parts.is_empty():
 		var plural: bool = parts.size() > 1 or lost_pistes + lost_lifts + lost_buildings > 1
-		notice += " %s %s remboursé%s (+%s)." % [", ".join(parts), "ont été" if plural else "a été",
-			"s" if plural else "", _thousands(refund)]
+		# Accord : pistes et remontées sont féminines ; un bâtiment dans la liste met le participe au masculin.
+		var fem: String = "e" if lost_buildings == 0 else ""
+		notice += " %s %s remboursé%s%s (+%s)." % [", ".join(parts), "ont été" if plural else "a été",
+			fem, "s" if plural else "", _thousands(refund)]
 	if moved > 0:
 		notice += " %d bâtiment%s déplacé%s dans le village." % [moved, "s" if moved > 1 else "", "s" if moved > 1 else ""]
 	d["migration_notice"] = notice

@@ -244,3 +244,49 @@ func test_v2_save_keeps_buildings_off_roads() -> void:
 	var again: Village = Village.new(_h())
 	again.load_dict(JSON.parse_string(JSON.stringify(village.to_dict())))
 	runner.check(again.relocated_on_load == 0 and JSON.stringify(again.to_dict()) == JSON.stringify(village.to_dict()), "stable au rechargement suivant")
+
+
+## Partie avancée réelle de la v7 publiée (tests/fixtures/save_v1_advanced.json, écrite par le code du
+## commit e1b48fc : jour 12, 3 étoiles, 5 remontées, 23 pistes dont plusieurs vers le pied d'une autre
+## remontée, 21 bâtiments niveaux 1–2). Rien n'est perdu : ce qui ne tient plus est remboursé et annoncé.
+func test_v7_advanced_save_migrates_without_loss() -> void:
+	var d: Dictionary = SaveGame.read("res://tests/fixtures/save_v1_advanced.json")
+	runner.check(int(d.get("version", 0)) == 1, "fixture v7 avancée lue (format v1)")
+	var raw: Dictionary = d.duplicate(true)
+	var money_before: int = int(((raw["resort"] as Dictionary)["economy"] as Dictionary)["money"])
+	var g: Dictionary = _game()
+	var area: SkiArea = g["area"]
+	var village: Village = g["village"]
+	var sim: ResortSim = g["sim"]
+	SaveGame.restore_world(d, area, village, sim)
+	var prog: Progression = g["prog"]
+	prog.load_dict(d.get("progression", {}))
+	var refund: int = int(d.get("migration_refund", -1))
+	runner.check(refund > 0 and sim.economy.money == money_before + refund,
+		"argent conservé + remboursements (%d = %d + %d)" % [sim.economy.money, money_before, refund])
+	runner.check(prog.tier() == 3, "3 étoiles conservées (%d)" % prog.tier())
+	runner.check(sim.clock.day == 12 and int(d.get("days_completed", 0)) >= 10, "jour 12 et compteurs conservés")
+	var old_b: Array = (raw["village"] as Dictionary)["buildings"]
+	var same: bool = village.buildings.size() == old_b.size()
+	for bd: Dictionary in old_b:
+		var b: Building = village.get_building(int(bd["id"]))
+		same = same and b != null and b.type_id == String(bd["type"]) and b.level == int(bd["level"])
+	runner.check(same, "21 bâtiments : mêmes ids, types et niveaux")
+	var old_l: int = ((raw["ski_area"] as Dictionary)["lifts"] as Array).size()
+	var old_p: int = ((raw["ski_area"] as Dictionary)["pistes"] as Array).size()
+	runner.check(area.lifts.size() == old_l, "remontées toutes gardées (%d / %d)" % [area.lifts.size(), old_l])
+	runner.check(area.pistes.size() >= old_p - 6 and area.pistes.size() < old_p, "pistes gardées (%d / %d), les autres remboursées" % [area.pistes.size(), old_p])
+	var all_valid: bool = true
+	for p: Piste in area.pistes:
+		all_valid = all_valid and p.is_valid()
+	runner.check(all_valid, "pistes gardées valides sur le nouveau relief")
+	var notice: String = String(d.get("migration_notice", ""))
+	runner.check(notice.contains("pistes ont été remboursées"), "message accordé : %s" % notice)
+	# Secteurs : tout secteur qui porte une construction gardée est ouvert.
+	var dom: Domain = Domain.new(_h())
+	dom.load_dict({}, area)
+	var open_ok: bool = true
+	for p2: Piste in area.pistes:
+		for q: Vector3 in p2.path:
+			open_ok = open_ok and dom.is_open(Vector2(q.x, q.z))
+	runner.check(open_ok and dom.owned_count() >= 1, "secteurs des pistes gardées ouverts (%d achetés)" % dom.owned_count())
