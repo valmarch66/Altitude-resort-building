@@ -5,8 +5,9 @@ extends RefCounted
 ## Format : {"format": "altitude-save", "version": VERSION, "saved_at": secondes Unix, ...données}
 ## (le contenu est assemblé par Main.save_data() : ski_area, village, resort, progression, journées…).
 ## Écriture atomique : fichier temporaire puis renommage, pour ne jamais laisser une sauvegarde à moitié
-## écrite. Sur le web, user:// vit dans IndexedDB : on force la synchronisation après chaque écriture
-## (JavaScriptBridge.force_fs_sync), sans attendre la boucle du moteur (onglet masqué = boucle gelée).
+## écrite. Sur le web, user:// vit dans IndexedDB, synchronisé par la boucle du moteur (rien n'arrive si
+## l'onglet est masqué ou se ferme) : chaque écriture est donc aussi poussée directement dans IndexedDB
+## et recopiée dans localStorage (synchrone, survit à un rechargement) ; read() prend la plus récente.
 ## Une sauvegarde d'une version plus récente que le jeu n'est pas chargée (et pas écrasée par read()).
 
 const PATH: String = "user://save.json"
@@ -84,6 +85,7 @@ static func envelope(data: Dictionary) -> String:
 	doc["format"] = FORMAT
 	doc["version"] = VERSION
 	doc["saved_at"] = int(Time.get_unix_time_from_system())
+	doc["saved_ms"] = int(Time.get_unix_time_from_system() * 1000.0)
 	return JSON.stringify(doc, "", false, true)
 
 
@@ -107,14 +109,19 @@ static func write_text(text: String, path: String = PATH) -> bool:
 		return false
 	_sync_web()
 	web_idb_put(path, text)
+	web_mirror_put(path, text)
 	return true
 
 
 ## Sauvegarde lue ({} si absente, illisible, d'un autre format ou d'une version plus récente).
 static func read(path: String = PATH) -> Dictionary:
-	if not FileAccess.file_exists(path):
+	var text: String = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	# Web : la copie localStorage (écrite de façon synchrone, même à la fermeture) gagne si plus récente.
+	var mirror: String = web_mirror_get(path)
+	if mirror != "" and _saved_ms(mirror) > _saved_ms(text):
+		text = mirror
+	if text == "":
 		return {}
-	var text: String = FileAccess.get_file_as_string(path)
 	var json: JSON = JSON.new()
 	var parsed: Variant = json.data if json.parse(text) == OK else null
 	if not parsed is Dictionary:
@@ -130,7 +137,17 @@ static func read(path: String = PATH) -> Dictionary:
 
 
 static func exists(path: String = PATH) -> bool:
-	return FileAccess.file_exists(path)
+	return FileAccess.file_exists(path) or web_mirror_get(path) != ""
+
+
+static func _saved_ms(text: String) -> int:
+	if text == "":
+		return -1
+	var v: Variant = JSON.parse_string(text)
+	if not v is Dictionary:
+		return -1
+	var d: Dictionary = v
+	return int(d.get("saved_ms", int(d.get("saved_at", 0)) * 1000))
 
 
 static func erase(path: String = PATH) -> void:
@@ -138,6 +155,7 @@ static func erase(path: String = PATH) -> void:
 		DirAccess.remove_absolute(path)
 	_sync_web()
 	web_idb_delete(path)
+	web_mirror_delete(path)
 
 
 ## Le stockage user:// survit-il à la fermeture ? (faux sur le web si IndexedDB est indisponible,
@@ -174,29 +192,44 @@ const _WEB_JS: String = """
 			req.onerror = function () { reject(req.error); };
 		});
 	}
+	// Connexion ouverte d'avance : à la fermeture de la page, il faut lancer la transaction tout de
+	// suite (une ouverture asynchrone n'aboutirait jamais).
+	function tx(db, key, value) {
+		return new Promise(function (resolve, reject) {
+			var t = db.transaction(['FILE_DATA'], 'readwrite');
+			var st = t.objectStore('FILE_DATA');
+			if (value === null) st.delete(key); else st.put(value, key);
+			t.oncomplete = function () { resolve(true); };
+			t.onerror = t.onabort = function () { reject(t.error); };
+		});
+	}
 	function run(key, value) {
-		window.altitudeIdb.pending += 1;
-		return open().then(function (db) {
-			return new Promise(function (resolve, reject) {
-				var tx = db.transaction(['FILE_DATA'], 'readwrite');
-				var st = tx.objectStore('FILE_DATA');
-				if (value === null) st.delete(key); else st.put(value, key);
-				tx.oncomplete = function () { db.close(); resolve(true); };
-				tx.onerror = tx.onabort = function () { db.close(); reject(tx.error); };
-			});
-		}).catch(function (e) { console.warn('altitudeIdb', e); }).then(function () {
-			window.altitudeIdb.pending -= 1;
+		var A = window.altitudeIdb;
+		A.pending += 1;
+		var p = A.db ? tx(A.db, key, value) : open().then(function (db) { A.db = db; return tx(db, key, value); });
+		return p.catch(function (e) { console.warn('altitudeIdb', e); A.db = null; }).then(function () {
+			A.pending -= 1;
 		});
 	}
 	window.altitudeIdb = {
 		pending: 0,
+		db: null,
 		put: function (key, text) {
 			return run(key, {timestamp: new Date(), mode: 33206, contents: new TextEncoder().encode(text)});
 		},
 		del: function (key) { return run(key, null); }
 	};
+	open().then(function (db) {
+		window.altitudeIdb.db = db;
+		db.onversionchange = function () { db.close(); window.altitudeIdb.db = null; };
+	}).catch(function () {});
 })();
 """
+
+
+## Prépare l'écriture directe (connexion IndexedDB ouverte d'avance). Sans effet hors web.
+static func web_prepare() -> void:
+	_web_ready()
 
 
 static func _web_ready() -> bool:
@@ -227,3 +260,33 @@ static func web_idb_pending() -> int:
 		return 0
 	var v: Variant = JavaScriptBridge.eval("window.altitudeIdb ? window.altitudeIdb.pending : 0", true)
 	return int(v) if v != null else 0
+
+
+# --- Web : copie de secours dans localStorage ----------------------------------------------------
+# localStorage s'écrit de façon synchrone : c'est la seule écriture garantie quand la page se ferme ou
+# se recharge (une transaction IndexedDB lancée à ce moment-là est abandonnée par le navigateur).
+# read() prend la plus récente des deux copies (champ saved_ms).
+
+static func _mirror_key(path: String) -> String:
+	return "altitude:" + web_key(path)
+
+
+static func web_mirror_put(path: String, text: String) -> void:
+	if not OS.has_feature("web") or not ClassDB.class_exists("JavaScriptBridge"):
+		return
+	JavaScriptBridge.eval("try { localStorage.setItem(%s, %s) } catch (e) {}" % [
+		JSON.stringify(_mirror_key(path)), JSON.stringify(text)], true)
+
+
+static func web_mirror_get(path: String) -> String:
+	if not OS.has_feature("web") or not ClassDB.class_exists("JavaScriptBridge"):
+		return ""
+	var v: Variant = JavaScriptBridge.eval("(function () { try { return localStorage.getItem(%s) || '' } catch (e) { return '' } })()"
+			% JSON.stringify(_mirror_key(path)), true)
+	return String(v) if v != null else ""
+
+
+static func web_mirror_delete(path: String) -> void:
+	if not OS.has_feature("web") or not ClassDB.class_exists("JavaScriptBridge"):
+		return
+	JavaScriptBridge.eval("try { localStorage.removeItem(%s) } catch (e) {}" % JSON.stringify(_mirror_key(path)), true)

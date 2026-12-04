@@ -666,8 +666,9 @@ func _notification(what: int) -> void:
 
 
 ## Web : l'onglet masqué gèle la boucle du moteur, et la fermeture n'envoie aucune notification.
-## On écoute donc directement visibilitychange (masqué) et pagehide dans la page : le rappel s'exécute
-## pendant l'événement, la sauvegarde est écrite et IndexedDB synchronisé tout de suite.
+## On écoute donc directement visibilitychange (masqué, le plus tôt) et pagehide dans la page : le rappel
+## s'exécute pendant l'événement et SaveGame.write recopie aussi la partie dans localStorage (synchrone).
+## En jeu, une sauvegarde périodique (autosave) limite de toute façon la perte à quelques heures de jeu.
 func _setup_web_save_hooks() -> void:
 	if not OS.has_feature("web") or save_path == "":
 		return
@@ -683,6 +684,7 @@ func _setup_web_save_hooks() -> void:
 		document.addEventListener("visibilitychange", _web_hidden_cb)
 	if window != null:
 		window.addEventListener("pagehide", _web_hidden_cb)
+	SaveGame.web_prepare()
 	if not SaveGame.is_persistent():
 		push_warning("Stockage du navigateur non persistant : la partie ne survivra pas à la fermeture.")
 
