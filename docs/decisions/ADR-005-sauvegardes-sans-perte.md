@@ -49,3 +49,12 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - Absentes (ancienne partie) : prix conseillés, aucun service, aucune campagne ; l'occupation s'affiche en
   prévision jusqu'à la première nuit. Test : `tests/test_hotel.gd::test_old_save_loads_without_loss`
   (fixture `save_v1_advanced.json` : argent conservé, tous les hébergements listés).
+
+## Étape 8 (scénarios, lot J) : emplacements séparés, carrière intacte
+- La carrière reste dans `user://save.json` (clé web `altitude:/userfs/save.json` inchangée) ; aucun champ
+  ajouté à son format. Scénarios : `user://scenario_<id>.json` ; bac à sable : `user://sandbox.json` ;
+  médailles : `user://scenario_medals.cfg`. Chemins et effacements passent par `GameSession`
+  (`erase_mode_save` refuse la carrière). Seule « Nouvelle carrière » + confirmation efface la carrière.
+- L'écran d'accueil ne réécrit jamais la partie tant qu'il est ouvert (`main.save_now` bloqué).
+- `resort.snow.fall_factor` / `melt_factor` (climat d'un scénario) : écrits seulement s'ils diffèrent de 1.
+- Test : `tests/test_scenarios.gd::test_career_never_overwritten` (carrière identique octet pour octet).

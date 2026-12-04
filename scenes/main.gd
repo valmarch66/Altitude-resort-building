@@ -85,6 +85,7 @@ var mode_run: ScenarioRun
 var mode_panel: ModePanel               ## feuille du scénario / bac à sable (null en carrière)
 var title_screen: TitleScreen           ## écran d'accueil (null une fois fermé)
 var _title_time: float = 0.0
+var _title_pitch: float = 44.0
 
 
 func _ready() -> void:
@@ -1214,11 +1215,15 @@ func _setup_title() -> void:
 	add_child(title_screen)
 	hud.visible = false
 	tutorial.visible = false
+	domain_overlay.visible = false
 	toast.set_held(true, "title")
 	set_speed(0)
+	# Vue rasante et lointaine (plan de « drone ») ; l'inclinaison de jeu revient à la fermeture.
+	_title_pitch = rig.pitch_far_deg
+	rig.pitch_far_deg = 22.0
 	var dom: Rect2 = heightfield.ski_domain_rect()
 	var c: Vector2 = dom.get_center()
-	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y + dom.size.y * 0.1), 1500.0, 0.01)
+	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y - dom.size.y * 0.05), 1900.0, 0.01)
 	title_screen.continue_pressed.connect(_close_title)
 	title_screen.new_career_confirmed.connect(func() -> void:
 		if loaded_from_save:
@@ -1238,6 +1243,8 @@ func _close_title() -> void:
 	title_screen = null
 	hud.visible = true
 	tutorial.visible = true
+	domain_overlay.visible = true
+	rig.pitch_far_deg = _title_pitch
 	toast.set_held(false, "title")
 	rig.yaw_deg = 0.0
 	_apply_start_view(heightfield.village_rect())

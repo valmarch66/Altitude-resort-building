@@ -47,8 +47,8 @@ func set_career(exists: bool, summary: String) -> void:
 
 func _build_content(_c: bool) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	_top = _gradient(Color(0.07, 0.10, 0.15, 0.78), Color(0.07, 0.10, 0.15, 0.0))
-	_bottom = _gradient(Color(0.07, 0.10, 0.15, 0.0), Color(0.07, 0.10, 0.15, 0.86))
+	_top = _gradient(Color(0.06, 0.09, 0.14, 0.82), Color(0.06, 0.09, 0.14, 0.0))
+	_bottom = _gradient(Color(0.06, 0.09, 0.14, 0.0), Color(0.06, 0.09, 0.14, 0.92))
 	_title_box = make_vbox(2)
 	root.add_child(_title_box)
 	var t: Label = make_label("ALTITUDE", "BigLabel", HORIZONTAL_ALIGNMENT_CENTER)
@@ -101,13 +101,15 @@ func _place() -> void:
 	var sr: Rect2 = safe_rect()
 	_top.position = Vector2.ZERO
 	_top.size = Vector2(root.size.x, root.size.y * 0.42)
-	_bottom.position = Vector2(0.0, root.size.y * 0.30)
-	_bottom.size = Vector2(root.size.x, root.size.y * 0.70)
+	_bottom.position = Vector2(0.0, root.size.y * 0.42)
+	_bottom.size = Vector2(root.size.x, root.size.y * 0.58)
 	var w: float = _page_width()
 	var tm: Vector2 = _title_box.get_combined_minimum_size()
 	_title_box.size = Vector2(sr.size.x, tm.y)
 	_title_box.position = Vector2(sr.position.x, sr.position.y + sr.size.y * 0.09)
-	var top: float = sr.position.y + sr.size.y * (0.24 if page == "home" else 0.20)
+	# Pages secondaires (scénarios, réglages) : le titre s'efface, la liste prend la hauteur de l'écran.
+	_title_box.visible = page == "home" or page == "confirm_new"
+	var top: float = sr.position.y + (sr.size.y * 0.24 if _title_box.visible else 12.0)
 	_scroll_page.position = Vector2(sr.position.x + (sr.size.x - w) * 0.5, top)
 	_scroll_page.size = Vector2(w, sr.end.y - 14.0 - top)
 	_page_box.custom_minimum_size = Vector2(w, _scroll_page.size.y)
@@ -218,7 +220,7 @@ func _build_scenarios() -> void:
 		v.add_child(top)
 		v.add_child(make_wrapped(String(sp["pitch"]), "BodyLabel", w - 40.0))
 		var run: ScenarioRun = ScenarioRun.create(sid)
-		var facts: String = "Objectif : %s, avant le %s." % [run.goal_text(), run.deadline_label()]
+		var facts: String = "Objectif : %s · date limite : %s" % [run.goal_text(), run.deadline_label()]
 		v.add_child(make_wrapped(facts, "SoftLabel", w - 40.0))
 		v.add_child(make_wrapped(" · ".join(sp["constraints"] as Array), "SoftLabel", w - 40.0))
 		var bh: HBoxContainer = make_hbox(8)
