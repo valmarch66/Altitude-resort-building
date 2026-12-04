@@ -38,6 +38,10 @@ const SETTLE: float = 0.03           ## tassement quotidien au-dessus de 150 cm
 var low: Array[float] = []           ## par secteur
 var high: Array[float] = []
 var cannons: Dictionary = {}         ## piste_id (int) -> true
+## Scénarios (lot J) : multiplicateurs des chutes et de la fonte (1 = climat normal). Sauvegardés seulement
+## s'ils diffèrent de 1 (une partie Carrière garde exactement le même format).
+var fall_factor: float = 1.0
+var melt_factor: float = 1.0
 
 
 func _init() -> void:
@@ -79,9 +83,10 @@ func advance_day(today: int, tomorrow: int, month: int) -> void:
 	var melt: Vector2 = MELT.get(today, MELT_NEUTRAL) as Vector2
 	var fall: Vector2 = FALL.get(tomorrow, Vector2.ZERO) as Vector2
 	for s: int in low.size():
-		var k: float = MONTH_MELT[m] * SECTOR_MELT[s]
-		low[s] = _evolve(low[s], melt.x * k, fall.x * MONTH_FALL[m])
-		high[s] = _evolve(high[s], melt.y * k, fall.y * MONTH_FALL[m])
+		var k: float = MONTH_MELT[m] * SECTOR_MELT[s] * melt_factor
+		var f: float = MONTH_FALL[m] * fall_factor
+		low[s] = _evolve(low[s], melt.x * k, fall.x * f)
+		high[s] = _evolve(high[s], melt.y * k, fall.y * f)
 
 
 static func _evolve(cm: float, melt: float, fall: float) -> float:
@@ -120,12 +125,19 @@ func to_dict() -> Dictionary:
 	var ids: Array[int] = []
 	for id: int in cannons:
 		ids.append(id)
-	return {"low": low.duplicate(), "high": high.duplicate(), "cannons": ids}
+	var out: Dictionary = {"low": low.duplicate(), "high": high.duplicate(), "cannons": ids}
+	if fall_factor != 1.0:
+		out["fall_factor"] = fall_factor
+	if melt_factor != 1.0:
+		out["melt_factor"] = melt_factor
+	return out
 
 
 ## Recharge ; toute clé absente garde la neige de début de saison (ADR-005).
 func load_dict(d: Dictionary) -> void:
 	reset_season()
+	fall_factor = clampf(float(d.get("fall_factor", 1.0)), 0.0, 4.0)
+	melt_factor = clampf(float(d.get("melt_factor", 1.0)), 0.0, 4.0)
 	for pair: Array in [["low", low], ["high", high]]:
 		var src: Variant = d.get(String(pair[0]), [])
 		var dst: Array[float] = pair[1]

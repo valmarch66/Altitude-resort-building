@@ -11,6 +11,8 @@ extends ProgressionSheet
 
 ## Le joueur a confirmé « Nouvelle partie » (tout effacer) ; la scène appelle main.new_game().
 signal new_game_requested
+## Lot J : « Menu principal » (écran d'accueil : scénarios, bac à sable, réglages).
+signal menu_requested
 
 const NEW_GAME_CONFIRM_MS: int = 4000
 
@@ -185,6 +187,11 @@ func _add_new_game_button() -> void:
 		row.add_child(_sfx_button)
 		_content.add_child(row)
 		_update_audio()
+	var menu: Button = make_button("Menu principal", "Button", Vector2(0.0, TOUCH_MIN))
+	menu.name = "MenuButton"
+	menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	menu.pressed.connect(func() -> void: menu_requested.emit())
+	_content.add_child(menu)
 	_new_game_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
 	_new_game_button.name = "NewGameButton"
 	_new_game_button.add_theme_color_override("font_hover_color", AltitudeTheme.SLATE)

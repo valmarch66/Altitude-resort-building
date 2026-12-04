@@ -287,6 +287,12 @@ func is_unlocked(feature: String) -> bool:
 	return not ObjectiveCatalog.LOCKABLE.has(feature) or _unlocked.has(feature)
 
 
+## Scénarios et bac à sable (lot J) : toutes les fonctionnalités ouvertes d'emblée, sans signal ni récompense.
+func unlock_all() -> void:
+	for f: Variant in ObjectiveCatalog.LOCKABLE:
+		_unlocked[String(f)] = true
+
+
 func unlocked_features() -> Array[String]:
 	var out: Array[String] = []
 	for f: Variant in _unlocked:

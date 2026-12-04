@@ -80,6 +80,11 @@ var _fade: ColorRect
 var _fade_label: Label
 var _migration_notice: String = ""      ## message de migration de sauvegarde à afficher une fois
 var _fade_t: float = -1.0               ## temps écoulé depuis le début du jour (fondu de sortie), -1 = aucun
+## Lot J : modes de jeu (GameSession). Scénario en cours (null en carrière et au bac à sable).
+var mode_run: ScenarioRun
+var mode_panel: ModePanel               ## feuille du scénario / bac à sable (null en carrière)
+var title_screen: TitleScreen           ## écran d'accueil (null une fois fermé)
+var _title_time: float = 0.0
 
 
 func _ready() -> void:
@@ -170,9 +175,20 @@ func _ready() -> void:
 	_setup_building()
 	_setup_domain()
 	_setup_night_fade()
+	# Lot J : chaque mode a son emplacement ; la carrière reste dans SaveGame.PATH (GameSession).
+	# ALTITUDE_MODE=scenario:<id> | sandbox (captures, QA) : démarre directement dans ce mode.
+	var env_mode: String = OS.get_environment("ALTITUDE_MODE")
+	if env_mode != "" and GameSession.show_title:
+		GameSession.show_title = false
+		GameSession.mode = GameSession.SANDBOX if env_mode == "sandbox" else GameSession.SCENARIO
+		GameSession.scenario_id = env_mode.trim_prefix("scenario:")
+	if OS.get_environment("ALTITUDE_TITLE_PAGE") != "":
+		GameSession.title_page = OS.get_environment("ALTITUDE_TITLE_PAGE")
+	save_path = GameSession.current_save_path()
 	if OS.get_environment("ALTITUDE_SAVE") == "off":
 		save_path = ""
 	_load_world_from_save()
+	_apply_mode_start()
 	_setup_progression()
 	_setup_events()
 	_setup_audio()
@@ -190,6 +206,7 @@ func _ready() -> void:
 	decor.set_window_glow(atmosphere.window_glow)
 	village_view.set_window_glow(atmosphere.window_glow)
 	_refresh_ui()
+	_setup_title()
 	move_child(loading, -1)
 	loading.finish()
 
@@ -380,6 +397,9 @@ func _setup_progression() -> void:
 	build.lock_reason = lock_reason
 	build.goal_provider = func(d: int, linked: bool) -> Dictionary: return progression.piste_feedback(d, linked)
 	hud.objectives_pressed.connect(func() -> void:
+		if mode_panel != null:
+			mode_panel.toggle()
+			return
 		objectives.toggle()
 		tutorial.notify("objectives_opened"))
 	hud.layout_changed.connect(func() -> void: toast.set_top_px(hud.top_reserved_px()))
@@ -393,6 +413,7 @@ func _setup_progression() -> void:
 		request_save())
 	day_report.new_game_requested.connect(new_game)
 	objectives.new_game_requested.connect(new_game)
+	objectives.menu_requested.connect(go_to_menu.bind("home"))
 	# Évaluation immédiate après chaque construction, amélioration ou démolition.
 	build.built.connect(func(_id: int) -> void: evaluate_progression())
 	build.building_built.connect(func(_id: int) -> void: evaluate_progression())
@@ -428,7 +449,14 @@ func _setup_progression() -> void:
 	tutorial.finished.connect(func(_skipped: bool) -> void:
 		toast.set_held(false, "tutorial")
 		evaluate_progression())
-	tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
+	if GameSession.is_career():
+		tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
+	else:
+		# Scénario / bac à sable : tout est débloqué d'emblée, pas de tutoriel ni d'objectifs de carrière.
+		tutorial.save_path = ""
+		progression.unlock_all()
+		build.refresh()
+		_setup_mode_panel()
 	evaluate_progression()
 
 
@@ -537,6 +565,9 @@ func buy_sector(s: int) -> bool:
 func evaluate_progression() -> void:
 	if progression == null:
 		return
+	if not GameSession.is_career():
+		_evaluate_mode()
+		return
 	progression.evaluate(progression_state())
 	if tutorial != null and tutorial.is_running():
 		hud.set_objective("", "")
@@ -577,6 +608,7 @@ func _on_day_ended(report: Dictionary) -> void:
 	evaluate_progression()
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
 		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier()})
+	_mode_day_ended(report)
 	save_now()
 
 
@@ -704,6 +736,8 @@ func fast_forward_to(hour: float) -> void:
 func _process(delta: float) -> void:
 	if sim == null or hud == null:
 		return
+	if title_screen != null:
+		_update_title_camera(delta)
 	sim.step(delta * float(speed))
 	_sync_atmosphere()
 	_update_fade(delta)
@@ -917,7 +951,7 @@ func _exit_tree() -> void:
 ## Sauvegarde périodique (toutes les heures de jeu, au plus toutes les ~20 s) : seulement si l'état a
 ## changé depuis la dernière écriture. Renvoie true si une écriture a eu lieu.
 func autosave() -> bool:
-	if save_path == "" or sim == null or progression == null or _restarting:
+	if save_path == "" or sim == null or progression == null or _restarting or title_screen != null:
 		return false
 	var text: String = JSON.stringify(save_data(), "", false, true)
 	if not _autosave.changed(text):
@@ -937,13 +971,14 @@ func save_data() -> Dictionary:
 		"days_completed": days_completed, "ticket_price_changed": ticket_price_changed,
 		"last_report": _last_report.duplicate(true),
 		"domain": domain.to_dict() if domain != null else {},
-	})
+	}.merged(_mode_save_data()))
 
 
 ## Écrit la sauvegarde maintenant. Renvoie true si elle est écrite.
 func save_now() -> bool:
 	_save_timer = -1.0
-	if save_path == "" or sim == null or progression == null or _restarting:
+	# Écran d'accueil ouvert : rien n'a été joué, on ne réécrit pas la partie (la carrière reste intacte).
+	if save_path == "" or sim == null or progression == null or _restarting or title_screen != null:
 		return false
 	var data: Dictionary = save_data()
 	_autosave.mark(JSON.stringify(data, "", false, true))
@@ -990,9 +1025,10 @@ func new_game() -> void:
 		return
 	_restarting = true
 	_save_timer = -1.0
+	GameSession.show_title = false
 	if save_path != "":
 		SaveGame.erase(save_path)
-	if tutorial != null and tutorial.save_path != "":
+	if GameSession.is_career() and tutorial != null and tutorial.save_path != "":
 		if FileAccess.file_exists(tutorial.save_path):
 			DirAccess.remove_absolute(tutorial.save_path)
 		SaveGame.web_idb_delete(tutorial.save_path)
@@ -1006,6 +1042,11 @@ func new_game() -> void:
 		while SaveGame.web_idb_pending() > 0 and waited < 3.0:
 			await tree0.create_timer(0.05).timeout
 			waited += 0.05
+	_reload_scene()
+
+
+## Recrée la scène principale (nouveau mode, partie effacée…) ; GameSession dit quoi charger.
+func _reload_scene() -> void:
 	var tree: SceneTree = get_tree()
 	var parent: Node = get_parent()
 	var packed: PackedScene = load(scene_file_path) as PackedScene if scene_file_path != "" else null
@@ -1018,3 +1059,192 @@ func new_game() -> void:
 	parent.add_child(fresh)
 	if was_current:
 		tree.current_scene = fresh
+
+
+# --- Lot J : écran d'accueil, scénarios, bac à sable (GameSession) -----------------------------------
+
+## Situation de départ d'un scénario ou du bac à sable (partie neuve), ou reprise de son état sauvegardé.
+func _apply_mode_start() -> void:
+	if GameSession.is_career():
+		return
+	var sandbox: bool = GameSession.mode == GameSession.SANDBOX
+	if loaded_from_save:
+		var md: Variant = _pending_save.get("mode", {})
+		var rd: Variant = (md as Dictionary).get("run", {}) if md is Dictionary else {}
+		if not sandbox and rd is Dictionary and not (rd as Dictionary).is_empty():
+			mode_run = ScenarioRun.from_dict(rd as Dictionary)
+	if sandbox:
+		domain.open_all()
+		_top_up_sandbox()
+	elif mode_run == null:
+		var sp: Dictionary = ScenarioRun.spec_of(GameSession.scenario_id)
+		if sp.is_empty():
+			return
+		mode_run = ScenarioRun.create(GameSession.scenario_id)
+		if not loaded_from_save:
+			sim.economy.set_money(int(sp["money"]))
+			sim.clock.day = int(sp["start_day"])
+			for s: Variant in sp.get("sectors", [0]):
+				domain.open_sector(int(s))
+			var snow: Array = sp.get("snow", []) as Array
+			if snow.size() == 2:
+				for i: int in sim.snow.low.size():
+					sim.snow.low[i] = float(snow[0])
+					sim.snow.high[i] = float(snow[1])
+			sim.snow.fall_factor = float(sp.get("fall", 1.0))
+			sim.snow.melt_factor = float(sp.get("melt", 1.0))
+	domain_overlay.refresh()
+	hud.set_money(sim.economy.money)
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
+
+
+func _top_up_sandbox() -> void:
+	if sim.economy.money < GameSession.SANDBOX_MONEY / 2:
+		sim.economy.set_money(GameSession.SANDBOX_MONEY)
+
+
+## Champs propres au mode, ajoutés à la sauvegarde du mode seulement (la carrière garde son format).
+func _mode_save_data() -> Dictionary:
+	if GameSession.is_career():
+		return {}
+	return {"mode": {"mode": GameSession.mode, "id": GameSession.scenario_id,
+		"run": mode_run.to_dict() if mode_run != null else {}}}
+
+
+## État vivant de la station pour les objectifs du scénario (voir ScenarioRun).
+func _mode_facts() -> Dictionary:
+	return {"day": sim.clock.day, "stadiums": int(_zones_by_kind()["stadium"]),
+		"beds": int(sim.lodging_overview().get("beds", 0))}
+
+
+func _setup_mode_panel() -> void:
+	mode_panel = ModePanel.new()
+	mode_panel.quality = quality
+	mode_panel.audio = game_audio
+	mode_panel.run = mode_run
+	mode_panel.facts_provider = _mode_facts
+	add_child(mode_panel)
+	mode_panel.finish_requested.connect(func() -> void:
+		if mode_run != null and mode_run.finish_now():
+			_end_scenario())
+	mode_panel.restart_requested.connect(new_game)   # efface l'emplacement du mode seulement
+	mode_panel.menu_requested.connect(go_to_menu)
+
+
+func _evaluate_mode() -> void:
+	if mode_run == null:
+		hud.set_objective("", "")
+		return
+	var left: int = mode_run.days_left(sim.clock.day)
+	var when: String = "dernier jour" if left == 0 else ("J-%d" % left)
+	hud.set_objective(mode_run.title(), "%s · %s" % [mode_run.goal_text(), when] if not mode_run.is_over()
+		else "Scénario terminé", "scenario_" + mode_run.id)
+
+
+func _mode_day_ended(report: Dictionary) -> void:
+	if GameSession.mode == GameSession.SANDBOX:
+		_top_up_sandbox()
+		return
+	if mode_run != null and mode_run.record_day(report, _mode_facts()):
+		_end_scenario()
+
+
+func _end_scenario() -> void:
+	var record: bool = GameSession.record_medals(mode_run.id, mode_run.medals)
+	day_report.hide_report()
+	toast.set_held(false)
+	set_speed(0)
+	mode_panel.show_end(record)
+	game_audio.play("purchase" if mode_run.status == "won" else "error")
+	_evaluate_mode()
+	save_now()
+
+
+## Retour à l'écran d'accueil (partie en cours sauvegardée dans son propre emplacement).
+func go_to_menu(page: String = "home") -> void:
+	if _restarting:
+		return
+	save_now()
+	_restarting = true
+	GameSession.mode = GameSession.CAREER
+	GameSession.show_title = true
+	GameSession.title_page = page
+	_reload_scene()
+
+
+## Choix de l'écran d'accueil : scénario ou bac à sable (restart : efface d'abord SON emplacement).
+func switch_mode(m: String, sid: String, restart: bool) -> void:
+	if _restarting:
+		return
+	_restarting = true
+	GameSession.mode = m
+	GameSession.scenario_id = sid
+	GameSession.show_title = false
+	if m == GameSession.SCENARIO and not bool(GameSession.scenario_card(sid)["saved"]):
+		restart = true   # partie terminée (ou absente) : on rejoue depuis le début
+	if restart and GameSession.erase_mode_save(m, sid) and OS.has_feature("web"):
+		var waited: float = 0.0
+		for i: int in 3:
+			await get_tree().process_frame
+		while SaveGame.web_idb_pending() > 0 and waited < 3.0:
+			await get_tree().create_timer(0.05).timeout
+			waited += 0.05
+	_reload_scene()
+
+
+## Écran d'accueil au lancement du jeu (une fois), par-dessus la station du joueur.
+## ALTITUDE_TITLE=off le saute, =on le force (captures, même avec ALTITUDE_SAVE=off).
+func _setup_title() -> void:
+	var env: String = OS.get_environment("ALTITUDE_TITLE")
+	if env == "off" or not GameSession.is_career() or not GameSession.show_title:
+		return
+	if env != "on" and OS.get_environment("ALTITUDE_SAVE") == "off":
+		return
+	GameSession.show_title = false
+	title_screen = TitleScreen.new()
+	title_screen.quality = quality
+	title_screen.audio = game_audio
+	for sid: String in ScenarioRun.ORDER:
+		title_screen.cards[sid] = GameSession.scenario_card(sid)
+	title_screen.page = GameSession.title_page
+	GameSession.title_page = "home"
+	var has: bool = loaded_from_save or env == "on"
+	title_screen.set_career(has, "Votre station · %s · %s €" % [SeasonCalendar.date_label(sim.clock.day),
+		Hud.format_thousands(sim.economy.money)] if has else "")
+	add_child(title_screen)
+	hud.visible = false
+	tutorial.visible = false
+	toast.set_held(true, "title")
+	set_speed(0)
+	var dom: Rect2 = heightfield.ski_domain_rect()
+	var c: Vector2 = dom.get_center()
+	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y + dom.size.y * 0.1), 1500.0, 0.01)
+	title_screen.continue_pressed.connect(_close_title)
+	title_screen.new_career_confirmed.connect(func() -> void:
+		if loaded_from_save:
+			new_game()   # efface la carrière : seulement après la confirmation explicite du joueur
+		else:
+			_close_title())
+	title_screen.scenario_selected.connect(func(sid: String, restart: bool) -> void:
+		switch_mode(GameSession.SCENARIO, sid, restart))
+	title_screen.sandbox_selected.connect(func(restart: bool) -> void:
+		switch_mode(GameSession.SANDBOX, "", restart))
+
+
+func _close_title() -> void:
+	if title_screen == null:
+		return
+	title_screen.dismiss()
+	title_screen = null
+	hud.visible = true
+	tutorial.visible = true
+	toast.set_held(false, "title")
+	rig.yaw_deg = 0.0
+	_apply_start_view(heightfield.village_rect())
+	set_speed(1)
+
+
+## Caméra de l'écran d'accueil : lent balancement autour du domaine.
+func _update_title_camera(delta: float) -> void:
+	_title_time += delta
+	rig.yaw_deg = sin(_title_time * 0.12) * 28.0
