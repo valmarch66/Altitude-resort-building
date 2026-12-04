@@ -18,6 +18,9 @@ var progression: Progression
 ## Réglage de qualité d'image (facultatif) : bouton discret en bas, « Qualité : Auto » (touche = suivant).
 var quality: QualitySettings
 var _quality_button: Button
+var audio: GameAudio
+var _music_button: Button
+var _sfx_button: Button
 var _new_game_button: Button
 var _new_game_armed_ms: int = -100000
 var _last_key: String = ""
@@ -164,6 +167,24 @@ func _add_new_game_button() -> void:
 			_update_quality())
 		_content.add_child(_quality_button)
 		_update_quality()
+	if audio != null:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		_music_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
+		_music_button.name = "MusicButton"
+		_music_button.pressed.connect(func() -> void:
+			audio.cycle_music()
+			_update_audio())
+		row.add_child(_music_button)
+		_sfx_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
+		_sfx_button.name = "SfxButton"
+		_sfx_button.pressed.connect(func() -> void:
+			audio.cycle_sfx()
+			_update_audio())
+		row.add_child(_sfx_button)
+		_content.add_child(row)
+		_update_audio()
 	_new_game_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
 	_new_game_button.name = "NewGameButton"
 	_new_game_button.add_theme_color_override("font_hover_color", AltitudeTheme.SLATE)
@@ -171,6 +192,13 @@ func _add_new_game_button() -> void:
 	_new_game_button.pressed.connect(_on_new_game)
 	_content.add_child(_new_game_button)
 	_update_new_game()
+
+
+func _update_audio() -> void:
+	if audio == null or _music_button == null or not is_instance_valid(_music_button):
+		return
+	_music_button.text = "Musique : %s" % GameAudio.percent_label(audio.music_volume)
+	_sfx_button.text = "Effets : %s" % GameAudio.percent_label(audio.sfx_volume)
 
 
 func _update_quality() -> void:
