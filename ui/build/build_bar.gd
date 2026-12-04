@@ -400,9 +400,18 @@ func _build(compact: bool) -> void:
 	sb.tooltip_text = "Canons à neige : garantissent la neige sur une piste"
 	sb.pressed.connect(func() -> void: piste_color_selected.emit(6))
 	_color_buttons.append(sb)
-	cbox.add_child(sb)
-	var cwrap: HBoxContainer = _hbox(0)
+	# Pilule à part : en portrait étroit, elle passe sous les couleurs (la barre ne déborde pas).
+	var spanel: PanelContainer = PanelContainer.new()
+	spanel.theme_type_variation = "KindPill"
+	spanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spanel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	spanel.add_child(sb)
+	cpanel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var cwrap: BoxContainer = VBoxContainer.new() if _narrow else _hbox(6)
+	cwrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cwrap.add_theme_constant_override("separation", 4 if _narrow else 6)
 	cwrap.add_child(cpanel)
+	cwrap.add_child(spanel)
 	if _narrow:
 		cwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 		narrow_info.add_child(cwrap)
