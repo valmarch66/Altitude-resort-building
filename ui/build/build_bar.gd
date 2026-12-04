@@ -298,6 +298,7 @@ func _build(compact: bool) -> void:
 	_kind_locks.clear()
 	var t: Theme = AltitudeTheme.build(compact)
 	_extend_theme(t, compact)
+	AltitudeTheme.touch_fix(t)
 	root.theme = t
 	var btn_h: float = 44.0 if compact else 52.0
 

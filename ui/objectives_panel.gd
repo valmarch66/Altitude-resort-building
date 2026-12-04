@@ -123,6 +123,8 @@ func refresh() -> void:
 	tbar.ratio = 1.0 if finished else (float(tp.x) / float(maxi(1, tp.y)))
 	tv.add_child(tbar)
 	tv.add_child(make_wrapped(ObjectiveCatalog.tier_goal(t), "SoftLabel", w - 24.0))
+	if not finished:
+		tv.add_child(make_wrapped("Remplis les %d objectifs du palier pour gagner l'étoile n° %d. Ils peuvent se faire dans n'importe quel ordre ; les bonus rapportent de l'argent sans bloquer." % [tp.y, p.tier() + 1], "SoftLabel", w - 24.0))
 	_content.add_child(tier_box)
 
 	if finished:
@@ -140,7 +142,7 @@ func refresh() -> void:
 	var actives: Array[Dictionary] = p.active_objectives()
 	_content.add_child(_main_card(p, actives[0], w))
 	if actives.size() > 1:
-		_content.add_child(make_label("ENSUITE", "OverLabel"))
+		_content.add_child(make_label("EN MÊME TEMPS", "OverLabel"))
 		for i: int in range(1, actives.size()):
 			_content.add_child(_secondary_row(p, actives[i], w))
 	_add_new_game_button()

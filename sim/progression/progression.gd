@@ -407,6 +407,23 @@ static func _color_advice(difficulty: int, wanted: Array[int]) -> String:
 	return "Trop douce pour une %s : descends plus droit dans la pente." % target
 
 
+## Titre court de l'objectif principal avec son avancement, pour la pastille repliée du HUD.
+func hint_title() -> String:
+	var o: Dictionary = current()
+	if o.is_empty():
+		return ""
+	var txt: String = String(o["title"])
+	var metric: String = String(o["metric"])
+	var p: Vector2i = progress_of(String(o["id"]))
+	if metric.begins_with("happy_day."):
+		var best: int = metric_value(metric, _state)
+		if best >= 0:
+			txt += " · record %d %%" % best
+	elif p.y > 1 and metric != "profit_last_day":
+		txt += " · %d/%d" % [p.x, p.y]
+	return txt
+
+
 func total_rewards() -> int:
 	return _total_rewards
 

@@ -63,7 +63,12 @@ var _objectives_button: Button
 var _objectives_label: Label
 var _objectives_full_w: float = 0.0
 var _hint_panel: PanelContainer
-var _hint_label: Label
+var _hint_label: Label            ## titre court de l'objectif (toujours visible)
+var _hint_desc: Label             ## consigne détaillée (pastille dépliée seulement)
+var _hint_title: String = ""
+var _hint_key: String = ""
+var _hint_expanded: bool = false
+var _hint_serial: int = 0         ## repli automatique : ignore les minuteries d'un objectif précédent
 var _build_panel: PanelContainer
 var _tool_buttons: Array[HudButton] = []
 var _tool_ids: Array[String] = []
@@ -192,11 +197,29 @@ func set_visitors(n: int) -> void:
 		_queue_place()
 
 
-## Texte court du prochain objectif, affiché sous la barre du haut ("" = masqué). Touchable.
+## Pastille d'objectif compacte : une ligne (titre court + avancement) ; un toucher la déplie (consigne
+## détaillée) ou la replie. Un nouvel objectif se déplie seul quelques secondes, puis se replie pour
+## laisser la vue libre. title = "" : seul le texte est connu (il sert alors de titre).
+const HINT_AUTO_COLLAPSE_S: float = 7.0
+
+
+## key : identifiant de l'objectif (le titre change avec l'avancement, pas l'identifiant).
+func set_objective(title: String, text: String, key: String = "") -> void:
+	var k: String = key if key != "" else title
+	var changed: bool = k != _hint_key
+	_hint_key = k
+	_hint_title = title
+	set_objective_hint(text)
+	if changed and title != "":
+		_set_hint_expanded(true, true)
+
+
+## Texte seul ("" = masqué) : la pastille l'affiche tel quel, sans titre ni repli.
 func set_objective_hint(text: String) -> void:
 	_hint = text
 	if _hint_label != null:
 		_hint_panel.visible = text != ""
+		_refresh_hint_text()
 		_queue_place()
 
 
@@ -400,7 +423,7 @@ func _build(compact: bool) -> void:
 	_objectives_button.custom_minimum_size = Vector2(_objectives_full_w, bar_h)
 	root.add_child(_objectives_button)
 
-	# Pastille « prochain objectif » (touchable, retour à la ligne).
+	# Pastille « objectif en cours » : une ligne, dépliable d'un toucher (retour à la ligne).
 	_hint_panel = _glass_panel(0.0)
 	_hint_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hint_panel.gui_input.connect(_on_hint_input)
@@ -408,12 +431,20 @@ func _build(compact: bool) -> void:
 	hh.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_hint_panel.add_child(hh)
 	var hf: HudIcon = HudIcon.new(HudIcon.Kind.FLAG, 16.0 if compact else 18.0)
-	hf.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hf.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	hh.add_child(hf)
+	var hv: VBoxContainer = VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 2)
+	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hh.add_child(hv)
 	_hint_label = Label.new()
 	_hint_label.theme_type_variation = "ToolLabel"
 	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hh.add_child(_hint_label)
+	hv.add_child(_hint_label)
+	_hint_desc = Label.new()
+	_hint_desc.theme_type_variation = "CaptionLabel"
+	_hint_desc.visible = false
+	hv.add_child(_hint_desc)
 	root.add_child(_hint_panel)
 
 	# Barre d'outils, en bas (zone du pouce).
@@ -570,15 +601,20 @@ func _place() -> void:
 		var h2: float = _row_height([_objectives_button, _visitors_panel, _speed_panel])
 		_place_row(left2, right2, null, L, W - R, y, h2, gap)
 		y += h2
-	# Pastille d'objectif : pleine largeur au plus, texte sur plusieurs lignes si besoin.
+	# Pastille d'objectif : une ligne (titre) ; dépliée, la consigne passe à la ligne, pleine largeur au plus.
 	if _hint_panel.visible:
 		var hsb: StyleBox = _hint_panel.get_theme_stylebox("panel")
 		var icon_w: float = 16.0 + 6.0
 		var max_text: float = avail - hsb.content_margin_left - hsb.content_margin_right - icon_w
 		var font: Font = _hint_label.get_theme_font("font")
 		var fs: int = _hint_label.get_theme_font_size("font_size")
-		_hint_label.text = AltitudeTheme.wrap_text(_hint, font, fs, max_text)
+		_hint_label.text = AltitudeTheme.wrap_text(_hint_line(), font, fs, max_text)
 		_hint_label.custom_minimum_size = Vector2.ZERO
+		_hint_desc.visible = _hint_expanded and _hint_title != ""
+		if _hint_desc.visible:
+			_hint_desc.text = AltitudeTheme.wrap_text(_hint + "\nTouche pour replier.", _hint_desc.get_theme_font("font"),
+					_hint_desc.get_theme_font_size("font_size"), max_text)
+		(_hint_desc.get_parent() as Control).update_minimum_size()
 		_hint_panel.size = Vector2.ZERO
 		_hint_panel.size = _hint_panel.get_combined_minimum_size()
 		_hint_panel.size.y = maxf(_hint_panel.size.y, TOUCH_MIN)
@@ -700,6 +736,7 @@ func _on_tool_toggled(on: bool, id: String) -> void:
 			tool_selected.emit("")
 
 
+## Un toucher sur la pastille la déplie ou la replie (la liste complète reste sous « Objectifs »).
 func _on_hint_input(event: InputEvent) -> void:
 	var released: bool = false
 	if event is InputEventMouseButton:
@@ -708,7 +745,38 @@ func _on_hint_input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		released = not (event as InputEventScreenTouch).pressed
 	if released:
-		objectives_pressed.emit()
+		if _hint_title == "":
+			objectives_pressed.emit()
+		else:
+			_set_hint_expanded(not _hint_expanded, false)
+		_hint_panel.accept_event()
+
+
+## Ligne courte de la pastille : titre de l'objectif (ou le texte complet faute de titre).
+func _hint_line() -> String:
+	return _hint_title if _hint_title != "" else _hint
+
+
+func is_hint_expanded() -> bool:
+	return _hint_expanded
+
+
+func _set_hint_expanded(on: bool, auto_collapse: bool) -> void:
+	_hint_expanded = on
+	_hint_serial += 1
+	_refresh_hint_text()
+	if on and auto_collapse and is_inside_tree():
+		var serial: int = _hint_serial
+		get_tree().create_timer(HINT_AUTO_COLLAPSE_S).timeout.connect(func() -> void:
+			if serial == _hint_serial and _hint_expanded:
+				_set_hint_expanded(false, false))
+
+
+func _refresh_hint_text() -> void:
+	if _hint_label == null:
+		return
+	_hint_label.text = _hint_line()
+	_queue_place()
 
 
 func _on_money_input(event: InputEvent) -> void:

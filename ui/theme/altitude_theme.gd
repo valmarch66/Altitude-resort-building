@@ -127,7 +127,35 @@ static func build(compact: bool = false) -> Theme:
 	t.set_color("font_color", "Button", SLATE)
 	t.set_color("font_hover_color", "Button", SLATE)
 	t.set_color("font_pressed_color", "Button", SLATE)
+	touch_fix(t)
 	return t
+
+
+## -1 : détection automatique ; 0 / 1 : forcé (tests).
+static var touch_override: int = -1
+
+
+## Écran tactile : il n'y a pas de survol. Sans correction, le doigt levé laisse le « pointeur » sur le
+## bouton et son état survolé reste allumé (Pistes, « + »… paraissent encore enfoncés).
+static func is_touch() -> bool:
+	if touch_override >= 0:
+		return touch_override == 1
+	return DisplayServer.is_touchscreen_available()
+
+
+## Sur écran tactile, l'état « survol » de chaque bouton du thème reprend l'état normal (ou appuyé).
+## À appeler sur un thème fini (après ses variations propres).
+static func touch_fix(t: Theme) -> void:
+	if not is_touch():
+		return
+	for type_name: String in t.get_stylebox_type_list():
+		if t.has_stylebox("hover", type_name) and t.has_stylebox("normal", type_name):
+			t.set_stylebox("hover", type_name, t.get_stylebox("normal", type_name))
+		if t.has_stylebox("hover_pressed", type_name) and t.has_stylebox("pressed", type_name):
+			t.set_stylebox("hover_pressed", type_name, t.get_stylebox("pressed", type_name))
+	for type_name2: String in t.get_color_type_list():
+		if t.has_color("font_hover_color", type_name2) and t.has_color("font_color", type_name2):
+			t.set_color("font_hover_color", type_name2, t.get_color("font_color", type_name2))
 
 
 # --- Points d'écran et zones sûres (partagés par le HUD, la barre de construction, le chargement) ---

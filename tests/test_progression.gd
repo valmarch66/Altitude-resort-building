@@ -624,3 +624,37 @@ func test_piste_feedback_for_objectives() -> void:
 	runner.check(bool(f.get("ok", false)) and String(f["text"]).begins_with("Remplit"), "verte reliée : remplit (%s)" % f)
 	f = p.piste_feedback(Piste.Difficulty.BLACK, true)
 	runner.check(not bool(f.get("ok", true)) and String(f["text"]).contains("Trop raide pour une verte"), "noire : trop raide pour une verte (%s)" % f)
+
+
+## Pastille d'objectif : une ligne repliée (titre court), dépliée d'un toucher (consigne), au plus 44 pt
+## repliée ; un nouvel objectif se déplie seul.
+func test_objective_pill_is_compact_and_collapsible() -> void:
+	var hud: Hud = Hud.new()
+	hud.layout_size_override = Vector2(390, 844)
+	hud._ready()   # hors arbre : les tailles des conteneurs ne se recalculent pas, on vérifie le contenu
+	var desc: String = String(ObjectiveCatalog.find("first_piste")["desc"])
+	hud.set_objective("Première descente", desc, "first_piste")
+	hud._place()
+	runner.check(hud.is_hint_expanded() and hud._hint_desc.visible and hud._hint_desc.text.contains("glisse"),
+			"nouvel objectif : pastille dépliée, consigne lisible")
+	hud._set_hint_expanded(false, false)
+	hud._place()
+	runner.check(not hud.is_hint_expanded() and not hud._hint_desc.visible and not hud._hint_label.text.contains("\n"),
+			"repliée : une seule ligne, consigne masquée")
+	runner.check(hud._hint_label.text == "Première descente", "repliée : titre court (%s)" % hud._hint_label.text)
+	# Même objectif, avancement différent : ne se redéplie pas.
+	hud.set_objective("Première descente · 0/1", desc, "first_piste")
+	runner.check(not hud.is_hint_expanded(), "même objectif : reste repliée")
+	hud.free()
+
+
+## Écran tactile : pas d'état « survol » qui reste allumé après le toucher.
+func test_touch_theme_has_no_sticky_hover() -> void:
+	AltitudeTheme.touch_override = 1
+	var t: Theme = ProgressionSheet.build_theme(true)
+	runner.check(t.get_stylebox("hover", "RoundButton") == t.get_stylebox("normal", "RoundButton"), "« + » : survol = normal")
+	runner.check(t.get_stylebox("hover", "HudButton") == t.get_stylebox("normal", "HudButton"), "outil : survol = normal")
+	AltitudeTheme.touch_override = 0
+	var t2: Theme = AltitudeTheme.build(true)
+	runner.check(t2.get_stylebox("hover", "HudButton") != t2.get_stylebox("normal", "HudButton"), "souris : survol conservé")
+	AltitudeTheme.touch_override = -1

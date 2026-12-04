@@ -345,7 +345,10 @@ func evaluate_progression() -> void:
 	if progression == null:
 		return
 	progression.evaluate(progression_state())
-	hud.set_objective_hint("" if tutorial != null and tutorial.is_running() else progression.hint_text())
+	if tutorial != null and tutorial.is_running():
+		hud.set_objective("", "")
+	else:
+		hud.set_objective(progression.hint_title(), progression.hint_text(), String(progression.current().get("id", "")))
 
 
 ## Récompense d'objectif : versée dans l'économie (un seul compteur), annoncée par le bandeau.
