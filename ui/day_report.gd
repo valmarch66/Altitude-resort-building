@@ -437,10 +437,11 @@ func _event_block(w: float) -> VBoxContainer:
 		var pct: int = int(round((float(ws["demand"]) - 1.0) * 100.0))
 		var wh: HBoxContainer = make_hbox(8)
 		wh.add_child(WeatherIcon.new(wn))
-		var wl: Label = make_label("Météo demain : %s" % String(ws["name"]), "StrongLabel")
-		wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		wh.add_child(wl)
-		wh.add_child(make_label("%+d %% de visiteurs" % pct, "PositiveLabel" if pct >= 0 else "NegativeLabel"))
+		var wv: VBoxContainer = make_vbox(-2)
+		wv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wv.add_child(make_wrapped("Météo demain : %s" % String(ws["name"]), "StrongLabel", w - 30.0))
+		wv.add_child(make_label("%+d %% de visiteurs" % pct, "PositiveLabel" if pct >= 0 else "NegativeLabel"))
+		wh.add_child(wv)
 		v.add_child(wh)
 	if not offer.is_empty():
 		var card: PanelContainer = PanelContainer.new()

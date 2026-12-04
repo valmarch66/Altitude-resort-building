@@ -132,8 +132,13 @@ func attach_snowfall(cam: Camera3D, amount: int = 900) -> void:
 
 func set_snowfall(intensity: float) -> void:
 	if snow:
+		# CPUParticles3D n'a pas amount_ratio : on règle le nombre de flocons (relance l'émetteur).
+		if not snow.has_meta("base_amount"):
+			snow.set_meta("base_amount", snow.amount)
+		var n: int = maxi(1, int(round(float(int(snow.get_meta("base_amount"))) * clampf(intensity, 0.0, 1.0))))
+		if n != snow.amount:
+			snow.amount = n
 		snow.emitting = intensity > 0.01
-		snow.amount_ratio = clampf(intensity, 0.0, 1.0)
 
 
 func set_hour(h: float) -> void:
