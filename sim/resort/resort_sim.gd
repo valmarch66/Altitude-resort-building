@@ -78,6 +78,13 @@ var clock: GameClock
 var economy: Economy
 var rng: SimRng
 var events: ResortEvents               ## événements et météo (étape 5)
+var snow: SnowCover                    ## enneigement et canons à neige (étape 6)
+var staff: ResortStaff                 ## personnel et damage de nuit (étape 6)
+var season: SeasonCalendar             ## dates, vacances, bilan de saison (étape 6)
+## Secteurs du domaine (facultatif) : situe le bas de chaque piste pour l'enneigement (sinon Front de neige).
+var domain: Domain
+var _closed: Dictionary = {}            ## piste_id -> true : piste fermée faute de neige
+var _piste_low: Dictionary = {}         ## piste_id -> Vector2(secteur, altitude affichée du point le plus bas)
 var skiers: Array[ResortSkier] = []
 var queues: Dictionary = {}             ## lift_id (int) -> Array[int] des slots en file, tête en premier
 
@@ -99,6 +106,9 @@ func _init() -> void:
 	economy = Economy.new()
 	rng = SimRng.new(1)
 	events = ResortEvents.new(1)
+	snow = SnowCover.new()
+	staff = ResortStaff.new(1)
+	season = SeasonCalendar.new()
 	clock.day_started.connect(_on_day_started)
 	clock.lifts_opened.connect(_on_lifts_opened)
 	clock.lifts_closed.connect(_on_lifts_closed)
@@ -116,6 +126,7 @@ func setup(area: SkiArea, village_totals: Callable, seed_value: int = 1) -> void
 	_village_totals = village_totals
 	rng = SimRng.new(seed_value)
 	events = ResortEvents.new(seed_value)
+	staff = ResortStaff.new(seed_value)
 	for sig: Signal in [area.piste_added, area.piste_removed, area.lift_added, area.lift_removed]:
 		sig.connect(_mark_topology_dirty.unbind(1))
 	_topo_dirty = true
@@ -309,7 +320,7 @@ static func _piste_weight(level: int, difficulty: int) -> float:
 func pistes_for(l: Lift, level: int) -> Array[Piste]:
 	var out: Array[Piste] = []
 	for p: Piste in _from_lift.get(l.id, []):
-		if level_allows(level, p.difficulty):
+		if level_allows(level, p.difficulty) and not _closed.has(p.id):
 			out.append(p)
 	return out
 
@@ -618,6 +629,10 @@ func _on_day_started(d: int) -> void:
 	_demand_timer = 0.0
 	for sk: ResortSkier in skiers:
 		sk.state = ResortSkier.State.OFFSITE
+	if SeasonCalendar.index_in_season(d) == 0 and d > 1:
+		snow.reset_season()   # nouvelle saison : neige de début de saison
+	_refresh_topology()
+	staff.roll_accident(patrollers_needed(), _steep_open_names())
 	day_started.emit(d)
 
 
@@ -647,10 +662,22 @@ func _on_day_ended(d: int) -> void:
 	if ev_income > 0:
 		economy.earn("events", ev_income, village_point())
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
-	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), top_complaints(5))
+	costs["pistes"] = int(costs["pistes"]) + staff.grooming_extra(ski_area.pistes.size())
+	costs["snow"] = snow.upkeep()
+	costs["staff"] = staff.wages()
+	var sat: int = satisfaction()
+	var report: Dictionary = economy.close_day(d, costs, visitors, sat, top_complaints(5))
 	report["guests"] = guests
 	report["leisure_clients"] = clients
+	if staff.accident != "":
+		report["accident"] = staff.accident
 	_add_event_report(report, events.end_day(d, visitors, ev_income, event_context()))
+	# Neige de demain matin : fonte de la journée, chute annoncée pour la nuit.
+	snow.advance_day(events.weather_today, events.weather_next, SeasonCalendar.month_index(d + 1))
+	if SeasonCalendar.is_last_day(d):
+		snow.reset_season()
+	_refresh_topology()
+	_add_season_report(report, d, season.record_day(d, visitors, int(report["profit"]), sat))
 	day_ended.emit(report)
 
 
@@ -707,6 +734,7 @@ func _refresh_topology() -> void:
 	_topo_dirty = false
 	_from_lift.clear()
 	_piste_cum.clear()
+	_refresh_snow()
 	for p: Piste in ski_area.pistes:
 		for l: Lift in ski_area.lifts_serving(p):
 			if not _from_lift.has(l.id):
@@ -767,16 +795,19 @@ func _raw_demand() -> float:
 	var d: float = DEMAND_BASE
 	var linked: Array[Piste] = linked_pistes()
 	for p: Piste in linked:
-		d += PISTE_DEMAND[p.difficulty]
+		if not _closed.has(p.id):
+			d += PISTE_DEMAND[p.difficulty]
 	for l: Lift in ski_area.lifts:
 		if _from_lift.has(l.id):
 			d += LIFT_DEMAND
 	d += maxf(0.0, float(_totals["attractiveness"]))
 	d += ski_area.zone_demand()   # zones spéciales (snowpark, stade)
 	d += events.reputation_demand()   # renommée gagnée par les événements
+	d += ResortStaff.INSTRUCTOR_DEMAND * float(staff.useful_instructors(has_school()))   # cours de ski
 	d *= 0.6 + 0.8 * float(satisfaction()) / 100.0
 	d *= clampf(float(suggested_ticket_price()) / float(economy.ticket_price), 0.4, 1.3)
 	d *= events.demand_factor()   # météo et événement du jour
+	d *= SeasonCalendar.demand_factor(clock.day)   # vacances scolaires
 	return d
 
 
@@ -808,7 +839,8 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		else:
 			var colors: Dictionary = {}
 			for p: Piste in linked:
-				colors[p.difficulty] = true
+				if not _closed.has(p.id):
+					colors[p.difficulty] = true
 			out.append({"text": "Domaine varié", "points": 5 * colors.size()})
 			if not colors.has(Piste.Difficulty.GREEN) and not colors.has(Piste.Difficulty.BLUE):
 				out.append({"text": "Aucune piste facile pour les débutants", "points": -15})
@@ -840,6 +872,9 @@ func satisfaction_reasons() -> Array[Dictionary]:
 	if float(_totals["school_capacity"]) > 0.0:
 		out.append({"text": "École de ski", "points": 5})
 	out.append_array(events.satisfaction_reasons())
+	out.append_array(_snow_reasons())
+	var fresh: bool = events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD
+	out.append_array(staff.satisfaction_reasons(patrollers_needed(), has_school(), fresh))
 	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
 	if fun > 0:
 		out.append({"text": "Loisirs et animations au village", "points": fun})
@@ -984,6 +1019,7 @@ func to_dict() -> Dictionary:
 		"skiers": sks, "queues": qd, "board_acc": bd, "acc_us": _acc_us, "arrival_acc": _arrival_acc,
 		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
 		"events": events.to_dict(),
+		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
 	}
 
 
@@ -1014,6 +1050,14 @@ func load_dict(d: Dictionary) -> void:
 	_demand = float(d.get("demand", 0.0))
 	_demand_timer = float(d.get("demand_timer", 0.0))
 	events.load_dict(d.get("events", {}) as Dictionary if d.get("events", {}) is Dictionary else {})   # facultatif (ADR-005)
+	# Étape 6, facultatifs : neige de début de saison, pisteurs au nombre conseillé, saison du jour.
+	snow.load_dict(d.get("snow", {}) as Dictionary if d.get("snow", {}) is Dictionary else {})
+	var sd: Variant = d.get("staff", null)
+	if sd is Dictionary:
+		staff.load_dict(sd as Dictionary)
+	elif ski_area != null:
+		staff.set_patrollers(patrollers_needed())
+	season.load_dict(d.get("season", {}) as Dictionary if d.get("season", {}) is Dictionary else {}, clock.day)
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
 	for k: String in _today:
@@ -1085,3 +1129,137 @@ func event_site() -> Vector3:
 			if int(zi["kind"]) == want:
 				return zi["center"] as Vector3
 	return village_point()
+
+
+# ---------------------------------------------------------------------------------------------
+# Enneigement, personnel, saison (étape 6, voir SnowCover, ResortStaff, SeasonCalendar)
+# ---------------------------------------------------------------------------------------------
+
+## Recalcule le point le plus bas de chaque piste et les pistes fermées faute de neige.
+func _refresh_snow() -> void:
+	_closed.clear()
+	_piste_low.clear()
+	var ids: Array[int] = []
+	for p: Piste in ski_area.pistes:
+		ids.append(p.id)
+		if not _piste_low.has(p.id):
+			_piste_low[p.id] = _low_point(p)
+		if not SnowCover.is_enough(piste_snow_cm(p)):
+			_closed[p.id] = true
+	snow.prune(ids)
+
+
+func _low_point(p: Piste) -> Vector2:
+	if p.path.is_empty():
+		return Vector2(0.0, SnowCover.HIGH_ALT)
+	var low: Vector3 = p.path[0]
+	for q: Vector3 in p.path:
+		if q.y < low.y:
+			low = q
+	var sector: int = domain.sector_at(Vector2(low.x, low.z)) if domain != null else 0
+	return Vector2(float(sector), float(Domain.display_altitude(ski_area.heightfield, low.y)))
+
+
+## Hauteur de neige (cm) au point le plus bas de la piste, canons compris.
+func piste_snow_cm(p: Piste) -> float:
+	var lp: Vector2 = _piste_low[p.id] if _piste_low.has(p.id) else _low_point(p)
+	return snow.piste_depth(p.id, int(lp.x), lp.y)
+
+
+## Vrai si la piste est fermée faute de neige (grisée, aucun skieur).
+func is_piste_closed(piste_id: int) -> bool:
+	if _topo_dirty and ski_area != null:
+		_refresh_topology()
+	return _closed.has(piste_id)
+
+
+## Raison de fermeture lisible, ou "" si la piste est ouverte.
+func piste_closed_reason(piste_id: int) -> String:
+	var p: Piste = ski_area.get_piste(piste_id) if ski_area != null else null
+	if p == null or not is_piste_closed(piste_id):
+		return ""
+	return "Fermée : %d cm de neige en bas (il en faut %d)" % [int(piste_snow_cm(p)), int(SnowCover.CLOSE_CM)]
+
+
+## Pose des canons à neige sur une piste : payé tout de suite. Faux si déjà équipée ou trop cher.
+func install_cannons(piste_id: int) -> bool:
+	var p: Piste = ski_area.get_piste(piste_id) if ski_area != null else null
+	if p == null or snow.has_cannons(piste_id) or not economy.spend(SnowCover.cannon_cost(p)):
+		return false
+	snow.install(piste_id)
+	_topo_dirty = true
+	_demand_timer = 0.0
+	return true
+
+
+func has_school() -> bool:
+	return float(_totals["school_capacity"]) > 0.0
+
+
+func patrollers_needed() -> int:
+	return ResortStaff.patrollers_needed(ski_area.pistes) if ski_area != null else 0
+
+
+func _steep_open_names() -> Array[String]:
+	var out: Array[String] = []
+	for p: Piste in ski_area.pistes:
+		if p.difficulty >= Piste.Difficulty.RED and not _closed.has(p.id):
+			out.append(p.name)
+	return out
+
+
+func _snow_reasons() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var total: int = 0
+	for p: Piste in ski_area.pistes:
+		if _closed.has(p.id):
+			var pts: int = maxi(-4, -12 - total)
+			if pts < 0:
+				out.append({"text": "Piste %s fermée : pas assez de neige" % p.name, "points": pts})
+				total += pts
+	return out
+
+
+## Résumé de la neige pour le bilan et l'interface : haut / bas du Front de neige (cm), pistes fermées,
+## pistes équipées de canons.
+func snow_info() -> Dictionary:
+	if _topo_dirty and ski_area != null:
+		_refresh_topology()
+	var closed: Array[String] = []
+	if ski_area != null:
+		for p: Piste in ski_area.pistes:
+			if _closed.has(p.id):
+				closed.append(p.name)
+	return {"high": int(round(snow.high[0])), "low": int(round(snow.low[0])), "closed": closed,
+		"cannons": snow.cannons.size()}
+
+
+## Personnel pour le bilan : effectifs, conseil, réglage du damage, coût de demain.
+func staff_info() -> Dictionary:
+	var n: int = ski_area.pistes.size() if ski_area != null else 0
+	return {"patrollers": staff.patrollers, "patrollers_needed": patrollers_needed(),
+		"instructors": staff.instructors, "has_school": has_school(), "grooming": staff.grooming,
+		"wages": staff.wages(), "grooming_cost": ResortStaff.GROOMING_COST[staff.grooming] * n, "pistes": n}
+
+
+## Réglages du bilan : "patrollers", "instructors" (effectif) ou "grooming" (ResortStaff.Grooming).
+func set_staff(what: String, value: int) -> void:
+	match what:
+		"patrollers":
+			staff.set_patrollers(value)
+		"instructors":
+			staff.set_instructors(value)
+		"grooming":
+			staff.set_grooming(value)
+	_demand_timer = 0.0
+
+
+func _add_season_report(report: Dictionary, d: int, season_result: Dictionary) -> void:
+	report["date"] = SeasonCalendar.date_label(d)
+	report["snow"] = snow_info()
+	report["staff"] = staff_info()
+	var notice: String = SeasonCalendar.holiday_notice(d)
+	if notice != "":
+		report["holiday"] = notice
+	if not season_result.is_empty():
+		report["season_report"] = season_result

@@ -173,7 +173,7 @@ func set_clock(day: int, minutes_of_day: int) -> void:
 	_day = day
 	_minutes = minutes_of_day
 	if _clock_label != null:
-		_day_label.text = "JOUR %d" % day
+		_day_label.text = SeasonCalendar.date_label(day).to_upper()   # étape 6 : dates de saison
 		_clock_label.text = "%02d:%02d" % [(minutes_of_day / 60) % 24, minutes_of_day % 60]
 
 

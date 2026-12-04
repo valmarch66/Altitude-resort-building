@@ -391,6 +391,16 @@ func _build(compact: bool) -> void:
 		zb.pressed.connect(func() -> void: piste_color_selected.emit(v))
 		_color_buttons.append(zb)
 		cbox.add_child(zb)
+	# Canons à neige (étape 6) : valeur 6, voir BuildController.SNOW_CHOICE.
+	var sb: Button = _icon_button(BuildIcon.Kind.HINT, "Canons", "KindButton",
+			Vector2(0.0, btn_h - 6.0), 13.0 if compact else 16.0, compact)
+	sb.name = "SnowCannons"
+	sb.toggle_mode = true
+	sb.button_group = cgroup
+	sb.tooltip_text = "Canons à neige : garantissent la neige sur une piste"
+	sb.pressed.connect(func() -> void: piste_color_selected.emit(6))
+	_color_buttons.append(sb)
+	cbox.add_child(sb)
 	var cwrap: HBoxContainer = _hbox(0)
 	cwrap.add_child(cpanel)
 	if _narrow:
