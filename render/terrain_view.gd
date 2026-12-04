@@ -11,6 +11,9 @@ extends MeshInstance3D
 ## (2 triangles). Sur la frontière, le sommet milieu de l'arête d'un bloc grossier est rabaissé
 ## (rendu seulement) sur la droite de l'arête : aucune fissure entre les deux résolutions.
 ## Budget : environ 86 000 triangles pour 241 × 241 (115 200 sans niveau de détail).
+## Découpé en CHUNKS × CHUNKS tuiles (MeshInstance3D enfants) : les tuiles hors de l'écran ne sont pas
+## dessinées (vue station sur iPhone : environ la moitié du relief). Aucune couture : les facettes ont
+## déjà leurs propres sommets.
 
 const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
 const SNOW_COOL: Color = Color(0.66, 0.71, 0.82)   ## neige dans les creux, bleutée
@@ -23,6 +26,7 @@ const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage
 ## Part de la normale lissée du sommet mêlée à la normale plate de la facette : les facettes restent
 ## lisibles (low-poly) mais la limite ombre / lumière ne dessine plus de marches de 12 m sur les versants.
 const NORMAL_SOFTEN: float = 0.7
+const CHUNKS: int = 6                              ## tuiles par côté (frustum culling)
 
 
 func build(hf: Heightfield) -> void:
@@ -68,25 +72,45 @@ func build(hf: Heightfield) -> void:
 			for x: int in n - 1:
 				k = _quad(hf, vcols, x, z, 1, verts, norms, cols, k)
 		nb = 0
-	for bz: int in nb:
-		for bx: int in nb:
-			if fine[bz * nb + bx] == 1:
-				for dz: int in 2:
-					for dx: int in 2:
-						k = _quad(hf, vcols, bx * 2 + dx, bz * 2 + dz, 1, verts, norms, cols, k)
-			else:
-				k = _quad(hf, vcols, bx * 2, bz * 2, 2, verts, norms, cols, k)
+	# Parcours tuile par tuile : chaque tuile occupe une plage contiguë des tableaux.
+	var ranges: Array[Vector2i] = [Vector2i(0, k)]
+	if nb > 0:
+		ranges.clear()
+		var per: int = ceili(float(nb) / float(CHUNKS))
+		for cz: int in CHUNKS:
+			for cx: int in CHUNKS:
+				var k0: int = k
+				for bz: int in range(cz * per, mini(nb, (cz + 1) * per)):
+					for bx: int in range(cx * per, mini(nb, (cx + 1) * per)):
+						if fine[bz * nb + bx] == 1:
+							for dz: int in 2:
+								for dx: int in 2:
+									k = _quad(hf, vcols, bx * 2 + dx, bz * 2 + dz, 1, verts, norms, cols, k)
+						else:
+							k = _quad(hf, vcols, bx * 2, bz * 2, 2, verts, norms, cols, k)
+				if k > k0:
+					ranges.append(Vector2i(k0, k))
 	triangles = k / 3
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_COLOR] = cols
-	var am: ArrayMesh = ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	am.surface_set_material(0, make_material())
-	mesh = am
-	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for c: Node in get_children():
+		remove_child(c)
+		c.queue_free()
+	var mat: Material = make_material()
+	for r: Vector2i in ranges:
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts.slice(r.x, r.y)
+		arrays[Mesh.ARRAY_NORMAL] = norms.slice(r.x, r.y)
+		arrays[Mesh.ARRAY_COLOR] = cols.slice(r.x, r.y)
+		var am: ArrayMesh = ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		am.surface_set_material(0, mat)
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = am
+		# Le relief ne porte pas d'ombre (ADR-004 : ombres portées géantes crénelées) ; il les reçoit.
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	mesh = null
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 var triangles: int = 0                 ## triangles du maillage construit

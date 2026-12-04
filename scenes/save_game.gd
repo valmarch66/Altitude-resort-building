@@ -226,7 +226,7 @@ static func _thousands(n: int) -> String:
 	var t: String = str(absi(n))
 	var out: String = ""
 	while t.length() > 3:
-		out = " " + t.substr(t.length() - 3) + out
+		out = " " + t.substr(t.length() - 3) + out
 		t = t.substr(0, t.length() - 3)
 	return ("-" if n < 0 else "") + t + out
 

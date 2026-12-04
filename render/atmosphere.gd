@@ -54,6 +54,10 @@ var env: Environment
 var sky_mat: ProceduralSkyMaterial
 var snow: CPUParticles3D
 var window_glow: float = 0.0
+## Vue rapprochée (distance du CameraRig sous ce seuil) : ombres en deux tranches (nettes au premier plan).
+## Au-delà (vue station, objets petits à l'écran), une seule tranche suffit : passe d'ombre deux fois
+## moins chère (appels de dessin et triangles, budget iPhone), écart invisible à cette distance.
+const SHADOW_SPLIT_DISTANCE: float = 380.0
 
 
 func _ready() -> void:
@@ -97,6 +101,22 @@ func _ready() -> void:
 	sun.shadow_normal_bias = 3.0
 	add_child(sun)
 	set_hour(hour)
+
+
+func _process(_delta: float) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or sun == null:
+		return
+	var rig: Node = cam.get_parent()
+	while rig != null and not (rig is CameraRig):
+		rig = rig.get_parent()
+	if rig == null:
+		return
+	var mode: DirectionalLight3D.ShadowMode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	if (rig as CameraRig).distance >= SHADOW_SPLIT_DISTANCE:
+		mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	if sun.directional_shadow_mode != mode:
+		sun.directional_shadow_mode = mode
 
 
 ## Neige qui tombe autour de la caméra (CPU : léger et compatible avec tous les renderers).

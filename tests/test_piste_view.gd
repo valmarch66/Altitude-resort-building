@@ -127,8 +127,7 @@ func test_forest_clear_corridor() -> void:
 		if ForestView.corridor_distance(path, o.x, o.z) < hw:
 			left_inside += 1
 	runner.check(left_inside == 0 and after.size() == forest.tree_count, "plus aucun arbre dans le couloir, les autres conservés")
-	var mmi: MultiMeshInstance3D = forest.get_child(1) as MultiMeshInstance3D
-	runner.check(mmi.multimesh.instance_count == forest.tree_count, "MultiMesh redimensionné")
+	runner.check(forest.instance_total() == forest.tree_count and forest.chunk_count() > 1, "tuiles MultiMesh redimensionnées (%d tuiles)" % forest.chunk_count())
 	runner.check(forest.clear_corridor(path, hw) == 0, "deuxième appel : rien à retirer")
 	forest.free()
 

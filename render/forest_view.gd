@@ -5,7 +5,9 @@ extends Node3D
 ## la teinte du feuillage et la silhouette (répartition des étages) varient par instance via
 ## INSTANCE_CUSTOM dans le shader. LOD par arbre : deux MultiMesh (détaillé / simplifié) dont le
 ## contenu est réparti selon la distance à la caméra, recalculé quand la caméra s'est déplacée.
-## Total : 2 appels de dessin (hors ombres), quel que soit le nombre d'arbres.
+## Forêt découpée en tuiles (CHUNKS × CHUNKS, chacune ses deux MultiMesh) : les tuiles hors de l'écran
+## sont écartées par le moteur (frustum culling) ; une tuile sans arbre détaillé ne dessine qu'une fois.
+## Vue station sur iPhone : ~1/3 des arbres dessinés au lieu de tous (budget de triangles mobile).
 
 const MODEL_HEIGHT: float = 10.0
 const TREELINE: float = 540.0
@@ -14,6 +16,8 @@ const GRID: float = 9.0             ## pas de la grille de candidats (m)
 const LOD_DISTANCE: float = 420.0   ## distance caméra → arbre au-delà de laquelle on simplifie
 const LOD_REFRESH: float = 12.0     ## déplacement de caméra (m) qui déclenche un nouveau tri
 const ROW_STRIDE: int = 20         ## floats par instance : transform 12 + couleur 4 + données 4
+const CHUNKS: int = 6               ## tuiles par côté (frustum culling ; 2 appels de dessin par tuile visible au plus)
+const CULL_MARGIN: float = 16.0      ## marge de la boîte d'une tuile : ombres au sol déplacées par le shader
 const MAX_DETAILED: int = 700       ## plafond d'arbres détaillés (budget ≤ 150 k triangles pour ~3 000 arbres)
 const CLEAR_FADE: float = 18.0      ## lisière douce autour des zones dégagées (m)
 
@@ -108,12 +112,13 @@ var tree_count: int = 0
 var lod_distance: float = LOD_DISTANCE
 var near_count: int = 0             ## arbres actuellement en version détaillée
 
-var _near_idx: PackedInt32Array = PackedInt32Array()  ## dernière répartition envoyée au GPU
 var _nearest_dist: float = 0.0    ## distance caméra → arbre le plus proche au dernier tri
 var _rows: PackedFloat32Array = PackedFloat32Array()   ## tampon MultiMesh de référence (tous les arbres)
 var _origins: PackedVector3Array = PackedVector3Array()
-var _mm_high: MultiMesh
-var _mm_low: MultiMesh
+var _xforms: Array[Transform3D] = []  ## transformations et données d'instance (remplissage sans tampon, headless)
+var _customs: Array[Color] = []
+var _chunks: Array[Dictionary] = []   ## {idx: indices d'arbres, near: détaillés envoyés, high/low: MultiMesh}
+var _near_mask: PackedByteArray = PackedByteArray()
 var _last_cam: Vector3 = Vector3(INF, INF, INF)
 
 static var _shared_material: ShaderMaterial
@@ -264,41 +269,112 @@ static func vnoise(px: float, pz: float, s: int) -> float:
 
 
 func _build_chunks(transforms: Array[Transform3D], customs: Array[Color]) -> void:
-	for c: Node in get_children():
-		c.queue_free()
-	_mm_high = null
-	_mm_low = null
-	if transforms.is_empty():
-		return
-	# Tampon de référence construit via l'API (format garanti), puis recopié par tranches.
-	var ref: MultiMesh = _new_mm(tree_mesh(true), transforms.size())
+	_xforms = transforms.duplicate()
+	_customs = customs.duplicate()
+	_rows = PackedFloat32Array()
 	_origins = PackedVector3Array()
-	for i: int in transforms.size():
-		ref.set_instance_transform(i, transforms[i])
-		ref.set_instance_color(i, SHADOW_ON)
-		ref.set_instance_custom_data(i, customs[i])
-		_origins.append(transforms[i].origin)
-	_rows = ref.buffer
-	_mm_high = ref
-	_mm_low = _new_mm(tree_mesh(false), transforms.size())
-	if _rows.size() == transforms.size() * ROW_STRIDE:
-		_mm_low.buffer = _rows
-	else:
-		# Rendu headless : le serveur ne renvoie pas de tampon ; on remplit via l'API.
+	if not transforms.is_empty():
+		# Tampon de référence construit via l'API (format garanti) : lignes recopiées ensuite par tuile.
+		var ref: MultiMesh = _new_mm(tree_mesh(true), transforms.size())
 		for i: int in transforms.size():
-			_mm_low.set_instance_transform(i, transforms[i])
-			_mm_low.set_instance_color(i, SHADOW_ON)
-			_mm_low.set_instance_custom_data(i, customs[i])
-	_mm_high.visible_instance_count = 0
-	for mm: MultiMesh in [_mm_high, _mm_low]:
-		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		# Ombres au sol modelées dans le maillage (tous les arbres, proches comme lointains, même
-		# direction que le soleil) : aucune passe d'ombre pour la forêt (budget de primitives mobile).
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mmi)
+			ref.set_instance_transform(i, transforms[i])
+			ref.set_instance_color(i, SHADOW_ON)
+			ref.set_instance_custom_data(i, customs[i])
+			_origins.append(transforms[i].origin)
+		_rows = ref.buffer
+	_assign_chunks()
+
+
+## (Re)crée les tuiles d'après _origins : tous les arbres en version simplifiée, tri LOD à l'image suivante.
+func _assign_chunks() -> void:
+	for c: Node in get_children():
+		remove_child(c)
+		c.queue_free()
+	_chunks.clear()
+	near_count = 0
+	_near_mask = PackedByteArray()
+	_near_mask.resize(_origins.size())
 	_last_cam = Vector3(INF, INF, INF)
-	_near_idx = PackedInt32Array([-1])  # force le premier envoi
+	if _origins.is_empty():
+		return
+	var lo: Vector2 = Vector2(INF, INF)
+	var hi: Vector2 = Vector2(-INF, -INF)
+	for o: Vector3 in _origins:
+		lo = Vector2(minf(lo.x, o.x), minf(lo.y, o.z))
+		hi = Vector2(maxf(hi.x, o.x), maxf(hi.y, o.z))
+	var cell: Vector2 = ((hi - lo) / float(CHUNKS)).max(Vector2.ONE)
+	var groups: Array[PackedInt32Array] = []
+	groups.resize(CHUNKS * CHUNKS)
+	for i: int in _origins.size():
+		var cx: int = clampi(int((_origins[i].x - lo.x) / cell.x), 0, CHUNKS - 1)
+		var cz: int = clampi(int((_origins[i].z - lo.y) / cell.y), 0, CHUNKS - 1)
+		groups[cz * CHUNKS + cx].append(i)
+	for g: PackedInt32Array in groups:
+		if g.is_empty():
+			continue
+		var c: Dictionary = {"idx": g, "near": PackedInt32Array(),
+			"high": _new_mm(tree_mesh(true), g.size()), "low": _new_mm(tree_mesh(false), g.size())}
+		for key: String in ["high", "low"]:
+			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			mmi.multimesh = c[key]
+			mmi.extra_cull_margin = CULL_MARGIN
+			# Ombres au sol modelées dans le maillage (tous les arbres, proches comme lointains, même
+			# direction que le soleil) : aucune passe d'ombre pour la forêt (budget de primitives mobile).
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+			c[key + "_node"] = mmi
+		_chunks.append(c)
+		_fill_chunk(c, PackedInt32Array())
+
+
+## Remplit les deux MultiMesh d'une tuile : `near` (indices globaux) en détaillé, le reste en simplifié.
+## Tampons ordonnés (proches puis lointains / lointains puis proches) + nombre d'instances visibles.
+func _fill_chunk(c: Dictionary, near: PackedInt32Array) -> void:
+	var idx: PackedInt32Array = c["idx"]
+	var far: PackedInt32Array = PackedInt32Array()
+	for i: int in idx:
+		if _near_mask[i] == 0:
+			far.append(i)
+	var high: MultiMesh = c["high"]
+	var low: MultiMesh = c["low"]
+	var order_high: PackedInt32Array = near.duplicate()
+	order_high.append_array(far)
+	var order_low: PackedInt32Array = far.duplicate()
+	order_low.append_array(near)
+	_write(high, order_high)
+	_write(low, order_low)
+	high.visible_instance_count = near.size()
+	low.visible_instance_count = far.size()
+	(c["high_node"] as Node3D).visible = near.size() > 0
+	(c["low_node"] as Node3D).visible = far.size() > 0
+	c["near"] = near
+
+
+func _write(mm: MultiMesh, order: PackedInt32Array) -> void:
+	if _rows.size() >= _origins.size() * ROW_STRIDE and _rows.size() > 0:
+		var buf: PackedFloat32Array = PackedFloat32Array()
+		for i: int in order:
+			buf.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
+		mm.buffer = buf
+		return
+	# Rendu headless : le serveur ne renvoie pas de tampon ; on remplit via l'API.
+	for k: int in order.size():
+		mm.set_instance_transform(k, _xforms[order[k]])
+		mm.set_instance_color(k, SHADOW_ON)
+		mm.set_instance_custom_data(k, _customs[order[k]])
+
+
+## Nombre d'instances de toutes les tuiles (version simplifiée) : égal à tree_count (tests).
+func instance_total() -> int:
+	var n: int = 0
+	for c: Dictionary in _chunks:
+		n += (c["low"] as MultiMesh).instance_count
+	return n
+
+
+## Nombre de tuiles (tests, banc de mesure).
+func chunk_count() -> int:
+	return _chunks.size()
 
 
 static func _new_mm(mesh: ArrayMesh, count: int) -> MultiMesh:
@@ -322,7 +398,7 @@ func _process(_delta: float) -> void:
 ## ne sont renvoyés au GPU que si la répartition a réellement changé.
 func update_lod(cam_pos: Vector3, force: bool = false) -> void:
 	# Sans tampon (rendu headless) ou sans arbre, il n'y a rien à répartir.
-	if _mm_high == null or _origins.is_empty() or _rows.size() < _origins.size() * ROW_STRIDE:
+	if _chunks.is_empty() or _origins.is_empty() or _rows.size() < _origins.size() * ROW_STRIDE:
 		return
 	var local_cam: Vector3 = global_transform.affine_inverse() * cam_pos
 	var refresh: float = maxf(LOD_REFRESH, _nearest_dist * 0.1)
@@ -343,32 +419,18 @@ func update_lod(cam_pos: Vector3, force: bool = false) -> void:
 		var sorted: PackedFloat32Array = dists.duplicate()
 		sorted.sort()
 		d2 = minf(d2, sorted[MAX_DETAILED - 1])
-	var near_idx: PackedInt32Array = PackedInt32Array()
-	var far_idx: PackedInt32Array = PackedInt32Array()
+	var total: int = 0
 	for i: int in n:
-		if dists[i] <= d2:
-			near_idx.append(i)
-		else:
-			far_idx.append(i)
-	if not force and near_idx == _near_idx:
-		return
-	_near_idx = near_idx
-	near_count = near_idx.size()
-	# Lignes copiées par tranches natives (moins d'opérations interprétées qu'une copie élément par élément).
-	var near_rows: PackedFloat32Array = PackedFloat32Array()
-	for i: int in near_idx:
-		near_rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
-	var far_rows: PackedFloat32Array = PackedFloat32Array()
-	for i: int in far_idx:
-		far_rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
-	var high_buf: PackedFloat32Array = near_rows.duplicate()
-	high_buf.append_array(far_rows)
-	var low_buf: PackedFloat32Array = far_rows
-	low_buf.append_array(near_rows)
-	_mm_high.buffer = high_buf
-	_mm_high.visible_instance_count = near_count
-	_mm_low.buffer = low_buf
-	_mm_low.visible_instance_count = n - near_count
+		_near_mask[i] = 1 if dists[i] <= d2 else 0
+		total += _near_mask[i]
+	near_count = total
+	for c: Dictionary in _chunks:
+		var near: PackedInt32Array = PackedInt32Array()
+		for i: int in (c["idx"] as PackedInt32Array):
+			if _near_mask[i] == 1:
+				near.append(i)
+		if force or near != (c["near"] as PackedInt32Array):
+			_fill_chunk(c, near)
 
 
 ## Matériau partagé des sapins (utilisable par d'autres vues, ex. le hameau).
@@ -486,7 +548,7 @@ static func _tier(k: MeshKit, yb: float, yt: float, r: float, segs: int, off: Ve
 ## LOD (nouveau tri à la prochaine image). Fonctionne aussi en headless (tampon vide). Renvoie le
 ## nombre d'arbres retirés.
 func clear_corridor(path: PackedVector3Array, half_width: float) -> int:
-	if _origins.is_empty() or path.is_empty() or _mm_high == null:
+	if _origins.is_empty() or path.is_empty() or _chunks.is_empty():
 		return 0
 	var keep: PackedInt32Array = PackedInt32Array()
 	var removed: int = 0
@@ -501,28 +563,26 @@ func clear_corridor(path: PackedVector3Array, half_width: float) -> int:
 	var has_rows: bool = _rows.size() >= _origins.size() * ROW_STRIDE
 	var origins: PackedVector3Array = PackedVector3Array()
 	var rows: PackedFloat32Array = PackedFloat32Array()
+	var xforms: Array[Transform3D] = []
+	var customs: Array[Color] = []
 	for i: int in keep:
 		origins.append(_origins[i])
+		xforms.append(_xforms[i])
+		customs.append(_customs[i])
 		if has_rows:
 			rows.append_array(_rows.slice(i * ROW_STRIDE, (i + 1) * ROW_STRIDE))
 	_origins = origins
 	_rows = rows
+	_xforms = xforms
+	_customs = customs
 	tree_count = _origins.size()
 	var edges: PackedVector3Array = PackedVector3Array()
 	for p: Vector3 in edge_points:
 		if corridor_distance(path, p.x, p.z, half_width) >= half_width:
 			edges.append(p)
 	edge_points = edges
-	for mm: MultiMesh in [_mm_high, _mm_low]:
-		mm.instance_count = tree_count
-		if has_rows:
-			mm.buffer = _rows
-	_mm_high.visible_instance_count = 0
-	_mm_low.visible_instance_count = -1
-	near_count = 0
-	# Force un nouveau tri LOD à la prochaine image.
-	_last_cam = Vector3(INF, INF, INF)
-	_near_idx = PackedInt32Array([-1])
+	# Tuiles refaites (bornes et contenus) ; nouveau tri LOD à la prochaine image.
+	_assign_chunks()
 	return removed
 
 
