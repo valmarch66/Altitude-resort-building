@@ -173,6 +173,7 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 	area.lift_added.connect(_on_lift_added)
 	area.zone_added.connect(_on_zone_added)
 	area.zone_removed.connect(_on_removed)
+	area.lift_changed.connect(_on_lift_changed)
 
 
 ## L'argent devient celui de l'économie (un seul compteur dans tout le jeu).
@@ -206,6 +207,106 @@ func set_sheet(s: BuildingSheet) -> void:
 	s.close_pressed.connect(close_sheet)
 
 
+# --- Fiche d'une remontée et améliorations (étape 8) ----------------------------------------------
+
+## Fiche des remontées (facultative : absente en test headless).
+var lift_sheet: LiftSheet
+var lift_sheet_id: int = 0
+## Remontée améliorée : (id, track "speed"/"capacity", nouveau niveau).
+signal lift_upgraded(id: int, track: String, level: int)
+
+
+func set_lift_sheet(s: LiftSheet) -> void:
+	lift_sheet = s
+	s.upgrade_pressed.connect(func(id: int, track: String) -> void: upgrade_lift(id, track))
+	s.close_pressed.connect(close_lift_sheet)
+
+
+func open_lift_sheet(id: int) -> void:
+	if ski_area.get_lift(id) == null:
+		return
+	close_sheet()
+	lift_sheet_id = id
+	if lift_sheet != null:
+		lift_sheet.show_info(lift_info(id))
+	state_changed.emit()
+
+
+func close_lift_sheet() -> void:
+	if lift_sheet_id == 0:
+		return
+	lift_sheet_id = 0
+	if lift_sheet != null:
+		lift_sheet.hide_sheet()
+	state_changed.emit()
+
+
+## Contenu de la fiche d'une remontée (voir LiftSheet.show_info).
+func lift_info(id: int) -> Dictionary:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		return {}
+	var upkeep: int = int(round(float(Economy.LIFT_UPKEEP.get(l.kind, 200)) * l.upkeep_factor()))
+	var now: String = "Débit %s skieurs/h · montée %s · %d place%s par %s · entretien %s €/jour" % [
+		Hud.format_thousands(int(round(l.capacity()))), _minutes(l.ride_seconds()), l.seats(), "s" if l.seats() > 1 else "",
+		"perche" if l.kind == Lift.Kind.TBAR else ("siège" if l.kind == Lift.Kind.CHAIR else ("tapis" if l.kind == Lift.Kind.CARPET else "cabine")),
+		Hud.format_thousands(upkeep)]
+	if wait_provider.is_valid():
+		var w: Variant = wait_provider.call(id)
+		if w is float or w is int:
+			now += " · file %d min" % int(round(float(w)))
+	var info: Dictionary = {"id": id, "name": l.name, "now": now}
+	for track: String in LiftSheet.TRACKS:
+		var lv: int = l.upgrade_level(track)
+		var c: int = l.upgrade_cost(track)
+		info[track] = {"level": lv, "max": Lift.MAX_UPGRADE, "title": l.upgrade_title(track, lv),
+			"next_title": l.upgrade_title(track, lv + 1) if c >= 0 else "", "cost": c,
+			"can_afford": c >= 0 and c <= money, "missing": maxi(c - money, 0)}
+	return info
+
+
+## Attente actuelle d'une remontée en minutes de jeu : func(lift_id: int) -> float (ResortSim). Invalide = non affichée.
+var wait_provider: Callable = Callable()
+
+
+static func _minutes(sec: float) -> String:
+	return "%d min %02d s" % [int(sec) / 60, int(sec) % 60] if sec >= 60.0 else "%d s" % int(sec)
+
+
+## Améliore une remontée (vitesse ou capacité) : débite, monte le niveau, reconstruit la vue.
+## Renvoie le coût payé, ou -1 (last_error explique pourquoi).
+func upgrade_lift(id: int, track: String) -> int:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		last_error = "Remontée introuvable."
+		return -1
+	var c: int = l.upgrade_cost(track)
+	if c < 0:
+		last_error = "%s : déjà au niveau maximum." % l.name
+		return -1
+	if c > money:
+		last_error = "Pas assez d'argent : il manque %s." % Hud.format_thousands(c - money)
+		return -1
+	if not _spend(c):
+		return -1
+	if not ski_area.upgrade_lift(id, track):
+		_credit(c)
+		return -1
+	last_error = ""
+	lift_upgraded.emit(id, track, l.upgrade_level(track))
+	if bar != null and bar.is_open():
+		bar.flash_success("%s : %s · −%s" % [l.name, l.upgrade_title(track, l.upgrade_level(track)), Hud.format_thousands(c)])
+	if lift_sheet_id == id and lift_sheet != null:
+		lift_sheet.show_info(lift_info(id))
+	return c
+
+
+func _on_lift_changed(l: Lift) -> void:
+	var v: Variant = _views.get(l.id)
+	if v is LiftView:
+		(v as LiftView).build(l)
+
+
 # --- API publique ---------------------------------------------------------------------------------
 
 ## Branché sur Hud.tool_selected. Outils inconnus (routes…) : aucun outil.
@@ -220,6 +321,7 @@ func select_tool(tool_id: String) -> void:
 		return
 	cancel()
 	close_sheet()
+	close_lift_sheet()
 	if not focus_chain.is_empty():
 		set_focus({})
 	building_type = ""
@@ -705,6 +807,10 @@ func _open_sheet_at(xz: Vector2) -> void:
 func focus_at(xz: Vector2) -> void:
 	var l: Lift = ski_area.lift_at(xz, 22.0, 12.0)
 	var chain: Dictionary = {}
+	if l != null and lift_sheet_id != l.id:
+		open_lift_sheet(l.id)
+	elif l == null or lift_sheet_id == l.id:
+		close_lift_sheet()
 	if l != null:
 		chain = ski_area.chain_of("lift", l.id)
 		chain["kind"] = "lift"
@@ -769,7 +875,7 @@ func pick_demolish(xz: Vector2) -> void:
 		var l: Lift = ski_area.lift_at(xz)
 		if l != null:
 			demolish_target = {"kind": "lift", "id": l.id, "name": "le %s" % l.name,
-				"refund": int(round(l.cost() * REFUND_RATE)), "pos": l.bottom.lerp(l.top, 0.5), "blocked": ""}
+				"refund": int(round((l.cost() + l.upgrades_spent()) * REFUND_RATE)), "pos": l.bottom.lerp(l.top, 0.5), "blocked": ""}
 		else:
 			var p: Piste = ski_area.piste_at(xz)
 			if p != null:
@@ -1399,6 +1505,8 @@ func _refresh() -> void:
 	last_error = String(st.get("error", ""))
 	if bar != null:
 		bar.show_state(st)
+	if lift_sheet_id != 0 and lift_sheet != null:
+		lift_sheet.show_info(lift_info(lift_sheet_id))
 	state_changed.emit()
 
 
@@ -1411,6 +1519,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_removed(id: int) -> void:
+	if id == lift_sheet_id:
+		close_lift_sheet()
 	if not focus_chain.is_empty():
 		set_focus({})
 	var v: Node3D = _views.get(id, null)
