@@ -6,7 +6,11 @@ extends MeshInstance3D
 ## occlusion des creux. La limite neige / roche est ainsi un dégradé qui suit le relief, jamais une
 ## suite de marches de 12 m (une couleur par facette basculait d'une maille à l'autre).
 ## Diagonale de chaque maille choisie pour suivre le relief (crêtes nettes, pas d'escalier).
-## Budget : (taille − 1)² × 2 triangles, soit 51 200 pour 161 × 161.
+## Niveau de détail : pleine résolution (une maille = 2 triangles) dans la zone de jeu
+## (Heightfield.playable_rect) ; au-delà (crêtes du cadre, mur sommital), blocs de 2 × 2 mailles
+## (2 triangles). Sur la frontière, le sommet milieu de l'arête d'un bloc grossier est rabaissé
+## (rendu seulement) sur la droite de l'arête : aucune fissure entre les deux résolutions.
+## Budget : environ 86 000 triangles pour 241 × 241 (115 200 sans niveau de détail).
 
 const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
 const SNOW_COOL: Color = Color(0.60, 0.66, 0.80)   ## neige dans les creux, bleutée
@@ -31,28 +35,48 @@ func build(hf: Heightfield) -> void:
 			slopes[hf.idx(x, z)] = hf.slope_deg(x * hf.cell, z * hf.cell)
 	var vcols: PackedColorArray = _vertex_colors(hf, ao, _smooth(hf, slopes, SLOPE_SMOOTH_R))
 	_vnorms = _vertex_normals(hf)
+	var fine: PackedByteArray = _fine_blocks(hf)
+	var nb: int = (n - 1) / 2
+	_rh = hf.heights.duplicate()
+	# Milieux des arêtes des blocs grossiers posés sur la droite de l'arête (pas de fissure).
+	for bz: int in nb:
+		for bx: int in nb:
+			if fine[bz * nb + bx] == 0:
+				var x0: int = bx * 2
+				var z0: int = bz * 2
+				_flatten_mid(hf, Vector2i(x0, z0), Vector2i(x0 + 2, z0))
+				_flatten_mid(hf, Vector2i(x0, z0 + 2), Vector2i(x0 + 2, z0 + 2))
+				_flatten_mid(hf, Vector2i(x0, z0), Vector2i(x0, z0 + 2))
+				_flatten_mid(hf, Vector2i(x0 + 2, z0), Vector2i(x0 + 2, z0 + 2))
+	var fine_count: int = 0
+	for f: int in fine:
+		fine_count += f
+	var tri_count: int = fine_count * 8 + (nb * nb - fine_count) * 2
 	var verts: PackedVector3Array = PackedVector3Array()
 	var norms: PackedVector3Array = PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
-	var tri_count: int = (n - 1) * (n - 1) * 2
 	verts.resize(tri_count * 3)
 	norms.resize(tri_count * 3)
 	cols.resize(tri_count * 3)
 	var k: int = 0
-	for z: int in n - 1:
-		for x: int in n - 1:
-			var i00: Vector2i = Vector2i(x, z)
-			var i10: Vector2i = Vector2i(x + 1, z)
-			var i01: Vector2i = Vector2i(x, z + 1)
-			var i11: Vector2i = Vector2i(x + 1, z + 1)
-			var d1: float = absf(hf.height_at_vertex(x, z) - hf.height_at_vertex(x + 1, z + 1))
-			var d2: float = absf(hf.height_at_vertex(x + 1, z) - hf.height_at_vertex(x, z + 1))
-			if d1 <= d2:
-				k = _tri(hf, vcols, i00, i11, i10, verts, norms, cols, k)
-				k = _tri(hf, vcols, i00, i01, i11, verts, norms, cols, k)
+	if (n - 1) % 2 != 0:
+		# Taille impaire : pas de blocs, pleine résolution partout.
+		verts.resize((n - 1) * (n - 1) * 6)
+		norms.resize(verts.size())
+		cols.resize(verts.size())
+		for z: int in n - 1:
+			for x: int in n - 1:
+				k = _quad(hf, vcols, x, z, 1, verts, norms, cols, k)
+		nb = 0
+	for bz: int in nb:
+		for bx: int in nb:
+			if fine[bz * nb + bx] == 1:
+				for dz: int in 2:
+					for dx: int in 2:
+						k = _quad(hf, vcols, bx * 2 + dx, bz * 2 + dz, 1, verts, norms, cols, k)
 			else:
-				k = _tri(hf, vcols, i00, i01, i10, verts, norms, cols, k)
-				k = _tri(hf, vcols, i10, i01, i11, verts, norms, cols, k)
+				k = _quad(hf, vcols, bx * 2, bz * 2, 2, verts, norms, cols, k)
+	triangles = k / 3
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -63,6 +87,50 @@ func build(hf: Heightfield) -> void:
 	am.surface_set_material(0, make_material())
 	mesh = am
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+var triangles: int = 0                 ## triangles du maillage construit
+var _rh: PackedFloat32Array = PackedFloat32Array()   ## altitudes de rendu (milieux de frontière rabaissés)
+
+
+## Blocs de 2 × 2 mailles rendus en pleine résolution (1) ou en une seule maille (0).
+static func _fine_blocks(hf: Heightfield) -> PackedByteArray:
+	var nb: int = (hf.size - 1) / 2
+	var out: PackedByteArray = PackedByteArray()
+	out.resize(nb * nb)
+	var keep: Rect2 = hf.playable_rect()
+	for bz: int in nb:
+		for bx: int in nb:
+			var r: Rect2 = Rect2(bx * 2.0 * hf.cell, bz * 2.0 * hf.cell, 2.0 * hf.cell, 2.0 * hf.cell)
+			out[bz * nb + bx] = 1 if keep.intersects(r) else 0
+	return out
+
+
+func _flatten_mid(hf: Heightfield, a: Vector2i, b: Vector2i) -> void:
+	var m: Vector2i = (a + b) / 2
+	_rh[hf.idx(m.x, m.y)] = (_rh[hf.idx(a.x, a.y)] + _rh[hf.idx(b.x, b.y)]) * 0.5
+
+
+## Une maille de côté `st` (1 ou 2 mailles du relief) : deux triangles, diagonale qui suit le relief.
+func _quad(hf: Heightfield, vcols: PackedColorArray, x: int, z: int, st: int,
+		verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int) -> int:
+	var i00: Vector2i = Vector2i(x, z)
+	var i10: Vector2i = Vector2i(x + st, z)
+	var i01: Vector2i = Vector2i(x, z + st)
+	var i11: Vector2i = Vector2i(x + st, z + st)
+	var d1: float = absf(_h(hf, i00) - _h(hf, i11))
+	var d2: float = absf(_h(hf, i10) - _h(hf, i01))
+	if d1 <= d2:
+		k = _tri(hf, vcols, i00, i11, i10, verts, norms, cols, k)
+		k = _tri(hf, vcols, i00, i01, i11, verts, norms, cols, k)
+	else:
+		k = _tri(hf, vcols, i00, i01, i10, verts, norms, cols, k)
+		k = _tri(hf, vcols, i10, i01, i11, verts, norms, cols, k)
+	return k
+
+
+func _h(hf: Heightfield, i: Vector2i) -> float:
+	return _rh[hf.idx(i.x, i.y)] if not _rh.is_empty() else hf.height_at_vertex(i.x, i.y)
 
 
 ## Matériau commun au terrain et au décor lointain (couleur de sommet, mat).
@@ -185,9 +253,9 @@ static func _vertex_normals(hf: Heightfield) -> PackedVector3Array:
 
 func _tri(hf: Heightfield, vcols: PackedColorArray, ia: Vector2i, ib: Vector2i, ic: Vector2i,
 		verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, k: int) -> int:
-	var a: Vector3 = Vector3(ia.x * hf.cell, hf.height_at_vertex(ia.x, ia.y), ia.y * hf.cell)
-	var b: Vector3 = Vector3(ib.x * hf.cell, hf.height_at_vertex(ib.x, ib.y), ib.y * hf.cell)
-	var c: Vector3 = Vector3(ic.x * hf.cell, hf.height_at_vertex(ic.x, ic.y), ic.y * hf.cell)
+	var a: Vector3 = Vector3(ia.x * hf.cell, _h(hf, ia), ia.y * hf.cell)
+	var b: Vector3 = Vector3(ib.x * hf.cell, _h(hf, ib), ib.y * hf.cell)
+	var c: Vector3 = Vector3(ic.x * hf.cell, _h(hf, ic), ic.y * hf.cell)
 	var nrm: Vector3 = (c - a).cross(b - a).normalized()  # sens horaire = face avant (Godot)
 	if nrm.y < 0.0:
 		nrm = -nrm

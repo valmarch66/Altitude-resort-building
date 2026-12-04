@@ -5,30 +5,78 @@ extends RefCounted
 ## du dernier bit sont possibles entre plateformes : sans effet sur le gameplay (la sauvegarde
 ## stocke la graine et les écarts sont invisibles), mais à ne pas utiliser pour un hash d'état.
 ##
-## Repère : x de gauche à droite, z du fond (z = 0, sommet) vers l'avant (z = world_size, vallée).
-## Composition (coordonnées normalisées u = x / taille, v = z / taille) :
-## - fond de vallée plat devant (v > 0.82) : zone du village ;
-## - combe skiable centrale, profil concave : douce en bas (5–12°), raide en haut (30–38°) ;
-## - deux crêtes rocheuses qui encadrent la combe et convergent vers le sommet ;
-## - un sommet marquant au fond et deux sommets secondaires ;
-## - des épaulements latéraux arrondis (pentes modérées : forêts).
-## Les formes sont pensées pour la taille par défaut (161 sommets × 12 m = 1920 m).
+## Repère : x de gauche à droite, z du fond (z = 0, sommets) vers l'avant (z = world_size, vallée).
+## Les formes sont conçues à l'échelle DESIGN (2 880 m, taille par défaut 241 × 12 m) puis mises à
+## l'échelle de la carte réelle (altitudes comprises) : une petite carte de test garde les mêmes pentes.
+##
+## Composition (en mètres de conception, d = distance horizontale au-dessus du pied du versant) :
+## - fond de vallée plat devant (z > FOOT_Z ≈ 2 470) : village au centre, large zone constructible ;
+## - un grand versant skiable de ~1 900 m de large, en trois secteurs (couloirs) qui partagent le même
+##   tablier débutant en bas, séparés plus haut par deux épaulements boisés :
+##   · centre : progression classique — verte (≈ 15 %) jusqu'à d ≈ 470, bleue (≈ 31 %) de 600 à 1 040,
+##     replat (gare) vers 1 100–1 220, rouge (≈ 50 %) de 1 300 à 1 640, noire (≈ 78 %) au-dessus ;
+##   · gauche : longue bleue de croisière (≈ 27 %) jusqu'à d ≈ 1 500, puis rouge ;
+##   · droite : secteur raide près du village — rouge (≈ 42 %) dès d ≈ 520, replat vers 950–1 040,
+##     mur noir (≈ 72 %) jusqu'à un épaulement haut (replat de gare) vers 1 440–1 850 ;
+## - cadre : crêtes latérales et mur sommital rocheux, trois sommets au fond.
+## Fonctions de guidage : suggest_zone(difficulté), suggest_run(difficulté), fall_line(d, couloir).
 
-const FOOT_V: float = 0.81       ## pied de la combe (début du fond de vallée)
-const TOP_V: float = 0.10        ## haut de la combe (pied du mur sommital)
-const COMBE_DROP: float = 700.0  ## dénivelé de la combe (m)
-const SUMMIT_UV: Vector2 = Vector2(0.5, 0.03)
-const SUMMIT_H: float = 1080.0
-const VILLAGE_SIZE: Vector2 = Vector2(250.0, 150.0)
-const VILLAGE_CENTER_UV: Vector2 = Vector2(0.5, 0.9)
+const DESIGN: float = 2880.0          ## échelle de conception (m)
+const DEFAULT_SIZE: int = 241         ## sommets par côté par défaut
+const DEFAULT_CELL: float = 12.0      ## maille par défaut (m) : 240 × 12 = 2 880 m
+
+const FOOT_Z: float = 2470.0          ## pied du versant (début du fond de vallée), m de conception
+const DOMAIN_TOP_D: float = 2080.0    ## haut du domaine skiable (pied du mur sommital), d en m
+const FOOT_V: float = FOOT_Z / DESIGN               ## (compatibilité) pied du versant, normalisé
+const TOP_V: float = (FOOT_Z - DOMAIN_TOP_D) / DESIGN  ## (compatibilité) haut du domaine, normalisé
+const FLOOR_H: float = 6.0            ## altitude du fond de vallée (m)
+
+enum Lane { CENTER, LEFT, RIGHT }
+## Abscisses (m de conception) des axes des trois secteurs.
+const LANE_X: Array[float] = [1440.0, 820.0, 2060.0]
+## Profils de pente des secteurs : couples (d en m, pente en %), pente linéaire entre deux nœuds ;
+## l'altitude est l'intégrale de la pente (en %).
+const LANE_GRADES: Array = [
+	# Centre : verte, bleue, replat, rouge, noire, mur.
+	[Vector2(0, 2), Vector2(60, 12), Vector2(110, 14.5), Vector2(470, 15), Vector2(600, 31), Vector2(1040, 31),
+		Vector2(1100, 12), Vector2(1220, 12), Vector2(1300, 50), Vector2(1640, 50), Vector2(1720, 78),
+		Vector2(2080, 78), Vector2(2200, 60), Vector2(3000, 40)],
+	# Gauche : longue bleue de croisière, rouge en haut.
+	[Vector2(0, 2), Vector2(60, 12), Vector2(110, 14.5), Vector2(440, 15), Vector2(570, 27), Vector2(1500, 28),
+		Vector2(1600, 46), Vector2(1950, 52), Vector2(2150, 70), Vector2(3000, 40)],
+	# Droite : rouge près du village, replat, mur noir, épaulement haut.
+	[Vector2(0, 2), Vector2(60, 12), Vector2(110, 14.5), Vector2(420, 15), Vector2(520, 42), Vector2(900, 43),
+		Vector2(950, 13), Vector2(1040, 13), Vector2(1110, 72), Vector2(1380, 72), Vector2(1440, 12),
+		Vector2(1850, 12), Vector2(1950, 75), Vector2(2200, 60), Vector2(3000, 40)],
+]
+## Bandes de difficulté de chaque secteur (d min, d max) : [vert, bleu, rouge, noir] ; Vector2.ZERO = absent.
+const LANE_BANDS: Array = [
+	[Vector2(30, 450), Vector2(620, 1030), Vector2(1310, 1630), Vector2(1730, 2060)],
+	[Vector2(30, 430), Vector2(590, 1480), Vector2(1610, 1940), Vector2.ZERO],
+	[Vector2(30, 410), Vector2.ZERO, Vector2(530, 890), Vector2(1120, 1370)],
+]
+## Secteur suggéré par difficulté (le plus proche du village) : vert et bleu au centre,
+## rouge et noir à droite.
+const SUGGEST_LANE: Array[int] = [Lane.CENTER, Lane.CENTER, Lane.RIGHT, Lane.RIGHT]
+const SPUR_X: Array[float] = [1130.0, 1760.0]     ## épaulements boisés entre secteurs
+const SPUR_PEAK_X: Array[float] = [720.0, 2190.0]  ## sommets latéraux que ces épaulements rejoignent
+const PROFILE_STEP: float = 4.0
+
+const SUMMIT_UV: Vector2 = Vector2(0.5, 0.035)
+const SUMMIT_H: float = 1420.0
+const VILLAGE_SIZE: Vector2 = Vector2(420.0, 220.0)
+const VILLAGE_CENTER: Vector2 = Vector2(1440.0, 2650.0)   ## m de conception
+const VILLAGE_CENTER_UV: Vector2 = VILLAGE_CENTER / DESIGN
 
 var size: int            ## nombre de sommets par côté
 var cell: float          ## taille d'une maille en mètres
 var seed_value: int
 var heights: PackedFloat32Array
 
+static var _profiles: Array[PackedFloat32Array] = []
 
-func _init(p_size: int = 161, p_cell: float = 12.0, p_seed: int = 1) -> void:
+
+func _init(p_size: int = DEFAULT_SIZE, p_cell: float = DEFAULT_CELL, p_seed: int = 1) -> void:
 	size = p_size
 	cell = p_cell
 	seed_value = p_seed
@@ -70,17 +118,88 @@ func world_size() -> float:
 	return cell * float(size - 1)
 
 
+## Facteur conception → monde (1 pour la carte par défaut).
+func scale() -> float:
+	return world_size() / DESIGN
+
+
+## Rectangle en mètres de conception → mètres monde.
+func _rect(x0: float, z0: float, x1: float, z1: float) -> Rect2:
+	var k: float = scale()
+	return Rect2(Vector2(x0, z0) * k, Vector2(x1 - x0, z1 - z0) * k)
+
+
 ## Zone constructible du village (mètres monde, plan xz : position = coin x/z, size = largeur/profondeur).
 func village_rect() -> Rect2:
-	var s: float = world_size()
-	var c: Vector2 = VILLAGE_CENTER_UV * s
-	return Rect2(c - VILLAGE_SIZE * 0.5, VILLAGE_SIZE)
+	var c: Vector2 = VILLAGE_CENTER - VILLAGE_SIZE * 0.5
+	return _rect(c.x, c.y, c.x + VILLAGE_SIZE.x, c.y + VILLAGE_SIZE.y)
 
 
-## Emprise du domaine skiable (la combe, du pied jusqu'au pied du mur sommital), en mètres monde xz.
+## Secteur central dégagé (pas de forêt) : du pied du versant jusqu'au pied du mur sommital.
+## Les secteurs latéraux (boisés) restent skiables : voir ski_domain_rect().
 func ski_area_rect() -> Rect2:
-	var s: float = world_size()
-	return Rect2(Vector2(0.34, TOP_V + 0.04) * s, Vector2(0.32, FOOT_V + 0.02 - TOP_V - 0.04) * s)
+	return _rect(1185.0, FOOT_Z - DOMAIN_TOP_D, 1705.0, FOOT_Z + 20.0)
+
+
+## Tablier débutant (bas du versant, toute la largeur) : dégagé lui aussi.
+func beginner_rect() -> Rect2:
+	return _rect(1060.0, FOOT_Z - 470.0, 1820.0, FOOT_Z + 20.0)
+
+
+## Zones à garder sans forêt (secteur central et tablier débutant).
+func open_rects() -> Array[Rect2]:
+	return [ski_area_rect(), beginner_rect()]
+
+
+## Emprise de tout le domaine skiable (trois secteurs), en mètres monde : sert aux limites de caméra
+## et au niveau de détail du rendu.
+func ski_domain_rect() -> Rect2:
+	return _rect(520.0, FOOT_Z - DOMAIN_TOP_D, 2360.0, FOOT_Z)
+
+
+## Zone où se joue la partie (domaine + village) : rendue en pleine résolution. Elle ne touche pas
+## les bords de la carte (le décor lointain se raccorde à un bord en mailles de 2).
+func playable_rect() -> Rect2:
+	return _rect(400.0, 250.0, 2480.0, DESIGN - 30.0)
+
+
+## Pied du versant (z monde) au droit du village.
+func foot_z() -> float:
+	return FOOT_Z * scale()
+
+
+## Point (xz monde) sur l'axe d'un secteur, à `d` mètres (horizontaux, échelle de conception)
+## au-dessus du pied du versant. d = 0 : pied ; d croissant : vers le sommet.
+func fall_line(d: float, lane: int = Lane.CENTER) -> Vector2:
+	return Vector2(_lane_axis_x(lane, d), FOOT_Z - d) * scale()
+
+
+## Bande (d min, d max) où une piste de cette difficulté se trace facilement dans le secteur donné
+## (Vector2.ZERO si le secteur n'en a pas).
+static func difficulty_band(difficulty: int, lane: int = -1) -> Vector2:
+	var l: int = SUGGEST_LANE[clampi(difficulty, 0, 3)] if lane < 0 else lane
+	return LANE_BANDS[l][clampi(difficulty, 0, 3)]
+
+
+## Centre (xz monde) d'une zone où une piste de cette couleur (Piste.Difficulty) est facile à tracer,
+## dans le secteur le plus proche du village qui l'offre. Pour guider le joueur (caméra, bulle).
+func suggest_zone(difficulty: int) -> Vector2:
+	var d: int = clampi(difficulty, 0, 3)
+	var band: Vector2 = difficulty_band(d)
+	return fall_line((band.x + band.y) * 0.5, SUGGEST_LANE[d])
+
+
+## Tracé type (xz monde, du haut vers le bas) d'une piste de cette couleur dans la pente de ligne :
+## points de passage le long de l'axe du secteur suggéré, de la bande de difficulté jusqu'au
+## bas de cette bande (vert : du haut du tablier jusqu'au pied).
+func suggest_run(difficulty: int, points: int = 6) -> PackedVector2Array:
+	var d: int = clampi(difficulty, 0, 3)
+	var band: Vector2 = difficulty_band(d)
+	var lane: int = SUGGEST_LANE[d]
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in points:
+		out.append(fall_line(lerpf(band.y - 20.0, band.x + 20.0, float(i) / float(points - 1)), lane))
+	return out
 
 
 ## Point culminant du relief (sommet de maille le plus haut), en mètres monde.
@@ -94,15 +213,58 @@ func summit_position() -> Vector3:
 	return Vector3(x * cell, heights[best], z * cell)
 
 
-## Abscisse normalisée de l'axe de la combe (légèrement sinueux).
+## (Compatibilité) abscisse normalisée de l'axe du secteur central.
 static func combe_axis_u(v: float) -> float:
-	return 0.5 + 0.022 * sin(v * 6.0 + 0.8)
+	return _lane_axis_x(Lane.CENTER, FOOT_Z - v * DESIGN) / DESIGN
 
 
-## Altitude théorique du fond de combe (hors bruit) pour v normalisé : profil concave.
+## Altitude théorique (m de conception, hors bruit et hors fond de vallée) d'un secteur à d m du pied.
+static func lane_profile(lane: int, d: float) -> float:
+	if _profiles.is_empty():
+		_build_profiles()
+	if d <= 0.0:
+		return 0.0
+	var tab: PackedFloat32Array = _profiles[lane]
+	var f: float = d / PROFILE_STEP
+	var i: int = int(f)
+	if i >= tab.size() - 1:
+		return tab[tab.size() - 1]
+	return lerpf(tab[i], tab[i + 1], f - i)
+
+
+## (Compatibilité) altitude théorique du secteur central pour v normalisé.
 static func combe_profile(v: float) -> float:
-	var t: float = clampf((FOOT_V - v) / (FOOT_V - TOP_V), 0.0, 1.0)
-	return COMBE_DROP * (0.2 * t + 0.8 * pow(t, 1.7))
+	return lane_profile(Lane.CENTER, FOOT_Z - v * DESIGN)
+
+
+static func _grade(lane: int, d: float) -> float:
+	var knots: Array = LANE_GRADES[lane]
+	for k: int in range(1, knots.size()):
+		var b: Vector2 = knots[k]
+		if d <= b.x:
+			var a: Vector2 = knots[k - 1]
+			return lerpf(a.y, b.y, clampf((d - a.x) / (b.x - a.x), 0.0, 1.0)) / 100.0
+	return (knots[knots.size() - 1] as Vector2).y / 100.0
+
+
+static func _build_profiles() -> void:
+	for lane: int in LANE_GRADES.size():
+		var tab: PackedFloat32Array = PackedFloat32Array()
+		var n: int = int(3000.0 / PROFILE_STEP) + 1
+		tab.resize(n)
+		var h: float = 0.0
+		tab[0] = 0.0
+		for i: int in range(1, n):
+			var dm: float = (i - 0.5) * PROFILE_STEP
+			h += _grade(lane, dm) * PROFILE_STEP
+			tab[i] = h
+		_profiles.append(tab)
+
+
+## Axe d'un secteur (m de conception) : légèrement sinueux vers le haut.
+static func _lane_axis_x(lane: int, d: float) -> float:
+	var wig: float = 28.0 * sin(d / 340.0 + 0.8 + lane * 1.7) * smoothstep(300.0, 900.0, d)
+	return LANE_X[lane] + wig
 
 
 func _value_noise(px: float, pz: float, s: int) -> float:
@@ -121,11 +283,11 @@ func _value_noise(px: float, pz: float, s: int) -> float:
 
 
 ## Bruit doux centré sur 0 (environ −1..1), pour onduler sans hacher.
-func _fbm(px: float, pz: float, salt: int) -> float:
+func _fbm(px: float, pz: float, salt: int, octaves: int = 3) -> float:
 	var total: float = 0.0
 	var amp: float = 0.6
 	var freq: float = 1.0
-	for octave: int in 3:
+	for octave: int in octaves:
 		total += (_value_noise(px * freq, pz * freq, seed_value + salt + octave * 31) * 2.0 - 1.0) * amp
 		amp *= 0.45
 		freq *= 2.1
@@ -151,72 +313,83 @@ static func _smax(a: float, b: float, k: float) -> float:
 	return lerpf(b, a, h) + k * h * (1.0 - h)
 
 
-## Pic pyramidal : altitude décroissant linéairement avec la distance (m), pente `grade`.
-static func _peak(u: float, v: float, c: Vector2, top: float, grade: float, s: float, stretch: float) -> float:
-	var d: Vector2 = Vector2((u - c.x) * s, (v - c.y) * s * stretch)
+## Pic pyramidal (m de conception) : altitude décroissant avec la distance, pente `grade`.
+static func _peak(x: float, z: float, c: Vector2, top: float, grade: float, stretch: float) -> float:
+	var d: Vector2 = Vector2(x - c.x, (z - c.y) * stretch)
 	return top - d.length() * grade
 
 
-func _shape(u: float, v: float) -> float:
-	var s: float = 1920.0  # échelle de conception (mètres) : formes indépendantes de la résolution
-	var t: float = clampf((FOOT_V - v) / (FOOT_V - TOP_V), 0.0, 1.0)
-	var side: float = signf(u - combe_axis_u(v))
-	var combe: float = combe_profile(v)
-	# Lignes de crête : elles partent du sommet et s'écartent vers l'aval (forme de cirque),
-	# avec des inflexions différentes à gauche et à droite (bruit sur leur position).
-	# Largeur : sortie évasée en bas (débutants), goulet vers t = 0.3, cirque large au-dessus, resserré au sommet.
-	var crest_off: float = 0.125 + 0.12 * (1.0 - smoothstep(0.0, 0.32, t))
-	crest_off += 0.05 * smoothstep(0.3, 0.6, t) - 0.07 * smoothstep(0.75, 1.0, t)
-	crest_off += 0.03 * _fbm(v * 6.0, side * 3.0, 61) * (0.4 + t)
-	var du: float = absf(u - combe_axis_u(v))
-	# Distance à la crête, arrondie sur ~2,5 mailles : évite les arêtes en dents de scie sur la grille.
-	var cd: float = (du - crest_off) * s
-	var crest_d: float = sqrt(cd * cd + 30.0 * 30.0) - 30.0
-	var ridge_amp: float = (30.0 + 190.0 * pow(t, 1.9)) * smoothstep(0.02, 0.3, t)
-	var crest_h: float = combe + ridge_amp + _fbm(u * 9.0, v * 9.0, 37) * 20.0 * t
-	# Raideur de l'arête : franche en haut (roche), émoussée en bas (neige, forêt).
-	var sharp: float = ridge_amp * 0.6 * smoothstep(0.3, 0.85, t)
-	var h: float
-	if du < crest_off:
-		# Intérieur de la combe : fond en berceau, parois raccordées en douceur.
-		var q: float = du / crest_off
-		var bowl: float = -30.0 * (1.0 - q * q) * smoothstep(0.0, 0.35, t)
-		var floor_in: float = combe + bowl + _fbm(u * 4.0, v * 4.0, 11) * 8.0 * t
-		var wall: float = crest_h - sharp * (1.0 - exp(-crest_d / 45.0)) - crest_d * 0.75
-		h = _smax(floor_in, wall, 45.0)
-	else:
-		# Versants extérieurs : concaves, de plus en plus doux (épaulements boisés).
-		var d: float = crest_d
-		var drop: float = sharp * (1.0 - exp(-d / 70.0)) + 0.62 * d - 0.00042 * minf(d, 700.0) * minf(d, 700.0)
-		var flank: float = crest_h - drop
-		# Épaulements : replat à mi-versant (sans cuvette fermée), puis ondulations douces.
-		var shoulder_v: float = 0.5 if side < 0.0 else 0.44
-		flank += 60.0 * smoothstep(150.0, 450.0, d) * exp(-pow((v - shoulder_v) / 0.2, 2.0))
-		flank += _fbm(u * 6.0, v * 6.0, 23) * 30.0 * smoothstep(60.0, 260.0, d)
-		var side_floor: float = 20.0 + combe * 0.25
-		h = _smax(flank, side_floor, 40.0)
-	# Couloirs : sillons étirés dans le sens de la pente, sur les parois proches des crêtes.
-	var gully_mask: float = (1.0 - smoothstep(30.0, 220.0, crest_d)) * smoothstep(0.25, 0.7, t)
-	h += _fbm(u * 26.0, v * 5.0, 83) * 22.0 * gully_mask
-	# Sommet principal et sommets secondaires (pyramides).
-	var peaks: float = _peak(u, v, SUMMIT_UV, SUMMIT_H, 1.05, s, 2.4)
-	peaks = maxf(peaks, _peak(u, v, Vector2(0.24, 0.035), 860.0, 0.95, s, 1.5))
-	peaks = maxf(peaks, _peak(u, v, Vector2(0.78, 0.06), 930.0, 0.95, s, 1.5))
+## Altitude (m de conception) au point (x, z) de conception.
+func _shape(x: float, z: float) -> float:
+	var ax: float = absf(x - VILLAGE_CENTER.x)
+	# Pied du versant : rectiligne devant le village, irrégulier sur les côtés.
+	var foot: float = FOOT_Z + 45.0 * _fbm(x / 420.0, 0.5, 71) * smoothstep(380.0, 700.0, ax)
+	var d: float = foot - z
+	# Mélange des trois secteurs selon x.
+	var w_l: float = 1.0 - smoothstep(980.0, 1260.0, x)
+	var w_r: float = smoothstep(1580.0, 1980.0, x)
+	var w_c: float = 1.0 - w_l - w_r
+	# Courbes de niveau organiques : le tablier débutant reste droit ; plus haut, les bandes de pente
+	# ondulent (bruit) et chaque secteur se creuse en combe (lignes de niveau qui remontent sur l'axe).
+	var warp_m: float = smoothstep(150.0, 700.0, d)
+	var dw: float = d + 70.0 * _fbm(x / 450.0, z / 450.0, 13) * warp_m
+	var bowl_m: float = smoothstep(350.0, 950.0, d) * 0.0007
+	var w: Array[float] = [w_c, w_l, w_r]
+	var h: float = 0.0
+	for lane: int in 3:
+		if w[lane] <= 0.0:
+			continue
+		var dx: float = minf(absf(x - _lane_axis_x(lane, d)), 320.0)
+		h += w[lane] * lane_profile(lane, dw + dx * dx * bowl_m)
+	var up: float = smoothstep(-40.0, 80.0, d)   # 0 dans le fond de vallée, 1 sur le versant
+	# Épaulements boisés entre secteurs (nuls sur le tablier débutant) qui deviennent, en montant,
+	# des arêtes rocheuses rejoignant les sommets latéraux : trois combes lisibles.
+	var spur_a: float = 75.0 * smoothstep(480.0, 1300.0, d) + 230.0 * smoothstep(1650.0, 2350.0, d)
+	var sharp: float = smoothstep(1500.0, 2200.0, d)
+	for i: int in SPUR_X.size():
+		var ax_x: float = lerpf(SPUR_X[i], SPUR_PEAK_X[i], smoothstep(1450.0, 2400.0, d))
+		var width: float = lerpf(105.0, 150.0, sharp)
+		var off: float = (x - ax_x - 30.0 * sin(d / 260.0 + i)) / width
+		var bump: float = lerpf(exp(-off * off), exp(-absf(off) * 1.6) * (1.0 + 0.25 * _fbm(d / 90.0, i * 3.0, 97)), sharp)
+		h += spur_a * bump
+	# Ondulations dans le sens de la pente (côtes et couloirs), plus marquées en montant ;
+	# bosses très douces sur le tablier débutant.
+	var rib_a: float = 2.0 + 7.0 * smoothstep(520.0, 1000.0, d) + 6.0 * smoothstep(1250.0, 1800.0, d)
+	h += _fbm(x / 170.0, d / lerpf(650.0, 260.0, smoothstep(1400.0, 2100.0, d)), 23) * rib_a * up
+	h += _fbm(x / 320.0, z / 320.0, 11) * 2.5 * up * (1.0 - smoothstep(600.0, 1000.0, d))
+	# Cadre : crêtes latérales qui montent vers l'extérieur (plus basses devant, sur la vallée).
+	var edge_l: float = 500.0 + 60.0 * _fbm(z / 380.0, 1.5, 41)
+	var edge_r: float = 2380.0 + 60.0 * _fbm(z / 380.0, 3.5, 43)
+	var e: float = maxf(edge_l - x, x - edge_r)
+	var side_grade: float = lerpf(0.32, 0.85, smoothstep(-300.0, 1500.0, d))
+	var frame: float = 0.0
+	if e > 0.0:
+		frame = minf(side_grade * (e - 160.0 * (1.0 - exp(-e / 160.0))), 420.0)
+		frame += _fbm(x / 260.0, z / 260.0, 37) * 30.0 * smoothstep(0.0, 300.0, e)
+	# Collines qui bordent le fond de vallée hors du village.
+	var hills: float = 70.0 * smoothstep(700.0, 1300.0, ax) * (1.0 - up)
+	h += frame + hills
+	# Mur sommital : crête festonnée et trois sommets au fond.
+	var crest_z: float = 300.0 + 150.0 * _fbm(x / 380.0, 7.5, 53)
+	var crest_h: float = 1000.0 + 170.0 * _fbm(x / 260.0, 2.5, 59)
+	var back: float = crest_h - maxf(0.0, z - crest_z) * 0.95 - maxf(0.0, crest_z - z) * 0.9
+	var peaks: float = _peak(x, z, SUMMIT_UV * DESIGN, SUMMIT_H, 1.05, 1.6)
+	peaks = maxf(peaks, _peak(x, z, Vector2(720.0, 140.0), 1250.0, 1.0, 1.3))
+	peaks = maxf(peaks, _peak(x, z, Vector2(2190.0, 170.0), 1300.0, 1.0, 1.3))
 	var base: float = h
-	h = _smax(h, peaks, 30.0)
-	# Détail rocheux uniquement près des crêtes et sur les pics.
-	var rock_mask: float = maxf(smoothstep(4.0, 60.0, h - base), (1.0 - smoothstep(0.0, 120.0, crest_d)) * t)
-	h += (_ridged_fbm(u * 5.0, v * 5.0) - 0.35) * 45.0 * rock_mask
-	# Fond de vallée plat (village), lisière irrégulière, remontée douce vers les bords latéraux.
-	var floor_h: float = 6.0 + _fbm(u * 3.0, v * 3.0, 53) * 3.0
-	floor_h += 60.0 * smoothstep(0.32, 0.5, absf(u - 0.5))
-	var edge_v: float = v + 0.025 * _fbm(u * 7.0, 0.5, 71)
-	var fv: float = smoothstep(FOOT_V - 0.05, FOOT_V + 0.05, edge_v)
-	return lerpf(maxf(h, floor_h), floor_h, fv)
+	h = _smax(h, maxf(back, peaks), 40.0)
+	# Détail rocheux : sur le haut du versant, le cadre et les sommets.
+	var rock_mask: float = maxf(smoothstep(4.0, 80.0, h - base), smoothstep(1600.0, 2100.0, d) * 0.7)
+	rock_mask = maxf(rock_mask, smoothstep(120.0, 400.0, e) * 0.8)
+	h += (_ridged_fbm(x / 576.0, z / 576.0) - 0.35) * 55.0 * rock_mask
+	# Fond de vallée : légère ondulation, plus aucune au centre du village.
+	var floor_h: float = FLOOR_H + _fbm(x / 640.0, z / 640.0, 53) * 3.0
+	return floor_h + maxf(h, 0.0)
 
 
 func _generate() -> void:
 	var n: float = float(size - 1)
+	var k: float = scale()
 	for z: int in size:
 		for x: int in size:
-			heights[idx(x, z)] = _shape(x / n, z / n)
+			heights[idx(x, z)] = _shape(x / n * DESIGN, z / n * DESIGN) * k

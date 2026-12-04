@@ -4,11 +4,14 @@ extends MeshInstance3D
 ## Anneau basse résolution : l'anneau intérieur reprend exactement les sommets du bord du terrain
 ## (même altitude, même pas), donc aucune couture ; il s'élève ensuite vers des crêtes lointaines
 ## de plus en plus pâles et bleutées (perspective atmosphérique).
-## Budget : environ 14 000 triangles pour 161 × 161 (voir triangle_count()).
+## Le bord du relief est rendu en mailles doubles (TerrainView : niveau de détail) : l'anneau intérieur
+## prend un sommet sur deux du bord (EDGE_STEP), exactement ceux du maillage du relief.
+## Budget : environ 17 000 triangles pour 241 × 241 (voir triangle_count()).
 
-## Anneaux proches (pleine résolution, un sommet par maille du bord) puis lointains (1 colonne sur 4).
+## Anneaux proches (un sommet sur EDGE_STEP du bord) puis lointains (1 colonne sur FAR_STEP de plus).
 const NEAR_RINGS: Array[float] = [0.0, 30.0, 80.0, 150.0]
-const FAR_STEP: int = 4
+const EDGE_STEP: int = 2
+const FAR_STEP: int = 2
 const FAR_START: float = 230.0
 const FAR_END: float = 4300.0
 const HAZE: Color = Color(0.72, 0.78, 0.88)         ## couleur d'horizon (bleu pâle)
@@ -25,7 +28,7 @@ func build(hf: Heightfield) -> void:
 	_verts = PackedVector3Array()
 	_norms = PackedVector3Array()
 	_colors = PackedColorArray()
-	var edge: Array[Vector2i] = _perimeter(hf.size)
+	var edge: Array[Vector2i] = _perimeter(hf.size, EDGE_STEP if (hf.size - 1) % EDGE_STEP == 0 else 1)
 	var s: float = hf.world_size()
 	var centre: Vector2 = Vector2(s, s) * 0.5
 	var bases: Array[Vector3] = []   # (x, z, altitude du bord) par colonne
@@ -117,15 +120,15 @@ func _stitch(fine: PackedVector3Array, coarse: PackedVector3Array, r: float) -> 
 
 
 ## Sommets du bord du terrain, dans l'ordre autour de la carte (un par maille).
-func _perimeter(n: int) -> Array[Vector2i]:
+func _perimeter(n: int, step: int = 1) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	for x: int in n - 1:
+	for x: int in range(0, n - 1, step):
 		out.append(Vector2i(x, 0))
-	for z: int in n - 1:
+	for z: int in range(0, n - 1, step):
 		out.append(Vector2i(n - 1, z))
-	for x: int in range(n - 1, 0, -1):
+	for x: int in range(n - 1, 0, -step):
 		out.append(Vector2i(x, n - 1))
-	for z: int in range(n - 1, 0, -1):
+	for z: int in range(n - 1, 0, -step):
 		out.append(Vector2i(0, z))
 	return out
 

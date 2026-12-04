@@ -5,7 +5,8 @@ extends SceneTree
 ## SCENARIO : drag (tracé de piste au doigt : la caméra bouge-t-elle ?), tutobubble (toucher sous la bulle, « Passer »),
 ##   loop (deux journées en suivant les objectifs), ui (captures des panneaux ; QA_SIZE=375x667 pour un petit écran),
 ##   perf (draw calls par couche d'interface), perfski (draw calls et temps d'image en vue station, skieurs
-##   en piste à ×3), leak (cycles construire / démolir).
+##   en piste à ×3), leak (cycles construire / démolir), perfstart (primitives et draw calls en vue de
+##   départ, sans interface, puis en vue lointaine ; triangles du relief et du décor).
 ## Appui et relâché d'un tap sont envoyés dans la même image (sous llvmpipe une image dure ~0,5 s).
 
 var main: Node
@@ -49,6 +50,8 @@ func _initialize() -> void:
 			await scen_perfski()
 		"leak":
 			await scen_leak()
+		"perfstart":
+			await scen_perfstart()
 	quit()
 
 
@@ -508,3 +511,34 @@ func scen_perfski() -> void:
 	print("PERFSKI coût CPU de la simulation : %.1f ms par seconde de simulation (%d skieurs)" % [
 		float(Time.get_ticks_usec() - ts) / 1000.0, (sim.get("skiers") as Array).size()])
 	await shot("perfski.png")
+
+
+## Primitives en vue de départ (interface masquée : seul le monde compte), puis en vue lointaine.
+func scen_perfstart() -> void:
+	(main.get("tutorial") as Tutorial).skip()
+	await frames(30)
+	var terrain_tris: int = 0
+	var backdrop_tris: int = 0
+	for n: Node in main.get_children():
+		if n is TerrainView:
+			terrain_tris = ((n as MeshInstance3D).mesh as ArrayMesh).surface_get_array_len(0) / 3
+		elif n is BackdropView:
+			backdrop_tris = (n as BackdropView).triangle_count()
+	print("PERFSTART relief=%d triangles, décor lointain=%d triangles, total=%d ; arbres=%d" % [terrain_tris, backdrop_tris,
+		terrain_tris + backdrop_tris, (main.get("forest") as ForestView).tree_count])
+	await shot("perfstart_ui.png")
+	var layers: Array[CanvasLayer] = []
+	for n: Node in root.find_children("*", "CanvasLayer", true, false):
+		if (n as CanvasLayer).visible:
+			layers.append(n as CanvasLayer)
+			(n as CanvasLayer).visible = false
+	print("PERFSTART vue de départ (sans UI) ", await dc())
+	var rig: CameraRig = main.get("rig")
+	var hf: Heightfield = main.get("heightfield")
+	var s: float = hf.world_size()
+	rig.focus_on(Vector3(s * 0.5, 0.0, s * 0.6), rig.max_distance, 0.0)
+	await frames(90)
+	print("PERFSTART vue lointaine (sans UI) ", await dc())
+	await shot("perfstart_loin.png")
+	for l: CanvasLayer in layers:
+		l.visible = true

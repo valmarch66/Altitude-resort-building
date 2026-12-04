@@ -80,7 +80,7 @@ func _ready() -> void:
 	add_child(loading)
 	loading.set_progress(0.05, "Sculpture de la montagne…")
 	await _next_frame()
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	loading.set_progress(0.35, "Lumière du jour…")
 	await _next_frame()
 	atmosphere = Atmosphere.new()
@@ -100,10 +100,11 @@ func _ready() -> void:
 	await _next_frame()
 	village = Village.new(heightfield)
 	var zone: Rect2 = village.buildable_rect()
-	var clear: Array[Rect2] = [zone.grow(6.0), heightfield.ski_area_rect()]
+	var clear: Array[Rect2] = [zone.grow(6.0)]
+	clear.append_array(heightfield.open_rects())
 	forest = ForestView.new()
 	add_child(forest)
-	forest.build(heightfield, WORLD_SEED * 31, 3000, clear)
+	forest.build(heightfield, WORLD_SEED * 31, 4200, clear)  # carte 2,25 × plus grande : forêt plus étendue
 	rocks = RockField.new()
 	add_child(rocks)
 	rocks.build(heightfield, WORLD_SEED * 53, 240, clear, forest.edge_points)
@@ -125,13 +126,16 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	add_child(rig)
 	rig.set_height_sampler(heightfield.height_at)
-	rig.max_distance = 1900.0
+	# Ensemble : tout le domaine (≈ 1 900 × 2 100 m) tient à l'écran au plus loin.
+	rig.max_distance = 2300.0
 	# Portrait : vue plongeante au loin (la combe se lit de bas en haut), un peu plus basse au plus près.
 	# Le relief peut encore relever l'angle (CameraRig.view_is_clear) : jamais de facettes au premier plan.
 	rig.pitch_far_deg = 44.0
 	rig.pitch_near_deg = 32.0
-	rig.bounds_min = Vector3(s * 0.2, -100.0, s * 0.15)
-	rig.bounds_max = Vector3(s * 0.8, 1200.0, s * 0.95)
+	# Cible de caméra : le domaine skiable (trois secteurs) et le village, sans aller voir les bords.
+	var dom: Rect2 = heightfield.ski_domain_rect()
+	rig.bounds_min = Vector3(dom.position.x + 80.0, -100.0, dom.position.y + 60.0)
+	rig.bounds_max = Vector3(dom.end.x - 80.0, 1400.0, minf(heightfield.village_rect().end.y + 60.0, s * 0.97))
 	_apply_start_view(heightfield.village_rect())
 	atmosphere.attach_snowfall(rig.camera)
 
@@ -623,7 +627,6 @@ const START_VILLAGE_Y: float = 0.66
 
 
 func _apply_start_view(village_area: Rect2) -> void:
-	var s: float = heightfield.world_size()
 	var view: String = OS.get_environment("ALTITUDE_VIEW")
 	var c: Vector2 = village_area.get_center()
 	match view:
@@ -632,8 +635,8 @@ func _apply_start_view(village_area: Rect2) -> void:
 			rig.distance = 190.0
 			rig.yaw_deg = 24.0
 		"near":
-			var z: float = s * 0.62
-			rig.target = Vector3(s * 0.5, heightfield.height_at(s * 0.5, z), z)
+			var p: Vector2 = heightfield.suggest_zone(Piste.Difficulty.BLUE)
+			rig.target = Vector3(p.x, heightfield.height_at(p.x, p.y), p.y)
 			rig.distance = 420.0
 			rig.yaw_deg = 10.0
 		_:
