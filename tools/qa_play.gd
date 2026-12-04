@@ -503,4 +503,8 @@ func scen_perfski() -> void:
 	await frames(60)
 	print("PERFSKI temps moyen d'image (llvmpipe) = %.1f ms" % (float(Time.get_ticks_usec() - t0) / 60000.0))
 	print("PERFSKI process=%.2f ms" % (Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0))
+	var ts: int = Time.get_ticks_usec()
+	sim.call("step", 1.0)
+	print("PERFSKI coût CPU de la simulation : %.1f ms par seconde de simulation (%d skieurs)" % [
+		float(Time.get_ticks_usec() - ts) / 1000.0, (sim.get("skiers") as Array).size()])
 	await shot("perfski.png")
