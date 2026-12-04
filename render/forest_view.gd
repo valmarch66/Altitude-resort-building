@@ -21,30 +21,84 @@ const FOLIAGE_LIGHT: Color = Color(0.22, 0.40, 0.33)
 const FOLIAGE_DARK: Color = Color(0.13, 0.27, 0.24)
 const SNOW: Color = Color(0.95, 0.94, 0.92)
 const TRUNK: Color = Color(0.30, 0.20, 0.15)
+const SHADOW: Color = Color(0.50, 0.53, 0.58)   ## neige à l'ombre (linéaire), éclairée par le seul ciel
+const KIND_SHADOW: float = 6.0
+const SHADOW_ON: Color = Color(1.0, 1.0, 1.0, 0.0)  ## couleur d'instance : alpha 0 = ombre au sol modelée
 
 const SHADER_CODE: String = """
 shader_type spatial;
-render_mode cull_back, diffuse_burley;
+render_mode cull_back;
 uniform vec3 foliage_light : source_color;
 uniform vec3 foliage_dark : source_color;
 uniform float model_height = 10.0;
+uniform vec3 sun_dir = vec3(0.4, 0.6, 0.4);   // vers le soleil (monde)
+
+varying float v_shadow;
 
 void vertex() {
-	// UV.x : hauteur normalisée ; UV.y : genre (0 tronc, 1 feuillage, 2 neige).
-	float h = UV.x;
-	if (h > 0.0) {
-		// Silhouette : déplace les étages vers le haut ou le bas selon l'instance.
-		VERTEX.y += (pow(h, INSTANCE_CUSTOM.g) - h) * model_height;
-	}
-	if (UV.y > 0.5 && UV.y < 1.5) {
-		COLOR.rgb *= mix(foliage_light, foliage_dark, INSTANCE_CUSTOM.r);
+	v_shadow = 0.0;
+	if (UV.y > 5.5) {
+		// Ombre au sol (genre 6) : hexagone construit ici selon le soleil, UV.x = rôle du sommet
+		// (0 arrière du pied, 1 et 5 flancs, 2 et 4 milieu, 3 pointe projetée à l'opposé du soleil).
+		// Couleur d'instance alpha < 0,5 = ombre demandée (forêt) ; sinon la géométrie est repliée.
+		v_shadow = 1.0;
+		mat3 b = mat3(MODEL_MATRIX);
+		vec3 off = vec3(0.0, -2.0, 0.0);
+		if (COLOR.a < 0.5) {
+			vec3 sd = normalize(sun_dir);
+			float h = model_height * length(b[1]) * 0.8;
+			float r = 2.5 * length(b[0]);
+			vec2 lv = -sd.xz / max(sd.y, 0.08) * h;
+			float l = clamp(length(lv), r * 1.2, h * 3.2);
+			vec2 d = length(lv) > 0.001 ? normalize(lv) : vec2(0.0, -1.0);
+			vec2 p = vec2(-d.y, d.x);
+			float role = UV.x;
+			vec2 q = -d * r * 0.55;
+			if (role > 0.5 && role < 1.5) q = p * r;
+			else if (role < 2.5 && role > 1.5) q = p * r * 0.62 + d * l * 0.55;
+			else if (role < 3.5 && role > 2.5) q = d * l;
+			else if (role < 4.5 && role > 3.5) q = -p * r * 0.62 + d * l * 0.55;
+			else if (role > 4.5) q = -p * r;
+			// Pente du sol (INSTANCE_CUSTOM.ba = dh/dx, dh/dz) : l'ombre épouse le versant.
+			off = vec3(q.x, dot(INSTANCE_CUSTOM.ba, q) + 0.4 + 0.015 * length(q), q.y);
+		}
+		VERTEX = inverse(b) * off;
+		COLOR.a = 1.0;
+	} else {
+		COLOR.a = 1.0;
+		// UV.x : hauteur normalisée ; UV.y : genre (0 tronc, 1 feuillage, 2 neige).
+		float h = UV.x;
+		if (h > 0.0) {
+			// Silhouette : déplace les étages vers le haut ou le bas selon l'instance.
+			VERTEX.y += (pow(h, INSTANCE_CUSTOM.g) - h) * model_height;
+		}
+		float r = INSTANCE_CUSTOM.r;
+		// Teinte : du vert sapin clair au vert bleuté sombre, légère dérive chaude ou froide par arbre.
+		vec3 fol = mix(foliage_light, foliage_dark, r);
+		float hue = fract(r * 13.7);
+		fol *= mix(vec3(1.06, 1.04, 0.90), vec3(0.94, 0.98, 1.08), hue);
+		// Plus sombre en bas de l'arbre (sous les étages), plus clair vers la cime.
+		fol *= 0.78 + 0.32 * clamp(h * 1.1, 0.0, 1.0);
+		if (UV.y > 0.5 && UV.y < 1.5) {
+			COLOR.rgb *= fol;
+		} else if (UV.y > 1.5 && UV.y < 2.5) {
+			// Neige sur les branches : plus ou moins chargée selon l'arbre (laisse voir le vert).
+			float snowy = fract(r * 7.31 + 0.2);
+			COLOR.rgb = mix(fol * 1.9, COLOR.rgb, 0.45 + 0.55 * snowy);
+		}
 	}
 }
 
 void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 0.92;
-	SPECULAR = 0.25;
+	SPECULAR = v_shadow > 0.5 ? 0.0 : 0.25;
+}
+
+void light() {
+	// Lambert ; l'ombre au sol ne reçoit que la lumière du ciel (bleutée, jamais noire).
+	float nl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += nl * ATTENUATION * LIGHT_COLOR / PI * (1.0 - v_shadow);
 }
 """
 
@@ -163,7 +217,10 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 		var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(sx, sy, sx))
 		var slope_here: float = hf.slope_deg(at.x, at.z)
 		transforms.append(Transform3D(basis, at + Vector3(0.0, -0.25 - slope_here * 0.02 * size, 0.0)))
-		customs.append(Color(clampf(rng.next_float() * 0.8 + (1.0 - interior) * 0.2, 0.0, 1.0), gamma, 0.0, 0.0))
+		# Pente du sol au pied (dh/dx, dh/dz) : l'ombre au sol du shader épouse le versant.
+		var gx: float = (hf.height_at(at.x + 3.0, at.z) - hf.height_at(at.x - 3.0, at.z)) / 6.0
+		var gz: float = (hf.height_at(at.x, at.z + 3.0) - hf.height_at(at.x, at.z - 3.0)) / 6.0
+		customs.append(Color(clampf(rng.next_float() * 0.8 + (1.0 - interior) * 0.2, 0.0, 1.0), gamma, gx, gz))
 		if p < 0.55 and p > 0.08:
 			edge_points.append(at)
 	tree_count = transforms.size()
@@ -218,7 +275,7 @@ func _build_chunks(transforms: Array[Transform3D], customs: Array[Color]) -> voi
 	_origins = PackedVector3Array()
 	for i: int in transforms.size():
 		ref.set_instance_transform(i, transforms[i])
-		ref.set_instance_color(i, Color.WHITE)
+		ref.set_instance_color(i, SHADOW_ON)
 		ref.set_instance_custom_data(i, customs[i])
 		_origins.append(transforms[i].origin)
 	_rows = ref.buffer
@@ -230,15 +287,15 @@ func _build_chunks(transforms: Array[Transform3D], customs: Array[Color]) -> voi
 		# Rendu headless : le serveur ne renvoie pas de tampon ; on remplit via l'API.
 		for i: int in transforms.size():
 			_mm_low.set_instance_transform(i, transforms[i])
-			_mm_low.set_instance_color(i, Color.WHITE)
+			_mm_low.set_instance_color(i, SHADOW_ON)
 			_mm_low.set_instance_custom_data(i, customs[i])
 	_mm_high.visible_instance_count = 0
 	for mm: MultiMesh in [_mm_high, _mm_low]:
 		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		# Seuls les arbres proches (détaillés) projettent une ombre : budget de primitives mobile.
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if mm == _mm_high \
-				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Ombres au sol modelées dans le maillage (tous les arbres, proches comme lointains, même
+		# direction que le soleil) : aucune passe d'ombre pour la forêt (budget de primitives mobile).
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 	_last_cam = Vector3(INF, INF, INF)
 	_near_idx = PackedInt32Array([-1])  # force le premier envoi
@@ -327,6 +384,11 @@ static func tree_material() -> ShaderMaterial:
 	return _shared_material
 
 
+## Direction monde vers le soleil (Atmosphere.set_hour) : oriente les ombres au sol des sapins.
+static func set_sun(to_sun: Vector3) -> void:
+	tree_material().set_shader_parameter("sun_dir", to_sun.normalized())
+
+
 ## Maillage de sapin (hauteur MODEL_HEIGHT à l'échelle 1). detailed = proche, sinon simplifié.
 static func tree_mesh(detailed: bool) -> ArrayMesh:
 	if _shared_meshes.has(detailed):
@@ -343,10 +405,20 @@ static func tree_mesh(detailed: bool) -> ArrayMesh:
 		# Loin : silhouettes plus pleines et moins enneigées pour former une masse sombre lisible.
 		_tier(k, 1.0, 6.4, 3.15, 6, Vector2.ZERO, 0.0, false, false)
 		_tier(k, 4.6, 10.2, 1.95, 5, Vector2.ZERO, 0.5, false, false)
+	_ground_shadow(k)
 	var m: ArrayMesh = k.commit()
 	m.surface_set_material(0, tree_material())
 	_shared_meshes[detailed] = m
 	return m
+
+
+## Ombre au sol : 6 sommets (rôles 0..5 dans UV.x), 4 triangles ; positions recalculées par le shader
+## selon le soleil. Les positions ci-dessous sont celles d'un soleil au sud (+Z) : même sens de rotation.
+static func _ground_shadow(k: MeshKit) -> void:
+	var pts: Array[Vector3] = [Vector3(0.0, 0.0, 1.4), Vector3(2.5, 0.0, 0.0), Vector3(1.55, 0.0, -5.0),
+		Vector3(0.0, 0.0, -9.0), Vector3(-1.55, 0.0, -5.0), Vector3(-2.5, 0.0, 0.0)]
+	for i: int in range(1, 5):
+		k.tri(pts[0], pts[i], pts[i + 1], SHADOW, KIND_SHADOW, Vector3.UP, 0.0, float(i), float(i + 1))
 
 
 static func _trunk(k: MeshKit, segs: int, r0: float, r1: float, y0: float, y1: float) -> void:

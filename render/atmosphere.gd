@@ -161,6 +161,9 @@ func set_hour(h: float) -> void:
 	env.ambient_light_color = (a["amb_col"] as Color).lerp(b["amb_col"], t)
 	env.ambient_light_energy = lerpf(a["amb"], b["amb"], t)
 	env.tonemap_exposure = lerpf(a["exposure"], b["exposure"], t)
+	# Neige : orientation au soleil et paillettes (éteintes au crépuscule et la nuit : lune).
+	SnowSurface.set_sun(sun.transform.basis.z, sun.light_color, clampf(inverse_lerp(17.9, 17.0, hour), 0.0, 1.0))
+	ForestView.set_sun(sun.transform.basis.z)
 	# Les fenêtres s'allument quand le soleil descend.
 	var glow: float = clampf(inverse_lerp(16.6, 18.0, hour), 0.0, 1.0)
 	if not is_equal_approx(glow, window_glow):
