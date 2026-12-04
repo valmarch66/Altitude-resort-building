@@ -38,6 +38,10 @@ const TOOL_LIFTS: String = "lifts"
 const TOOL_VILLAGE: String = "village"
 const TOOL_DEMOLISH: String = "demolish"
 const REFUND_RATE: float = 0.5
+
+## Secteurs achetables (sim/world/domain.gd) : null = tout est constructible (tests, scènes de dev).
+## Sinon pistes et remontées ne se tracent que dans un secteur ouvert (Domain.is_open).
+var domain: Domain = null
 const DRAG_STEP: float = 40.0        ## glisser : un point de passage tous les 40 m
 const DRAG_GRAB_PT: float = 40.0     ## rayon (pt) autour de la dernière épingle pour commencer à glisser
 
@@ -1144,9 +1148,13 @@ func _rebuild_draft() -> void:
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
 		draft_piste = Piste.create(heightfield, waypoints)
 		ski_area.check_new_piste(draft_piste)
+		if domain != null:
+			domain.check_piste(draft_piste)   # secteurs achetables (agent « domaine »)
 	elif tool == TOOL_LIFTS and lift_bottom != null and lift_top != null:
 		draft_lift = Lift.create(heightfield, lift_kind, lift_bottom as Vector2, lift_top as Vector2)
 		ski_area.check_lift(draft_lift)
+		if domain != null:
+			domain.check_lift(draft_lift)
 	_update_preview()
 	_refresh()
 

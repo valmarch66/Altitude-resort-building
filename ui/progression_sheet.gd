@@ -338,6 +338,16 @@ func make_stars(filled: int, star_size: float) -> HBoxContainer:
 		s.filled = i < filled
 		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(s)
+	# Après 5/5 (paliers 6 à 10) : les étoiles restent pleines et un rang s'ajoute (« Rang 2 »).
+	var rank: int = ObjectiveCatalog.rank_of(filled)
+	if rank > 0:
+		var l: Label = Label.new()
+		l.text = "Rang %d" % rank
+		l.add_theme_color_override("font_color", AltitudeTheme.BRASS_DARK)
+		l.add_theme_font_size_override("font_size", int(star_size * 0.8))
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(l)
 	return h
 
 
