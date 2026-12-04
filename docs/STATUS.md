@@ -1,23 +1,29 @@
 # Statut — reprise de session
 
-**Étape en cours : 2 — pistes et remontées (2026-12-03), en attente de validation de Valentin**
+**Étape en cours : nuit du 3 au 4 décembre 2026 — portrait, village, vie de la station, gameplay guidé. En attente du retour de Valentin.**
 
-Étapes 0 et 1 validées par Valentin le 2026-12-03. Bible graphique : docs/ART_BIBLE.md (document maître en lien).
+Étapes 0 et 1 validées. Étape 2 jugée « Top » par Valentin (3 déc. 23 h), avec ces demandes : PORTRAIT, caméra moins rapide,
+problèmes visuels, « un poil moins simulation » et plus de gameplay au début, village constructible.
 
-Fait et vérifié (étape 2) :
-- Simulation `sim/ski/` : Piste (tracé sur le relief, difficulté par la pente, virages, recoupement), Lift (téléski, télésiège,
-  pylônes placés selon le relief, câble cohérent avec les poulies), SkiArea (règles d'emprise : village, gares, écart entre lignes ;
-  points d'accès sur le côté des gares ; sauvegarde/rechargement sans collision d'id).
-- Vues : PisteView (ruban damé, jalons, panneaux), LiftView (gares surélevées si besoin, pylônes, câble, agrès et skieurs animés).
-- Outils tactiles : BuildController + BuildBar (aperçu en direct, coût, erreurs en français, annuler, aimantation).
-- Écran de chargement par étapes. Lumière de midi plus contrastée.
-- Tests : 45/45. Contrôle qualité indépendant : 1 bloquant (point touché faux sur la pente) et 4 importants, tous corrigés.
-- Perf (2 remontées + 3 pistes) : 168–194 draw calls, 233 k–345 k primitives ; cas lourd (3 télésièges + 6 pistes) 232 / 392 k.
-- Station de démo reproductible : `tools/demo_resort.gd`.
+Fait et vérifié cette nuit (tests : 106+, QA indépendant en deux passes) :
+- Portrait (720x1280 de base), HUD sur 2 lignes sans chevauchement (390x844, 430x932, 375x667), outils en barre basse.
+- Caméra adoucie, dégagement du relief (plus de grosses facettes devant), filtre de l'écho souris du tactile sur le web.
+- Village constructible : `sim/village/` (6 types × 3 niveaux, emprises, verrous), `render/buildings/` (kit modulaire, repères lointains).
+- Vie de la station : `sim/resort/` (horloge 8 h–17 h 30, ~6 min réelles à ×1 ; économie ; skieurs par niveau ; satisfaction et plaintes),
+  `render/skiers/SkierView` (MultiMesh, ≤ 3 draw calls).
+- Intégration : outil Village (cartes, fantôme, tourner), fiche de bâtiment (amélioration), Démolir (remboursement 50 %),
+  tracé de piste au doigt, textes « +N », agrès des remontées liés à la simulation. Bouton Routes masqué (`Hud.SHOW_ROADS`).
+- Progression : `sim/progression/` (5 paliers ; étoiles = paliers terminés ; déblocages : télésiège, niveaux 2/3, école, prix),
+  tutoriel 7 étapes, panneau Objectifs, bandeaux de récompense en file, bilan du soir avec réglage du prix.
+- Sauvegarde automatique `user://save.json` (`ALTITUDE_SAVE=off` pour les outils), « Nouvelle partie… ».
+- Lumière de la journée refaite (midi lisible, nuit bleue), relief adouci, draw calls de l'interface divisés par 3.
+- Argent de départ : 40 000.
 
 Limites connues :
-- Pas encore de skieurs sur les pistes, ni de bâtiments de service, ni d'économie (étape 3).
-- Le cas très chargé frôle le budget de primitives : réduire la densité de skieurs sur les longues lignes.
-- Supprimer une piste ne fait pas repousser la forêt.
+- Fluidité réelle sur iPhone non mesurée (le conteneur rend en logiciel).
+- Forêt qui ne repousse pas après démolition ; marche des piétons en ligne droite.
+- Relief : petites marches résiduelles sur certaines crêtes.
 
-Prochaine action : validation de Valentin sur la démo web, puis étape 3 (skieurs, bâtiments, économie) selon la bible graphique.
+Outils QA : `tools/qa_play.gd`, `tools/qa_tuto.gd`, `tools/qa_drive.js` / `qa_drive.sh` (pilote Playwright de l'export web).
+
+Prochaine action : retour de Valentin sur la démo web (même lien), puis priorités suivantes (routes, été, sons, polish).
