@@ -525,3 +525,44 @@ func test_objectives_new_game_button() -> void:
 		b.pressed.emit()
 		runner.check(hits[0] == 1, "objectifs : second toucher confirme")
 	obj.free()
+
+
+## Bulle du tutoriel, cible « monde » : jamais sur le point à toucher, touchers traversants.
+func test_tutorial_world_bubble_placement() -> void:
+	var tuto: Tutorial = Tutorial.new()
+	tuto.save_path = ""
+	tuto.layout_size_override = Vector2(390, 844)
+	_attach(tuto)
+	var pt: Array[Vector2] = [Vector2(195, 600)]
+	tuto.set_target_provider(func(id: String) -> Variant:
+		return pt[0] if id.begins_with("world:") else Rect2(100, 760, 70, 56))
+	tuto.set_zone_provider(func() -> Dictionary: return {"top": 130.0, "bottom": 640.0})
+	tuto.start()
+	tuto.notify("next")
+	tuto.notify("tool_selected:lifts")
+	runner.check(tuto.current_id() == "place_lift", "placement : étape 3")
+	tuto._update_target()
+	tuto._place()
+	var br: Rect2 = tuto.bubble_rect_px()
+	runner.check(br.position.y >= 130.0 - 0.5 and br.end.y <= 640.0 + 0.5, "bulle dans la zone libre (%s)" % br)
+	runner.check(not br.grow(30.0).has_point(pt[0]), "bulle hors du point bas (en haut)")
+	runner.check(tuto._bubble.mouse_filter == Control.MOUSE_FILTER_IGNORE, "touchers traversants hors boutons")
+	pt[0] = Vector2(195, 200)   # cible tout en haut : bulle en bas
+	tuto._update_target()
+	tuto._place()
+	br = tuto.bubble_rect_px()
+	runner.check(not br.grow(30.0).has_point(pt[0]) and br.end.y <= 640.5, "bulle hors du point haut (en bas)")
+	# Étape piste (le geste descend) : jamais en dessous ; réduite en haut si la cible est haute.
+	tuto.notify("built:lift")
+	tuto.notify("tool_selected:pistes")
+	runner.check(tuto.current_id() == "draw_piste", "placement : étape 5")
+	tuto._update_target()
+	tuto._place()
+	br = tuto.bubble_rect_px()
+	runner.check(br.position.y <= 140.0 and not tuto._text.visible, "piste : bulle réduite, en haut, jamais sous la cible (%s)" % br)
+	pt[0] = Vector2(195, 500)
+	tuto._update_target()
+	tuto._place()
+	br = tuto.bubble_rect_px()
+	runner.check(br.end.y < 500.0 and tuto._text.visible, "piste : bulle complète au-dessus")
+	tuto.free()

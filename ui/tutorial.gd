@@ -42,7 +42,7 @@ const STEPS: Array[Dictionary] = [
 		"target": "tool:pistes"},
 	{"id": "draw_piste", "title": "UNE PISTE VERTE",
 		"text": "Glisse du sommet du téléski vers le village : pente douce = piste verte.",
-		"target": "world:lift_top", "need_tool": "pistes",
+		"target": "world:lift_top", "need_tool": "pistes", "action": "down",
 		"alt": "Rouvre « Pistes » pour tracer ta descente.", "alt_target": "tool:pistes"},
 	{"id": "speed", "title": "LE TEMPS",
 		"text": "Accélère le temps : les skieurs arrivent dès 8 h 30.",
@@ -333,6 +333,7 @@ func _show_step(animate: bool = true) -> void:
 	var txt: String = String(s["alt"]) if _shown_off == 1 else String(s["text"])
 	_text.text = AltitudeTheme.wrap_text(txt, _text.get_theme_font("font"),
 			_text.get_theme_font_size("font_size"), inner)
+	_text.visible = true
 	_next.visible = s.has("button")
 	(_next.get_parent() as Control).visible = s.has("button")
 	_next.text = String(s.get("button", ""))
@@ -412,6 +413,7 @@ func _place() -> void:
 	var zone: Vector2 = zone_pt()
 	_overlay.position = Vector2.ZERO
 	_overlay.size = root.size
+	_text.visible = true   # taille mesurée avec le texte (la bulle réduite est décidée plus bas)
 	_bubble.size = Vector2.ZERO
 	var bs: Vector2 = _bubble.get_combined_minimum_size()
 	bs.x = _bubble_w()
@@ -438,12 +440,26 @@ func _place() -> void:
 		var clear_bottom: bool = p.y < hi - WORLD_CLEAR
 		# En haut de préférence : le geste (tracé vers le village, second point) se fait vers le bas
 		# ou au milieu ; en bas seulement si la cible est collée au HUD du haut.
+		var down: bool = String(STEPS[_step].get("action", "")) == "down"
+		var compact: bool = false
 		if clear_top:
 			_world_side = 0
+		elif down:
+			# Le geste descend depuis la cible : jamais de bulle en dessous. Bulle réduite à son
+			# en-tête, en haut (le texte a déjà été lu ; « Passer » reste accessible).
+			_world_side = 0
+			compact = true
 		elif clear_bottom:
 			_world_side = 1
 		else:
 			_world_side = 0 if p.y - (lo + bs.y) > hi - p.y else 1
+		if compact:
+			# Hauteur retirée calculée à la main : la taille minimale mise en cache ne suit pas
+			# toujours tout de suite un changement de visibilité.
+			bs.y -= _text.get_combined_minimum_size().y + 2.0
+			_text.visible = false
+			_bubble.size = bs
+			hi = maxf(zone.x, zone.y - bs.y)
 		pos.y = lo if _world_side == 0 else hi
 		arrow_up = _world_side == 1
 	pos.y = clampf(pos.y, sr.position.y + 4.0, maxf(sr.position.y + 4.0, sr.end.y - 4.0 - bs.y))
