@@ -65,6 +65,7 @@ var loaded_from_save: bool = false
 var _save_timer: float = -1.0           ## < 0 : aucune écriture en attente
 var _pending_save: Dictionary = {}      ## sauvegarde lue au démarrage, appliquée en deux temps
 var _restarting: bool = false
+var _web_hidden_cb: JavaScriptObject     ## rappel JS gardé en vie (sinon libéré)
 
 var _ui_timer: float = 0.0
 var _fade: ColorRect
@@ -142,6 +143,7 @@ func _ready() -> void:
 		save_path = ""
 	_load_world_from_save()
 	_setup_progression()
+	_setup_web_save_hooks()
 
 	var h: String = OS.get_environment("ALTITUDE_HOUR")
 	if h != "":
@@ -558,12 +560,34 @@ func _apply_start_view(village_area: Rect2) -> void:
 
 # --- Sauvegarde -----------------------------------------------------------------------------------
 
-## Mise en arrière-plan (mobile), perte du focus (onglet web masqué) ou fermeture : on écrit tout de suite.
+## Mise en arrière-plan (mobile), perte du focus ou fermeture : on écrit tout de suite.
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST, \
-				NOTIFICATION_WM_GO_BACK_REQUEST:
+				NOTIFICATION_WM_GO_BACK_REQUEST, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 			save_now()
+
+
+## Web : l'onglet masqué gèle la boucle du moteur, et la fermeture n'envoie aucune notification.
+## On écoute donc directement visibilitychange (masqué) et pagehide dans la page : le rappel s'exécute
+## pendant l'événement, la sauvegarde est écrite et IndexedDB synchronisé tout de suite.
+func _setup_web_save_hooks() -> void:
+	if not OS.has_feature("web") or save_path == "":
+		return
+	_web_hidden_cb = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		var ev: JavaScriptObject = args[0] as JavaScriptObject if args.size() > 0 else null
+		var doc: JavaScriptObject = JavaScriptBridge.get_interface("document")
+		var closing: bool = ev != null and String(ev.type) == "pagehide"
+		if closing or doc == null or String(doc.visibilityState) == "hidden":
+			save_now())
+	var document: JavaScriptObject = JavaScriptBridge.get_interface("document")
+	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if document != null:
+		document.addEventListener("visibilitychange", _web_hidden_cb)
+	if window != null:
+		window.addEventListener("pagehide", _web_hidden_cb)
+	if not SaveGame.is_persistent():
+		push_warning("Stockage du navigateur non persistant : la partie ne survivra pas à la fermeture.")
 
 
 ## Programme une écriture dans SAVE_DEBOUNCE s (les demandes rapprochées n'en font qu'une).
