@@ -213,6 +213,8 @@ func branches_of(parent_id: int) -> Array[Piste]:
 const START_AREA: float = 55.0
 const START_MIN: float = 16.0      ## un départ reste à 16 m au moins du centre de la gare
 const BRANCH_TAIL: int = 8         ## un embranchement part au moins 8 échantillons (80 m) avant l'arrivée
+const AUTO_FROMS: int = 4          ## tracé automatique : point touché + 3 points voisins de l'aire
+const AUTO_TRIES: int = 4          ## au plus 4 tracés complets essayés par toucher (fluidité sur téléphone)
 
 
 ## Remontée dont l'aire de départ contient `xz` (la gare amont la plus proche), ou null.
@@ -314,25 +316,31 @@ func auto_piste(start: Dictionary, difficulty: int) -> Dictionary:
 		alt.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(s0) < b.distance_squared_to(s0))
 		# Points de l'aire qui descendent : les plus proches du toucher d'abord (au plus 8).
 		for a: Vector2 in alt:
-			if froms.size() >= 9:
+			if froms.size() >= AUTO_FROMS:
 				break
 			if heightfield.height_at(a.x, a.y) < l.top.y - 2.0:
 				froms.append(a)
 	var parent_id: int = (start.get("parent") as Piste).id if start.get("parent") is Piste else 0
 	var first: Dictionary = {}
+	var tries: int = 0
 	for f: Vector2 in froms:
-		var ends: Array[Vector2] = finish_targets(f, 3)
+		if tries >= AUTO_TRIES:
+			break
+		var ends: Array[Vector2] = finish_targets(f, 2)
 		var need_join: bool = ends.is_empty()
 		if need_join:
 			# Aucun pied de remontée en aval : seule une jonction avec une piste existante convient.
 			ends.append(f + _downhill(f) * 400.0)
 		for e: Vector2 in ends:
+			tries += 1
 			var r: Dictionary = route_piste(f, e, difficulty, parent_id)
 			if r.has("points") and (not need_join or int(r.get("join_id", 0)) != 0):
 				r["from"] = f
 				return r
 			if first.is_empty() and r.has("error") and not need_join:
 				first = r
+			if r.has("suggest"):
+				return r   # la pente interdit cette couleur ici : inutile d'essayer les points voisins
 		if parent_id != 0:
 			break
 	if first.is_empty():
@@ -501,12 +509,14 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int, parent_id: int = 0
 		for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
 			var pts: PackedVector2Array = _zigzag(from, to, perp * side, int(sh.x), sh.y)
 			var p: Piste = Piste.create(heightfield, pts)
-			check_piste(p)
 			if not p.is_valid():
 				continue
 			lo = mini(lo, p.difficulty)
 			hi = maxi(hi, p.difficulty)
 			if p.difficulty != d:
+				continue
+			check_piste(p)   # emprise (gares, bâtiments) : seulement pour la bonne couleur
+			if not p.is_valid():
 				continue
 			right_color += 1
 			var a: Dictionary = router.analyze(p.path)
@@ -588,8 +598,10 @@ func _route_join(router: PisteRouter, from: Vector2, to: Vector2, d: int) -> Dic
 				var pts: PackedVector2Array = own.duplicate()
 				pts.append_array(jc["tail"] as PackedVector2Array)
 				var p: Piste = Piste.create(heightfield, pts)
-				check_piste(p)
 				if not p.is_valid() or p.difficulty != d:
+					continue
+				check_piste(p)
+				if not p.is_valid():
 					continue
 				var a: Dictionary = router.analyze(p.path)
 				if String(a["error"]) != "" or int(a["join_id"]) == 0:
