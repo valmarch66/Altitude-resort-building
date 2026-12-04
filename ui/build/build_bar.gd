@@ -17,6 +17,7 @@ signal confirm_pressed
 signal cancel_pressed
 signal undo_pressed
 signal kind_selected(kind: int)   ## Lift.Kind
+signal piste_color_selected(difficulty: int)   ## outil Pistes : couleur voulue (Piste.Difficulty)
 signal rotate_pressed             ## outil Village : tourner le bâtiment de 90°
 signal building_type_selected(type_id: String)   ## outil Village : carte touchée
 
@@ -44,6 +45,8 @@ var _hud: Hud
 var _bar: PanelContainer
 var _kind_box: HBoxContainer
 var _kind_buttons: Array[Button] = []
+var _color_box: Control
+var _color_buttons: Array[Button] = []
 var _title: Label
 var _stats: HBoxContainer
 var _chip: PanelContainer
@@ -152,6 +155,7 @@ func _apply_mode() -> void:
 	if _kind_box == null:
 		return
 	_kind_box.visible = mode == "lifts"
+	_color_box.visible = mode == "pistes"
 	_undo_button.visible = mode == "pistes" or mode == "lifts"
 	_rotate_button.visible = mode == "village"
 	if picker != null:
@@ -239,6 +243,10 @@ func show_state(state: Dictionary) -> void:
 	if _cancel_button.get_child(0) is BoxContainer:
 		(_cancel_button.get_child(0).get_child(1) as Label).text = cancel_text
 	(_undo_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _undo_button.disabled else 0.3)
+	var pc: int = int(state.get("piste_color", -1))
+	for d: int in _color_buttons.size():
+		_color_buttons[d].set_pressed_no_signal(d == pc)
+		_refresh_color_button(_color_buttons[d], d)
 	var kind: int = int(state.get("kind", -1))
 	for i: int in _kind_buttons.size():
 		_kind_buttons[i].set_pressed_no_signal(i == kind)
@@ -296,6 +304,7 @@ func _build(compact: bool) -> void:
 		c.queue_free()
 	_kind_buttons.clear()
 	_kind_locks.clear()
+	_color_buttons.clear()
 	var t: Theme = AltitudeTheme.build(compact)
 	_extend_theme(t, compact)
 	AltitudeTheme.touch_fix(t)
@@ -349,6 +358,33 @@ func _build(compact: bool) -> void:
 	else:
 		row.add_child(kwrap)
 	_kind_box = kwrap  # on masque l'ensemble (pilule comprise) hors outil remontées
+
+	# Choix de la couleur de piste (segmenté) : forme + mot, la couleur n'est jamais seule.
+	var cbox: HBoxContainer = HBoxContainer.new()
+	cbox.add_theme_constant_override("separation", 2)
+	cbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cpanel: PanelContainer = PanelContainer.new()
+	cpanel.theme_type_variation = "KindPill"
+	cpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cpanel.add_child(cbox)
+	var cgroup: ButtonGroup = ButtonGroup.new()
+	for d: int in 4:
+		var cb: Button = _icon_button(BuildIcon.DIFFICULTY_SHAPES[d], Piste.difficulty_name(d), "KindButton",
+				Vector2(0.0, btn_h - 6.0), 13.0 if compact else 16.0, compact)
+		cb.toggle_mode = true
+		cb.button_group = cgroup
+		cb.tooltip_text = "Piste %s" % Piste.difficulty_name(d).to_lower()
+		cb.pressed.connect(func() -> void: piste_color_selected.emit(d))
+		_color_buttons.append(cb)
+		cbox.add_child(cb)
+	var cwrap: HBoxContainer = _hbox(0)
+	cwrap.add_child(cpanel)
+	if _narrow:
+		cwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+		narrow_info.add_child(cwrap)
+	else:
+		row.add_child(cwrap)
+	_color_box = cwrap
 
 	# Consigne + mesures.
 	var info: VBoxContainer = VBoxContainer.new()
@@ -628,6 +664,17 @@ func _wire_bump(b: Button) -> Button:
 		tw.tween_property(b, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
 	return b
+
+
+## Bouton de couleur : la forme garde la couleur de la piste (noire : blanche quand sélectionnée).
+func _refresh_color_button(b: Button, d: int) -> void:
+	_refresh_kind_button(b)
+	for c: Node in b.get_child(0).get_children():
+		if c is BuildIcon:
+			var col: Color = DIFFICULTY_COLORS[d]
+			if d == Piste.Difficulty.BLACK and b.button_pressed:
+				col = AltitudeTheme.SNOW_WHITE
+			(c as BuildIcon).color = col
 
 
 ## Les libellés et icônes des segments suivent l'état sélectionné.

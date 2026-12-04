@@ -42,7 +42,7 @@ const STEPS: Array[Dictionary] = [
 		"text": "Maintenant, une descente : touche « Pistes ».",
 		"target": "tool:pistes"},
 	{"id": "draw_piste", "title": "TA PREMIÈRE PISTE",
-		"text": "Glisse le doigt du haut du téléski jusqu'à son pied. La barre montre la couleur : douce = verte, raide = rouge ou noire. Toutes comptent.",
+		"text": "Choisis la couleur dans la barre (verte pour les débutants), puis touche un départ numéroté en haut du téléski : le tracé se fait seul. Toutes les couleurs comptent.",
 		"unlinked": "Cette piste ne part pas du haut du téléski : personne ne peut y monter. Trace-en une qui démarre à sa gare d'arrivée.",
 		"target": "world:lift_top", "need_tool": "pistes", "action": "down",
 		"alt": "Rouvre « Pistes » pour tracer ta descente.", "alt_target": "tool:pistes"},

@@ -30,16 +30,11 @@ func _initialize() -> void:
 		tut.skip()
 	var q: Object = main.get("quality")
 	if q != null:
-		(q as QualitySettings).mobile_override = 1
-		(q as QualitySettings).density_override = 3.0
-		(q as QualitySettings).base_level = 1
-		match want:
-			"high":
-				(q as QualitySettings).set_mode(QualitySettings.Mode.HIGH, false)
-			"economy":
-				(q as QualitySettings).set_mode(QualitySettings.Mode.ECONOMY, false)
-			_:
-				(q as QualitySettings).set_mode(QualitySettings.Mode.AUTO, false)
+		# Accès dynamique : le banc tourne aussi sur une version sans réglage de qualité (mesure « avant »).
+		q.set("mobile_override", 1)
+		q.set("density_override", 3.0)
+		q.set("base_level", 1)
+		q.call("set_mode", {"high": 1, "economy": 2}.get(want, 0), false)
 	var b: BuildController = main.get("build")
 	var village: Village = main.get("village")
 	var z: Rect2 = village.buildable_rect()
@@ -66,6 +61,7 @@ func _initialize() -> void:
 	var c: Vector2 = top.lerp(bot, 0.6)
 	rig.focus_on(Vector3(c.x, hf.height_at(c.x, c.y), c.y), 450.0, 0.0)
 	await _frames(40)
+	Engine.max_fps = 0   # mesure : sans plafond, le temps d'image = coût réel (CPU seul en --headless)
 	var n: int = 180
 	var proc_sum: float = 0.0
 	var proc_max: float = 0.0
@@ -81,9 +77,9 @@ func _initialize() -> void:
 		prim_sum += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var frame_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0 / float(n)
 	var vp: Viewport = root
-	print("BENCH mode=%s skieurs=%d cpu_scripts=%.2f ms/image (max %.2f) image=%.1f ms draw_calls=%d primitives=%d echelle3d=%.2f msaa=%d %s" % [
+	print("BENCH mode=%s skieurs=%d moniteur_process=%.2f ms (max %.2f) image=%.2f ms draw_calls=%d primitives=%d echelle3d=%.2f msaa=%d %s" % [
 		want, (sim.get("skiers") as Array).size(), proc_sum / n, proc_max, frame_ms, dc_sum / n, prim_sum / n,
-		vp.scaling_3d_scale, vp.msaa_3d, (q as QualitySettings).summary() if q != null else "(sans réglage)"])
+		vp.scaling_3d_scale, vp.msaa_3d, String(q.call("summary")) if q != null else "(sans réglage)"])
 	quit()
 
 
