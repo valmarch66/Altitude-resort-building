@@ -26,10 +26,10 @@ const INVALID_COLOR: Color = Color(0.95, 0.22, 0.18)
 const GROOMED: Color = Color(0.93, 0.925, 0.91)     ## neige damée : plus claire et plus lisse que la vierge
 const LIFT: float = 0.12                            ## décalage vertical du ruban au-dessus des facettes (m)
 const ROW_STEP: float = 5.0                         ## pas des sections du ruban le long du tracé (m)
-const ACROSS: Array[float] = [-1.06, -0.9, -0.55, -0.18, 0.18, 0.55, 0.9, 1.06]  ## sections (× demi-largeur)
+const ACROSS: Array[float] = [-1.08, -0.93, -0.55, -0.18, 0.18, 0.55, 0.93, 1.08]  ## sections (× demi-largeur)
 const MARKER_STEP: float = 40.0                     ## espacement des jalons (m)
 const MARKER_OUT: float = 1.2                       ## jalons posés juste hors du damé (m)
-const MARKER_SCALE: Vector3 = Vector3(1.7, 1.35, 1.7)  ## jalons exagérés : lisibles sur un écran de téléphone
+const MARKER_SCALE: Vector3 = Vector3(1.35, 1.35, 1.35)  ## jalons exagérés : lisibles sur un écran de téléphone
 const PROP_SCALE: float = 1.6                       ## panneau et arche exagérés (échelle maquette)
 
 const RIBBON_SHADER: String = """
@@ -59,6 +59,7 @@ void fragment() {
 	float u = UV.x;
 	float a = abs(u);
 	float m = u * half_width;            // mètres en travers de la piste
+	float along = UV.y;                  // mètres le long du tracé
 	float fw = max(fwidth(m), 1e-4);
 	// Rayures de dameuse (velours côtelé, ~0,8 m) et raccords entre passages (~4,7 m), dans le sens
 	// de la pente ; estompées quand elles deviennent plus fines qu'un pixel (pas de moiré au loin).
@@ -67,12 +68,28 @@ void fragment() {
 	float seam = 1.0 - smoothstep(0.0, max(0.18, fw * 1.2), abs(fract(m / 4.7 + 0.5) - 0.5) * 4.7);
 	float seam_k = 1.0 - smoothstep(0.6, 1.6, fw);
 	vec3 col = groomed * (1.0 - 0.045 * fine * fine_k - 0.06 * seam * seam_k);
-	// Liseré de difficulté juste à l'intérieur du bord : fin de près, plus large au loin (lisible sur mobile).
-	float bw = max(0.55, v_dist * 0.0022) / half_width;
-	float edge = 1.0 - smoothstep(bw * 0.5, bw, abs(a - (0.9 - bw)));
-	float edge_k = mix(0.35, 0.85, smoothstep(120.0, 900.0, v_dist));
+	// Traces de carving : quelques courbes douces qui serpentent dans la pente (≈ 3 %, de près).
+	float tr = 0.0;
+	for (int i = 0; i < 3; i++) {
+		float fi = float(i);
+		float c = (fi - 1.0) * 0.45 * half_width + sin(along / (11.0 + fi * 3.0) + fi * 2.1) * 2.6;
+		tr += 1.0 - smoothstep(0.0, max(0.16, fw), abs(m - c));
+	}
+	col *= 1.0 - 0.05 * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw));
+	// Bord irrégulier (neige repoussée par la dameuse) : la limite ondule, jamais tirée à la règle.
+	float wob = sin(along / 7.3) * 0.018 + sin(along / 2.9 + 1.3) * 0.010;
+	float e = a + wob;
+	// Bourrelet de bord : crête claire, flanc extérieur bleuté (relief sans géométrie supplémentaire).
+	float crest = 1.0 - smoothstep(0.0, 0.05, abs(e - 0.93));
+	float flank = smoothstep(0.93, 0.99, e) * (1.0 - smoothstep(0.99, 1.08, e));
+	col *= 1.0 + 0.05 * crest;
+	col = mix(col, col * vec3(0.86, 0.9, 0.98), flank * 0.7);
+	// Liseré de difficulté au pied intérieur du bourrelet : fin et net de près, plus présent au loin.
+	float bw = max(0.32, v_dist * 0.0018) / half_width;
+	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.89 - bw * 0.5)));
+	float edge_k = mix(0.55, 0.85, smoothstep(150.0, 900.0, v_dist));
 	col = mix(col, tint, edge * edge_k * (1.0 - preview));
-	float alpha = (1.0 - smoothstep(0.9, 1.06, a)) * COLOR.a;
+	float alpha = (1.0 - smoothstep(0.96, 1.06, e)) * COLOR.a;
 	if (preview > 0.5) {
 		col = mix(groomed, preview_color.rgb, 0.85);
 		alpha *= preview_color.a;
@@ -386,7 +403,7 @@ static func marker_mesh(difficulty: int) -> ArrayMesh:
 		return _marker_meshes[difficulty]
 	var col: Color = DIFFICULTY_COLORS[difficulty]
 	var k: MeshKit = MeshKit.new()
-	var r: float = 0.16
+	var r: float = 0.12
 	k.box(Vector3(0.0, 0.6, 0.0), Vector3(r, 0.9, r), Color(0.22, 0.22, 0.24))
 	k.box(Vector3(0.0, 2.15, 0.0), Vector3(r, 0.65, r), col)
 	k.box(Vector3(0.0, 3.05, 0.0), Vector3(r, 0.25, r), Color(0.96, 0.96, 0.94) if difficulty != 3 else Color(0.98, 0.8, 0.2))
@@ -456,9 +473,17 @@ func _add_start_sign(k: MeshKit) -> void:
 	var col: Color = DIFFICULTY_COLORS[_difficulty]
 	# Repère local : +z = sens de la descente ; tout est construit à l'échelle 1 puis agrandi.
 	k.xform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3.ONE * PROP_SCALE), base)
-	# Poteau derrière la plaque (côté amont), plaque fixée sur sa face avant.
-	k.box(Vector3(0.0, 2.6, -0.3), Vector3(0.16, 2.6, 0.16), wood)
-	k.box(Vector3(0.0, 5.3, -0.3), Vector3(0.24, 0.12, 0.24), wood.darkened(0.2))
+	# Portique de départ : deux poteaux de bois, linteau anthracite coiffé de neige, plaque de la forme
+	# de difficulté (liseré blanc) au centre, petit fanion rouge alpin au sommet.
+	var anth: Color = Color(0.20, 0.21, 0.24)
+	for sx: float in [-1.0, 1.0]:
+		k.box(Vector3(sx * 1.25, 2.6, -0.3), Vector3(0.13, 2.6, 0.13), wood)
+	k.box(Vector3(0.0, 5.25, -0.3), Vector3(1.55, 0.2, 0.2), anth)
+	k.box(Vector3(0.0, 5.5, -0.3), Vector3(1.5, 0.07, 0.17), Color(0.96, 0.96, 0.95))
+	k.box(Vector3(0.0, 2.75, -0.3), Vector3(1.2, 0.07, 0.07), wood.darkened(0.15))
+	k.box(Vector3(1.25, 6.2, -0.3), Vector3(0.04, 0.75, 0.04), anth)
+	k.tri(Vector3(1.29, 6.85, -0.3), Vector3(1.29, 6.35, -0.3), Vector3(2.05, 6.6, -0.3), Color(0.78, 0.2, 0.24), MeshKit.KIND_PLAIN, Vector3.BACK)
+	k.tri(Vector3(1.29, 6.85, -0.3), Vector3(1.29, 6.35, -0.3), Vector3(2.05, 6.6, -0.3), Color(0.78, 0.2, 0.24), MeshKit.KIND_PLAIN, Vector3.FORWARD)
 	var plate_c: Vector3 = Vector3(0.0, 4.0, 0.0)
 	# Liseré blanc qui suit la forme (lisible sur fond de neige comme sur la forêt), forme colorée devant.
 	var outline: PackedVector2Array = sign_outline(_difficulty)

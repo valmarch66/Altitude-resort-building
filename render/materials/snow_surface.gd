@@ -8,6 +8,7 @@ extends RefCounted
 ## - grain doux de neige soufflée (bruit de valeur ~9 m et ~31 m, ±3 %) qui casse les grands aplats ;
 ## - paillettes : rares points brillants au soleil, qui scintillent quand la caméra bouge (le tirage dépend
 ##   de la direction de vue), estompés au loin et à l'ombre ; jamais sur la roche.
+## - ombres de nuages légers qui glissent lentement sur le relief (bruit animé, ±12 %).
 ## Coût : quelques opérations par fragment, aucune texture (WebGL2 / Compatibility).
 ## Le soleil est fourni par Atmosphere.set_hour → set_sun().
 
@@ -20,6 +21,7 @@ uniform vec3 sun_color : source_color = vec3(1.0, 0.92, 0.8);
 uniform float sun_up = 1.0;                       // 0 la nuit (pas de paillettes)
 uniform float sparkle = 1.0;
 uniform float grain = 1.0;
+uniform float cloud = 1.0;                       // ombres de nuages (0 = ciel dégagé)
 
 varying vec3 w_pos;
 varying vec3 w_nrm;
@@ -65,11 +67,15 @@ void fragment() {
 	float g = vnoise(q / vec2(9.0, 5.0)) * 0.55 + vnoise(q / 31.0 + 7.3) * 0.45;
 	float g_k = grain * (1.0 - smoothstep(900.0, 2200.0, dist));
 	col *= 1.0 + (g - 0.5) * 0.07 * snow * g_k;
+	// Ombres de nuages légers, très douces, qui glissent lentement (de jour seulement).
+	vec2 cq = (q + TIME * vec2(5.0, 1.8)) / 330.0;
+	float cl = smoothstep(0.58, 0.86, vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3);
+	col *= 1.0 - cloud * 0.12 * cl * sun_up;
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.8, snow);
 	SPECULAR = mix(0.2, 0.32, snow);
 	// Paillettes : cellules de 0,55 m ; une sur ~110 allumée, re-tirée selon la direction de vue.
-	float sp_k = sparkle * sun_up * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(380.0, 720.0, dist));
+	float sp_k = sparkle * sun_up * (1.0 - cl) * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(380.0, 720.0, dist));
 	if (sp_k > 0.001) {
 		vec2 cp = w_pos.xz / 0.55;
 		vec2 cell = floor(cp);
