@@ -7,7 +7,7 @@ extends SceneTree
 ##              puis joue quelques secondes à ×3 (skieurs, « +N » dorés, compteur) et cadre la station ;
 ##   village  : idem, puis ouvre l'outil Village (cartes) et pose un fantôme ;
 ##   sheet    : idem, puis touche un bâtiment sans outil (fiche du bâtiment) ;
-##   colors   : une piste de chaque couleur (téléski + verte, télésiège + bleue et rouge, télésiège + noire),
+##   colors   : une piste de chaque couleur (téléski + verte, long téléski + bleue, télésiège + rouge, télésiège + noire),
 ##              tracées par le contrôleur sur les repères du relief, vue d'ensemble de la station ;
 ##   far      : idem, vue lointaine (distance maximale).
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
@@ -70,8 +70,8 @@ func _initialize() -> void:
 	print("PERF %s draw_calls=%d primitives=%d" % [scenario,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
-	print("ETAT jour=%d heure=%s argent=%d présents=%d visiteurs_jour=%d étoiles=%d bâtiments=%d skieurs_visibles=%d textes=%d" % [
-		sim.clock.day, sim.clock.label(), sim.economy.money, sim.present(), sim.visitors_today(), sim.stars(),
+	print("ETAT jour=%d heure=%s argent=%d présents=%d visiteurs_jour=%d objectifs=%d bâtiments=%d skieurs_visibles=%d textes=%d" % [
+		sim.clock.day, sim.clock.label(), sim.economy.money, sim.present(), sim.visitors_today(), (main.get("progression") as Progression).done_count(),
 		village.buildings.size(), (main.get("skier_view") as SkierView).visible_count(),
 		(main.get("floating") as FloatingText).shown_count])
 	root.get_viewport().get_texture().get_image().save_png(out)
@@ -156,6 +156,7 @@ func _build_colors(main: Node) -> void:
 		[Lift.Kind.TBAR, up.call(20.0, -120.0, c), up.call(290.0, -120.0, c)],
 		[Lift.Kind.CHAIR, up.call(20.0, 60.0, c), up.call(1500.0, 60.0, c)],
 		[Lift.Kind.CHAIR, up.call(20.0, 170.0, c), up.call(1440.0, 0.0, r)],
+		[Lift.Kind.TBAR, up.call(20.0, -280.0, c), up.call(880.0, -280.0, c)],
 	]
 	for l: Array in lifts:
 		b.select_tool("lifts")
@@ -165,7 +166,7 @@ func _build_colors(main: Node) -> void:
 		log.append("remontée=%d %s" % [b.confirm(), b.last_error])
 	var pistes: Array = [
 		[up.call(289.0, -139.0), up.call(215.0, -66.0), up.call(95.0, -76.0), up.call(20.0, -170.0)],
-		[up.call(1490.0, 30.0), up.call(1150.0, -60.0), up.call(900.0, -90.0), up.call(600.0, -40.0), up.call(250.0, -10.0), up.call(20.0, 20.0)],
+		[up.call(870.0, -255.0), up.call(700.0, -330.0), up.call(500.0, -260.0), up.call(250.0, -340.0), up.call(20.0, -330.0)],
 		[up.call(1490.0, 80.0), up.call(1300.0, 10.0), up.call(1080.0, 60.0), up.call(900.0, 70.0), up.call(400.0, 90.0), up.call(20.0, 110.0)],
 		[up.call(1430.0, 25.0, r), up.call(1250.0, 50.0, r), up.call(900.0, 40.0, r), up.call(500.0, 40.0, r), up.call(200.0, 300.0), up.call(20.0, 230.0)],
 	]
