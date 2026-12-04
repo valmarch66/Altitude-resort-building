@@ -260,7 +260,7 @@ func tap_ground(xz: Vector2) -> void:
 		if building_type == "":
 			_refresh()
 			return
-		building_pos = xz
+		building_pos = village.fit_inside(building_type, xz, building_rotation)
 		_rebuild_draft()
 		return
 	if tool == TOOL_DEMOLISH:

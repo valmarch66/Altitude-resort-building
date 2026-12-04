@@ -315,7 +315,8 @@ func _update_altitude_chip(_cam: Camera3D, tool_id: String) -> void:
 	if not is_nan(top_h):
 		var a: String = Domain.altitude_text(Domain.display_altitude(heightfield, top_h if build.draft_lift == null else bot_h))
 		var b: String = Domain.altitude_text(Domain.display_altitude(heightfield, bot_h if build.draft_lift == null else top_h))
-		txt = "%s → %s · %d m de dénivelé" % [a, b, Domain.display_drop(heightfield, top_h, bot_h)]
+		# « de … à … » : la police de l'interface n'a pas de flèche (→ s'affichait en carré vide).
+		txt = "de %s à %s · %d m de dénivelé" % [a, b, Domain.display_drop(heightfield, top_h, bot_h)]
 	elif _pointer != null:
 		var g: Variant = rig.screen_to_ground(_pointer as Vector2)
 		if g is Vector3:
@@ -334,4 +335,10 @@ func _update_altitude_chip(_cam: Camera3D, tool_id: String) -> void:
 	var hud: Hud = get_tree().get_first_node_in_group("altitude_hud") as Hud
 	if hud != null:
 		bottom = root.size.y - hud.bottom_reserved_px() / _u
+	# Au-dessus de la barre de construction et de son message (plus hauts que la réserve du HUD) :
+	# sinon la pastille passait derrière les boutons Annuler / Construire.
+	if build != null and build.bar != null:
+		for r: Rect2 in build.bar.panel_rects().values():
+			if r.size.y > 0.0 and r.position.y / _u > root.size.y * 0.4:
+				bottom = minf(bottom, r.position.y / _u)
 	_alt_chip.position = Vector2((root.size.x - sz.x) * 0.5, bottom - 10.0 - sz.y)
