@@ -36,6 +36,10 @@ const TYPE_ZONE: Dictionary = {
 	BuildingCatalog.SKATING: ACTIVITIES, BuildingCatalog.SPA: ACTIVITIES, BuildingCatalog.SLEDGE: ACTIVITIES,
 	BuildingCatalog.PLAZA: ACTIVITIES,
 	BuildingCatalog.PARKING: PARKING,
+	BuildingCatalog.SPORT_SHOP: SHOPS, BuildingCatalog.APRES_SKI: SHOPS, BuildingCatalog.FIRST_AID: SHOPS,
+	BuildingCatalog.RESIDENCE: HOUSING, BuildingCatalog.LUXURY_HOTEL: HOUSING,
+	BuildingCatalog.AQUATIC: ACTIVITIES,
+	BuildingCatalog.SHUTTLE: PARKING,
 }
 ## Rôle en une ligne (fiche du bâtiment).
 const ROLES: Dictionary = {
@@ -51,6 +55,14 @@ const ROLES: Dictionary = {
 	BuildingCatalog.SLEDGE: "amuse les enfants",
 	BuildingCatalog.PLAZA: "rassemble le village",
 	BuildingCatalog.PARKING: "gare les voitures des visiteurs à la journée",
+	BuildingCatalog.SPORT_SHOP: "équipe et habille les skieurs",
+	BuildingCatalog.APRES_SKI: "réchauffe les skieurs en fin de journée",
+	BuildingCatalog.FIRST_AID: "veille sur les skieurs au pied des pistes",
+	BuildingCatalog.RESIDENCE: "loge les familles à la semaine",
+	BuildingCatalog.LUXURY_HOTEL: "accueille une clientèle de prestige",
+	BuildingCatalog.AQUATIC: "occupe les familles les jours de tempête",
+	BuildingCatalog.SHUTTLE: "amène les skieurs de la vallée en car",
+	BuildingCatalog.ALTITUDE_RESTAURANT: "régale les skieurs au sommet",
 }
 
 

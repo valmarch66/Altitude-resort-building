@@ -4,7 +4,7 @@ extends Control
 ## dans le même esprit que HudIcon : trait ardoise, accents laiton.
 
 enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH, LOCK,
-	SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_TRIANGLE, SHAPE_DIAMOND, HINT }
+	SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_TRIANGLE, SHAPE_DIAMOND, HINT, CARPET, GONDOLA, CABLE_CAR }
 
 ## Forme de chaque difficulté (vert ●, bleu ■, rouge ▲, noir ◆) : la couleur est toujours doublée d'une forme.
 const DIFFICULTY_SHAPES: Array[Kind] = [Kind.SHAPE_CIRCLE, Kind.SHAPE_SQUARE, Kind.SHAPE_TRIANGLE, Kind.SHAPE_DIAMOND]
@@ -68,6 +68,29 @@ func _draw() -> void:
 			_rrect(Rect2(_p(0.2, 0.62), Vector2(_s * 0.32, _s * 0.1)), accent)
 			draw_line(_p(0.21, 0.5), _p(0.21, 0.66), accent, w * 0.8, true)
 			draw_line(_p(0.2, 0.72), _p(0.2, 0.86), accent, w * 0.8, true)
+		Kind.CARPET:
+			# Tapis roulant en pente douce : bande, rouleaux, petit skieur.
+			draw_line(_p(0.06, 0.82), _p(0.94, 0.52), color, w * 1.3, true)
+			for t: float in [0.1, 0.9]:
+				draw_circle(_p(lerpf(0.06, 0.94, t), lerpf(0.82, 0.52, t) + 0.08), _s * 0.06, color)
+			draw_line(_p(0.46, 0.64), _p(0.46, 0.36), accent, w, true)
+			draw_circle(_p(0.46, 0.28), _s * 0.07, accent)
+			draw_line(_p(0.34, 0.7), _p(0.6, 0.61), accent, w * 0.9, true)
+		Kind.GONDOLA:
+			# Câble, pince et cabine vitrée.
+			draw_line(_p(0.04, 0.34), _p(0.96, 0.1), color, w * 0.65, true)
+			draw_line(_p(0.5, 0.22), _p(0.5, 0.42), color, w * 0.8, true)
+			_rrect(Rect2(_p(0.28, 0.42), Vector2(_s * 0.44, _s * 0.44)), color)
+			_rrect(Rect2(_p(0.34, 0.5), Vector2(_s * 0.32, _s * 0.16)), accent)
+		Kind.CABLE_CAR:
+			# Deux câbles, suspente en V et grande cabine sous un sommet.
+			_poly([_p(0.0, 0.96), _p(0.3, 0.5), _p(0.52, 0.96)], Color(color, 0.35))
+			draw_line(_p(0.04, 0.3), _p(0.96, 0.04), color, w * 0.55, true)
+			draw_line(_p(0.04, 0.38), _p(0.96, 0.12), color, w * 0.55, true)
+			draw_line(_p(0.6, 0.18), _p(0.5, 0.48), color, w * 0.8, true)
+			draw_line(_p(0.6, 0.18), _p(0.74, 0.48), color, w * 0.8, true)
+			_rrect(Rect2(_p(0.42, 0.48), Vector2(_s * 0.42, _s * 0.3)), accent)
+			_rrect(Rect2(_p(0.47, 0.53), Vector2(_s * 0.32, _s * 0.1)), color)
 		Kind.LENGTH:
 			draw_line(_p(0.1, 0.5), _p(0.9, 0.5), color, w * 0.9, true)
 			draw_line(_p(0.1, 0.3), _p(0.1, 0.7), color, w * 0.9, true)

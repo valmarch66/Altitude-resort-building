@@ -336,9 +336,14 @@ func _build(compact: bool) -> void:
 	kpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	kpanel.add_child(_kind_box)
 	var group: ButtonGroup = ButtonGroup.new()
-	for k: int in [Lift.Kind.TBAR, Lift.Kind.CHAIR]:
-		var b: Button = _icon_button(BuildIcon.Kind.TBAR if k == Lift.Kind.TBAR else BuildIcon.Kind.CHAIR,
-				String(Lift.SPECS[k]["name"]), "KindButton", Vector2(0.0, btn_h - 6.0), 19.0 if compact else 26.0, compact)
+	# Ordre = ordre de Lift.Kind (l'index du bouton est le type).
+	var kind_icons: Array[BuildIcon.Kind] = [BuildIcon.Kind.TBAR, BuildIcon.Kind.CHAIR, BuildIcon.Kind.CARPET,
+			BuildIcon.Kind.GONDOLA, BuildIcon.Kind.CABLE_CAR]
+	for k: int in Lift.SPECS.size():
+		# Cinq types : nom court et icône au-dessus du nom (la barre tient sur un téléphone).
+		var cap: String = String(Lift.SPECS[k].get("short", Lift.SPECS[k]["name"]))
+		var b: Button = _icon_button(kind_icons[k],
+				cap, "KindButton", Vector2(0.0, btn_h - 6.0), 19.0 if compact else 22.0, true)
 		b.toggle_mode = true
 		b.button_group = group
 		b.pressed.connect(func() -> void: kind_selected.emit(k))
@@ -578,8 +583,8 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	var kh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.7), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
 	var ks: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 10)
 	for sb: StyleBoxFlat in [kn, kh, ks]:
-		sb.content_margin_left = 6.0 if compact else 12.0
-		sb.content_margin_right = 8.0 if compact else 14.0
+		sb.content_margin_left = 4.0 if compact else 12.0
+		sb.content_margin_right = 5.0 if compact else 14.0
 	_button_styles(t, "KindButton", kn, kh, ks, kn, semi, fs, AltitudeTheme.SLATE, AltitudeTheme.SLATE)
 	t.set_stylebox("hover_pressed", "KindButton", ks)
 	t.set_color("font_pressed_color", "KindButton", AltitudeTheme.BRASS_LIGHT)

@@ -71,6 +71,7 @@ const DEFAULT_TOTALS: Dictionary = {
 	"beds": 0, "parking": 120, "ticket_capacity": 400, "food_capacity": 0, "rental_capacity": 0,
 	"school_capacity": 0, "attractiveness": 0, "upkeep_per_day": 0,
 	"leisure_capacity": 0, "leisure_revenue": 0, "lodging_revenue": 0, "leisure_satisfaction": 0,
+	"shuttle": 0,   ## visiteurs à la journée amenés en navette (gare des navettes), sans voiture
 }
 
 var ski_area: SkiArea
@@ -204,7 +205,7 @@ func _spawn(dt: float) -> void:
 
 
 func _access_cap() -> float:
-	return float(_totals["parking"]) * 2.5 + float(_totals["beds"])
+	return float(_totals["parking"]) * 2.5 + float(_totals["beds"]) + float(_totals["shuttle"])
 
 
 func _spawn_one(w: float) -> void:

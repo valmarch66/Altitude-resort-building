@@ -182,6 +182,11 @@ func setup_village(v: Village, view: PlayerVillageView = null) -> void:
 	village = v
 	village_view = view
 	v.set_blockers(ski_area.blockers)
+	v.set_summit_sites(func() -> Array:
+		var tops: Array = []
+		for l: Lift in ski_area.lifts:
+			tops.append(Vector2(l.top.x, l.top.z))
+		return tops)
 	ski_area.obstacle_provider = _building_obstacles
 	v.building_removed.connect(func(id: int) -> void:
 		if id == sheet_id:
@@ -608,7 +613,16 @@ func locked(feature: String) -> String:
 
 
 static func kind_feature(kind: int) -> String:
-	return "lift_chair" if kind == Lift.Kind.CHAIR else ""
+	match kind:
+		Lift.Kind.CHAIR:
+			return "lift_chair"
+		Lift.Kind.CARPET:
+			return "lift_carpet"
+		Lift.Kind.GONDOLA:
+			return "lift_gondola"
+		Lift.Kind.CABLE_CAR:
+			return "lift_cable_car"
+	return ""
 
 
 static func type_feature(type_id: String) -> String:

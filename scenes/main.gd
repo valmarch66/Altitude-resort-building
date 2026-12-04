@@ -372,10 +372,10 @@ func lock_reason(feature: String) -> String:
 
 ## État de la station pour Progression.evaluate (voir l'en-tête de sim/progression/progression.gd).
 func progression_state() -> Dictionary:
-	var lifts: Dictionary = {"tbar": 0, "chair": 0}
+	var lifts: Dictionary = {"tbar": 0, "chair": 0, "carpet": 0, "gondola": 0, "cable_car": 0}
 	for l: Lift in ski_area.lifts:
-		var k: String = "chair" if l.kind == Lift.Kind.CHAIR else "tbar"
-		lifts[k] = int(lifts[k]) + 1
+		var k: String = Lift.kind_key(l.kind)
+		lifts[k] = int(lifts.get(k, 0)) + 1
 	var by_color: Dictionary = {"green": 0, "blue": 0, "red": 0, "black": 0}
 	for p: Piste in ski_area.pistes:
 		var c: String = COLORS[clampi(p.difficulty, 0, 3)]

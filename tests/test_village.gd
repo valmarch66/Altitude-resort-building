@@ -26,7 +26,11 @@ func test_catalog_is_complete() -> void:
 		runner.check(str(sp.get("name", "")) != "", "%s : nom" % t)
 		var sz: Vector2 = BuildingCatalog.size_of(t)
 		runner.check(fmod(sz.x, BuildingCatalog.GRID) == 0.0 and fmod(sz.y, BuildingCatalog.GRID) == 0.0, "%s : emprise sur la grille de 6 m" % t)
-		runner.check((sp["cost"] as Array).size() == 3 and (sp["upkeep"] as Array).size() == 3 and (sp["effects"] as Array).size() == 3, "%s : 3 niveaux" % t)
+		# 3 niveaux, 5 pour les bâtiments clés (étape 6) ; coûts, entretiens, effets et textes alignés.
+		var nl: int = (sp["cost"] as Array).size()
+		var key: bool = t in [BuildingCatalog.TICKETS, BuildingCatalog.RENTAL, BuildingCatalog.RESTAURANT, BuildingCatalog.HOTEL, BuildingCatalog.CHALET]
+		runner.check(nl == (5 if key else 3) and (sp["upkeep"] as Array).size() == nl and (sp["effects"] as Array).size() == nl
+				and (sp["levels"] as Array).size() == nl, "%s : %d niveaux" % [t, 5 if key else 3])
 		runner.check(BuildingCatalog.explain(t).length() > 20, "%s : explication" % t)
 		runner.check(BuildingGlyphs.index_of(BuildingCatalog.glyph_of(t)) >= 0, "%s : pictogramme connu" % t)
 		runner.check(BuildingGlyphs.triangles(BuildingCatalog.glyph_of(t)).size() >= 3, "%s : pictogramme triangulable" % t)
@@ -133,13 +137,20 @@ func test_upgrade_cost_and_totals() -> void:
 	var t1: Dictionary = v.totals()
 	runner.check(v.upgrade(id) == int(costs[1]), "amélioration niveau 2 : coût renvoyé")
 	runner.check(v.upgrade(id) == int(costs[2]), "amélioration niveau 3 : coût renvoyé")
+	# Niveaux 4 et 5 (étape 6) : l'Hôtel monte jusqu'au niveau 5.
+	runner.check(BuildingCatalog.max_level(BuildingCatalog.HOTEL) == 5, "hôtel : 5 niveaux")
+	runner.check(v.upgrade(id) == int(costs[3]), "amélioration niveau 4 : coût renvoyé")
+	runner.check(v.upgrade(id) == int(costs[4]), "amélioration niveau 5 : coût renvoyé")
 	runner.check(v.upgrade(id) == -1 and v.last_error.contains("maximum"), "niveau maximum : refus clair")
 	runner.check(v.upgrade(999) == -1, "id inconnu refusé")
-	runner.check(upgraded == [2, 3], "signal building_upgraded émis à chaque niveau")
+	runner.check(upgraded == [2, 3, 4, 5], "signal building_upgraded émis à chaque niveau")
 	var t3: Dictionary = v.totals()
-	runner.check(int(t3["beds"]) > int(t1["beds"]), "plus de lits au niveau 3")
-	runner.check(int(t3["upkeep_per_day"]) == BuildingCatalog.upkeep(BuildingCatalog.HOTEL, 3), "entretien du niveau 3")
-	runner.check(b.invested() == int(costs[0]) + int(costs[1]) + int(costs[2]), "somme investie")
+	runner.check(int(t3["beds"]) > int(t1["beds"]), "plus de lits au niveau 5")
+	runner.check(int(t3["upkeep_per_day"]) == BuildingCatalog.upkeep(BuildingCatalog.HOTEL, 5), "entretien du niveau 5")
+	var inv: int = 0
+	for c: Variant in costs:
+		inv += int(c)
+	runner.check(b.invested() == inv, "somme investie")
 
 
 func test_totals_keys_and_sums() -> void:
