@@ -1,5 +1,6 @@
 // Pilote interactif de l'export web (contrôle qualité) : garde un Chromium mobile ouvert et reçoit des
 // commandes HTTP. Usage : node tools/qa_drive.js <url> <port> [largeur] [hauteur]
+// QA_DPR=2 : densité de pixels réduite (rendu logiciel plus rapide dans le conteneur ; défaut 3 = iPhone).
 //   curl 'localhost:PORT/tap?x=..&y=..'           toucher (px CSS)
 //   curl 'localhost:PORT/drag?x0=&y0=&x1=&y1=&n=' glisser au doigt (événements tactiles CDP)
 //   curl 'localhost:PORT/shot?f=out/a.png'        capture
@@ -12,7 +13,7 @@ const http = require('http');
 const [url, port, w, h] = process.argv.slice(2);
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const ctx = await browser.newContext({ viewport: { width: +(w || 390), height: +(h || 844) }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+  const ctx = await browser.newContext({ viewport: { width: +(w || 390), height: +(h || 844) }, deviceScaleFactor: +(process.env.QA_DPR || 3), isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
