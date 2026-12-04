@@ -1194,6 +1194,14 @@ func _process(delta: float) -> void:
 		markers.marker_scale = clampf(rig.distance * 0.011, 1.6, 22.0)
 	if overlay != null and rig != null:
 		overlay.camera_distance = rig.distance
+	if rig != null:
+		# Vue lointaine : jalons des pistes masqués (hystérésis 650-720 m, pas de clignotement).
+		var far: bool = rig.distance > (650.0 if PisteView.far_view else 720.0)
+		if far != PisteView.far_view:
+			PisteView.far_view = far
+			for v: Variant in _views.values():
+				if v is PisteView and is_instance_valid(v):
+					(v as PisteView).refresh_detail()
 
 
 ## L'argent de l'économie a changé (recettes, dépenses) : la barre et la fiche suivent, sans excès.

@@ -40,6 +40,7 @@ func _forest_piste(trees: PackedVector3Array) -> Piste:
 
 
 func test_build_preview_commit() -> void:
+	PisteView.far_view = false
 	var p: Piste = _blue()
 	runner.check(p.is_valid(), "piste de test valide : %s" % str(p.errors))
 	var v: PisteView = PisteView.new()
@@ -64,6 +65,11 @@ func test_build_preview_commit() -> void:
 	runner.check(v.get_child_count() == 3, "pas de nœud créé pendant l'aperçu (%d)" % v.get_child_count())
 	v.commit()
 	runner.check(markers.visible and (v.get_node("Signs") as MeshInstance3D).mesh != null, "commit : balisage et panneaux visibles")
+	PisteView.far_view = true
+	v.refresh_detail()
+	runner.check(not markers.visible and (v.get_node("Signs") as Node3D).visible, "vue lointaine : jalons masqués, panneaux gardés")
+	PisteView.far_view = false
+	v.refresh_detail()
 	runner.check(v.triangle_count() <= 12000, "budget ≤ 12 k triangles (%d)" % v.triangle_count())
 	var ribbon: MeshInstance3D = v.get_node("Ribbon") as MeshInstance3D
 	runner.check(ribbon.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "le ruban ne projette pas d'ombre")

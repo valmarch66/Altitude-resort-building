@@ -123,6 +123,9 @@ var _joined: bool = false            ## piste qui finit sur une autre (jonction)
 var _focus: int = 0                  ## 1 mise en avant, -1 estompée, 0 normale
 var _closed: bool = false            ## fermée faute de neige (étape 6) : estompée
 
+## Vue lointaine (caméra de la station au-delà de ~700 m, réglée par BuildController) : jalons masqués (moins
+## d'un pixel de large à cette distance, 1 appel + ombres par piste) et panneaux sans ombre.
+static var far_view: bool = false
 static var _ribbon_shader: Shader = null
 static var _marker_meshes: Dictionary = {}
 static var _props_mat: StandardMaterial3D = null
@@ -263,10 +266,17 @@ func _apply_mode() -> void:
 	var c: Color = DIFFICULTY_COLORS[_difficulty] if _preview_valid else INVALID_COLOR
 	c.a = 0.72
 	_ribbon_mat.set_shader_parameter("preview_color", c)
-	_markers.visible = not _preview and _focus >= 0
+	_markers.visible = not _preview and _focus >= 0 and not far_view
 	_props.visible = not _preview
+	_props.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if far_view \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_ribbon_mat.set_shader_parameter("dim", 1.0 if (_focus < 0 or _closed) and not _preview else 0.0)
 	_ribbon_mat.set_shader_parameter("glow", 1.0 if _focus > 0 and not _preview else 0.0)
+
+
+## Relit PisteView.far_view (passage vue proche / vue lointaine).
+func refresh_detail() -> void:
+	_apply_mode()
 
 
 ## Piste fermée faute de neige (étape 6) : ruban estompé, comme une piste hors de la chaîne en avant.
