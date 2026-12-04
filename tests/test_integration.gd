@@ -125,10 +125,11 @@ func test_demolish_refunds_half() -> void:
 	var area: SkiArea = ctx["area"]
 	var village: Village = ctx["village"]
 	var sim: ResortSim = ctx["sim"]
-	# Une piste à démolir.
+	# Une piste à démolir (tracé automatique depuis un départ du télésiège).
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.62))
+	area.add_lift(chair)
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.62, 0.70]:
-		bc.tap_ground(_axis(v))
+	bc.tap_ground(Vector2(chair.top.x, chair.top.z))
 	var pid: int = bc.confirm()
 	runner.check(pid > 0, "piste construite : %s" % bc.last_error)
 	var pcost: int = area.get_piste(pid).cost()
@@ -136,7 +137,8 @@ func test_demolish_refunds_half() -> void:
 	var log: Array = []
 	bc.demolished.connect(func(k: String, id: int, r: int) -> void: log.append([k, id, r]))
 	bc.select_tool("demolish")
-	bc.tap_ground(_axis(0.62))
+	var mid: Vector3 = area.get_piste(pid).path[area.get_piste(pid).path.size() / 2]
+	bc.tap_ground(Vector2(mid.x, mid.z))
 	runner.check(String(bc.demolish_target.get("kind", "")) == "piste", "piste visée")
 	runner.check(String(bc.status()["title"]).begins_with("Démolir"), "confirmation demandée")
 	runner.check(bc.confirm() == pid, "démolition confirmée")
@@ -190,12 +192,16 @@ func test_piste_refuses_building_footprint() -> void:
 func test_drag_draws_piste() -> void:
 	var ctx: Dictionary = _make(100000)
 	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.55))
+	area.add_lift(chair)
 	bc.select_tool("pistes")
-	runner.check(not bc.drag_begin(), "glisser impossible sans premier point")
-	bc.tap_ground(_axis(0.55))
-	runner.check(bc.drag_begin(), "glisser depuis l'épingle")
-	var a: Vector2 = _axis(0.55)
-	var b: Vector2 = _axis(0.72)
+	runner.check(not bc.drag_begin(), "glisser impossible sans départ")
+	var a: Vector2 = area.start_points(chair)[0]
+	runner.check(bc.drag_begin(a), "glisser depuis un point de départ")
+	var b: Vector2 = area.finish_points(chair)[0]
+	if area.finish_points(chair)[1].distance_to(a) < b.distance_to(a):
+		b = area.finish_points(chair)[1]
 	for i: int in range(1, 41):
 		bc.drag_ground(a.lerp(b, float(i) / 40.0))
 	bc.drag_end_ground(b)
@@ -334,3 +340,56 @@ func test_first_blue_reachable() -> void:
 	area.check_piste(p)
 	runner.check(p.is_valid() and p.difficulty == Piste.Difficulty.BLUE,
 			"piste bleue valide (%d, %.0f %%) %s" % [p.difficulty, p.max_slope_pct, p.errors])
+
+
+## Pendant le tracé, la barre reçoit la couleur prévue (pastille + mot dans la consigne) et ce que la
+## piste apporte à l'objectif actif ; la barre l'affiche (ligne « objectif »), et une piste trop raide
+## pour l'objectif de couleur reçoit un conseil.
+func test_planned_color_and_goal_while_drawing() -> void:
+	var ctx: Dictionary = _make(100000)
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var bar: BuildBar = BuildBar.new()
+	bar.layout_size_override = Vector2(390, 844)
+	bar._ready()   # hors arbre (le lanceur tourne avant la première image) : construction directe
+	bc.bar = bar
+	var prog: Progression = Progression.new()
+	bc.goal_provider = func(d: int, linked: bool) -> Dictionary: return prog.piste_feedback(d, linked)
+	var bottom: Vector2 = _axis(0.80)
+	var top: Vector2 = _axis(0.62)
+	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, bottom, top))
+	prog.evaluate({"lifts_by_kind": {"tbar": 1}, "buildings_by_type": {"tickets": 1}})
+	runner.check(String(prog.current()["id"]) == "first_piste", "objectif : première descente")
+	bc.select_tool("pistes")
+	bar.open("pistes")
+	var start: Vector2 = bc.drag_start_for_ground(top) as Vector2
+	bc.drag_begin(start)
+	var end: Vector2 = area.snap_point(bottom) as Vector2
+	var saw_color: bool = false
+	for i: int in range(1, 41):
+		bc.drag_ground(start.lerp(end, float(i) / 40.0))
+		var st: Dictionary = bc.status()
+		if int(st.get("difficulty", -1)) >= 0:
+			saw_color = true
+			var word: String = Piste.difficulty_name(int(st["difficulty"])).to_lower()
+			runner.check(String(st["title"]).contains(word), "couleur dans la consigne en direct : %s" % st["title"])
+			break
+	runner.check(saw_color, "couleur prévue affichée pendant le glisser (avant de lever le doigt)")
+	bc.drag_end_ground(end)
+	bc.piste_color = bc.draft_piste.difficulty   # couleur choisie = couleur tracée : la ligne parle de l'objectif
+	var st2: Dictionary = bc.status()
+	var goal: Dictionary = st2.get("goal", {})
+	runner.check(bool(goal.get("ok", false)) and String(goal["text"]).contains("Première descente"),
+			"la barre dit que la piste remplit l'objectif (%s)" % goal)
+	bc._refresh()
+	runner.check(bar._chip.visible and bar._chip_label.text == Piste.difficulty_name(int(st2["difficulty"])), "pastille couleur affichée")
+	runner.check(bar._goal_box.visible and bar._goal_label.text.replace("\n", " ").contains("Première descente"), "ligne objectif affichée")
+	# Bonus verte actif après une première noire : une piste plus raide qu'une verte reçoit un conseil.
+	prog.evaluate({"lifts_by_kind": {"tbar": 1}, "buildings_by_type": {"tickets": 1}, "linked_by_color": {"black": 1}})
+	var diff: int = int(st2["difficulty"])
+	var g2: Dictionary = prog.piste_feedback(Piste.Difficulty.RED, true)
+	runner.check(not bool(g2["ok"]) and String(g2["text"]).contains("Trop raide pour une verte"), "conseil : %s" % g2)
+	runner.check(diff >= 0, "couleur connue")
+	bc.bar = null
+	bar.free()
+	_done(ctx)

@@ -17,6 +17,7 @@ signal confirm_pressed
 signal cancel_pressed
 signal undo_pressed
 signal kind_selected(kind: int)   ## Lift.Kind
+signal piste_color_selected(difficulty: int)   ## outil Pistes : couleur voulue (Piste.Difficulty)
 signal rotate_pressed             ## outil Village : tourner le bâtiment de 90°
 signal building_type_selected(type_id: String)   ## outil Village : carte touchée
 
@@ -44,10 +45,18 @@ var _hud: Hud
 var _bar: PanelContainer
 var _kind_box: HBoxContainer
 var _kind_buttons: Array[Button] = []
+var _color_box: Control
+var _color_buttons: Array[Button] = []
 var _title: Label
 var _stats: HBoxContainer
 var _chip: PanelContainer
 var _chip_label: Label
+var _chip_shape: BuildIcon
+## Ligne « objectif » sous les mesures : ce que la piste prévue apporte (vert ✓) ou conseil (laiton).
+var _goal_box: HBoxContainer
+var _goal_icon: BuildIcon
+var _goal_label: Label
+var _goal_text: String = ""
 var _len_label: Label
 var _drop_label: Label
 var _len_box: HBoxContainer
@@ -146,6 +155,7 @@ func _apply_mode() -> void:
 	if _kind_box == null:
 		return
 	_kind_box.visible = mode == "lifts"
+	_color_box.visible = mode == "pistes"
 	_undo_button.visible = mode == "pistes" or mode == "lifts"
 	_rotate_button.visible = mode == "village"
 	if picker != null:
@@ -169,9 +179,22 @@ func show_state(state: Dictionary) -> void:
 	_chip.visible = diff >= 0
 	if diff >= 0:
 		_chip_label.text = Piste.difficulty_name(diff)
+		_chip_shape.kind = BuildIcon.DIFFICULTY_SHAPES[clampi(diff, 0, 3)]
 		var sb: StyleBoxFlat = (_chip.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
 		sb.bg_color = DIFFICULTY_COLORS[clampi(diff, 0, 3)]
 		_chip.add_theme_stylebox_override("panel", sb)
+	# Objectif : la piste prévue le remplit-elle ? (dictionnaire {ok, text} ou vide)
+	var goal: Dictionary = state.get("goal", {})
+	_goal_text = String(goal.get("text", ""))
+	_goal_box.visible = _goal_text != ""
+	if _goal_box.visible:
+		var ok: bool = bool(goal.get("ok", false))
+		_goal_icon.kind = BuildIcon.Kind.INFO if ok else BuildIcon.Kind.WARNING
+		_goal_icon.color = SUCCESS_BG if ok else AltitudeTheme.BRASS_DARK
+		var gc: Color = SUCCESS_BG if ok else Color("7A5A22")
+		_goal_label.add_theme_color_override("font_color", gc)
+		_goal_label.add_theme_color_override("font_outline_color", gc)
+		_goal_label.text = _goal_text
 	var length: float = float(state.get("length", 0.0))
 	_len_box.visible = length > 0.0
 	# Compact : icônes + valeurs ; sinon en toutes lettres.
@@ -220,6 +243,10 @@ func show_state(state: Dictionary) -> void:
 	if _cancel_button.get_child(0) is BoxContainer:
 		(_cancel_button.get_child(0).get_child(1) as Label).text = cancel_text
 	(_undo_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _undo_button.disabled else 0.3)
+	var pc: int = int(state.get("piste_color", -1))
+	for d: int in _color_buttons.size():
+		_color_buttons[d].set_pressed_no_signal(d == pc)
+		_refresh_color_button(_color_buttons[d], d)
 	var kind: int = int(state.get("kind", -1))
 	for i: int in _kind_buttons.size():
 		_kind_buttons[i].set_pressed_no_signal(i == kind)
@@ -277,8 +304,10 @@ func _build(compact: bool) -> void:
 		c.queue_free()
 	_kind_buttons.clear()
 	_kind_locks.clear()
+	_color_buttons.clear()
 	var t: Theme = AltitudeTheme.build(compact)
 	_extend_theme(t, compact)
+	AltitudeTheme.touch_fix(t)
 	root.theme = t
 	var btn_h: float = 44.0 if compact else 52.0
 
@@ -330,6 +359,33 @@ func _build(compact: bool) -> void:
 		row.add_child(kwrap)
 	_kind_box = kwrap  # on masque l'ensemble (pilule comprise) hors outil remontées
 
+	# Choix de la couleur de piste (segmenté) : forme + mot, la couleur n'est jamais seule.
+	var cbox: HBoxContainer = HBoxContainer.new()
+	cbox.add_theme_constant_override("separation", 2)
+	cbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cpanel: PanelContainer = PanelContainer.new()
+	cpanel.theme_type_variation = "KindPill"
+	cpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cpanel.add_child(cbox)
+	var cgroup: ButtonGroup = ButtonGroup.new()
+	for d: int in 4:
+		var cb: Button = _icon_button(BuildIcon.DIFFICULTY_SHAPES[d], Piste.difficulty_name(d), "KindButton",
+				Vector2(0.0, btn_h - 6.0), 13.0 if compact else 16.0, compact)
+		cb.toggle_mode = true
+		cb.button_group = cgroup
+		cb.tooltip_text = "Piste %s" % Piste.difficulty_name(d).to_lower()
+		cb.pressed.connect(func() -> void: piste_color_selected.emit(d))
+		_color_buttons.append(cb)
+		cbox.add_child(cb)
+	var cwrap: HBoxContainer = _hbox(0)
+	cwrap.add_child(cpanel)
+	if _narrow:
+		cwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
+		narrow_info.add_child(cwrap)
+	else:
+		row.add_child(cwrap)
+	_color_box = cwrap
+
 	# Consigne + mesures.
 	var info: VBoxContainer = VBoxContainer.new()
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -354,9 +410,14 @@ func _build(compact: bool) -> void:
 	_chip = PanelContainer.new()
 	_chip.theme_type_variation = "Chip"
 	_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chip_row: HBoxContainer = _hbox(4)
+	_chip.add_child(chip_row)
+	_chip_shape = BuildIcon.new(BuildIcon.Kind.SHAPE_CIRCLE, 11.0 if compact else 13.0)
+	_chip_shape.color = AltitudeTheme.SNOW_WHITE
+	chip_row.add_child(_chip_shape)
 	_chip_label = Label.new()
 	_chip_label.theme_type_variation = "ChipLabel"
-	_chip.add_child(_chip_label)
+	chip_row.add_child(_chip_label)
 	_stats.add_child(_chip)
 	var stat_icon: float = 13.0 if compact else 0.0
 	_len_box = _hbox(3)
@@ -378,6 +439,14 @@ func _build(compact: bool) -> void:
 	_cost_label.theme_type_variation = "StatStrong"
 	cost_box.add_child(_cost_label)
 	_stats.add_child(cost_box)
+	_goal_box = _hbox(5)
+	_goal_icon = BuildIcon.new(BuildIcon.Kind.INFO, 15.0 if compact else 17.0)
+	_goal_box.add_child(_goal_icon)
+	_goal_label = Label.new()
+	_goal_label.theme_type_variation = "GoalLabel"
+	_goal_box.add_child(_goal_label)
+	_goal_box.visible = false
+	info.add_child(_goal_box)
 
 	# Actions.
 	_undo_button = _icon_button(BuildIcon.Kind.UNDO, "", "GhostButton", Vector2(btn_h, btn_h), 22.0 if compact else 24.0)
@@ -448,6 +517,7 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	_label_type(t, "BuildTitle", semi, (15 if _narrow else 13) if compact else 17, AltitudeTheme.SLATE, 1)
 	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
+	_label_type(t, "GoalLabel", semi, 13 if compact else 14, AltitudeTheme.SLATE, 1)
 	_label_type(t, "ChipLabel", semi, 10 if compact else 12, AltitudeTheme.SNOW_WHITE, 1)
 	_label_type(t, "MessageLabel", semi, 13 if compact else 14, AltitudeTheme.SNOW_WHITE, 1)
 
@@ -596,6 +666,17 @@ func _wire_bump(b: Button) -> Button:
 	return b
 
 
+## Bouton de couleur : la forme garde la couleur de la piste (noire : blanche quand sélectionnée).
+func _refresh_color_button(b: Button, d: int) -> void:
+	_refresh_kind_button(b)
+	for c: Node in b.get_child(0).get_children():
+		if c is BuildIcon:
+			var col: Color = DIFFICULTY_COLORS[d]
+			if d == Piste.Difficulty.BLACK and b.button_pressed:
+				col = AltitudeTheme.SNOW_WHITE
+			(c as BuildIcon).color = col
+
+
 ## Les libellés et icônes des segments suivent l'état sélectionné.
 func _refresh_kind_button(b: Button) -> void:
 	var col: Color = AltitudeTheme.BRASS_LIGHT if b.button_pressed else AltitudeTheme.SLATE
@@ -667,7 +748,8 @@ func _show_message(text: String, tone: Tone) -> void:
 		_:
 			sb.bg_color = Color(0.975, 0.978, 0.985, 0.92)
 			sb.border_color = Color(AltitudeTheme.BRASS, 0.85)
-			_msg_icon.kind = BuildIcon.Kind.MAGNET
+			# Aimant seulement pour un point accroché à une gare ; sinon une simple info.
+			_msg_icon.kind = BuildIcon.Kind.MAGNET if text.contains("ccroch") else BuildIcon.Kind.HINT
 			_msg_icon.color = AltitudeTheme.SLATE
 			_set_msg_color(AltitudeTheme.SLATE)
 	_msg.add_theme_stylebox_override("panel", sb)
@@ -797,6 +879,7 @@ func _place() -> void:
 		# Pleine largeur ; la consigne passe à la ligne si besoin.
 		w = avail
 		_wrap_into(_title, _title_text, w - pad)
+		_wrap_into(_goal_label, _goal_text, w - pad - _goal_icon.custom_minimum_size.x - 5.0)
 	else:
 		# Une ligne : la consigne prend la place restante, et passe à la ligne plutôt que d'être coupée.
 		_title.text = _title_text
@@ -805,7 +888,9 @@ func _place() -> void:
 		var stats_w: float = _stats.get_combined_minimum_size().x if _stats.visible else 0.0
 		var room: float = maxf(avail - base, stats_w)
 		_wrap_into(_title, _title_text, room)
-		var info_w: float = maxf(_title.get_minimum_size().x, stats_w)
+		_wrap_into(_goal_label, _goal_text, room - _goal_icon.custom_minimum_size.x - 5.0)
+		var info_w: float = maxf(maxf(_title.get_minimum_size().x, stats_w),
+				_goal_box.get_combined_minimum_size().x if _goal_box.visible else 0.0)
 		var min_w: float = 560.0 if _compact else 760.0
 		w = minf(maxf(base + info_w, min_w), avail)
 	_bar.size = Vector2(w, 0.0)
@@ -847,6 +932,8 @@ func panel_rects() -> Dictionary:
 ## Vrai si la consigne et le message s'affichent en entier : chaque ligne tient dans son panneau.
 func texts_fit() -> bool:
 	var ok: bool = _lines_fit(_title, _bar)
+	if _goal_box.visible:
+		ok = ok and _lines_fit(_goal_label, _bar)
 	if _msg.visible:
 		ok = ok and _lines_fit(_msg_label, _msg)
 	return ok
@@ -858,7 +945,8 @@ func _lines_fit(label: Label, panel: Control) -> bool:
 	for line: String in label.text.split("\n"):
 		if _text_w(label, line) - 2.0 > room + 0.5:
 			return false
-	return label.text.replace("\n", " ").strip_edges() == (_title_text if label == _title else _msg_text).strip_edges()
+	var want: String = _title_text if label == _title else (_goal_text if label == _goal_label else _msg_text)
+	return label.text.replace("\n", " ").strip_edges() == want.strip_edges()
 
 
 ## Rectangle d'un enfant direct de root, en pixels du viewport (fonctionne aussi hors arbre).

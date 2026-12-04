@@ -32,6 +32,17 @@ func _make(money: int = 60000) -> Dictionary:
 	return {"bc": bc, "area": area, "world": world, "log": log}
 
 
+## Télésiège du fond de la combe jusqu'à mi-pente (v = 0,62) : les pistes partent de ses départs.
+func _chair(area: SkiArea) -> Lift:
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.62))
+	area.add_lift(l)
+	return l
+
+
+func _top(l: Lift) -> Vector2:
+	return Vector2(l.top.x, l.top.z)
+
+
 func _done(ctx: Dictionary) -> void:
 	(ctx["world"] as Node3D).queue_free()
 
@@ -40,10 +51,11 @@ func test_piste_valid_builds_and_debits() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
 	var area: SkiArea = ctx["area"]
+	var l: Lift = _chair(area)
 	bc.select_tool("pistes")
-	runner.check(String(bc.status()["title"]).begins_with("Touche le haut"), "consigne initiale : %s" % bc.status()["title"])
-	for v: float in [0.55, 0.62, 0.70, 0.79]:
-		bc.tap_ground(_axis(v))
+	runner.check(String(bc.status()["title"]).contains("départ numéroté"), "consigne initiale : %s" % bc.status()["title"])
+	bc.tap_ground(_top(l) + Vector2(10.0, 10.0))   # un départ : le tracé automatique (verte) se fait seul
+	runner.check(bc.draft_piste != null and bc.draft_piste.difficulty == Piste.Difficulty.GREEN, "tracé automatique vert")
 	runner.check(bc.preview_view() is PisteView, "aperçu de piste affiché")
 	runner.check(bc.can_build(), "piste valide et payable : %s" % bc.last_error)
 	runner.check(bc.last_error == "", "aucun message d'erreur")
@@ -55,7 +67,7 @@ func test_piste_valid_builds_and_debits() -> void:
 	runner.check(bc.money == 60000 - cost, "argent débité (%d)" % bc.money)
 	var log: Dictionary = ctx["log"]
 	runner.check((log["money"] as Array).back() == 60000 - cost, "signal money_changed émis avec le nouveau solde")
-	runner.check((log["built"] as Array) == [id], "signal built(id) émis")
+	runner.check((log["built"] as Array).back() == id, "signal built(id) émis")
 	runner.check(bc.view_for(id) is PisteView, "la vue d'aperçu devient la vue définitive")
 	runner.check(bc.preview_view() == null and bc.waypoints.is_empty(), "brouillon remis à zéro, outil prêt pour une autre piste")
 	runner.check(bc.tool == "pistes", "l'outil reste actif")
@@ -65,9 +77,10 @@ func test_piste_valid_builds_and_debits() -> void:
 func test_piste_invalid_refused_with_message() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
+	var l: Lift = _chair(ctx["area"])
 	bc.select_tool("pistes")
-	bc.tap_ground(_axis(0.79))
-	bc.tap_ground(_axis(0.60))   # du bas vers le haut : la piste remonte
+	bc.drag_begin((ctx["area"] as SkiArea).start_points(l)[1])   # tracé à la main depuis un départ
+	bc.tap_ground(_axis(0.62) + Vector2(0.0, -200.0))   # vers le haut : la piste remonte
 	runner.check(bc.preview_view() is PisteView, "aperçu affiché même invalide")
 	runner.check(not bc.can_build(), "tracé qui monte : construction impossible")
 	runner.check(bc.last_error != "", "message d'erreur en français : %s" % bc.last_error)
@@ -79,9 +92,9 @@ func test_piste_invalid_refused_with_message() -> void:
 func test_too_expensive_refused() -> void:
 	var ctx: Dictionary = _make(1000)
 	var bc: BuildController = ctx["bc"]
+	var l: Lift = _chair(ctx["area"])
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.70, 0.79]:
-		bc.tap_ground(_axis(v))
+	bc.tap_ground(_top(l))
 	runner.check(bc.draft_piste.is_valid(), "tracé valide")
 	runner.check(not bc.can_build(), "trop cher : bouton désactivé")
 	runner.check(bc.last_error.contains("argent"), "refus clair : %s" % bc.last_error)
@@ -94,8 +107,10 @@ func test_too_expensive_refused() -> void:
 func test_undo_and_cancel() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
+	var l: Lift = _chair(ctx["area"])
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.65, 0.75]:
+	bc.drag_begin((ctx["area"] as SkiArea).start_points(l)[0])
+	for v: float in [0.70, 0.75]:
 		bc.tap_ground(_axis(v))
 	bc.undo_point()
 	runner.check(bc.waypoints.size() == 2, "annuler le dernier point (%d points)" % bc.waypoints.size())
@@ -103,7 +118,7 @@ func test_undo_and_cancel() -> void:
 	bc.cancel()
 	runner.check(bc.preview_view() == null and preview.is_queued_for_deletion(), "annuler supprime l'aperçu")
 	runner.check(not bc.has_draft() and bc.money == 60000, "brouillon vide, argent intact")
-	bc.tap_ground(_axis(0.6))
+	bc.tap_ground(_top(l))
 	bc.select_tool("")
 	runner.check(bc.tool == "" and not bc.has_draft(), "fermer l'outil abandonne le brouillon")
 	bc.select_tool("village")
@@ -138,7 +153,7 @@ func test_lift_valid_moves_top_and_snaps() -> void:
 	var top: Vector2 = Vector2(area.lifts[0].top.x, area.lifts[0].top.z)
 	bc.select_tool("pistes")
 	bc.tap_ground(top + Vector2(18.0, 15.0))
-	runner.check(bc.waypoints[0] == area.snap_point(top), "départ de piste aimanté sur la sortie de la gare")
+	runner.check(bc.waypoints[0] == area.snap_point(top + Vector2(18.0, 15.0), "start"), "départ de piste aimanté sur un point de départ de la gare")
 	runner.check(String(bc.status()["info"]).contains("Téléski 1"), "aimantation annoncée : %s" % bc.status()["info"])
 	# La vue disparaît si la remontée est démolie.
 	area.remove(id)
@@ -159,4 +174,42 @@ func test_lift_invalid_and_kind_switch() -> void:
 	runner.check(bc.can_build(), "en télésiège, le même tracé devient valide : %s" % bc.last_error)
 	bc.undo_point()
 	runner.check(bc.lift_top == null and bc.lift_bottom != null and bc.preview_view() == null, "annuler retire l'arrivée")
+	_done(ctx)
+
+
+## Choix de la couleur dans la barre : le tracé automatique suit (verte puis noire depuis le même
+## télésiège) ; les départs numérotés sont affichés (4 pour un télésiège).
+func test_color_choice_reroutes() -> void:
+	var ctx: Dictionary = _make(200000)
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var markers: BuildMarkers = BuildMarkers.new()
+	(ctx["world"] as Node3D).add_child(markers)
+	bc.markers = markers
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.60))
+	area.add_lift(l)
+	bc.select_tool("pistes")
+	runner.check(markers.start_count() == 4, "4 départs numérotés affichés (%d)" % markers.start_count())
+	var got: Dictionary = {}
+	for i: int in 4:
+		bc.cancel()
+		bc.set_piste_color(Piste.Difficulty.GREEN)
+		bc.tap_ground(area.start_points(l)[i])
+		if bc.draft_piste != null and bc.draft_piste.is_valid() and bc.draft_piste.difficulty == Piste.Difficulty.GREEN:
+			got["green"] = true
+		bc.set_piste_color(Piste.Difficulty.BLACK)   # même départ : nouveau tracé
+		if bc.draft_piste != null and bc.draft_piste.is_valid() and bc.draft_piste.difficulty == Piste.Difficulty.BLACK:
+			got["black"] = true
+		elif bc.route_error != "":
+			runner.check(bc.last_error == bc.route_error, "échec expliqué dans la barre : %s" % bc.last_error)
+	runner.check(got.has("green") and got.has("black"), "verte et noire depuis le même télésiège (%s)" % [got.keys()])
+	# Toucher sur un départ reçu comme un glisser très court (écran tactile) : tracé automatique quand même.
+	bc.cancel()
+	bc.set_piste_color(Piste.Difficulty.BLUE)
+	var s0: Vector2 = area.start_points(l)[1]
+	bc.drag_begin(s0)
+	bc.drag_end_ground(s0 + Vector2(3.0, 2.0))
+	runner.check(bc.waypoints.size() > 2 and not bc.auto_route.is_empty(), "toucher bref sur un départ : tracé automatique (%d points)" % bc.waypoints.size())
+	bc.tap_ground(_axis(0.70) + Vector2(400.0, 0.0))
+	runner.check(bc.waypoints.size() >= 1, "toucher loin : nouvelle arrivée tentée sans planter")
 	_done(ctx)

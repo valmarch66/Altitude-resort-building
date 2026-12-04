@@ -15,6 +15,9 @@ signal new_game_requested
 const NEW_GAME_CONFIRM_MS: int = 4000
 
 var progression: Progression
+## Réglage de qualité d'image (facultatif) : bouton discret en bas, « Qualité : Auto » (touche = suivant).
+var quality: QualitySettings
+var _quality_button: Button
 var _new_game_button: Button
 var _new_game_armed_ms: int = -100000
 var _last_key: String = ""
@@ -123,6 +126,8 @@ func refresh() -> void:
 	tbar.ratio = 1.0 if finished else (float(tp.x) / float(maxi(1, tp.y)))
 	tv.add_child(tbar)
 	tv.add_child(make_wrapped(ObjectiveCatalog.tier_goal(t), "SoftLabel", w - 24.0))
+	if not finished:
+		tv.add_child(make_wrapped("Remplis les %d objectifs du palier pour gagner l'étoile n° %d. Ils peuvent se faire dans n'importe quel ordre ; les bonus rapportent de l'argent sans bloquer." % [tp.y, p.tier() + 1], "SoftLabel", w - 24.0))
 	_content.add_child(tier_box)
 
 	if finished:
@@ -140,7 +145,7 @@ func refresh() -> void:
 	var actives: Array[Dictionary] = p.active_objectives()
 	_content.add_child(_main_card(p, actives[0], w))
 	if actives.size() > 1:
-		_content.add_child(make_label("ENSUITE", "OverLabel"))
+		_content.add_child(make_label("EN MÊME TEMPS", "OverLabel"))
 		for i: int in range(1, actives.size()):
 			_content.add_child(_secondary_row(p, actives[i], w))
 	_add_new_game_button()
@@ -149,6 +154,15 @@ func refresh() -> void:
 
 
 func _add_new_game_button() -> void:
+	if quality != null:
+		_quality_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
+		_quality_button.name = "QualityButton"
+		_quality_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_quality_button.pressed.connect(func() -> void:
+			quality.cycle_mode()
+			_update_quality())
+		_content.add_child(_quality_button)
+		_update_quality()
 	_new_game_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
 	_new_game_button.name = "NewGameButton"
 	_new_game_button.add_theme_color_override("font_hover_color", AltitudeTheme.SLATE)
@@ -156,6 +170,13 @@ func _add_new_game_button() -> void:
 	_new_game_button.pressed.connect(_on_new_game)
 	_content.add_child(_new_game_button)
 	_update_new_game()
+
+
+func _update_quality() -> void:
+	if _quality_button == null or not is_instance_valid(_quality_button) or quality == null:
+		return
+	_quality_button.text = "Qualité d'image : %s" % QualitySettings.MODE_NAMES[int(quality.mode)]
+	_quality_button.tooltip_text = quality.summary()
 
 
 ## Premier toucher : arme (texte rouge « Toucher encore… ») ; second dans les 4 s : confirme.

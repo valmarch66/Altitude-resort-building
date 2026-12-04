@@ -101,8 +101,16 @@ var demolish_target: Dictionary = {}
 ## afficher (« Débloqué par l'objectif « Premier téléski » »). Invalide = tout est débloqué.
 ## Fonctionnalités : lift_chair, building_school, building_level_2, building_level_3.
 var lock_reason: Callable = Callable()
+## Objectifs : func(difficulty: int, linked: bool) -> Dictionary ({} ou {ok, text}) : ce que la piste en
+## cours de tracé apporte aux objectifs actifs (Progression.piste_feedback). Invalide = rien d'affiché.
+var goal_provider: Callable = Callable()
 var sheet_id: int = 0                                      ## bâtiment dont la fiche est ouverte (0 = aucune)
 var dragging: bool = false                                 ## glisser de tracé de piste en cours
+## Couleur choisie pour la prochaine piste (Piste.Difficulty) : le tracé automatique la respecte.
+var piste_color: int = Piste.Difficulty.GREEN
+## Tracé automatique en cours : {"from": Vector2 (départ), "to": Vector2 (arrivée)} ; {} = tracé à la main.
+var auto_route: Dictionary = {}
+var route_error: String = ""                               ## pourquoi le tracé automatique a échoué
 
 var _preview: Node3D
 var _views: Dictionary = {}           ## id → vue construite
@@ -132,6 +140,7 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 		bar.cancel_pressed.connect(_on_cancel_pressed)
 		bar.undo_pressed.connect(undo_point)
 		bar.kind_selected.connect(set_lift_kind)
+		bar.piste_color_selected.connect(set_piste_color)
 		bar.rotate_pressed.connect(rotate_building)
 		bar.building_type_selected.connect(select_building_type)
 	area.piste_removed.connect(_on_removed)
@@ -221,23 +230,93 @@ func tap_ground(xz: Vector2) -> void:
 	if tool == TOOL_DEMOLISH:
 		pick_demolish(xz)
 		return
+	if tool == TOOL_PISTES:
+		_tap_piste(xz)
+		return
 	var snapped: Variant = ski_area.snap_point(xz)
 	var pt: Vector2 = xz
 	if snapped != null:
 		pt = snapped
-	if tool == TOOL_PISTES:
-		waypoints.append(pt)
-	elif lift_bottom == null:
+	if lift_bottom == null:
 		lift_bottom = pt
 	else:
 		lift_top = pt   # un nouveau tap déplace l'arrivée
 	_rebuild_draft()
 
 
+## Outil Pistes : un toucher. Tracé vide : il faut un point de départ numéroté (sommet d'une remontée),
+## puis le tracé automatique descend au pied de la remontée dans la couleur choisie. Tracé automatique
+## posé : le toucher devient la nouvelle arrivée (aimantée au pied d'une remontée). Tracé à la main
+## (après un glisser ou « annuler le point ») : le toucher ajoute un point.
+func _tap_piste(xz: Vector2) -> void:
+	if waypoints.is_empty():
+		var start: Variant = ski_area.snap_point(xz, "start")
+		if start == null:
+			if bar != null:
+				bar.flash_error("Construis d'abord une remontée : les pistes partent de son sommet." if ski_area.lifts.is_empty()
+						else "Touche un point de départ numéroté, au sommet d'une remontée.")
+			return
+		var l: Lift = ski_area.lift_of_start(start as Vector2)
+		var best: Variant = null
+		var best_d: float = INF
+		for f: Vector2 in ski_area.finish_points(l):
+			var d: float = f.distance_to(start as Vector2)
+			if d < best_d:
+				best_d = d
+				best = f
+		_auto_route(start as Vector2, best as Vector2, l)
+		return
+	if not auto_route.is_empty():
+		var end: Variant = ski_area.snap_point(xz, "finish")
+		_auto_route(auto_route["from"] as Vector2, (end if end != null else xz) as Vector2, null)
+		return
+	var snapped: Variant = ski_area.snap_point(xz, "finish")
+	waypoints.append((snapped if snapped != null else xz) as Vector2)
+	_rebuild_draft()
+
+
+## Tracé automatique de `from` à `to` dans la couleur choisie. Pour un départ neuf (`lift` donné), essaie
+## aussi l'autre arrivée au pied de la remontée. En cas d'échec, le départ reste posé et la barre dit
+## pourquoi et où aller.
+func _auto_route(from: Vector2, to: Vector2, lift: Lift) -> void:
+	var ends: Array[Vector2] = [to]
+	if lift != null:
+		for f: Vector2 in ski_area.finish_points(lift):
+			if not ends.has(f):
+				ends.append(f)
+	var r: Dictionary = {}
+	for e: Vector2 in ends:
+		r = ski_area.route_piste(from, e, piste_color)
+		if r.has("points"):
+			auto_route = {"from": from, "to": e}
+			route_error = ""
+			waypoints = r["points"] as PackedVector2Array
+			_rebuild_draft()
+			return
+	route_error = String(r.get("error", ""))
+	auto_route = {"from": from, "to": to}
+	if waypoints.is_empty():
+		waypoints = PackedVector2Array([from])
+	_rebuild_draft()
+
+
+## Choix de la couleur (barre) : un tracé automatique en cours est refait dans la nouvelle couleur.
+func set_piste_color(d: int) -> void:
+	piste_color = clampi(d, 0, 3)
+	if tool == TOOL_PISTES and not auto_route.is_empty():
+		var from: Vector2 = auto_route["from"] as Vector2
+		var l: Lift = ski_area.lift_of_start(from)
+		_auto_route(from, auto_route["to"] as Vector2, l)
+	else:
+		_refresh()
+
+
 ## Retire le dernier point (piste) ou l'arrivée puis le départ (remontée).
 func undo_point() -> void:
 	if tool == TOOL_PISTES and not waypoints.is_empty():
 		waypoints.remove_at(waypoints.size() - 1)
+		auto_route = {}   # on ajuste à la main
+		route_error = ""
 	elif tool == TOOL_LIFTS:
 		if lift_top != null:
 			lift_top = null
@@ -254,6 +333,8 @@ func cancel() -> void:
 	building_pos = null
 	demolish_target = {}
 	dragging = false
+	auto_route = {}
+	route_error = ""
 	_rebuild_draft()
 
 
@@ -269,6 +350,9 @@ func drag_begin(start: Variant = null) -> bool:
 			return false
 		waypoints.append(start as Vector2)
 		_rebuild_draft()
+	# Glisser depuis la dernière épingle d'un tracé automatique : on le prolonge à la main.
+	auto_route = {}
+	route_error = ""
 	dragging = true
 	return true
 
@@ -287,9 +371,15 @@ func drag_end_ground(xz: Variant) -> void:
 	if not dragging:
 		return
 	dragging = false
+	# Doigt posé puis levé sur un départ sans vraiment glisser : c'est un toucher → tracé automatique.
+	if waypoints.size() == 1 and (not xz is Vector2 or (xz as Vector2).distance_to(waypoints[0]) < DRAG_STEP):
+		var start: Vector2 = waypoints[0]
+		waypoints = PackedVector2Array()
+		_tap_piste(start)
+		return
 	if xz is Vector2:
 		var p: Vector2 = xz
-		var snapped: Variant = ski_area.snap_point(p)
+		var snapped: Variant = ski_area.snap_point(p, "finish")
 		if snapped != null:
 			p = snapped
 		if p.distance_to(waypoints[waypoints.size() - 1]) >= 12.0:
@@ -349,6 +439,8 @@ func _drag_start_at(screen_pos: Vector2) -> Variant:
 	var best: Variant = null
 	var best_d: float = DRAG_GRAB_PT * AltitudeTheme.units_per_pt(get_viewport())
 	for ap: Dictionary in ski_area.access_points():
+		if String(ap["kind"]) != "start":
+			continue
 		var w: Vector3 = _ground(ap["xz"] as Vector2)
 		if rig.camera.is_position_behind(w):
 			continue
@@ -365,7 +457,7 @@ func _drag_start_at(screen_pos: Vector2) -> Variant:
 func drag_start_for_ground(xz: Variant) -> Variant:
 	if tool != TOOL_PISTES or not waypoints.is_empty() or not xz is Vector2 or ski_area == null:
 		return null
-	return ski_area.snap_point(xz as Vector2)
+	return ski_area.snap_point(xz as Vector2, "start")
 
 
 func _near_last_pin(screen_pos: Vector2) -> bool:
@@ -715,22 +807,44 @@ func status() -> Dictionary:
 	var info: String = ""
 	if tool == TOOL_PISTES:
 		var n: int = waypoints.size()
+		var cname: String = Piste.difficulty_name(piste_color).to_lower()
+		st["piste_color"] = piste_color
 		if n == 0:
 			if ski_area.lifts.is_empty():
-				st["title"] = "Touche le haut de la piste"
+				st["title"] = "Construis d'abord une remontée : les pistes partent de son sommet"
 			else:
-				st["title"] = "Glisse le doigt depuis le haut du téléski jusqu'à son pied"
-				info = "Le départ s'accroche tout seul à la gare d'arrivée (ou touche point par point)."
+				st["title"] = "Piste %s : touche un départ numéroté au sommet d'une remontée" % cname
+				info = "Le tracé se fait seul, dans la couleur choisie. Tu peux aussi glisser le doigt depuis un départ."
 		elif n == 1:
 			st["title"] = "Glisse le doigt depuis l'épingle, ou touche plus bas"
+			err = route_error
 		else:
-			st["title"] = "Continue plus bas (touche ou glisse), ou construis"
+			st["title"] = ("Touche ailleurs pour changer l'arrivée, ou construis" if not auto_route.is_empty()
+					else "Continue plus bas (touche ou glisse), ou construis")
 			# La couleur n'a de sens que si la piste descend vraiment.
 			st["difficulty"] = draft_piste.difficulty if draft_piste.drop > 0.0 else -1
+			if int(st["difficulty"]) >= 0:
+				st["title"] = "Piste %s prévue : %s" % [Piste.difficulty_name(draft_piste.difficulty).to_lower(),
+						"touche ailleurs pour changer l'arrivée, ou construis" if not auto_route.is_empty() else "continue plus bas, ou construis"]
+				var linked: bool = not ski_area.lifts_serving(draft_piste).is_empty()
+				if route_error != "":
+					pass   # le message d'erreur dit déjà pourquoi la couleur choisie est impossible ici
+				elif draft_piste.difficulty != piste_color:
+					st["goal"] = {"ok": false, "text": "Ce tracé fait une %s, pas une %s : %s" % [
+						Piste.difficulty_name(draft_piste.difficulty).to_lower(), cname,
+						"passe par une pente plus douce, en lacets." if draft_piste.difficulty > piste_color else "descends plus droit dans la pente."]}
+				elif goal_provider.is_valid():
+					var g: Variant = goal_provider.call(draft_piste.difficulty, linked)
+					if g is Dictionary and not (g as Dictionary).is_empty():
+						st["goal"] = g
+				if not st.has("goal") and route_error == "":
+					st["goal"] = {"ok": true, "text": "Respecte la couleur choisie : %s" % cname}
 			st["length"] = draft_piste.length
 			st["height"] = draft_piste.drop
 			st["cost"] = draft_piste.cost()
-			if not draft_piste.is_valid():
+			if route_error != "":
+				err = route_error
+			elif not draft_piste.is_valid():
 				err = draft_piste.errors[0]
 		info = _snap_info(info)
 	elif tool == TOOL_LIFTS:
@@ -940,13 +1054,23 @@ func _update_markers() -> void:
 	markers.set_pins(pins)
 	var stations: PackedVector3Array = PackedVector3Array()
 	var snapped3: PackedVector3Array = PackedVector3Array()
-	if tool == TOOL_PISTES or tool == TOOL_LIFTS:
+	var starts: PackedVector3Array = PackedVector3Array()
+	var used: Array[bool] = []
+	if tool == TOOL_PISTES:
+		# Pistes : départs numérotés au sommet, anneau d'arrivée au pied (plus aucun autre aimant).
+		for l: Lift in ski_area.lifts:
+			stations.append(l.bottom)
+			for q: Vector2 in ski_area.start_points(l):
+				starts.append(_ground(q))
+				used.append(ski_area.start_used(q))
+	elif tool == TOOL_LIFTS:
 		for l: Lift in ski_area.lifts:
 			stations.append(l.bottom)
 			stations.append(l.top)
 		for s: Vector2 in _snapped:
 			snapped3.append(_ground(s))
 	markers.set_stations(stations, snapped3)
+	markers.set_start_points(starts, used)
 
 
 func _ground(xz: Vector2) -> Vector3:
@@ -970,7 +1094,7 @@ func _snap_info(fallback: String) -> String:
 		var n: String = _station_name(pts[i])
 		if n != "":
 			if i == 0:
-				return "Départ accroché à %s" % n
+				return ("Part du %s" % n.trim_prefix("le ")) if n.begins_with("le point") else "Départ accroché à %s" % n
 			if i == pts.size() - 1:
 				return "Arrivée accrochée à %s" % n
 			return "Point accroché à %s" % n

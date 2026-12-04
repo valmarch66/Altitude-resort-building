@@ -468,6 +468,7 @@ static func build_theme(compact: bool) -> Theme:
 		sb.content_margin_right = 14.0
 	_variation(t, "BrassButton", "Button")
 	_button_styles(t, "BrassButton", bn, bh, bp, bn, semi, 14, AltitudeTheme.SLATE, AltitudeTheme.SLATE)
+	AltitudeTheme.touch_fix(t)
 	return t
 
 
