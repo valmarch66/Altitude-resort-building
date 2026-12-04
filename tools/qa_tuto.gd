@@ -177,7 +177,9 @@ func run() -> void:
 	var lift: Lift = area.lifts[0]
 	var p0: Vector2 = world_to_vp(Vector2(lift.top.x, lift.top.z))
 	var p1: Vector2 = world_to_vp(Vector2(lift.bottom.x + 40.0, lift.bottom.z - 10.0))
-	await tap(p0)
+	# QA_GLISSE_SEUL=1 : pas de premier toucher, le glissé part directement du sommet du téléski.
+	if OS.get_environment("QA_GLISSE_SEUL") == "":
+		await tap(p0)
 	await frames(25)
 	var t0: Vector3 = rig.target
 	var mid: Vector2 = p0.lerp(p1, 0.5) + Vector2(70.0, 0.0)
