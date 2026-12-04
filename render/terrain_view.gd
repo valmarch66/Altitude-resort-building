@@ -13,16 +13,16 @@ extends MeshInstance3D
 ## Budget : environ 86 000 triangles pour 241 × 241 (115 200 sans niveau de détail).
 
 const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
-const SNOW_COOL: Color = Color(0.60, 0.66, 0.80)   ## neige dans les creux, bleutée
-const SNOW_DUST: Color = Color(0.68, 0.69, 0.74)   ## neige soufflée sur roche
-const ROCK: Color = Color(0.40, 0.41, 0.47)        ## roche (gris froid : le soleil doré la réchauffe)
-const ROCK_DARK: Color = Color(0.28, 0.29, 0.34)
-const ROCK_START: float = 41.0                     ## pente (°) où la roche commence à percer (neige soufflée)
-const ROCK_FULL: float = 60.0                      ## pente (°) au-delà de laquelle tout est roche
+const SNOW_COOL: Color = Color(0.66, 0.71, 0.82)   ## neige dans les creux, bleutée
+const SNOW_DUST: Color = Color(0.71, 0.72, 0.76)   ## neige soufflée sur roche
+const ROCK: Color = Color(0.43, 0.43, 0.46)        ## roche (gris froid : le soleil doré la réchauffe)
+const ROCK_DARK: Color = Color(0.32, 0.32, 0.35)
+const ROCK_START: float = 46.0                     ## pente (°) où la roche commence à percer (neige soufflée)
+const ROCK_FULL: float = 64.0                      ## pente (°) au-delà de laquelle tout est roche
 const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage de la pente par sommet
 ## Part de la normale lissée du sommet mêlée à la normale plate de la facette : les facettes restent
 ## lisibles (low-poly) mais la limite ombre / lumière ne dessine plus de marches de 12 m sur les versants.
-const NORMAL_SOFTEN: float = 0.5
+const NORMAL_SOFTEN: float = 0.7
 
 
 func build(hf: Heightfield) -> void:
@@ -150,7 +150,7 @@ static func ground_color(slope: float, occl: float, jitter: float, patch: float 
 	var rock: Color = ROCK.lerp(ROCK_DARK, clampf(jitter * 0.35 + occl * 0.4, 0.0, 1.0))
 	var col: Color = snow.lerp(SNOW_DUST, smoothstep(0.0, 0.4, r)).lerp(rock, smoothstep(0.25, 1.0, r))
 	# Les pentes fortes reçoivent moins de ciel : légèrement plus soutenues (lisible même à contre-jour).
-	col = col.darkened(0.10 * smoothstep(15.0, 50.0, slope))
+	col = col.darkened(0.06 * smoothstep(15.0, 50.0, slope))
 	# Occlusion : creux et pieds de pente plus sombres et plus bleus.
 	col = col.lerp(SNOW_COOL * 0.92, occl * 0.55)
 	return col
@@ -227,7 +227,7 @@ func _vertex_colors(hf: Heightfield, ao: PackedFloat32Array, slopes: PackedFloat
 			var wz: float = z * hf.cell
 			var jitter: float = SimRng.hash2(x, z, 9) * inv
 			var base: Color = ground_color(slopes[i], 0.0, jitter, patch_noise(wx, wz))
-			out[i] = base.lerp(SNOW_COOL * 0.92, ao[i] * 0.42)
+			out[i] = base.lerp(SNOW_COOL * 0.92, ao[i] * 0.28)
 	return out
 
 

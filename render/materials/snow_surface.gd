@@ -22,9 +22,16 @@ uniform float sun_up = 1.0;                       // 0 la nuit (pas de paillette
 uniform float sparkle = 1.0;
 uniform float grain = 1.0;
 uniform float cloud = 1.0;                       // ombres de nuages (0 = ciel dégagé)
+// Secteurs du domaine encore à acheter (Domain) : masque monde (R = 1 verrouillé), voile gris + liseré.
+uniform sampler2D domain_mask : hint_default_black, filter_linear, repeat_disable;
+uniform float domain_size = 2880.0;
+uniform float domain_on = 0.0;
+
+uniform float wrap = 0.55;                       // éclairage enveloppant de la neige (0 = Lambert)
 
 varying vec3 w_pos;
 varying vec3 w_nrm;
+varying float v_snow;
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -63,7 +70,7 @@ void fragment() {
 	float dist = length(w_pos - CAMERA_POSITION_WORLD);
 	// Orientation : chaud au soleil, bleuté à contre-jour (léger, la lumière fait le reste).
 	float facing = smoothstep(-0.3, 0.55, ndl);
-	vec3 tint = mix(vec3(0.89, 0.94, 1.05), vec3(1.03, 1.0, 0.955), facing);
+	vec3 tint = mix(vec3(0.95, 0.975, 1.025), vec3(1.025, 1.0, 0.965), facing);
 	col = mix(col, col * tint, snow * sun_up);
 	// Grain de neige soufflée (deux échelles), estompé au très loin.
 	vec2 q = w_pos.xz;
@@ -74,11 +81,26 @@ void fragment() {
 	vec2 cq = (q + TIME * vec2(5.0, 1.8)) / 330.0;
 	float cl = smoothstep(0.58, 0.86, vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3);
 	col *= 1.0 - cloud * 0.12 * cl * sun_up;
+	// Terrain hors domaine : voile gris-bleu léger, frontière nette (liseré laiton d'environ 2 px).
+	float locked = 0.0;
+	if (domain_on > 0.5) {
+		vec2 duv = w_pos.xz / domain_size;
+		if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
+			float lk = texture(domain_mask, duv).r;
+			float fw = max(fwidth(lk), 1e-4);
+			locked = smoothstep(0.5 - fw, 0.5 + fw, lk);
+			float lum = dot(col, vec3(0.299, 0.587, 0.114));
+			col = mix(col, vec3(lum) * vec3(0.80, 0.83, 0.88), 0.50 * locked);
+			float edge = 1.0 - smoothstep(1.0, 2.2, abs(lk - 0.5) / fw);
+			col = mix(col, vec3(0.80, 0.63, 0.33), 0.85 * edge);
+		}
+	}
+	v_snow = snow;
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.8, snow);
 	SPECULAR = mix(0.2, 0.32, snow);
 	// Paillettes : cellules de 0,55 m ; une sur ~250 allumée, re-tirée selon la direction de vue.
-	float sp_k = sparkle * sun_up * (1.0 - cl) * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(300.0, 600.0, dist));
+	float sp_k = sparkle * sun_up * (1.0 - cl) * (1.0 - locked) * snow * smoothstep(0.05, 0.45, ndl) * (1.0 - smoothstep(300.0, 600.0, dist));
 	if (sp_k > 0.001) {
 		vec2 cp = w_pos.xz / 0.55;
 		vec2 cell = floor(cp);
@@ -90,6 +112,20 @@ void fragment() {
 		float dotm = 1.0 - smoothstep(0.08, 0.08 + fw * 1.2, length(c));
 		EMISSION = sun_color * on * dotm * sp_k * 1.1;
 	}
+}
+
+// Lumière : diffus « enveloppant » sur la neige (la neige diffuse la lumière dans la masse) : en lumière
+// rasante, les flancs des côtes à l'ombre restent clairs au lieu de dessiner de longues stries sombres ;
+// le relief reste lisible (le côté au soleil garde tout son éclat). Roche : Lambert, plus contrastée.
+// Reflet doux et large (pas de point brillant), atténué par les ombres portées.
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float w = wrap * mix(0.5, 1.0, v_snow);
+	float d = clamp((ndl + w) / (1.0 + w), 0.0, 1.0);
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * d / PI;
+	vec3 hv = normalize(LIGHT + VIEW);
+	float sp = pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 18.0) * mix(0.04, 0.10, v_snow) * clamp(ndl * 3.0, 0.0, 1.0);
+	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * sp / PI;
 }
 """
 
@@ -113,6 +149,14 @@ static func shader() -> Shader:
 
 
 ## Soleil courant : `to_sun` = direction monde vers le soleil, `up` 0..1 (0 = nuit, pas de paillettes).
+## Masque des secteurs verrouillés (Image L8 couvrant la carte, 1 = voilé), ou null pour l'ôter.
+static func set_domain_mask(mask: Texture2D, world_size: float) -> void:
+	var m: ShaderMaterial = terrain_material()
+	m.set_shader_parameter("domain_mask", mask)
+	m.set_shader_parameter("domain_size", world_size)
+	m.set_shader_parameter("domain_on", 1.0 if mask != null else 0.0)
+
+
 static func set_sun(to_sun: Vector3, color: Color, up: float) -> void:
 	var m: ShaderMaterial = terrain_material()
 	m.set_shader_parameter("sun_dir", to_sun.normalized())

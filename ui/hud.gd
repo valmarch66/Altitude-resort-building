@@ -178,11 +178,12 @@ func set_clock(day: int, minutes_of_day: int) -> void:
 
 
 func set_stars(count: int) -> void:
-	_star_count = clampi(count, 0, 5)
+	_star_count = clampi(count, 0, 10)
 	for i: int in _stars.size():
 		_stars[i].filled = i < _star_count
 	if _star_label != null:
-		_star_label.text = "%d/5" % _star_count
+		# Paliers 6 à 10 : 5 étoiles pleines + rang (ObjectiveCatalog.rank_of).
+		_star_label.text = ("%d/5" % _star_count) if _star_count <= 5 else ("Rang %d" % (_star_count - 5))
 
 
 func set_speed(index: int) -> void:

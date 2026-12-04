@@ -146,16 +146,19 @@ func test_objectives_in_order_and_cascade() -> void:
 	var s: Dictionary = {
 		"lifts_by_kind": {"tbar": 2, "chair": 1}, "linked_by_color": {"green": 2, "blue": 2, "red": 2, "black": 1},
 		"buildings_by_type": {"tickets": 1, "restaurant": 1, "rental": 1, "school": 1}, "max_building_level": 3,
-		"visitors_today": 900, "days_completed": 3, "profit_last_day": 9000,
-		"last_day_visitors": 900, "last_day_satisfaction": 92,
+		"visitors_today": 2600, "days_completed": 3, "profit_last_day": 21000,
+		"last_day_visitors": 2600, "last_day_satisfaction": 92,
 		"ticket_price_changed": true, "lifts_open": true, "money": 200000,
+		"lifts_total": 8, "sectors_owned": 3, "pistes_length_m": 31000, "linked_pistes": 25,
 	}
+	s["lifts_by_kind"] = {"tbar": 4, "chair": 4}
+	s["linked_by_color"] = {"green": 6, "blue": 8, "red": 8, "black": 3}
 	var got: Array[Dictionary] = p.evaluate(s)
 	runner.check(got.size() == ObjectiveCatalog.CHAIN.size(), "cascade complète : %d / %d" % [got.size(), ObjectiveCatalog.CHAIN.size()])
 	for i: int in log.completed.size():
 		runner.check(log.completed[i] == String(ObjectiveCatalog.CHAIN[i]["id"]), "ordre de la chaîne (%d)" % i)
 	runner.check(p.is_finished() and p.current().is_empty() and p.hint_text() == "", "chaîne terminée")
-	runner.check(p.tier() == 5 and log.tiers == [1, 2, 3, 4, 5], "5 paliers : %s" % [log.tiers])
+	runner.check(p.tier() == 10 and log.tiers == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "10 paliers : %s" % [log.tiers])
 	for f: String in ObjectiveCatalog.LOCKABLE:
 		runner.check(p.is_unlocked(f), "débloqué : " + f)
 
@@ -659,3 +662,24 @@ func test_touch_theme_has_no_sticky_hover() -> void:
 	var t2: Theme = AltitudeTheme.build(true)
 	runner.check(t2.get_stylebox("hover", "HudButton") != t2.get_stylebox("normal", "HudButton"), "souris : survol conservé")
 	AltitudeTheme.touch_override = -1
+
+
+## Après 5/5 étoiles : paliers 6 à 10 (rangs), liés au domaine ; une partie à 5 étoiles garde ses 5 étoiles.
+func test_ranks_after_five_stars() -> void:
+	var p: Progression = Progression.new()
+	var done: Array[String] = []
+	for o: Dictionary in ObjectiveCatalog.CHAIN:
+		if int(o["tier"]) <= 5:
+			done.append(String(o["id"]))
+	p.load_dict({"done": done})
+	runner.check(p.tier() == 5 and ObjectiveCatalog.stars_of(p.tier()) == 5 and ObjectiveCatalog.rank_of(p.tier()) == 0,
+		"partie finie en version précédente : 5 étoiles, rang 0")
+	runner.check(String(p.current().get("id", "")) == "buy_sector_1" and p.current_tier() == 6, "objectif suivant : acheter un secteur")
+	var st: Dictionary = {"sectors_owned": 1, "pistes_length_m": 5200, "visitors_today": 1000}
+	p.evaluate(st)
+	runner.check(p.is_done("buy_sector_1") and p.is_done("km_5") and p.is_done("visitors_1000"), "objectifs du domaine validés")
+	p.add_happy_day(820, 86)
+	p.evaluate(st)
+	runner.check(p.tier() == 6 and ObjectiveCatalog.rank_of(6) == 1, "palier 6 : rang 1")
+	runner.check(ObjectiveCatalog.standing_text(6) == "5 étoiles · Rang 1 · Station réputée", ObjectiveCatalog.standing_text(6))
+	runner.check(ObjectiveCatalog.standing_text(3) == "3 étoiles", "sous 5 : étoiles seules")

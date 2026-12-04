@@ -157,6 +157,11 @@ func _build_resort(main: Node) -> void:
 
 ## Une piste de chaque couleur, sur les repères du relief (Heightfield.fall_line / suggest_run).
 func _build_colors(main: Node) -> void:
+	# Secteurs achetables : la démonstration des quatre couleurs ouvre tout le domaine
+	# (INTEG_DOMAIN=locked : garde les secteurs fermés, pour voir le voile et les panneaux).
+	var dom: Domain = main.get("domain")
+	if dom != null and OS.get_environment("INTEG_DOMAIN") != "locked":
+		dom.open_all()
 	var hf: Heightfield = main.get("heightfield")
 	var b: BuildController = main.get("build")
 	b.money = 400000

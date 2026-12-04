@@ -38,6 +38,8 @@ var ski_area: SkiArea
 var sim: ResortSim
 var skier_view: SkierView
 var build: BuildController
+var domain: Domain                   ## secteurs achetables (sim/world/domain.gd)
+var domain_overlay: DomainOverlay
 var build_bar: BuildBar
 var sheet: BuildingSheet
 var floating: FloatingText
@@ -148,6 +150,7 @@ func _ready() -> void:
 	hud.quality = quality
 	_setup_resort()
 	_setup_building()
+	_setup_domain()
 	_setup_night_fade()
 	if OS.get_environment("ALTITUDE_SAVE") == "off":
 		save_path = ""
@@ -347,12 +350,52 @@ func progression_state() -> Dictionary:
 		"day": sim.clock.day, "days_completed": days_completed,
 		"ticket_price_changed": ticket_price_changed,
 		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
+		"sectors_owned": domain.owned_count() if domain != null else 0,
+		"pistes_length_m": _linked_length(linked_list),
 	}
 	if not _last_report.is_empty():
 		st["profit_last_day"] = int(_last_report.get("profit", 0))
 		st["last_day_visitors"] = int(_last_report.get("visitors", 0))
 		st["last_day_satisfaction"] = int(_last_report.get("satisfaction", 0))
 	return st
+
+
+## Longueur cumulée (m, échelle de conception) des pistes desservies.
+func _linked_length(list: Array[Piste]) -> int:
+	var m: float = 0.0
+	for p: Piste in list:
+		m += p.length
+	return int(m / heightfield.scale())
+
+
+# --- Domaine : secteurs à acheter (agent « domaine ») ---------------------------------------------
+
+func _setup_domain() -> void:
+	domain = Domain.new(heightfield)
+	build.domain = domain
+	domain_overlay = DomainOverlay.new()
+	add_child(domain_overlay)
+	domain_overlay.stars_source = func() -> int: return progression.tier() if progression != null else 0
+	domain_overlay.money_source = func() -> int: return sim.economy.money
+	domain_overlay.setup(heightfield, domain, rig, build)
+	domain_overlay.buy_requested.connect(buy_sector)
+
+
+## Achat d'un secteur : étoiles et argent vérifiés, prix débité, secteur ouvert, sauvegarde.
+func buy_sector(s: int) -> bool:
+	var stars: int = progression.tier() if progression != null else 0
+	var why: String = domain.buy_block_reason(s, stars, sim.economy.money)
+	if why != "" or not sim.economy.spend(Domain.sector_price(s)):
+		domain_overlay.open_confirm(s)
+		return false
+	domain.open_sector(s)
+	domain_overlay.close_confirm()
+	if toast != null:
+		toast.show_message("DOMAINE AGRANDI", "%s est ouvert : trace-y pistes et remontées." % Domain.sector_name(s))
+	build.refresh()
+	evaluate_progression()
+	request_save()
+	return true
 
 
 func evaluate_progression() -> void:
@@ -744,6 +787,7 @@ func save_data() -> Dictionary:
 	return SaveGame.capture(ski_area, village, sim, progression, {
 		"days_completed": days_completed, "ticket_price_changed": ticket_price_changed,
 		"last_report": _last_report.duplicate(true),
+		"domain": domain.to_dict() if domain != null else {},
 	})
 
 
@@ -776,6 +820,11 @@ func _load_world_from_save() -> void:
 ## Recharge le monde d'une sauvegarde (village, domaine, station, compteurs) dans la scène en place.
 func apply_world(d: Dictionary) -> void:
 	SaveGame.restore_world(d, ski_area, village, sim)
+	if domain != null:
+		# Champ facultatif ; tout secteur qui contient déjà une construction est ouvert (ADR-005).
+		var dd: Variant = d.get("domain", {})
+		domain.load_dict(dd if dd is Dictionary else {}, ski_area)
+		domain_overlay.refresh()
 	days_completed = int(d.get("days_completed", 0))
 	ticket_price_changed = bool(d.get("ticket_price_changed", false))
 	var lr: Variant = d.get("last_report", {})
