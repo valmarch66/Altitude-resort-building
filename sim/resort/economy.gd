@@ -20,7 +20,7 @@ const NIGHT_PRICE: int = 30           ## nuit d'hébergement, par lit occupé
 const LIFT_UPKEEP: Dictionary = {Lift.Kind.TBAR: 200, Lift.Kind.CHAIR: 500}
 const PISTE_GROOMING: int = 100
 const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure", "events"]   ## events : sponsors et recettes d'un événement (ResortEvents)
-const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village"]
+const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village", "snow", "staff"]   ## snow, staff : étape 6
 
 var money: int = 0
 var ticket_price: int = DEFAULT_TICKET_PRICE:

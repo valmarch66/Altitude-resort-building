@@ -60,6 +60,13 @@ var zone_kind: int = -1
 var draft_zone: SpecialZone
 var _zone_preview: ZoneView
 const ZONE_CHOICE: int = 4
+## Outil Pistes, mode canons à neige (étape 6) : valeur de la barre après les zones spéciales.
+const SNOW_CHOICE: int = 6
+## Simulation qui pose les canons (ResortSim.install_cannons) ; null = bouton sans effet.
+var snow_provider: ResortSim
+var snow_mode: bool = false
+var snow_target: int = 0            ## piste touchée en mode canons (0 = aucune)
+signal cannons_installed(piste_id: int)
 ## Nœud 3D qui reçoit les vues (aperçu puis vues construites).
 var world: Node3D
 
@@ -214,6 +221,7 @@ func select_tool(tool_id: String) -> void:
 	building_rotation = 0
 	tool = t
 	zone_kind = -1
+	snow_mode = false
 	_update_zones()
 	if bar != null:
 		bar.open(tool)
@@ -272,6 +280,13 @@ func tap_ground(xz: Vector2) -> void:
 ## posé : le toucher devient la nouvelle arrivée (aimantée au pied d'une remontée). Tracé à la main
 ## (après un glisser ou « annuler le point ») : le toucher ajoute un point.
 func _tap_piste(xz: Vector2) -> void:
+	if snow_mode:
+		var sp: Piste = ski_area.piste_at(xz, 6.0)
+		snow_target = sp.id if sp != null else 0
+		if sp == null and bar != null:
+			bar.flash_error("Touche une piste pour l'équiper de canons à neige.")
+		_refresh()
+		return
 	if zone_kind >= 0:
 		draft_zone = SpecialZone.create(zone_kind, ski_area.piste_at(xz, 6.0), xz)
 		ski_area.check_zone(draft_zone)
@@ -341,6 +356,13 @@ func _auto_route(from: Vector2, to: Vector2, lift: Lift) -> void:
 
 ## Choix de la couleur (barre) : un tracé automatique en cours est refait dans la nouvelle couleur.
 func set_piste_color(d: int) -> void:
+	if d == SNOW_CHOICE:
+		cancel()
+		zone_kind = -1
+		snow_mode = true
+		_refresh()
+		return
+	snow_mode = false
 	if d >= ZONE_CHOICE:
 		cancel()
 		zone_kind = clampi(d - ZONE_CHOICE, 0, SpecialZone.Kind.size() - 1)
@@ -383,6 +405,7 @@ func cancel() -> void:
 	auto_route = {}
 	route_error = ""
 	draft_zone = null
+	snow_target = 0
 	_update_zone_preview()
 	_rebuild_draft()
 
@@ -800,11 +823,14 @@ func set_lift_kind(kind: int) -> void:
 
 func has_draft() -> bool:
 	return not waypoints.is_empty() or lift_bottom != null or building_pos != null or not demolish_target.is_empty() \
-			or draft_zone != null
+			or draft_zone != null or snow_target != 0
 
 
 ## Coût du brouillon (0 s'il n'y a rien à construire).
 func current_cost() -> int:
+	if tool == TOOL_PISTES and snow_mode:
+		var cp: Piste = ski_area.get_piste(snow_target)
+		return SnowCover.cannon_cost(cp) if cp != null else 0
 	if tool == TOOL_PISTES and draft_zone != null:
 		return draft_zone.cost()
 	if tool == TOOL_PISTES and draft_piste != null and waypoints.size() >= 2:
@@ -828,6 +854,8 @@ func confirm() -> int:
 		return did if confirm_demolish() >= 0 else 0
 	if tool == TOOL_VILLAGE:
 		return _confirm_building()
+	if tool == TOOL_PISTES and snow_mode:
+		return _confirm_cannons()
 	if tool == TOOL_PISTES and zone_kind >= 0:
 		return _confirm_zone()
 	if not _draft_valid():
@@ -872,6 +900,24 @@ func confirm() -> int:
 		bar.flash_success("%s : −%s" % [label, Hud.format_thousands(cost)])
 	built.emit(id)
 	return id
+
+
+## Canons à neige sur la piste touchée : payés par la simulation (même économie).
+func _confirm_cannons() -> int:
+	var p: Piste = ski_area.get_piste(snow_target)
+	if not _draft_valid() or snow_provider == null or p == null:
+		_refresh()
+		return 0
+	var cost: int = SnowCover.cannon_cost(p)
+	if not snow_provider.install_cannons(p.id):
+		_refresh()
+		return 0
+	snow_target = 0
+	if bar != null:
+		bar.flash_success("Canons à neige sur la piste %s : −%s" % [p.name, Hud.format_thousands(cost)])
+	cannons_installed.emit(p.id)
+	_refresh()
+	return p.id
 
 
 func _confirm_zone() -> int:
@@ -957,7 +1003,22 @@ func status() -> Dictionary:
 		"locked": locked_items()}
 	var err: String = ""
 	var info: String = ""
-	if tool == TOOL_PISTES and zone_kind >= 0:
+	if tool == TOOL_PISTES and snow_mode:
+		st["piste_color"] = SNOW_CHOICE
+		var tp: Piste = ski_area.get_piste(snow_target)
+		if tp == null:
+			st["title"] = "Canons à neige : touche une piste"
+			info = "La piste garde au moins %d cm de neige, même au printemps · %d €/jour d'entretien." % [
+				int(SnowCover.CANNON_MIN_CM), SnowCover.CANNON_UPKEEP]
+		else:
+			st["title"] = "Canons à neige sur la piste %s : Construire" % tp.name
+			st["cost"] = SnowCover.cannon_cost(tp)
+			if snow_provider != null:
+				info = "Neige en bas de la piste : %d cm%s." % [int(snow_provider.piste_snow_cm(tp)),
+					" (fermée)" if snow_provider.is_piste_closed(tp.id) else ""]
+				if snow_provider.snow.has_cannons(tp.id):
+					err = "Cette piste a déjà ses canons à neige."
+	elif tool == TOOL_PISTES and zone_kind >= 0:
 		var zs: Dictionary = SpecialZone.SPECS[zone_kind]
 		st["piste_color"] = ZONE_CHOICE + zone_kind
 		var cn: PackedStringArray = PackedStringArray()
@@ -1145,6 +1206,9 @@ func _credit(amount: int) -> void:
 
 
 func _draft_valid() -> bool:
+	if tool == TOOL_PISTES and snow_mode:
+		return snow_target != 0 and ski_area.get_piste(snow_target) != null and snow_provider != null \
+				and not snow_provider.snow.has_cannons(snow_target)
 	if tool == TOOL_PISTES and zone_kind >= 0:
 		return draft_zone != null and draft_zone.is_valid()
 	if tool == TOOL_PISTES:

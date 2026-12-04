@@ -35,3 +35,10 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 ## Conséquences
 - Chaque changement du monde ou du format demande une migration et sa fixture : plus de travail, mais aucune
   partie de joueur n'est jamais perdue.
+
+## Étape 6 (systèmes de station) : clés facultatives, sans changement de version
+- `resort.snow` (SnowCover : neige par secteur, canons), `resort.staff` (ResortStaff : pisteurs, moniteurs,
+  damage), `resort.season` (SeasonCalendar : statistiques de la saison en cours).
+- Absentes (ancienne partie) : neige de début de saison (70 cm en bas, 140 cm en haut : aucune piste ne ferme),
+  pisteurs au nombre conseillé pour les pistes existantes, statistiques de saison qui démarrent au chargement.
+- Test : `tests/test_systems.gd::test_round_trip_and_old_save` (fixture v1 : aucune piste fermée, argent intact).

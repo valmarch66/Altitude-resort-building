@@ -391,8 +391,27 @@ func _build(compact: bool) -> void:
 		zb.pressed.connect(func() -> void: piste_color_selected.emit(v))
 		_color_buttons.append(zb)
 		cbox.add_child(zb)
-	var cwrap: HBoxContainer = _hbox(0)
+	# Canons à neige (étape 6) : valeur 6, voir BuildController.SNOW_CHOICE.
+	var sb: Button = _icon_button(BuildIcon.Kind.HINT, "Canons", "KindButton",
+			Vector2(0.0, btn_h - 6.0), 13.0 if compact else 16.0, compact)
+	sb.name = "SnowCannons"
+	sb.toggle_mode = true
+	sb.button_group = cgroup
+	sb.tooltip_text = "Canons à neige : garantissent la neige sur une piste"
+	sb.pressed.connect(func() -> void: piste_color_selected.emit(6))
+	_color_buttons.append(sb)
+	# Pilule à part : en portrait étroit, elle passe sous les couleurs (la barre ne déborde pas).
+	var spanel: PanelContainer = PanelContainer.new()
+	spanel.theme_type_variation = "KindPill"
+	spanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spanel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	spanel.add_child(sb)
+	cpanel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var cwrap: BoxContainer = VBoxContainer.new() if _narrow else _hbox(6)
+	cwrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cwrap.add_theme_constant_override("separation", 4 if _narrow else 6)
 	cwrap.add_child(cpanel)
+	cwrap.add_child(spanel)
 	if _narrow:
 		cwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 		narrow_info.add_child(cwrap)
