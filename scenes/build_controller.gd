@@ -456,7 +456,7 @@ static func kind_feature(kind: int) -> String:
 
 
 static func type_feature(type_id: String) -> String:
-	return "building_school" if type_id == BuildingCatalog.SCHOOL else ""
+	return BuildingCatalog.lock_feature(type_id)
 
 
 ## Remontées et bâtiments verrouillés : {Lift.Kind ou type_id: raison}.
@@ -524,13 +524,7 @@ func _open_sheet_at(xz: Vector2) -> void:
 
 ## « la Billetterie », « l'École de ski »… (messages d'erreur).
 static func building_label(type_id: String) -> String:
-	var n: String = BuildingCatalog.display_name(type_id)
-	match type_id:
-		BuildingCatalog.TICKETS, BuildingCatalog.RENTAL:
-			return "la " + n
-		BuildingCatalog.SCHOOL:
-			return "l'" + n
-	return "le " + n
+	return BuildingCatalog.with_article(type_id)
 
 
 ## Emprises des bâtiments pour SkiArea.obstacle_provider.

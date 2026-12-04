@@ -24,7 +24,7 @@ signal new_game_requested
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"]]
 const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
 
 var report: Dictionary = {}

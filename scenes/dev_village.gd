@@ -21,7 +21,8 @@ var _rows: Array[float] = []   ## z des rangées de démonstration (niveaux 1, 2
 
 
 func _ready() -> void:
-	get_window().size = Vector2i(720, 1280)
+	if OS.get_environment("ALTITUDE_SCREEN_SCALE") == "":
+		get_window().size = Vector2i(720, 1280)   # sinon : taille imposée par tools/capture.gd (--portrait)
 	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var mode: String = args[3] if args.size() > 3 else "near"
@@ -42,8 +43,14 @@ func _ready() -> void:
 	add_child(decor)
 	decor.build(heightfield, heightfield.village_rect(), WORLD_SEED * 97)
 	var t0: int = Time.get_ticks_usec()
-	village.add_starter_layout()
-	_add_showcase()
+	if mode != "focus":
+		village.add_starter_layout()
+	if mode == "rich":
+		_add_rich_village()
+	elif mode == "focus":
+		_add_focus(args)
+	else:
+		_add_showcase()
 	view = PlayerVillageView.new()
 	add_child(view)
 	view.setup(heightfield, village)
@@ -70,20 +77,71 @@ func _ready() -> void:
 ## Un exemplaire de chaque type à chaque niveau : une rangée par niveau, à l'arrière de la zone.
 func _add_showcase() -> void:
 	var zone: Rect2 = village.buildable_rect()
-	var types: Array[String] = [BuildingCatalog.TICKETS, BuildingCatalog.RENTAL, BuildingCatalog.RESTAURANT,
-			BuildingCatalog.HOTEL, BuildingCatalog.PARKING, BuildingCatalog.SCHOOL]
-	var xs: Array[float] = [-150.0, -120.0, -84.0, 96.0, 132.0, 168.0]
+	var types: Array[String] = BuildingCatalog.ORDER
 	_rows = [zone.position.y + 24.0, zone.position.y + 66.0, zone.position.y + 108.0]
-	var cx: float = zone.get_center().x
 	for lv: int in 3:
+		var x: float = zone.position.x + 14.0
 		for i: int in types.size():
-			var target: Vector2 = Vector2(cx + xs[i] - 10.0, _rows[lv])
+			var sz: Vector2 = BuildingCatalog.size_of(types[i])
+			var target: Vector2 = Vector2(x + sz.x * 0.5, _rows[lv])
+			x += sz.x + 6.0
 			var b: Building = village.find_spot(types[i], target, 0)
 			if b == null:
 				push_warning("pas de place pour %s niv %d" % [types[i], lv + 1])
 				continue
 			b.level = lv + 1
 			village.add_building(b)
+
+
+## Vue « focus » : un seul bâtiment (ou un hameau de 3 chalets) isolé devant le village de départ.
+func _add_focus(a: PackedStringArray) -> void:
+	var t: String = a[5] if a.size() > 5 else BuildingCatalog.HOTEL
+	var lv: int = int(a[6]) if a.size() > 6 else 3
+	var zone: Rect2 = village.buildable_rect()
+	var target: Vector2 = Vector2(zone.get_center().x - 90.0, zone.position.y + 180.0)
+	var offsets: Array[Vector2] = [Vector2.ZERO]
+	if t == BuildingCatalog.CHALET:
+		offsets = [Vector2(-12.0, 6.0), Vector2(0.0, 0.0), Vector2(12.0, 6.0)]
+	for i: int in offsets.size():
+		var b: Building = village.find_spot(t, target + offsets[i], 0)
+		if b != null:
+			b.level = lv
+			village.add_building(b)
+
+
+## Village touristique « riche » autour du village de départ : rue commerçante, place, patinoire, spa,
+## luge, hameau de chalets, décor (vue « rich »).
+func _add_rich_village() -> void:
+	var c: Vector2 = heightfield.village_rect().get_center()
+	var plan: Array[Array] = [
+		[BuildingCatalog.PLAZA, Vector2(-12.0, -6.0), 0, 3],
+		[BuildingCatalog.SHOPS, Vector2(-36.0, -12.0), 0, 3],
+		[BuildingCatalog.RESTAURANT, Vector2(-36.0, -30.0), 0, 2],
+		[BuildingCatalog.RENTAL, Vector2(-18.0, -30.0), 0, 2],
+		[BuildingCatalog.SKATING, Vector2(-18.0, 24.0), 0, 3],
+		[BuildingCatalog.SPA, Vector2(54.0, -24.0), 0, 3],
+		[BuildingCatalog.HOTEL, Vector2(60.0, 0.0), 0, 2],
+		[BuildingCatalog.SLEDGE, Vector2(-60.0, 18.0), 0, 2],
+		[BuildingCatalog.CHALET, Vector2(66.0, 24.0), 0, 1],
+		[BuildingCatalog.CHALET, Vector2(78.0, 24.0), 0, 2],
+		[BuildingCatalog.CHALET, Vector2(90.0, 24.0), 0, 3],
+		[BuildingCatalog.CHALET, Vector2(72.0, 42.0), 0, 2],
+		[BuildingCatalog.CHALET, Vector2(84.0, 42.0), 0, 1],
+		[BuildingCatalog.SCHOOL, Vector2(18.0, 36.0), 0, 2],
+		[BuildingCatalog.DECOR_TREES, Vector2(3.0, -9.0), 0, 3],
+		[BuildingCatalog.DECOR_ARCH, Vector2(-12.0, 9.0), 0, 3],
+		[BuildingCatalog.DECOR_LAMPS, Vector2(-27.0, 3.0), 0, 2],
+		[BuildingCatalog.DECOR_LAMPS, Vector2(15.0, 9.0), 0, 3],
+		[BuildingCatalog.DECOR_TREES, Vector2(-51.0, -3.0), 0, 2],
+		[BuildingCatalog.DECOR_TREES, Vector2(39.0, 15.0), 0, 1],
+	]
+	for p: Array in plan:
+		var b: Building = village.find_spot(str(p[0]), c + (p[1] as Vector2), int(p[2]))
+		if b == null:
+			push_warning("pas de place pour " + str(p[0]))
+			continue
+		b.level = int(p[3])
+		village.add_building(b)
 
 
 func _look(target: Vector3, pitch: float, yaw: float, dist: float) -> void:
@@ -115,11 +173,21 @@ func _apply_view(mode: String) -> void:
 			var a: PackedStringArray = OS.get_cmdline_user_args()
 			var want_t: String = a[5] if a.size() > 5 else BuildingCatalog.HOTEL
 			var want_l: int = int(a[6]) if a.size() > 6 else 3
+			var sum: Vector3 = Vector3.ZERO
+			var n: int = 0
 			for b: Building in village.buildings:
 				if b.type_id == want_t and b.level == want_l:
-					var v: BuildingView = view.view_for(b.id)
-					_look(v.position + Vector3(0, 5, 0), 24.0, 28.0, 52.0)
-					break
+					sum += view.view_for(b.id).position
+					n += 1
+			if n > 0:
+				var span: float = maxf(BuildingCatalog.size_of(want_t).x, BuildingCatalog.size_of(want_t).y)
+				if n > 1:
+					span = 34.0
+				if want_t == BuildingCatalog.HOTEL:
+					span = 30.0
+				_look(sum / n + Vector3(0, span * 0.2, 0), 24.0, 28.0, maxf(20.0, span * 2.15))
+		"rich":
+			_look(_ground(c.x - 4.0, c.y + 10.0) + Vector3(0, 3, 0), 36.0, 10.0, 215.0)
 		"starter":
 			_look(_ground(955.0, 1722.0) + Vector3(0, 3, 0), 34.0, 8.0, 175.0)
 		"ghost":

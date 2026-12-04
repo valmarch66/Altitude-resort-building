@@ -12,15 +12,18 @@ extends RefCounted
 
 ## Résultat de generate() :
 ## { "mesh": ArrayMesh (1 surface, sans matériau), "tris": int, "pin": Vector3 (ancre du repère lointain),
-##   "smoke": PackedVector3Array (sorties de cheminée, pour une future fumée animée) }
+##   "smoke": PackedVector3Array (sorties de cheminée, pour une future fumée animée),
+##   "fx": Array[Dictionary] (animations : patineurs, lugeurs, vapeur ; voir BuildingFx) }
+## L'Hôtel, le Chalet, les loisirs et le décor sont assemblés par TourismModels.
 static func generate(type_id: String, level: int, foundation: float, seed_value: int) -> Dictionary:
 	var k: MeshKit = MeshKit.new()
-	var info: Dictionary = {"pin": Vector3(0, 10, 0), "smoke": PackedVector3Array()}
+	var info: Dictionary = {"pin": Vector3(0, 10, 0), "smoke": PackedVector3Array(), "fx": []}
 	var col: Color = BuildingCatalog.color_of(type_id)
 	var glyph: String = BuildingCatalog.glyph_of(type_id)
 	var size: Vector2 = BuildingCatalog.size_of(type_id)
 	var lv: int = clampi(level, 1, 3)
-	BuildingKit.pad(k, size.x - 0.8, size.y - 0.8, 0.0, foundation)
+	var pad_col: Color = BuildingKit.SNOW * 0.97 if BuildingCatalog.category_of(type_id) == BuildingCatalog.CAT_DECOR else BuildingKit.TRODDEN
+	BuildingKit.pad(k, size.x - 0.8, size.y - 0.8, 0.0, foundation, pad_col)
 	match type_id:
 		BuildingCatalog.TICKETS:
 			_tickets(k, lv, foundation, seed_value, col, glyph, info)
@@ -28,12 +31,12 @@ static func generate(type_id: String, level: int, foundation: float, seed_value:
 			_rental(k, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.RESTAURANT:
 			_restaurant(k, lv, foundation, seed_value, col, glyph, info)
-		BuildingCatalog.HOTEL:
-			_hotel(k, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.PARKING:
 			_parking(k, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.SCHOOL:
 			_school(k, lv, foundation, seed_value, col, glyph, info)
+		_:
+			TourismModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info)
 	info["tris"] = k.tri_count
 	info["mesh"] = k.commit()
 	return info
@@ -42,7 +45,7 @@ static func generate(type_id: String, level: int, foundation: float, seed_value:
 ## Corps de chalet : soubassement, murs en madriers, pignons, toit enneigé, fenêtres, porte, cheminée.
 ## ridge_x : faîtage parallèle à la façade (long pan vers l'avant) ; sinon pignon vers l'avant.
 ## opts : shutter (Color), door ("front" | "side" | "none"), front_windows (bool), spacing (float),
-##        chimney (bool), wood (Color), red_door (bool).
+##        chimney (bool), wood (Color), red_door (bool), stucco_floors (int : étages bas crépis), stucco (Color).
 ## Renvoie { xform, walls, front (mur avant, repère xform), eave, ridge_top, lw, ld }.
 static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: float, floors: int,
 		ridge_x: bool, foundation: float, seed_value: int, opts: Dictionary = {}) -> Dictionary:
@@ -56,7 +59,16 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 	var spacing: float = float(opts.get("spacing", 3.2))
 	BuildingKit.plinth(k, lw, ld, base_h, foundation + center.y, seed_value)
 	var eave: float = base_h + floors * BuildingKit.STOREY
-	BuildingKit.log_walls(k, lw, ld, base_h, eave, wood, seed_value)
+	# Étages crépis (hôtel) : murs enduits crème sous les madriers, bandeau de bois à la jonction.
+	var stucco_floors: int = clampi(int(opts.get("stucco_floors", 0)), 0, floors)
+	var wood_y: float = base_h + stucco_floors * BuildingKit.STOREY
+	if stucco_floors > 0:
+		var sc: Color = opts.get("stucco", BuildingKit.STUCCO)
+		for wl: Array in BuildingKit.walls(lw, ld):
+			k.wall_rect(wl[0], wl[1], wl[2], 0.0, base_h, wl[3], wood_y, 0.0, MeshKit.jitter(sc, seed_value, 0.02))
+			k.wall_rect(wl[0], wl[1], wl[2], -0.1, wood_y - 0.22, float(wl[3]) + 0.1, wood_y, 0.08, BuildingKit.WOOD_DARK)
+	if wood_y < eave - 0.01:
+		BuildingKit.log_walls(k, lw, ld, wood_y, eave, wood, seed_value)
 	var rise: float = BuildingKit.rise_of(lw)
 	BuildingKit.gable_fill(k, lw, ld, eave, rise, wood, seed_value)
 	var ridge_top: float = BuildingKit.roof(k, lw, ld, eave)
@@ -252,51 +264,6 @@ static func _restaurant(k: MeshKit, lv: int, foundation: float, seed_value: int,
 			var z2: float = lerpf(tz0 + 1.0, tz1 - 0.5, float(i) / 2.0)
 			BuildingKit.string_lights(k, Vector3(tx0, 3.6, z2), Vector3(tx1, 3.2, z2), 0.4, 10)
 		BuildingKit.flag(k, Vector3(tx1 - 0.3, deck_y, tz0 + 0.3), 7.5)
-
-
-# --- Chalet-hôtel : long corps et lucarnes --------------------------------------------------------
-static func _hotel(k: MeshKit, lv: int, foundation: float, seed_value: int, col: Color, glyph: String, info: Dictionary) -> void:
-	var w: float = 18.0 if lv < 3 else 20.0
-	var floors: int = lv + 1          # 2, 3, 4 étages (bible : hôtel 4–5 max)
-	var base_h: float = 1.0 if lv < 3 else 1.8
-	var shutter: Color = BuildingKit.RED if lv >= 2 else Color(0, 0, 0, 0)
-	var b: Dictionary = body(k, Vector3(0, 0, -0.8), w, 8.0, base_h, floors, true, foundation, seed_value,
-			{"shutter": shutter, "door": "front", "red_door": lv >= 2, "spacing": 3.0 if lv < 3 else 3.4})
-	_add_smoke(info, b)
-	var saved: Transform3D = k.xform
-	k.xform = b["xform"]
-	var front: Array = b["front"]
-	var length: float = front[3]
-	if lv >= 2:
-		for f: int in range(1, floors):
-			BuildingKit.balcony(k, front, 0.6, length - 0.6, base_h + f * BuildingKit.STOREY - 0.05, 1.3, BuildingKit.WOOD)
-		BuildingKit.awning(k, front, length * 0.5 - 1.8, length * 0.5 + 1.8, base_h + 1.7, 1.8, false)
-	if lv >= 3:
-		# Lucarnes sur le pan avant (côté -x du repère du corps).
-		var lw: float = b["lw"]
-		var eave: float = b["eave"]
-		var tp: float = tan(deg_to_rad(BuildingKit.PITCH_DEG))
-		var x: float = -lw * 0.5 + 1.3
-		var roof_y: float = eave + BuildingKit.rise_of(lw) - absf(x) * tp + 0.1
-		var body_xf: Transform3D = k.xform
-		for i: int in 3:
-			var z: float = lerpf(-length * 0.33, length * 0.33, float(i) / 2.0)
-			k.xform = body_xf * Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(x, roof_y, z))
-			BuildingKit.log_walls(k, 2.0, 2.6, -0.6, 1.4, BuildingKit.WOOD, seed_value + i, false)
-			BuildingKit.gable_fill(k, 2.0, 2.6, 1.4, BuildingKit.rise_of(2.0), BuildingKit.WOOD, seed_value + i)
-			BuildingKit.window(k, Vector3(-1.0, 0, 1.3), Vector3.RIGHT, Vector3.BACK, 1.0, 0.1, 0.9, 1.0, shutter)
-			BuildingKit.roof(k, 2.0, 2.6, 1.4, 0.25)
-		k.xform = body_xf
-	k.xform = saved
-	var ridge_top: float = b["ridge_top"]
-	info["pin"] = _roof_sign(k, Vector3(3.3, ridge_top - 0.3, -0.8), 1.5 + 0.2 * lv, col, glyph)
-	if lv >= 2:
-		BuildingKit.lamp(k, Vector3(-4.0, 0, 5.0))
-		BuildingKit.lamp(k, Vector3(4.0, 0, 5.0))
-	if lv >= 3:
-		BuildingKit.flag(k, Vector3(-9.0, 0, 5.0), 9.0)
-		BuildingKit.flag(k, Vector3(8.0, 0, 5.0), 9.0)
-		BuildingKit.string_lights(k, Vector3(-4.0, 3.9, 5.0), Vector3(4.0, 3.9, 5.0), 0.5, 10)
 
 
 # --- Parking : dalle tracée et voitures -----------------------------------------------------------

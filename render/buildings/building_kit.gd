@@ -6,7 +6,7 @@ extends RefCounted
 ## enseignes à pictogramme, lampadaires, drapeaux, guirlandes, parasols, râteliers, voitures.
 ## Toutes les pièces s'ajoutent à un MeshKit dans son repère courant (k.xform) : origine au centre,
 ## y = 0 au niveau du sol fini, façade principale vers +Z. Couleurs par sommet, genres de MeshKit
-## (UV.y) + KIND_METAL (4) et KIND_SIGN (5, enseigne légèrement lumineuse le soir).
+## (UV.y) + KIND_METAL (4), KIND_SIGN (5, enseigne légèrement lumineuse le soir) et KIND_BULB (6, ampoules).
 
 const STONE: Color = Color(0.549, 0.502, 0.471)       ## #8C8078
 const STONE_DARK: Color = Color(0.353, 0.333, 0.376)  ## #5A5560
@@ -22,6 +22,11 @@ const METAL: Color = Color(0.369, 0.431, 0.525)       ## #5E6E86
 const METAL_DARK: Color = Color(0.165, 0.188, 0.227)  ## #2A303A
 const TRODDEN: Color = Color(0.80, 0.765, 0.72)       ## neige tassée (chemins, parvis)
 const ROOF_WOOD: Color = Color(0.36, 0.23, 0.15)
+const STUCCO: Color = Color(0.91, 0.87, 0.79)         ## crépi crème des étages bas de l'hôtel
+const FIR: Color = Color(0.16, 0.33, 0.25)            ## sapin (vert profond bleuté)
+const ICE: Color = Color(0.80, 0.89, 0.95)            ## glace de patinoire, bassin gelé
+const WATER: Color = Color(0.22, 0.70, 0.76)          ## eau chauffée du spa
+const SKIN: Color = Color(0.93, 0.76, 0.62)
 const JACKETS: Array[Color] = [
 	Color(0.784, 0.196, 0.235), Color(0.165, 0.435, 0.851), Color(0.949, 0.702, 0.239), Color(0.180, 0.620, 0.322),
 	Color(0.478, 0.310, 0.710), Color(0.878, 0.400, 0.180), Color(0.118, 0.561, 0.639), Color(0.957, 0.949, 0.933),
@@ -29,6 +34,7 @@ const JACKETS: Array[Color] = [
 
 const KIND_METAL: float = 4.0
 const KIND_SIGN: float = 5.0
+const KIND_BULB: float = 6.0   ## ampoule / lanterne : jaune chaud le jour, lumineuse le soir
 const PITCH_DEG: float = 35.0
 const STOREY: float = 3.0
 const SNOW_T: float = 0.5
@@ -237,7 +243,7 @@ static func door(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, uc: float, v0: 
 
 
 static func lantern(k: MeshKit, at: Vector3) -> void:
-	k.box(at, Vector3(0.14, 0.18, 0.14), GLASS, MeshKit.KIND_GLOW)
+	k.box(at, Vector3(0.14, 0.18, 0.14), GLASS, KIND_BULB)
 	k.box(at + Vector3.UP * 0.23, Vector3(0.19, 0.05, 0.19), METAL_DARK)
 
 
@@ -364,7 +370,7 @@ static func sign_post(k: MeshKit, at: Vector3, height: float, radius: float, col
 static func lamp(k: MeshKit, at: Vector3) -> void:
 	k.box(at + Vector3(0, 0.2, 0), Vector3(0.28, 0.2, 0.28), STONE_DARK)
 	k.box(at + Vector3(0, 1.9, 0), Vector3(0.08, 1.6, 0.08), METAL_DARK, KIND_METAL)
-	k.box(at + Vector3(0, 3.6, 0), Vector3(0.22, 0.26, 0.22), GLASS, MeshKit.KIND_GLOW)
+	k.box(at + Vector3(0, 3.6, 0), Vector3(0.22, 0.26, 0.22), GLASS, KIND_BULB)
 	k.box(at + Vector3(0, 3.92, 0), Vector3(0.32, 0.07, 0.32), METAL_DARK)
 	k.box(at + Vector3(0, 4.04, 0), Vector3(0.27, 0.07, 0.27), SNOW, MeshKit.KIND_SNOW)
 
@@ -393,7 +399,7 @@ static func string_lights(k: MeshKit, a: Vector3, b: Vector3, sag: float, bulbs:
 	for i: int in bulbs:
 		var t: float = (i + 0.5) / bulbs
 		var p: Vector3 = a.lerp(b, t) - Vector3.UP * sag * 4.0 * t * (1.0 - t)
-		k.box(p, Vector3(0.09, 0.11, 0.09), GLASS, MeshKit.KIND_GLOW)
+		bulb(k, p, 0.11, GLASS, KIND_BULB)
 	# Fil : fine bande sombre.
 	var steps: int = 6
 	for i: int in steps:
@@ -403,6 +409,22 @@ static func string_lights(k: MeshKit, a: Vector3, b: Vector3, sag: float, bulbs:
 		var p1: Vector3 = a.lerp(b, t1) - Vector3.UP * sag * 4.0 * t1 * (1.0 - t1)
 		k.quad(p0, p1, p1 + Vector3.UP * 0.05, p0 + Vector3.UP * 0.05, METAL_DARK, MeshKit.KIND_PLAIN, Vector3.BACK)
 		k.quad(p0, p1, p1 + Vector3.UP * 0.05, p0 + Vector3.UP * 0.05, METAL_DARK, MeshKit.KIND_PLAIN, Vector3.FORWARD)
+
+
+## Petite pierre facettée (bipyramide à base triangulaire, 6 triangles) : ampoule, boule de sapin.
+static func bulb(k: MeshKit, c: Vector3, r: float, col: Color, kind: float = MeshKit.KIND_PLAIN) -> void:
+	var top: Vector3 = c + Vector3(0, r * 1.2, 0)
+	var bot: Vector3 = c - Vector3(0, r * 1.2, 0)
+	var ring: Array[Vector3] = []
+	for i: int in 3:
+		var a: float = TAU * i / 3.0 + 0.5
+		ring.append(c + Vector3(cos(a) * r, 0, sin(a) * r))
+	for i: int in 3:
+		var a: Vector3 = ring[i]
+		var b: Vector3 = ring[(i + 1) % 3]
+		var out: Vector3 = ((a + b) * 0.5 - c)
+		k.tri(a, b, top, col, kind, out + Vector3.UP * r)
+		k.tri(a, b, bot, col * 0.85, kind, out - Vector3.UP * r)
 
 
 ## Parasol rayé + table (terrasse).

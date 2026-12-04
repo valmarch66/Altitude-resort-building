@@ -7,7 +7,7 @@ extends RefCounted
 
 signal money_changed(amount: int)
 ## Gain ponctuel à afficher en « +12 » flottant au-dessus de `world_pos`.
-## kind : "ticket" (forfait + location), "food", "lodging".
+## kind : "ticket" (forfait + location), "food", "lodging", "leisure" (patinoire, spa, boutiques…).
 signal money_gained(amount: int, world_pos: Vector3, kind: String)
 
 const DEFAULT_TICKET_PRICE: int = 30
@@ -19,7 +19,7 @@ const NIGHT_PRICE: int = 30           ## nuit d'hébergement, par lit occupé
 ## Entretien journalier (€/jour) : remontées selon le type, damage forfaitaire par piste.
 const LIFT_UPKEEP: Dictionary = {Lift.Kind.TBAR: 200, Lift.Kind.CHAIR: 500}
 const PISTE_GROOMING: int = 100
-const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging"]
+const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure"]
 const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village"]
 
 var money: int = 0
@@ -113,7 +113,7 @@ func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int,
 
 
 ## Bilan lisible (jour en cours, ou celui renvoyé par close_day). Clés :
-## day, visitors, revenue {tickets, rental, food, lodging}, revenue_total,
+## day, visitors, revenue {tickets, rental, food, lodging, leisure}, revenue_total,
 ## expenses {lifts, pistes, village}, expenses_total, profit, satisfaction, complaints, money, ticket_price.
 ## Les étoiles de la station (paliers d'objectifs) ne sont pas dans le bilan : voir Progression.tier().
 func current_report(day: int, visitors: int, satisfaction: int, complaints: Array[String]) -> Dictionary:

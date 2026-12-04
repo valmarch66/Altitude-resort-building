@@ -4,9 +4,13 @@ extends RefCounted
 ## Servent aux enseignes 3D des bâtiments (BuildingKit.sign_plate) et aux repères lointains
 ## (PlayerVillageView). Formes simples et pleines, lisibles à quelques pixels :
 ## ticket = forfait à encoches, skis = paire de skis croisés, food = fourchette et couteau,
-## bed = lit, parking = lettre P, star = étoile de l'école de ski.
+## bed = lit, parking = lettre P, star = étoile de l'école de ski ; tourisme : house = chalet,
+## skate = patin à glace, spa = bassin fumant, bag = sac de courses, sled = luge, bauble = boule de Noël,
+## tree = sapin, lamp = lanterne, arch = arche.
+## L'ordre de ALL est l'index du repère lointain : ajouter à la fin seulement.
 
-const ALL: Array[String] = ["ticket", "skis", "food", "bed", "parking", "star"]
+const ALL: Array[String] = ["ticket", "skis", "food", "bed", "parking", "star",
+	"house", "skate", "spa", "bag", "sled", "bauble", "tree", "lamp", "arch"]
 
 
 static func index_of(glyph: String) -> int:
@@ -30,7 +34,101 @@ static func polys(glyph: String) -> Array[PackedVector2Array]:
 					_rect(0.3, 0.2, 0.55, 0.6), _arc_corner(Vector2(0.3, 0.6), 0.25, 0.0), _arc_corner(Vector2(0.3, 0.2), 0.25, -1.0)]
 		"star":
 			return [_star(0.92, 0.4)]
+		"house":
+			return [PackedVector2Array([Vector2(-0.95, 0.1), Vector2(0.95, 0.1), Vector2(0.0, 0.92)]),
+					_rect(-0.68, -0.82, -0.16, 0.1), _rect(0.16, -0.82, 0.68, 0.1), _rect(-0.16, -0.2, 0.16, 0.1)]
+		"skate":
+			return [PackedVector2Array([Vector2(-0.55, -0.32), Vector2(0.72, -0.32), Vector2(0.72, -0.04), Vector2(0.18, 0.08),
+					Vector2(0.02, 0.72), Vector2(-0.55, 0.72)]),
+					_rect(-0.72, -0.64, 0.72, -0.5), _strip(_arc(Vector2(0.72, -0.42), 0.15, -PI * 0.5, PI * 0.5, 4), 0.07),
+					_rect(-0.42, -0.5, -0.28, -0.32), _rect(0.38, -0.5, 0.52, -0.32)]
+		"spa":
+			var out: Array[PackedVector2Array] = [_bowl()]
+			for x: float in [-0.42, 0.0, 0.42]:
+				out.append(_strip(_wave(x, -0.02, 0.88), 0.075))
+			return out
+		"bag":
+			return [PackedVector2Array([Vector2(-0.68, -0.85), Vector2(0.68, -0.85), Vector2(0.56, 0.3), Vector2(-0.56, 0.3)]),
+					_strip(_arc(Vector2(0.0, 0.3), 0.3, PI, 0.0, 8), 0.07)]
+		"sled":
+			return [_rect(-0.85, -0.58, 0.55, -0.44), _strip(_arc(Vector2(0.55, -0.3), 0.21, -PI * 0.5, PI * 0.45, 5), 0.07),
+					_rect(-0.72, -0.12, 0.62, 0.08), _rect(-0.52, -0.44, -0.38, -0.12), _rect(0.3, -0.44, 0.44, -0.12),
+					_rect(-0.72, 0.08, -0.58, 0.42)]
+		"bauble":
+			return [_arc_poly(Vector2(0.0, -0.18), 0.62, 14), _rect(-0.2, 0.42, 0.2, 0.62),
+					_strip(_arc(Vector2(0.0, 0.74), 0.13, PI, 0.0, 5), 0.05)]
+		"tree":
+			return [PackedVector2Array([Vector2(-0.8, -0.5), Vector2(0.8, -0.5), Vector2(0.0, 0.2)]),
+					PackedVector2Array([Vector2(-0.62, -0.08), Vector2(0.62, -0.08), Vector2(0.0, 0.58)]),
+					PackedVector2Array([Vector2(-0.44, 0.3), Vector2(0.44, 0.3), Vector2(0.0, 0.92)]),
+					_rect(-0.12, -0.85, 0.12, -0.5)]
+		"lamp":
+			return [_rect(-0.07, -0.78, 0.07, 0.32), _rect(-0.28, -0.9, 0.28, -0.76), _rect(-0.26, 0.32, 0.26, 0.72),
+					PackedVector2Array([Vector2(-0.38, 0.72), Vector2(0.38, 0.72), Vector2(0.0, 0.95)])]
+		"arch":
+			return [_strip(_arc(Vector2(0.0, -0.05), 0.66, PI, 0.0, 10), 0.11),
+					_rect(-0.77, -0.85, -0.55, -0.05), _rect(0.55, -0.85, 0.77, -0.05),
+					_star_at(Vector2(0.0, 0.2), 0.22, 0.1)]
 	return []
+
+
+## Points d'un arc de cercle de a0 à a1 (radians), `segs` segments.
+static func _arc(c: Vector2, r: float, a0: float, a1: float, segs: int) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in segs + 1:
+		var a: float = lerpf(a0, a1, float(i) / segs)
+		out.append(c + Vector2(cos(a), sin(a)) * r)
+	return out
+
+
+## Ligne ondulée verticale (vapeur) de y0 à y1 autour de x.
+static func _wave(x: float, y0: float, y1: float) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in 9:
+		var t: float = float(i) / 8.0
+		out.append(Vector2(x + 0.1 * sin(t * TAU), lerpf(y0, y1, t)))
+	return out
+
+
+## Disque plein (polygone à `segs` côtés).
+static func _arc_poly(c: Vector2, r: float, segs: int) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in segs:
+		var a: float = TAU * i / segs
+		out.append(c + Vector2(cos(a), sin(a)) * r)
+	return out
+
+
+## Trait épais (polygone) le long d'une polyligne, demi-épaisseur hw.
+static func _strip(path: PackedVector2Array, hw: float) -> PackedVector2Array:
+	var left: PackedVector2Array = PackedVector2Array()
+	var right: PackedVector2Array = PackedVector2Array()
+	for i: int in path.size():
+		var a: Vector2 = path[maxi(i - 1, 0)]
+		var b: Vector2 = path[mini(i + 1, path.size() - 1)]
+		var n: Vector2 = (b - a).normalized().orthogonal()
+		left.append(path[i] + n * hw)
+		right.append(path[i] - n * hw)
+	right.reverse()
+	left.append_array(right)
+	return left
+
+
+## Bassin (demi-ellipse) du pictogramme spa.
+static func _bowl() -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in 11:
+		var a: float = PI + PI * float(i) / 10.0
+		out.append(Vector2(cos(a) * 0.88, -0.22 + sin(a) * 0.62))
+	return out
+
+
+static func _star_at(c: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in 10:
+		var a: float = PI * 0.5 + TAU * float(i) / 10.0
+		out.append(c + Vector2(cos(a), sin(a)) * (r_out if i % 2 == 0 else r_in))
+	return out
 
 
 static func _rect(x0: float, y0: float, x1: float, y1: float) -> PackedVector2Array:

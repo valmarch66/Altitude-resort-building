@@ -4,7 +4,8 @@ extends Node3D
 ## les BuildingView. Ajoute un repère lointain par bâtiment (pastille de couleur + pictogramme, toujours
 ## face à la caméra, taille constante à l'écran) qui n'apparaît qu'au-delà de PIN_FADE_NEAR m :
 ## de loin, chaque type reste reconnaissable alors que les façades ne font plus que quelques pixels.
-## Tous les repères tiennent dans un seul MultiMesh (1 appel de dessin, sans ombre).
+## Tous les repères tiennent dans un seul MultiMesh (1 appel de dessin, sans ombre). Le petit décor
+## (BuildingCatalog.has_pin faux) n'a pas de repère : il n'encombre pas la vue lointaine.
 ##
 ## Utilisation :
 ##   var pv := PlayerVillageView.new(); add_child(pv); pv.setup(heightfield, village)
@@ -158,9 +159,13 @@ func _update_pins() -> void:
 	if _pins == null:
 		return
 	var mm: MultiMesh = _pins.multimesh
-	mm.instance_count = _views.size()
-	var i: int = 0
+	var shown: Array[BuildingView] = []
 	for v: BuildingView in _views.values():
+		if BuildingCatalog.has_pin(v.type_id):
+			shown.append(v)
+	mm.instance_count = shown.size()
+	var i: int = 0
+	for v: BuildingView in shown:
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, v.pin_position + Vector3.UP * 1.0))
 		mm.set_instance_color(i, BuildingCatalog.color_of(v.type_id))
 		mm.set_instance_custom_data(i, Color(float(BuildingGlyphs.index_of(BuildingCatalog.glyph_of(v.type_id))), 0, 0, 0))

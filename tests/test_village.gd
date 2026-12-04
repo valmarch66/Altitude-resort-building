@@ -215,13 +215,13 @@ func test_save_and_reload() -> void:
 
 func test_starter_layout() -> void:
 	var list: Array[Building] = Village.starter_layout(_h())
-	runner.check(list.size() == 4, "4 bâtiments de départ")
+	runner.check(list.size() == 5, "5 bâtiments de départ")
 	var counts: Dictionary = {}
 	for b: Building in list:
 		counts[b.type_id] = int(counts.get(b.type_id, 0)) + 1
-	runner.check(counts.get(BuildingCatalog.TICKETS, 0) == 1 and counts.get(BuildingCatalog.PARKING, 0) == 1 and counts.get(BuildingCatalog.HOTEL, 0) == 2, "1 billetterie, 1 parking, 2 chalets")
+	runner.check(counts.get(BuildingCatalog.TICKETS, 0) == 1 and counts.get(BuildingCatalog.PARKING, 0) == 1 and counts.get(BuildingCatalog.HOTEL, 0) == 1 and counts.get(BuildingCatalog.CHALET, 0) == 2, "1 billetterie, 1 parking, 1 hôtel, 2 chalets")
 	var v: Village = Village.new(_h())
-	runner.check(v.add_starter_layout() == 4, "tous valides sur le relief")
+	runner.check(v.add_starter_layout() == 5, "tous valides sur le relief")
 	var t: Dictionary = v.totals()
 	runner.check(int(t["ticket_capacity"]) > 0 and int(t["beds"]) > 0 and int(t["parking"]) > 0, "le jeu démarre avec forfaits, lits et parking")
 	var again: Array[Building] = Village.starter_layout(_h())
@@ -240,7 +240,7 @@ func test_building_views_budget() -> void:
 			view.build(_h(), b)
 			runner.check(view.building_id == b.id and view.level == lv, "%s niv %d : identifiants repris" % [t, lv])
 			var tris: int = view.triangle_count()
-			runner.check(tris > 150 and tris < 3000, "%s niv %d : %d triangles (< 3 000, bible)" % [t, lv, tris])
+			runner.check(tris > 100 and tris < 3000, "%s niv %d : %d triangles (< 3 000, bible)" % [t, lv, tris])
 			var mi: MeshInstance3D = view.get_node("Body")
 			view.set_preview(false)
 			runner.check(mi.material_override != null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "aperçu fantôme sans ombre")
@@ -272,21 +272,21 @@ func test_player_village_view_follows_signals() -> void:
 	v.add_starter_layout()
 	var pv: PlayerVillageView = PlayerVillageView.new()
 	pv.setup(_h(), v)
-	runner.check(pv.view_count() == 4, "une vue par bâtiment existant")
+	runner.check(pv.view_count() == 5, "une vue par bâtiment existant")
 	var pins: MultiMeshInstance3D = pv.get_node("Pins")
-	runner.check(pins.multimesh.instance_count == 4, "un repère lointain par bâtiment")
+	runner.check(pins.multimesh.instance_count == 5, "un repère lointain par bâtiment")
 	var id: int = v.add_building(Building.create(BuildingCatalog.RESTAURANT, _center() + Vector2(-60.0, -30.0)))
-	runner.check(id > 0 and pv.view_count() == 5 and pv.view_for(id) != null, "ajout suivi")
+	runner.check(id > 0 and pv.view_count() == 6 and pv.view_for(id) != null, "ajout suivi")
 	runner.check(pv.view_for(id).is_animating(), "nouveau bâtiment : animation de construction")
 	v.upgrade(id)
 	runner.check(pv.view_for(id).level == 2, "amélioration suivie")
-	runner.check(v.remove(id) and pv.view_for(id) == null and pv.view_count() == 4, "démolition suivie")
-	runner.check(pins.multimesh.instance_count == 4, "repères mis à jour")
+	runner.check(v.remove(id) and pv.view_for(id) == null and pv.view_count() == 5, "démolition suivie")
+	runner.check(pins.multimesh.instance_count == 5, "repères mis à jour")
 	var ghost: BuildingView = pv.show_preview(Building.create(BuildingCatalog.HOTEL, _center()), false)
 	runner.check(ghost != null and (ghost.get_node("Body") as MeshInstance3D).material_override != null, "aperçu fantôme")
 	pv.clear_preview()
 	pv.set_window_glow(0.8)
-	runner.check(pv.triangle_count() > 0 and pv.triangle_count() < 4 * 3000, "budget du village de départ (%d triangles)" % pv.triangle_count())
+	runner.check(pv.triangle_count() > 0 and pv.triangle_count() < 5 * 3000, "budget du village de départ (%d triangles)" % pv.triangle_count())
 	pv.free()
 
 
@@ -306,3 +306,120 @@ func test_decor_village_leaves_zone_free() -> void:
 	var legacy: VillageView = VillageView.new()
 	runner.check(legacy.build(_h(), _h().village_rect(), 97) >= 6, "sans zone réservée : hameau d'origine inchangé")
 	legacy.free()
+
+
+# --- Tourisme : hébergement distinct, loisirs, décor ---------------------------------------------
+
+func test_tourism_catalog() -> void:
+	for id: String in ["hotel", "chalet", "skating", "spa", "shops", "sledge", "plaza", "decor_trees", "decor_lamps", "decor_arch"]:
+		runner.check(BuildingCatalog.has_type(id) and BuildingCatalog.ORDER.has(id), "type touristique présent : " + id)
+	# Chaque catégorie du sélecteur a des cartes ; chaque type est dans une catégorie connue.
+	var seen: int = 0
+	for c: Array in BuildingCatalog.CATEGORIES:
+		var list: Array[String] = BuildingCatalog.types_in(str(c[0]))
+		runner.check(not list.is_empty(), "catégorie %s non vide" % c[1])
+		seen += list.size()
+	runner.check(seen == BuildingCatalog.ORDER.size(), "chaque type dans une catégorie")
+	runner.check(BuildingCatalog.types_in(BuildingCatalog.CAT_LEISURE).size() >= 4, "au moins 4 loisirs")
+	runner.check(BuildingCatalog.types_in(BuildingCatalog.CAT_DECOR).size() >= 2, "une catégorie Décor")
+	# Hôtel = grand et cher, beaucoup de lits ; Chalet = petit, pas cher, peu de lits.
+	var h: Dictionary = BuildingCatalog.effects(BuildingCatalog.HOTEL, 1)
+	var ch: Dictionary = BuildingCatalog.effects(BuildingCatalog.CHALET, 1)
+	runner.check(int(h["beds"]) >= 4 * int(ch["beds"]), "l'hôtel a bien plus de lits que le chalet")
+	runner.check(int(h["night_price"]) > int(ch["night_price"]), "nuit plus chère à l'hôtel")
+	runner.check(BuildingCatalog.build_cost(BuildingCatalog.CHALET) * 3 < BuildingCatalog.build_cost(BuildingCatalog.HOTEL), "le chalet est bon marché")
+	runner.check(BuildingCatalog.size_of(BuildingCatalog.CHALET) == Vector2(12.0, 12.0), "chalet sur une parcelle de 12 m (hameau)")
+	runner.check(BuildingCatalog.size_of(BuildingCatalog.HOTEL) == Vector2(24.0, 12.0), "hôtel : même emprise que l'ancien Chalet-hôtel")
+	for t: String in BuildingCatalog.types_in(BuildingCatalog.CAT_LEISURE):
+		var e3: Dictionary = BuildingCatalog.effects(t, 3)
+		runner.check(int(e3["attractiveness"]) >= 10 and int(e3["leisure_capacity"]) > 0 and int(e3["revenue_per_visitor"]) > 0, "%s : attire et rapporte" % t)
+		runner.check(BuildingCatalog.card_text(t).length() <= 50, "%s : phrase de carte courte" % t)
+	for t: String in BuildingCatalog.types_in(BuildingCatalog.CAT_DECOR):
+		runner.check(BuildingCatalog.build_cost(t) <= 1000 and int(BuildingCatalog.effects(t, 1)["attractiveness"]) > 0, "%s : décor bon marché qui attire" % t)
+		runner.check(not BuildingCatalog.has_pin(t), "%s : pas de repère lointain" % t)
+	runner.check(BuildingCatalog.with_article(BuildingCatalog.SKATING) == "la Patinoire" and BuildingCatalog.with_article(BuildingCatalog.HOTEL) == "l'Hôtel", "articles")
+	runner.check(BuildingCatalog.lock_feature(BuildingCatalog.SCHOOL) == "building_school" and BuildingCatalog.lock_feature(BuildingCatalog.SPA) == "building_level_2", "verrous de progression")
+
+
+func test_tourism_placement_and_totals() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	# Hameau : trois chalets mitoyens.
+	var n: int = 0
+	for i: int in 3:
+		var b: Building = v.find_spot(BuildingCatalog.CHALET, c + Vector2(-60.0 + 12.0 * i, 40.0), 0)
+		if b != null and v.add_building(b) > 0:
+			n += 1
+	runner.check(n == 3, "trois chalets posés en grappe")
+	var placed: Dictionary = {}
+	for t: String in [BuildingCatalog.SKATING, BuildingCatalog.SPA, BuildingCatalog.SHOPS, BuildingCatalog.SLEDGE, BuildingCatalog.PLAZA, BuildingCatalog.DECOR_TREES]:
+		var b2: Building = v.find_spot(t, c + Vector2(40.0, -20.0), 0)
+		runner.check(b2 != null and v.add_building(b2) > 0, "%s posé" % t)
+		placed[t] = b2
+	var t0: Dictionary = v.totals()
+	for k: String in ["leisure_capacity", "leisure_revenue", "lodging_revenue", "leisure_satisfaction"]:
+		runner.check(t0.has(k), "totals() : clé " + k)
+	runner.check(int(t0["beds"]) == 3 * 10, "lits des chalets")
+	runner.check(int(t0["lodging_revenue"]) == 3 * 10 * 30, "recette pleine des nuits = lits × prix")
+	var cap: int = 0
+	var rev: int = 0
+	for t: String in placed:
+		var e: Dictionary = BuildingCatalog.effects(t, 1)
+		cap += int(e["leisure_capacity"])
+		rev += int(e["leisure_capacity"]) * int(e["revenue_per_visitor"])
+	runner.check(int(t0["leisure_capacity"]) == cap and int(t0["leisure_revenue"]) == rev, "capacité et recette des loisirs cumulées")
+	var attr0: int = int(t0["attractiveness"])
+	var sk: Building = placed[BuildingCatalog.SKATING]
+	var cost: int = v.upgrade(sk.id)
+	runner.check(cost == BuildingCatalog.upgrade_cost(BuildingCatalog.SKATING, 1), "coût d'amélioration de la patinoire")
+	runner.check(int(v.totals()["attractiveness"]) > attr0, "améliorer un loisir augmente l'attractivité")
+
+
+func test_tourism_save_and_legacy_hotel() -> void:
+	var v: Village = Village.new(_h())
+	var c: Vector2 = _center()
+	for t: String in [BuildingCatalog.HOTEL, BuildingCatalog.CHALET, BuildingCatalog.SPA, BuildingCatalog.PLAZA, BuildingCatalog.DECOR_ARCH]:
+		var b: Building = v.find_spot(t, c + Vector2(0.0, 30.0), 0)
+		v.add_building(b)
+		v.upgrade(b.id)
+	var data: Dictionary = JSON.parse_string(JSON.stringify(v.to_dict()))
+	var w: Village = Village.new(_h())
+	w.load_dict(data)
+	runner.check(w.buildings.size() == 5, "rechargement : tous les types touristiques")
+	for b: Building in v.buildings:
+		var o: Building = w.get_building(b.id)
+		runner.check(o != null and o.type_id == b.type_id and o.level == 2 and o.xz == b.xz, "%s rechargé à l'identique" % b.type_id)
+	runner.check(JSON.stringify(w.totals()) == JSON.stringify(v.totals()), "mêmes totaux après rechargement")
+	# Ancienne sauvegarde (avant le tourisme) : « hotel » = Chalet-hôtel 24 × 12 → devient l'Hôtel.
+	var legacy: Dictionary = {"next_id": 3, "buildings": [
+		{"id": 1, "type": "tickets", "level": 1, "x": c.x, "z": c.y - 30.0, "rot": 0},
+		{"id": 2, "type": "hotel", "level": 2, "x": c.x + 30.0, "z": c.y - 18.0, "rot": 0},
+	]}
+	var old: Village = Village.new(_h())
+	old.load_dict(legacy)
+	var hb: Building = old.get_building(2)
+	runner.check(hb != null and hb.type_id == BuildingCatalog.HOTEL and hb.level == 2, "ancien « hotel » chargé comme Hôtel, niveau gardé")
+	runner.check(hb.display_name() == "Hôtel" and hb.size() == Vector2(24.0, 12.0), "même emprise qu'avant")
+	runner.check(int(old.totals()["beds"]) == 150, "lits de l'Hôtel niveau 2")
+	runner.check(old.add_building(Building.create(BuildingCatalog.CHALET, c + Vector2(-60.0, 40.0))) == 3, "les nouveaux ids suivent l'ancienne sauvegarde")
+
+
+func test_tourism_fx_views() -> void:
+	var c: Vector2 = _center()
+	for t: String in [BuildingCatalog.SKATING, BuildingCatalog.SLEDGE, BuildingCatalog.SPA]:
+		var b: Building = Building.create(t, c, 0, 3)
+		b.id = 7
+		var view: BuildingView = BuildingView.new()
+		view.build(_h(), b)
+		runner.check(view.fx() == null, "%s : pas d'animation sur l'aperçu" % t)
+		view.commit()
+		view.finish_animation()
+		var fx: BuildingFx = view.fx()
+		runner.check(fx != null, "%s : animations créées" % t)
+		if t == BuildingCatalog.SPA:
+			runner.check(fx.steam_count() >= 1, "spa : vapeur")
+		else:
+			runner.check(fx.mover_count() >= 4, "%s : personnages animés (%d)" % [t, fx.mover_count()])
+		view.set_level(1)
+		runner.check(view.fx() != null, "%s : animations reconstruites au changement de niveau" % t)
+		view.free()

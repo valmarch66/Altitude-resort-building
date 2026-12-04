@@ -19,6 +19,11 @@ extends RefCounted
 ## 50 par rouge, 40 par noire, 30 par remontée utile, + attractivité du village ; × satisfaction
 ## (0,6 à 1,4) × prix (prix conseillé / prix, borné 0,4..1,3) ; plafonnée par la billetterie et
 ## l'accès (parking × 2,5 + lits).
+##
+## Tourisme (fin de journée) : nuitées = 40 % des visiteurs dans la limite des lits, payées au prix moyen
+## des lits (Village.totals().lodging_revenue / beds) ; loisirs = 50 % des visiteurs dans la limite de
+## leisure_capacity, payés au prix moyen des loisirs ; poste « leisure » du bilan. Les loisirs et le décor
+## ajoutent aussi une raison de satisfaction (≤ +15) et leur attractivité attire des visiteurs.
 
 signal money_changed(amount: int)
 signal money_gained(amount: int, world_pos: Vector3, kind: String)
@@ -59,10 +64,13 @@ const LEVEL_SHARE: Array[float] = [0.35, 0.45, 0.20]
 const RENT_SHARE: Array[float] = [0.8, 0.35, 0.15]
 const LUNCH_SHARE: float = 0.6
 const LODGING_SHARE: float = 0.4        ## part des visiteurs qui dorment sur place
+const LEISURE_SHARE: float = 0.5        ## part des visiteurs qui profitent des loisirs du village
+const LEISURE_SAT_MAX: int = 15         ## bonus de satisfaction maximal des loisirs et du décor
 ## Totaux du village utilisés si le Callable est invalide ou si une clé manque.
 const DEFAULT_TOTALS: Dictionary = {
 	"beds": 0, "parking": 120, "ticket_capacity": 400, "food_capacity": 0, "rental_capacity": 0,
 	"school_capacity": 0, "attractiveness": 0, "upkeep_per_day": 0,
+	"leisure_capacity": 0, "leisure_revenue": 0, "lodging_revenue": 0, "leisure_satisfaction": 0,
 }
 
 var ski_area: SkiArea
@@ -624,12 +632,47 @@ func _on_day_ended(d: int) -> void:
 			sk.state = ResortSkier.State.GONE
 	queues.clear()
 	var visitors: int = visitors_today()
-	var guests: int = mini(int(_totals["beds"]), int(round(float(visitors) * LODGING_SHARE)))
+	var guests: int = guests_for(visitors)
 	if guests > 0:
-		economy.earn("lodging", guests * Economy.NIGHT_PRICE, village_point())
+		economy.earn("lodging", lodging_income(guests), village_point())
+	var clients: int = leisure_clients_for(visitors)
+	if clients > 0:
+		economy.earn("leisure", leisure_income(clients), village_point())
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
 	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), top_complaints(5))
+	report["guests"] = guests
+	report["leisure_clients"] = clients
 	day_ended.emit(report)
+
+
+## Nuitées d'une journée de `visitors` visiteurs : une part dort sur place, dans la limite des lits.
+func guests_for(visitors: int) -> int:
+	return mini(int(_totals["beds"]), int(round(float(visitors) * LODGING_SHARE)))
+
+
+## Recette de l'hébergement pour `guests` nuitées : prix moyen des lits du village (hôtels chers,
+## chalets bon marché), ou Economy.NIGHT_PRICE si le village ne le fournit pas.
+func lodging_income(guests: int) -> int:
+	var beds: float = float(_totals["beds"])
+	var full: float = float(_totals["lodging_revenue"])
+	if guests <= 0:
+		return 0
+	if beds <= 0.0 or full <= 0.0:
+		return guests * Economy.NIGHT_PRICE
+	return int(round(full * float(guests) / beds))
+
+
+## Clients des loisirs (patinoire, spa, boutiques…) : une part des visiteurs, dans la limite des capacités.
+func leisure_clients_for(visitors: int) -> int:
+	return mini(int(_totals["leisure_capacity"]), int(round(float(visitors) * LEISURE_SHARE)))
+
+
+## Recette des loisirs : prix moyen pondéré par les capacités (recette pleine × taux de remplissage).
+func leisure_income(clients: int) -> int:
+	var cap: float = float(_totals["leisure_capacity"])
+	if clients <= 0 or cap <= 0.0:
+		return 0
+	return int(round(float(_totals["leisure_revenue"]) * float(clients) / cap))
 
 
 func _reset_today() -> void:
@@ -782,6 +825,9 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		out.append({"text": "Plus de skis à louer", "points": -3})
 	if float(_totals["school_capacity"]) > 0.0:
 		out.append({"text": "École de ski", "points": 5})
+	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
+	if fun > 0:
+		out.append({"text": "Loisirs et animations au village", "points": fun})
 	var attr: float = float(_totals["attractiveness"])
 	if attr >= 20.0:
 		out.append({"text": "Village attrayant", "points": mini(10, int(attr / 20.0))})
