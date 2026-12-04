@@ -54,7 +54,7 @@ const STEPS: Array[Dictionary] = [
 const BUBBLE_MAX_W: float = 330.0
 const GAP: float = 16.0
 ## Cible « monde » : marge libre (pt) entre la bulle et le point à toucher (anneau pulsé compris).
-const WORLD_CLEAR: float = 56.0
+const WORLD_CLEAR: float = 44.0
 
 var save_path: String = "user://tutorial.cfg"
 

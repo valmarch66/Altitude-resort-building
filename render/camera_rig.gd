@@ -40,6 +40,8 @@ const PINCH_ROTATE_GAIN: float = 0.7
 ## Vitesse maximale de l'inertie (px/s) et part de la vitesse du doigt conservée au lâcher.
 const FLING_MAX: float = 1300.0
 const FLING_KEEP: float = 0.7
+## Doigt immobile depuis plus longtemps que ça au moment du lâcher : aucune inertie.
+const FLING_STILL_MS: int = 120
 const TAP_MAX_MOVE: float = 14.0
 const TAP_MAX_MS: int = 380  ## large : à faible cadence d'images, un tap rapide peut durer 280 ms
 const DOUBLE_TAP_MS: int = 320
@@ -120,6 +122,7 @@ var _pitch_floor: float = -INF          ## inclinaison minimale imposée par le 
 var _pinch_rot_accum: float = 0.0       ## rotation cumulée du pincement en cours (zone morte)
 var _fingers: Dictionary = {}           ## doigts posés (index → vrai), vus dans _input avant toute interface
 var _last_finger_up_ms: int = -100000   ## dernier doigt levé (les navigateurs émettent ensuite des clics)
+var _last_drag_ms: int = 0              ## dernier mouvement du doigt (pas d'inertie après un arrêt)
 
 
 # --- Logique pure (testée sans écran) -------------------------------------------------------------
@@ -365,6 +368,8 @@ func _on_touch(t: InputEventScreenTouch) -> void:
 			_tap_moved = true
 	else:
 		_touches.erase(t.index)
+		if _touches.is_empty() and Time.get_ticks_msec() - _last_drag_ms > FLING_STILL_MS:
+			_velocity = Vector2.ZERO  # le doigt s'était arrêté avant de se lever : pas d'élan
 		if _touches.size() == 1:
 			_velocity = Vector2.ZERO  # fin de pincement : pas d'inertie parasite
 		if _touches.is_empty():
@@ -377,6 +382,7 @@ func _on_drag(d: InputEventScreenDrag) -> void:
 	if d.position.distance_to(_tap_start_pos) > TAP_MAX_MOVE:
 		_tap_moved = true
 	if _touches.size() == 1:
+		_last_drag_ms = Time.get_ticks_msec()
 		_pan(d.relative)
 		_track_velocity(d.relative, d.velocity)
 	elif _touches.size() == 2:

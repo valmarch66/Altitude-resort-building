@@ -371,7 +371,7 @@ func tutorial_zone() -> Dictionary:
 
 
 ## Hauteur (pt) sous le haut de la zone libre où poser le sommet du téléski à l'étape 5 (bulle + marge).
-const TUTO_BUBBLE_CLEAR_PT: float = 190.0
+const TUTO_BUBBLE_CLEAR_PT: float = 225.0
 
 
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
