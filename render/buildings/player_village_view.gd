@@ -55,6 +55,9 @@ var show_pins: bool = true:
 var _views: Dictionary = {}   ## id → BuildingView
 var _preview: BuildingView = null
 var _pins: MultiMeshInstance3D = null
+## Lot du village : maillages fusionnés de tous les bâtiments posés et immobiles (1 appel + ombres).
+var _batch: MeshInstance3D = null
+var _batch_dirty: bool = false
 var _glow: float = 0.0
 var roads_view: RoadView = null
 var zones_view: ZoneOverlay = null
@@ -83,6 +86,9 @@ func setup(hf: Heightfield, v: Village) -> void:
 	_pins.custom_aabb = AABB(Vector3(-4000, -1000, -4000), Vector3(8000, 4000, 8000))
 	_pins.visible = show_pins
 	add_child(_pins)
+	_batch = MeshInstance3D.new()
+	_batch.name = "Batch"
+	add_child(_batch)
 	roads_view = RoadView.new()
 	roads_view.name = "Roads"
 	add_child(roads_view)
@@ -167,6 +173,8 @@ func _create(b: Building, animate: bool) -> void:
 	if not animate:
 		view.finish_animation()
 	_views[b.id] = view
+	view.settled.connect(_mark_batch)
+	_mark_batch()
 
 
 func _on_added(b: Building) -> void:
@@ -179,6 +187,8 @@ func _on_removed(id: int) -> void:
 	if v != null:
 		_views.erase(id)
 		v.queue_free()
+		if v.batched:
+			_mark_batch()
 	_update_pins()
 
 
@@ -186,7 +196,58 @@ func _on_upgraded(b: Building) -> void:
 	var v: BuildingView = _views.get(b.id, null)
 	if v != null:
 		v.set_level(b.level)
+		if v.batched:
+			_mark_batch()
 	_update_pins()
+
+
+func _mark_batch() -> void:
+	_batch_dirty = true
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if _batch_dirty:
+		rebuild_batch()
+	set_process(false)
+
+
+## Refait le lot : chaque bâtiment posé et immobile y est recopié dans le repère du village (tableaux non
+## indexés de MeshKit, transformés d'un bloc) ; les autres (animés) dessinent leur propre corps.
+func rebuild_batch() -> void:
+	_batch_dirty = false
+	if _batch == null:
+		return
+	var verts: PackedVector3Array = PackedVector3Array()
+	var norms: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for v: BuildingView in _views.values():
+		var m: ArrayMesh = v.batch_mesh()
+		var a: Array = m.surface_get_arrays(0) if m != null else []
+		if a.is_empty() or a[Mesh.ARRAY_INDEX] != null or a[Mesh.ARRAY_NORMAL] == null \
+				or a[Mesh.ARRAY_COLOR] == null or a[Mesh.ARRAY_TEX_UV] == null:
+			v.batched = false
+			continue
+		var xf: Transform3D = v.transform
+		verts.append_array(xf * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		norms.append_array(Transform3D(xf.basis, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+		cols.append_array(a[Mesh.ARRAY_COLOR] as PackedColorArray)
+		uvs.append_array(a[Mesh.ARRAY_TEX_UV] as PackedVector2Array)
+		v.batched = true
+	if verts.is_empty():
+		_batch.mesh = null
+		return
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, BuildingView.shared_material())
+	_batch.mesh = mesh
 
 
 func _update_pins() -> void:

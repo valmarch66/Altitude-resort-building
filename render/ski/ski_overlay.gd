@@ -9,6 +9,8 @@ extends Node3D
 ## - étiquettes sans chevauchement à l'écran : test de rectangles, priorité aux remontées (gares du haut,
 ##   puis du bas), puis aux pistes ; une étiquette gênée glisse au-dessus ou au-dessous, sinon se masque.
 ## Un seul maillage pour toutes les lignes (1 appel de dessin) ; reconstruit seulement quand le domaine change.
+## Étiquettes : une seule couche 2D (CanvasLayer 7, sous le HUD) qui dessine tous les textes, positions projetées
+## par la caméra ; contours puis textes, groupés par taille : quelques appels au lieu de 2 par Label3D.
 
 const LINE_PX: float = 3.0
 const LINE_FOCUS_PX: float = 5.0
@@ -16,6 +18,7 @@ const LINE_COL: Color = Color(0.16, 0.17, 0.21)
 const FOCUS_COL: Color = Color(0.784, 0.196, 0.235)     ## rouge alpin #C8323C
 const PISTE_LABEL_DIST: float = 950.0                    ## au-delà, noms de pistes masqués (sauf chaîne en avant)
 const SHAPES: Array[String] = ["●", "■", "▲", "◆"]
+const PIXEL_SIZE: float = 0.0011                         ## m par px de texte à 1 m de la caméra (taille fixe)
 
 const LINE_SHADER: String = """
 shader_type spatial;
@@ -58,11 +61,27 @@ var camera_distance: float = 500.0:
 		_update_label_visibility()
 
 var _lines: MeshInstance3D
-var _labels: Node3D
+var _layer: CanvasLayer
+var _labels: Control                 ## dessine toutes les étiquettes (_draw_labels)
 var _focus: Dictionary = {}          ## {} ou {"lifts": Array[int], "pistes": Array[int]}
 var _dirty: bool = true
-var _piste_labels: Array[Label3D] = []
-var _lift_labels: Array[Label3D] = []   ## gares du haut d'abord, puis du bas (ordre de priorité)
+var _piste_labels: Array[Tag] = []
+var _lift_labels: Array[Tag] = []   ## gares du haut d'abord, puis du bas (ordre de priorité)
+var _draw_key: Transform3D = Transform3D()
+
+
+## Étiquette à taille fixe à l'écran, ancrée en bas au centre sur un point du monde (tailles en px de texte,
+## multipliées par px_per_text_px à l'écran, comme l'ancienne Label3D fixed_size).
+class Tag:
+	var text: String
+	var position: Vector3
+	var modulate: Color
+	var outline_modulate: Color
+	var font_size: int
+	var outline_size: int
+	var offset_y: float = 0.0
+	var visible: bool = true
+	var focus: int = 0
 var _declutter_key: Transform3D = Transform3D()
 var _declutter_wait: float = 0.0
 static var _shader: Shader = null
@@ -82,9 +101,20 @@ func _init() -> void:
 	mat.render_priority = 2
 	_lines.material_override = mat
 	add_child(_lines)
-	_labels = Node3D.new()
+	_layer = CanvasLayer.new()
+	_layer.name = "LabelLayer"
+	_layer.layer = 7   # sous le domaine (8), les bulles (9) et le HUD (10)
+	add_child(_layer)
+	_labels = Control.new()
 	_labels.name = "Labels"
-	add_child(_labels)
+	_labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_labels.draw.connect(_draw_labels)
+	_layer.add_child(_labels)
+
+
+## Nombre d'étiquettes construites (gares et pistes).
+func label_count() -> int:
+	return _lift_labels.size() + _piste_labels.size()
 
 
 func setup(p_area: SkiArea, hf: Heightfield) -> void:
@@ -115,6 +145,14 @@ func _process(delta: float) -> void:
 			_declutter_key = cam.global_transform
 			declutter(cam)
 		_declutter_wait = 0.1
+	var shown: bool = is_visible_in_tree()
+	if _layer.visible != shown:
+		_layer.visible = shown
+	if shown:
+		var c: Camera3D = get_viewport().get_camera_3d()
+		if c != null and not c.global_transform.is_equal_approx(_draw_key):
+			_draw_key = c.global_transform
+			_labels.queue_redraw()
 
 
 ## Reconstruit lignes et étiquettes (appelé automatiquement quand le domaine ou la mise en avant change).
@@ -197,40 +235,30 @@ func _build_lines() -> void:
 	_lines.mesh = m
 
 
-func _label(text: String, pos: Vector3, col: Color, size: int, alpha: float) -> Label3D:
-	var lb: Label3D = Label3D.new()
-	lb.text = text
-	lb.position = pos
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.fixed_size = true
-	lb.no_depth_test = true
-	lb.pixel_size = 0.0011
-	lb.font_size = size
-	lb.outline_size = maxi(6, size / 4)
-	lb.outline_modulate = Color(1.0, 1.0, 1.0, 0.9 * alpha)
-	lb.modulate = Color(col, alpha)
-	lb.render_priority = 3
-	lb.outline_render_priority = 2
-	lb.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_labels.add_child(lb)
-	return lb
+func _label(text: String, pos: Vector3, col: Color, size: int, alpha: float) -> Tag:
+	var t: Tag = Tag.new()
+	t.text = text
+	t.position = pos
+	t.font_size = size
+	t.outline_size = maxi(6, size / 4)
+	t.outline_modulate = Color(1.0, 1.0, 1.0, 0.9 * alpha)
+	t.modulate = Color(col, alpha)
+	return t
 
 
 func _build_labels() -> void:
-	for c: Node in _labels.get_children():
-		c.queue_free()
 	_piste_labels.clear()
 	_lift_labels.clear()
-	var bottoms: Array[Label3D] = []
+	var bottoms: Array[Tag] = []
 	for l: Lift in area.lifts:
 		var st: int = _state("lift", l.id)
 		var a: float = 1.0 if st >= 0 else 0.3
 		var col: Color = FOCUS_COL.darkened(0.15) if st > 0 else Color(0.12, 0.13, 0.17)
-		var top: Label3D = _label(top_label(l), l.top + Vector3.UP * 13.0, col, 30, a)
-		top.set_meta("focus", st)
+		var top: Tag = _label(top_label(l), l.top + Vector3.UP * 13.0, col, 30, a)
+		top.focus = st
 		_lift_labels.append(top)
-		var bot: Label3D = _label(short_name(l), l.bottom + Vector3.UP * 10.0, col, 24, a)
-		bot.set_meta("focus", st)
+		var bot: Tag = _label(short_name(l), l.bottom + Vector3.UP * 10.0, col, 24, a)
+		bot.focus = st
 		bottoms.append(bot)
 	_lift_labels.append_array(bottoms)
 	_declutter_key = Transform3D()   # nouvelles étiquettes : nouveau tri au prochain passage
@@ -246,36 +274,80 @@ func _build_labels() -> void:
 		# Étape 6 : piste fermée faute de neige, étiquette grisée « fermée ».
 		var shut: bool = closed_of.is_valid() and bool(closed_of.call(p.id))
 		var txt: String = "%s %s" % [SHAPES[d], p.name] + (" · fermée" if shut else "")
-		var lb: Label3D = _label(txt, at + Vector3.UP * 5.0, Color(0.45, 0.47, 0.5) if shut else col.darkened(0.1), 22, 1.0 if st >= 0 else 0.3)
-		lb.set_meta("focus", st)
+		var lb: Tag = _label(txt, at + Vector3.UP * 5.0, Color(0.45, 0.47, 0.5) if shut else col.darkened(0.1), 22, 1.0 if st >= 0 else 0.3)
+		lb.focus = st
 		_piste_labels.append(lb)
 	_update_label_visibility()
 
 
 func _update_label_visibility() -> void:
-	for lb: Label3D in _piste_labels:
-		if not is_instance_valid(lb):
-			continue
-		var st: int = int(lb.get_meta("focus", 0))
-		lb.visible = st > 0 or (st == 0 and camera_distance < PISTE_LABEL_DIST)
+	for lb: Tag in _piste_labels:
+		_update_one(lb)
 	_declutter_key = Transform3D()
+	_draw_key = Transform3D()
 
 
 ## Rectangle écran (px) d'une étiquette à taille fixe, ancrée en bas au centre ; Rect2() si hors champ.
-static func label_rect(lb: Label3D, cam: Camera3D) -> Rect2:
-	var pos: Vector3 = lb.global_position
+func label_rect(lb: Tag, cam: Camera3D) -> Rect2:
+	var pos: Vector3 = to_global(lb.position) if is_inside_tree() else lb.position
 	if cam.is_position_behind(pos):
 		return Rect2()
-	var k: float = px_per_text_px(cam, lb.pixel_size)
-	var font: Font = lb.font if lb.font != null else ThemeDB.fallback_font
-	var sz: Vector2 = font.get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lb.font_size) \
+	var k: float = px_per_text_px(cam, PIXEL_SIZE)
+	var sz: Vector2 = ThemeDB.fallback_font.get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lb.font_size) \
 			+ Vector2.ONE * float(lb.outline_size)
 	sz *= k
-	var p: Vector2 = cam.unproject_position(pos) + Vector2(lb.offset.x, -lb.offset.y) * k
+	var p: Vector2 = cam.unproject_position(pos) + Vector2(0.0, -lb.offset_y) * k
 	return Rect2(p - Vector2(sz.x * 0.5, sz.y), sz)
 
 
-## Pixels écran par pixel de texte d'une Label3D fixed_size (pixel_size m à 1 m de la caméra). Le champ
+## Dessine toutes les étiquettes visibles : d'abord tous les contours, puis tous les textes, chaque passe
+## groupée par taille de police (une texture de glyphes par taille : lots de dessin regroupés).
+func _draw_labels() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or not is_visible_in_tree():
+		return
+	var font: Font = ThemeDB.fallback_font
+	var k: float = px_per_text_px(cam, PIXEL_SIZE)
+	var vis: Rect2 = get_viewport().get_visible_rect()
+	var by_size: Dictionary = {}   ## font_size -> Array de [Tag, position de ligne de base]
+	for lb: Tag in _lift_labels + _piste_labels:
+		if not lb.visible:
+			continue
+		var r: Rect2 = label_rect(lb, cam)
+		if r.size == Vector2.ZERO or not vis.intersects(r):
+			continue
+		var fs: int = maxi(6, roundi(float(lb.font_size) * k))
+		var w: float = font.get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var base: Vector2 = Vector2(r.get_center().x - w * 0.5,
+				r.end.y - font.get_descent(fs))
+		if not by_size.has(fs):
+			by_size[fs] = []
+		(by_size[fs] as Array).append([lb, base])
+	# Les formes (● ■ ▲ ◆) viennent d'une police de secours (autre texture) : dessinées à part, sinon
+	# chaque étiquette de piste couperait le lot en deux.
+	for outline: bool in [true, false]:
+		for shapes: bool in [false, true]:
+			for fs: int in by_size:
+				for e: Array in by_size[fs]:
+					var lb: Tag = e[0]
+					var txt: String = lb.text
+					var at: Vector2 = e[1]
+					var has_shape: bool = txt.length() > 2 and SHAPES.has(txt.substr(0, 1))
+					if shapes:
+						if not has_shape:
+							continue
+						txt = txt.substr(0, 1)
+					elif has_shape:
+						at.x += font.get_string_size(txt.substr(0, 2), HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+						txt = txt.substr(2)
+					if outline:
+						_labels.draw_string_outline(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs,
+								maxi(1, roundi(float(lb.outline_size) * k)), lb.outline_modulate)
+					else:
+						_labels.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, lb.modulate)
+
+
+## Pixels écran par pixel de texte d'une étiquette à taille fixe (pixel_size m à 1 m de la caméra). Le champ
 ## de la caméra porte sur la largeur ou la hauteur selon keep_aspect.
 static func px_per_text_px(cam: Camera3D, pixel_size: float) -> float:
 	var vs: Vector2 = cam.get_viewport().get_visible_rect().size
@@ -288,21 +360,19 @@ static func px_per_text_px(cam: Camera3D, pixel_size: float) -> float:
 ## sinon il se masque jusqu'au prochain mouvement de caméra.
 func declutter(cam: Camera3D) -> void:
 	var placed: Array[Rect2] = []
-	var k: float = px_per_text_px(cam, 0.0011)
+	var k: float = px_per_text_px(cam, PIXEL_SIZE)
 	var n_top: int = area.lifts.size() if area != null else 0
-	var all: Array[Label3D] = []
+	var all: Array[Tag] = []
 	all.append_array(_lift_labels)
 	all.append_array(_piste_labels)
 	for i: int in all.size():
-		var lb: Label3D = all[i]
-		if not is_instance_valid(lb):
-			continue
+		var lb: Tag = all[i]
 		var is_piste: bool = i >= _lift_labels.size()
 		if is_piste:
 			_update_one(lb)
 		else:
 			lb.visible = true
-		lb.offset = Vector2.ZERO
+		lb.offset_y = 0.0
 		if not lb.visible:
 			continue
 		var r: Rect2 = label_rect(lb, cam)
@@ -311,7 +381,7 @@ func declutter(cam: Camera3D) -> void:
 		var step: float = (r.size.y + 2.0) / maxf(k, 1e-6)   # hauteur d'étiquette en px de texte
 		var ok: bool = false
 		for dy: float in [0.0, step, -step]:
-			lb.offset = Vector2(0.0, dy)
+			lb.offset_y = dy
 			var rr: Rect2 = r
 			rr.position.y -= dy * k
 			if not _hits(rr.grow(-1.0), placed):
@@ -319,16 +389,16 @@ func declutter(cam: Camera3D) -> void:
 				ok = true
 				break
 		if not ok:
-			lb.offset = Vector2.ZERO
-			if i < n_top and (lb.get_meta("focus", 0) as int) >= 0:
+			lb.offset_y = 0.0
+			if i < n_top and lb.focus >= 0:
 				placed.append(r)        # gare du haut : toujours lisible
 			else:
 				lb.visible = false
+	_labels.queue_redraw()
 
 
-func _update_one(lb: Label3D) -> void:
-	var st: int = int(lb.get_meta("focus", 0))
-	lb.visible = st > 0 or (st == 0 and camera_distance < PISTE_LABEL_DIST)
+func _update_one(lb: Tag) -> void:
+	lb.visible = lb.focus > 0 or (lb.focus == 0 and camera_distance < PISTE_LABEL_DIST)
 
 
 static func _hits(r: Rect2, rects: Array[Rect2]) -> bool:

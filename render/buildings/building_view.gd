@@ -13,6 +13,12 @@ extends Node3D
 ##   compatible avec Atmosphere.window_glow_changed. Le matériau est partagé : un appel règle tout le village.
 ## Rendu : 1 maillage = 1 appel de dessin (+ ombres), < 3 000 triangles par bâtiment (bible) ;
 ## + 1 appel par animation (BuildingFx : patineurs, lugeurs, vapeur) pour les loisirs qui en ont.
+## Regroupement : une fois posé et immobile, PlayerVillageView fusionne le maillage dans le lot du village
+## (batched = vrai : le corps ne dessine plus rien, les animations BuildingFx restent) ; tout le village
+## tient alors en 1 appel de dessin (+ 1 par passe d'ombre).
+
+## Fin d'une animation de construction ou d'amélioration (le bâtiment peut rejoindre le lot du village).
+signal settled
 
 const BUILD_TIME: float = 0.8
 const UPGRADE_TIME: float = 0.6
@@ -78,6 +84,12 @@ var _building: Building = null
 var _seed: int = 1
 var _foundation: float = 0.5
 var _mi: MeshInstance3D
+var _mesh: ArrayMesh = null
+## Vrai quand le maillage est dessiné par le lot du village (PlayerVillageView) : le corps est vide.
+var batched: bool = false:
+	set(v):
+		batched = v
+		_mi.mesh = null if v else _mesh
 var _committed: bool = false
 var _anim_t: float = -1.0
 var _anim_len: float = BUILD_TIME
@@ -121,6 +133,7 @@ func build(hf: Heightfield, building: Building) -> void:
 
 func set_preview(valid: bool, good_zone: bool = true) -> void:
 	_committed = false
+	batched = false
 	_mi.material_override = _ghost_material(valid, good_zone)
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_clear_fx()
@@ -136,7 +149,7 @@ func commit() -> void:
 
 
 func set_level(n: int) -> void:
-	if n == level and _mi.mesh != null:
+	if n == level and _mesh != null:
 		return
 	level = n
 	_rebuild_mesh()
@@ -145,7 +158,7 @@ func set_level(n: int) -> void:
 
 
 func set_window_glow(t: float) -> void:
-	_shared_material().set_shader_parameter("glow", clampf(t, 0.0, 1.0))
+	shared_material().set_shader_parameter("glow", clampf(t, 0.0, 1.0))
 
 
 ## Vrai pendant une animation de construction ou d'amélioration.
@@ -162,12 +175,20 @@ func triangle_count() -> int:
 	return triangles
 
 
+## Maillage à fusionner dans le lot du village (repère du bâtiment), null tant qu'il est en aperçu ou animé.
+func batch_mesh() -> ArrayMesh:
+	if not _committed or is_animating() or _mesh == null or _mesh.get_surface_count() == 0:
+		return null
+	return _mesh
+
+
 func _rebuild_mesh() -> void:
 	var info: Dictionary = BuildingModels.generate(type_id, level, _foundation, _seed)
 	var mesh: ArrayMesh = info["mesh"]
 	if mesh.get_surface_count() > 0:
-		mesh.surface_set_material(0, _shared_material())
-	_mi.mesh = mesh
+		mesh.surface_set_material(0, shared_material())
+	_mesh = mesh
+	_mi.mesh = null if batched else mesh
 	triangles = int(info["tris"])
 	pin_position = transform * (info["pin"] as Vector3)
 	smoke_points = PackedVector3Array()
@@ -208,10 +229,13 @@ func _start_anim(kind: int, duration: float) -> void:
 
 
 func _stop_anim() -> void:
+	var was: bool = _anim_t >= 0.0
 	_anim_t = -1.0
 	_mi.scale = Vector3.ONE
 	_mi.position = Vector3.ZERO
 	set_process(false)
+	if was:
+		settled.emit()
 
 
 func _process(delta: float) -> void:
@@ -244,7 +268,7 @@ static func _ease_out_back(t: float, overshoot: float) -> float:
 	return 1.0 + c3 * u * u * u + overshoot * u * u
 
 
-static func _shared_material() -> ShaderMaterial:
+static func shared_material() -> ShaderMaterial:
 	if _material == null:
 		_material = ShaderMaterial.new()
 		var sh: Shader = Shader.new()

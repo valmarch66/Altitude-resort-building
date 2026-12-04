@@ -142,7 +142,7 @@ func test_overlay_labels_and_focus() -> void:
 	runner.check(SkiOverlay.short_name(l) == "TS 1", "nom court : %s" % SkiOverlay.short_name(l))
 	runner.check(ov.top_label(l).begins_with("TS 1 · ") and ov.top_label(l).ends_with(" m"), "gare du haut avec altitude : %s" % ov.top_label(l))
 	runner.check(ov.get_node("LiftLines").get("mesh") != null, "ligne de remontée construite")
-	runner.check(ov.get_node("Labels").get_child_count() == 2, "deux étiquettes (gare du bas, gare du haut)")
+	runner.check(ov.label_count() == 2, "deux étiquettes (gare du bas, gare du haut)")
 	ov.set_focus(area.chain_of("lift", l.id))
 	ov.rebuild()
 	runner.check(not ov.focus().is_empty(), "chaîne mise en avant")
