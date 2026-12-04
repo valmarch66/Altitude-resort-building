@@ -138,8 +138,9 @@ func _fill() -> void:
 		var row: Dictionary = _rows[track]
 		var lv: int = int(d.get("level", 0))
 		var mx: int = int(d.get("max", 2))
-		(row["label"] as Label).text = "%s %d/%d · %s" % ["Vitesse" if track == "speed" else "Capacité", lv + 1, mx + 1,
-				String(d.get("title", ""))]
+		var nt: String = String(d.get("next_title", ""))
+		(row["label"] as Label).text = "%s %d/%d · %s%s" % ["Vitesse" if track == "speed" else "Capacité", lv + 1, mx + 1,
+				String(d.get("title", "")), (" → " + nt) if nt != "" else ""]
 		var b: Button = row["button"]
 		var txt: Label = row["text"]
 		var cost: int = int(d.get("cost", -1))
@@ -149,9 +150,8 @@ func _fill() -> void:
 		else:
 			var ok: bool = bool(d.get("can_afford", false))
 			b.disabled = not ok
-			txt.text = ("Améliorer : %s → %s" % [String(d.get("next_title", "")), Hud.format_thousands(cost)]) if ok \
-					else ("%s : %s (il manque %s)" % [String(d.get("next_title", "")), Hud.format_thousands(cost),
-						Hud.format_thousands(int(d.get("missing", 0)))])
+			txt.text = ("Améliorer : %s" % Hud.format_thousands(cost)) if ok \
+					else ("Améliorer : %s (il manque %s)" % [Hud.format_thousands(cost), Hud.format_thousands(int(d.get("missing", 0)))])
 		var c: Color = AltitudeTheme.BRASS_LIGHT if not b.disabled else AltitudeTheme.SNOW_WHITE
 		txt.add_theme_color_override("font_color", c)
 	_place.call_deferred()

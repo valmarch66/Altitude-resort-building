@@ -301,7 +301,7 @@ func _build_raccord(main: Node, upgrade: bool) -> void:
 	var n: int = 0
 	var br: int = 0
 	for k: int in 12:
-		if n >= 3 and br == 0:
+		if n >= 1 and br == 0:
 			br = _raccord_branch(b, sa)
 		if n >= 7:
 			break
