@@ -422,7 +422,9 @@ func queue_slot(l: Lift, index: int) -> Vector3:
 	var rr: int = row % QUEUE_ROW_LEN
 	if lane_i % 2 == 1:
 		rr = QUEUE_ROW_LEN - 1 - rr
-	var base_side: float = (3.0 if l.kind == Lift.Kind.CHAIR else 2.0) + QUEUE_SIDE
+	# Écart de la voie montante (rayon de poulie, comme LiftView.offset_of) ; gares couvertes : file à côté.
+	var lane: Dictionary = {Lift.Kind.CHAIR: 3.0, Lift.Kind.CARPET: 1.2, Lift.Kind.GONDOLA: 5.6, Lift.Kind.CABLE_CAR: 7.4}
+	var base_side: float = float(lane.get(l.kind, 2.0)) + QUEUE_SIDE
 	var xz: Vector2 = Vector2(l.bottom.x, l.bottom.z) \
 			+ side * (base_side + float(rr) * QUEUE_SPACING) \
 			+ d * (QUEUE_START + float(lane_i) * QUEUE_LANE_GAP + (float(col) - 0.5) * 1.2)
