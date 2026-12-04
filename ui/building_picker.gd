@@ -1,8 +1,9 @@
 class_name BuildingPicker
 extends PanelContainer
-## Sélecteur horizontal des bâtiments du village (outil « Village »), affiché par BuildBar juste
-## au-dessus de sa barre. Une carte par type (ordre BuildingCatalog.ORDER) :
-##   [pastille couleur + pictogramme]  Nom
+## Sélecteur des bâtiments du village (outil « Village »), affiché par BuildBar juste au-dessus de sa
+## barre. En haut, quatre onglets (BuildingCatalog.CATEGORIES : Services, Hébergement, Loisirs, Décor) ;
+## en dessous, une rangée de cartes de la catégorie choisie (ordre BuildingCatalog.ORDER) :
+##   [pastille couleur + pictogramme]  Nom complet (2 lignes au plus)
 ##                                      (pièce) prix
 ##   Phrase courte : à quoi ça sert.
 ## Carte grisée (et prix en rouge) quand l'argent manque : on peut la toucher pour lire, mais la
@@ -12,15 +13,7 @@ extends PanelContainer
 
 signal type_selected(type_id: String)
 
-## Phrases de carte (courtes : 3 lignes au plus sur téléphone). Le texte long reste dans la fiche.
-const CARD_TEXT: Dictionary = {
-	"tickets": "Vend les forfaits : plus de skieurs chaque jour.",
-	"parking": "Des places pour les visiteurs à la journée.",
-	"hotel": "Des lits : les vacanciers restent et skient.",
-	"restaurant": "Des repas : skieurs contents, recettes en plus.",
-	"rental": "Loue les skis : plus de clients, et ça rapporte.",
-	"school": "Attire les débutants et les familles.",
-}
+## Phrases de carte : BuildingCatalog.card_text (courtes : 3 lignes au plus sur téléphone).
 const SHORT_RED: Color = Color("B5483D")
 
 var compact: bool = true
@@ -32,6 +25,8 @@ var _texts: Dictionary = {}     ## type_id → Label (phrase de la carte)
 var _locks: Dictionary = {}     ## type_id → BuildIcon (cadenas)
 var _locked: Dictionary = {}    ## type_id → raison du verrou (progression)
 var _card_w: float = 128.0
+var category: String = BuildingCatalog.CAT_SERVICES
+var _tabs: Dictionary = {}      ## catégorie → Button (onglet)
 var _scroll: ScrollContainer
 var _hint: ScrollHint
 
@@ -110,14 +105,43 @@ func _build_cards() -> void:
 	_prices.clear()
 	_texts.clear()
 	_locks.clear()
+	_tabs.clear()
+	var t: Theme = _theme()
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(box)
+	# Onglets des catégories : largeur partagée, mot toujours visible (couleur doublée d'un mot).
+	var tabs: HBoxContainer = HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 4)
+	tabs.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(tabs)
+	for cat: Array in BuildingCatalog.CATEGORIES:
+		var tb: Button = Button.new()
+		tb.toggle_mode = true
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.text = str(cat[1])
+		tb.clip_text = false
+		tb.theme_type_variation = "ToolLabel"
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0.0, 32.0 if compact else 38.0)
+		tb.add_theme_font_size_override("font_size", 13 if compact else 15)
+		_style_tab(tb)
+		tb.pressed.connect(set_category.bind(str(cat[0])))
+		tabs.add_child(tb)
+		_tabs[str(cat[0])] = tb
+	var area: PanelContainer = PanelContainer.new()
+	area.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	area.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(area)
 	_scroll = ScrollContainer.new()
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_scroll.scroll_deadzone = 8
 	_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(_scroll)
+	area.add_child(_scroll)
 	_hint = ScrollHint.new()
-	add_child(_hint)   # PanelContainer : l'indice recouvre exactement la zone de défilement
+	area.add_child(_hint)   # PanelContainer : l'indice recouvre exactement la zone de défilement
 	_scroll.get_h_scroll_bar().value_changed.connect(func(_v: float) -> void: _update_hint())
 	_scroll.get_h_scroll_bar().changed.connect(_update_hint)
 	_scroll.resized.connect(_update_hint)
@@ -125,8 +149,14 @@ func _build_cards() -> void:
 	row.add_theme_constant_override("separation", 6 if compact else 10)
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_scroll.add_child(row)
-	var card_w: float = 128.0 if compact else 168.0
-	var t: Theme = _theme()
+	var card_w: float = 140.0 if compact else 176.0
+	var margin: float = 7.0 if compact else 9.0
+	var badge: float = 30.0 if compact else 36.0
+	var name_font: Font = t.get_font("font", "StatStrong") if t != null else ThemeDB.fallback_font
+	var name_fs: int = t.get_font_size("font_size", "StatStrong") if t != null else 14
+	var font: Font = t.get_font("font", "StatLabel") if t != null else ThemeDB.fallback_font
+	var fs: int = t.get_font_size("font_size", "StatLabel") if t != null else 11
+	var tallest: float = 0.0
 	for type_id: String in BuildingCatalog.ORDER:
 		var b: Button = Button.new()
 		b.toggle_mode = true
@@ -142,7 +172,7 @@ func _build_cards() -> void:
 		var m: MarginContainer = MarginContainer.new()
 		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for side: String in ["left", "right", "top", "bottom"]:
-			m.add_theme_constant_override("margin_" + side, 7 if compact else 9)
+			m.add_theme_constant_override("margin_" + side, int(margin))
 		b.add_child(m)
 		m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		m.add_child(col)
@@ -150,14 +180,18 @@ func _build_cards() -> void:
 		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		head.add_theme_constant_override("separation", 6)
 		col.add_child(head)
-		head.add_child(Badge.new(type_id, 30.0 if compact else 36.0))
+		var bd: Badge = Badge.new(type_id, badge)
+		bd.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		head.add_child(bd)
 		var names: VBoxContainer = VBoxContainer.new()
 		names.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		names.add_theme_constant_override("separation", 0)
 		head.add_child(names)
 		var nl: Label = Label.new()
+		nl.name = "Name"
 		nl.theme_type_variation = "StatStrong"
-		nl.text = String(BuildingCatalog.spec(type_id).get("short", BuildingCatalog.display_name(type_id)))
+		# Nom complet, sur deux lignes au besoin (jamais coupé).
+		nl.text = AltitudeTheme.wrap_text(BuildingCatalog.display_name(type_id), name_font, name_fs, card_w - 2.0 * margin - badge - 6.0)
 		names.add_child(nl)
 		var pr: HBoxContainer = HBoxContainer.new()
 		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -171,10 +205,7 @@ func _build_cards() -> void:
 		_prices[type_id] = pl
 		var ex: Label = Label.new()
 		ex.theme_type_variation = "StatLabel"
-		var font: Font = t.get_font("font", "StatLabel") if t != null else ThemeDB.fallback_font
-		var fs: int = t.get_font_size("font_size", "StatLabel") if t != null else 11
-		var inner: float = card_w - 2.0 * (7.0 if compact else 9.0)
-		ex.text = AltitudeTheme.wrap_text(String(CARD_TEXT.get(type_id, BuildingCatalog.explain(type_id))), font, fs, inner)
+		ex.text = AltitudeTheme.wrap_text(BuildingCatalog.card_text(type_id), font, fs, card_w - 2.0 * margin)
 		col.add_child(ex)
 		_texts[type_id] = ex
 		var lock: BuildIcon = BuildIcon.new(BuildIcon.Kind.LOCK, 16.0)
@@ -183,10 +214,39 @@ func _build_cards() -> void:
 		b.add_child(lock)
 		lock.position = Vector2(card_w - 22.0, 6.0)
 		_locks[type_id] = lock
-		b.custom_minimum_size.y = m.get_combined_minimum_size().y
+		tallest = maxf(tallest, m.get_combined_minimum_size().y)
 		b.pressed.connect(_on_card.bind(type_id))
 		_cards[type_id] = b
+	for b2: Button in _cards.values():
+		b2.custom_minimum_size.y = tallest
+	_card_w = card_w
+	_show_category()
 	_refresh()
+
+
+## Onglet choisi : n'affiche que les cartes de la catégorie (la rangée revient au début).
+func set_category(cat: String) -> void:
+	category = cat
+	_show_category()
+	if _scroll != null:
+		_scroll.scroll_horizontal = 0
+	_update_hint.call_deferred()
+
+
+func _show_category() -> void:
+	for type_id: String in _cards:
+		(_cards[type_id] as Button).visible = BuildingCatalog.category_of(type_id) == category
+	for cat: String in _tabs:
+		(_tabs[cat] as Button).set_pressed_no_signal(cat == category)
+
+
+## Cartes visibles (catégorie en cours).
+func visible_cards() -> Array[String]:
+	var out: Array[String] = []
+	for type_id: String in _cards:
+		if (_cards[type_id] as Button).visible:
+			out.append(type_id)
+	return out
 
 
 ## Hauteur voulue (pt) : celle des cartes plus le cadre.
@@ -205,6 +265,8 @@ func set_selected(type_id: String) -> void:
 	if type_id == selected:
 		return
 	selected = type_id
+	if type_id != "" and BuildingCatalog.has_type(type_id) and BuildingCatalog.category_of(type_id) != category:
+		set_category(BuildingCatalog.category_of(type_id))
 	_refresh()
 	var b: Button = _cards.get(type_id, null)
 	if b != null and _scroll != null and is_inside_tree():
@@ -225,7 +287,7 @@ func set_locked(locks: Dictionary) -> void:
 	var t: Theme = _theme()
 	for type_id: String in _texts:
 		var ex: Label = _texts[type_id]
-		var txt: String = String(_locked.get(type_id, CARD_TEXT.get(type_id, "")))
+		var txt: String = String(_locked.get(type_id, BuildingCatalog.card_text(type_id)))
 		if t != null:
 			var inner: float = (_cards[type_id] as Button).custom_minimum_size.x - 2.0 * (7.0 if compact else 9.0)
 			txt = AltitudeTheme.wrap_text(txt, t.get_font("font", "StatLabel"), t.get_font_size("font_size", "StatLabel"), inner)
@@ -284,6 +346,23 @@ func _theme() -> Theme:
 			return (n as Control).theme
 		n = n.get_parent()
 	return null
+
+
+func _style_tab(b: Button) -> void:
+	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.5), Color(AltitudeTheme.BRASS, 0.45), 1, 10)
+	var sel: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SLATE, AltitudeTheme.SLATE, 1, 10)
+	for sb: StyleBoxFlat in [normal, sel]:
+		sb.content_margin_left = 2.0
+		sb.content_margin_right = 2.0
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", normal)
+	b.add_theme_stylebox_override("pressed", sel)
+	b.add_theme_stylebox_override("hover_pressed", sel)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for st: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(st, AltitudeTheme.SLATE)
+	for st2: String in ["font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(st2, AltitudeTheme.SNOW_WHITE)
 
 
 func _style_card(b: Button) -> void:

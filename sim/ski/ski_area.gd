@@ -102,40 +102,177 @@ func pistes_returning_to(l: Lift) -> Array[Piste]:
 	return out
 
 
-## Points d'accès des gares : de chaque côté de la gare, perpendiculairement à la ligne. Une piste
-## qui part de la gare amont ou qui revient à la gare aval longe ainsi la gare sans passer dessus.
-func access_points() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for l: Lift in lifts:
-		var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
-		var t: Vector2 = Vector2(l.top.x, l.top.z)
-		var dir: Vector2 = (t - b).normalized() if t.distance_to(b) > 0.5 else Vector2.UP
-		var side: Vector2 = Vector2(-dir.y, dir.x) * ACCESS_OFFSET
-		for sgn: float in [1.0, -1.0]:
-			out.append({"xz": t + side * sgn, "label": "la gare d'arrivée du %s" % l.name, "lift": l.id})
-			out.append({"xz": b + side * sgn, "label": "la gare de départ du %s" % l.name, "lift": l.id})
+## Points de départ définis à la gare amont, en éventail autour d'elle : 3 pour un téléski (gauche,
+## face, droite), 4 pour un télésiège. Angles (°) mesurés depuis l'axe montant de la ligne.
+const START_FAN: Dictionary = {Lift.Kind.TBAR: [-100.0, 0.0, 100.0], Lift.Kind.CHAIR: [-115.0, -45.0, 45.0, 115.0]}
+const START_RADIUS: float = 34.0   ## distance (m) des points de départ au centre de la gare amont
+const FINISH_SNAP: float = 40.0    ## rayon (m) d'aimantation d'une arrivée sur le pied d'une remontée
+
+
+## Points de départ d'une remontée (xz), dans l'ordre de l'éventail (numéros 1, 2, 3…).
+func start_points(l: Lift) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+	var t: Vector2 = Vector2(l.top.x, l.top.z)
+	var dir: Vector2 = (t - b).normalized() if t.distance_to(b) > 0.5 else Vector2.UP
+	for a: Variant in START_FAN.get(l.kind, START_FAN[Lift.Kind.TBAR]):
+		out.append(t + dir.rotated(deg_to_rad(float(a))) * START_RADIUS)
 	return out
 
 
-## Point d'accès le plus proche à moins de LINK_RADIUS, sinon null.
-## Sert à l'outil de tracé pour aimanter un départ ou une arrivée sur une gare.
-func snap_point(xz: Vector2) -> Variant:
+## Arrivées au pied d'une remontée : de chaque côté de la gare aval (la piste longe la gare).
+func finish_points(l: Lift) -> PackedVector2Array:
+	var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+	var t: Vector2 = Vector2(l.top.x, l.top.z)
+	var dir: Vector2 = (t - b).normalized() if t.distance_to(b) > 0.5 else Vector2.UP
+	var side: Vector2 = Vector2(-dir.y, dir.x) * ACCESS_OFFSET
+	return PackedVector2Array([b + side, b - side])
+
+
+## Vrai si une piste construite part déjà de ce point de départ.
+func start_used(xz: Vector2) -> bool:
+	for p: Piste in pistes:
+		if Vector2(p.start().x, p.start().z).distance_to(xz) < 2.0:
+			return true
+	return false
+
+
+## Points d'accès des gares : départs numérotés à la gare amont (kind "start", n = 1..), arrivées au
+## pied (kind "finish"). Ce sont les seuls points aimantés de l'outil de tracé.
+func access_points() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for l: Lift in lifts:
+		var sp: PackedVector2Array = start_points(l)
+		for i: int in sp.size():
+			out.append({"xz": sp[i], "label": "le point de départ %d du %s" % [i + 1, l.name], "lift": l.id,
+				"kind": "start", "n": i + 1, "used": start_used(sp[i])})
+		for f: Vector2 in finish_points(l):
+			out.append({"xz": f, "label": "la gare de départ du %s" % l.name, "lift": l.id, "kind": "finish"})
+	return out
+
+
+## Point d'accès le plus proche à moins de LINK_RADIUS (départ) ou FINISH_SNAP (arrivée), sinon null.
+## kind : "" tous, "start" départs seulement (un départ libre passe avant un départ occupé), "finish".
+func snap_point(xz: Vector2, kind: String = "") -> Variant:
 	var best: Variant = null
-	var best_d: float = LINK_RADIUS
+	var best_d: float = INF
 	for ap: Dictionary in access_points():
+		var k: String = String(ap["kind"])
+		if kind != "" and k != kind:
+			continue
 		var d: float = (ap["xz"] as Vector2).distance_to(xz)
+		if d > (LINK_RADIUS if k == "start" else FINISH_SNAP):
+			continue
+		if bool(ap.get("used", false)):
+			d += 25.0   # occupé : choisi seulement s'il est nettement plus proche
 		if d < best_d:
 			best_d = d
 			best = ap["xz"]
 	return best
 
 
-## Nom de la gare dont `xz` est le point d'accès, ou "".
+## Nom du point d'accès en `xz` (« le point de départ 2 du Télésiège 1 »), ou "".
 func access_label(xz: Vector2) -> String:
 	for ap: Dictionary in access_points():
 		if (ap["xz"] as Vector2).distance_to(xz) < 0.5:
 			return ap["label"]
 	return ""
+
+
+## Remontée dont `xz` est un point de départ, ou null.
+func lift_of_start(xz: Vector2) -> Lift:
+	for l: Lift in lifts:
+		for q: Vector2 in start_points(l):
+			if q.distance_to(xz) < 0.5:
+				return l
+	return null
+
+
+# --- Tracé automatique ------------------------------------------------------------------------------
+
+const ROUTE_LEGS: Array[int] = [1, 2, 3, 4, 5, 6, 8, 10]
+const ROUTE_SWING: Array[float] = [0.0, 30.0, 50.0, 75.0, 100.0, 130.0, 170.0, 220.0, 270.0]
+
+
+## Tracé automatique d'une piste de la couleur voulue, de `from` à `to` (xz) : ligne directe, ou lacets
+## (n branches d'amplitude latérale croissante, virages adoucis) jusqu'à trouver un tracé valide de cette
+## couleur ; le plus court gagne. Une noire cherche la ligne directe (ou un léger détour par plus raide).
+## Renvoie {"points": PackedVector2Array} ou {"error": String} (où aller pour y arriver).
+func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
+	var d: int = clampi(difficulty, 0, 3)
+	var lo: int = 99
+	var hi: int = -1
+	var span: Vector2 = to - from
+	if span.length() < Piste.MIN_LENGTH * 0.5:
+		return {"error": "Arrivée trop proche du départ : finis la piste plus bas."}
+	var perp: Vector2 = Vector2(-span.y, span.x).normalized()
+	var shapes: Array[Vector2] = [Vector2(1, 0)]   # (branches, écart) : ligne directe d'abord
+	for legs: int in ROUTE_LEGS:
+		for swing: float in ROUTE_SWING:
+			if swing > 0.0:
+				shapes.append(Vector2(legs, swing))
+	for sh: Vector2 in shapes:
+		for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
+			var pts: PackedVector2Array = _zigzag(from, to, perp * side, int(sh.x), sh.y)
+			var p: Piste = Piste.create(heightfield, pts)
+			check_piste(p)
+			if not p.is_valid():
+				continue
+			lo = mini(lo, p.difficulty)
+			hi = maxi(hi, p.difficulty)
+			if p.difficulty == d:
+				return {"points": pts}
+	var name: String = Piste.difficulty_name(d).to_lower()
+	if hi < 0:
+		return {"error": "Aucun tracé possible d'ici : choisis un autre départ ou finis plus bas."}
+	if lo > d:
+		return {"error": "Trop raide ici pour une %s, même en lacets : pars d'une remontée plus basse, où la pente est douce." % name}
+	return {"error": "Pente trop douce ici pour une %s (il faut plus de %d %%) : pose une remontée plus haut, dans la partie raide." % [name, int(Piste.LIMITS_PCT[d - 1])]}
+
+
+## Points d'un tracé en lacets : `legs` branches qui alternent de part et d'autre de la ligne directe
+## (écart jusqu'à `swing` m), chaque virage remplacé par deux points (virage adouci, jamais en épingle).
+## L'écart de chaque sommet est réduit tant qu'il ferait remonter la piste (versants d'une combe) : chaque
+## sommet reste au moins `min_drop` m sous le précédent et au-dessus de l'arrivée.
+func _zigzag(from: Vector2, to: Vector2, perp: Vector2, legs: int, swing: float, round_k: float = 0.15) -> PackedVector2Array:
+	var pts: PackedVector2Array = PackedVector2Array([from])
+	if legs <= 1 and swing <= 0.0:
+		var n: int = maxi(1, int(from.distance_to(to) / 60.0))
+		for i: int in range(1, n):
+			pts.append(from.lerp(to, float(i) / float(n)))
+		pts.append(to)
+		return pts
+	var hf: Heightfield = heightfield
+	var h_end: float = hf.height_at(to.x, to.y)
+	var nv: int = legs - 1 if legs > 1 else 1
+	var min_drop: float = (hf.height_at(from.x, from.y) - h_end) / float(nv + 1) * 0.4
+	var verts: Array[Vector2] = [from]
+	var h_prev: float = hf.height_at(from.x, from.y)
+	for k: int in range(1, nv + 1):
+		var f: float = float(k) / float(legs) if legs > 1 else 0.5
+		var sgn: float = 1.0 if k % 2 == 1 else -1.0
+		var base: Vector2 = from.lerp(to, f)
+		var off: float = swing
+		var v: Vector2 = base + perp * off * sgn
+		while off > 0.0:
+			v = base + perp * off * sgn
+			var hv: float = hf.height_at(v.x, v.y)
+			if hv <= h_prev - min_drop and hv >= h_end:
+				break
+			off -= 10.0
+		if off <= 0.0:
+			v = base
+		verts.append(v)
+		h_prev = hf.height_at(v.x, v.y)
+	verts.append(to)
+	for i: int in range(1, verts.size() - 1):
+		var a: Vector2 = verts[i - 1]
+		var vv: Vector2 = verts[i]
+		var c: Vector2 = verts[i + 1]
+		pts.append(vv.lerp(a, round_k))
+		pts.append(vv.lerp(c, round_k))
+	pts.append(to)
+	return pts
 
 
 ## Règles d'emprise propres au domaine (village, gares, autres remontées). Ajoute les messages

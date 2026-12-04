@@ -5,6 +5,7 @@ config_version=5
 config/name="Altitude : Resort Builder"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+run/max_fps=60
 
 [display]
 window/size/viewport_width=720
@@ -23,6 +24,8 @@ textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=2048
+lights_and_shadows/directional_shadow/size.web=2048
+anti_aliasing/quality/msaa_3d.web=0
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 
 [debug]

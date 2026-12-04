@@ -48,6 +48,7 @@ var objectives: ObjectivesPanel
 var day_report: DayReport
 var toast: RewardToast
 var tutorial: Tutorial
+var quality: QualitySettings              ## qualité d'image (Auto / Haute / Économie), adaptative
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
 var speed: int = 1
 ## Journées terminées (bilans reçus) et prix déjà modifié : pour les objectifs.
@@ -140,8 +141,11 @@ func _ready() -> void:
 	_apply_start_view(heightfield.village_rect())
 	atmosphere.attach_snowfall(rig.camera)
 
+	quality = QualitySettings.new()
+	add_child(quality)
 	hud = Hud.new()
 	add_child(hud)
+	hud.quality = quality
 	_setup_resort()
 	_setup_building()
 	_setup_night_fade()
@@ -241,6 +245,7 @@ func _setup_progression() -> void:
 		progression.load_dict(_pending_save.get("progression", {}))
 		_pending_save = {}
 	objectives = ObjectivesPanel.new()
+	objectives.quality = quality
 	add_child(objectives)
 	day_report = DayReport.new()
 	add_child(day_report)
@@ -255,6 +260,7 @@ func _setup_progression() -> void:
 		build.refresh())
 	progression.tier_completed.connect(func(t: int) -> void: toast.show_tier(t))
 	build.lock_reason = lock_reason
+	build.goal_provider = func(d: int, linked: bool) -> Dictionary: return progression.piste_feedback(d, linked)
 	hud.objectives_pressed.connect(func() -> void:
 		objectives.toggle()
 		tutorial.notify("objectives_opened"))
@@ -283,9 +289,13 @@ func _setup_progression() -> void:
 	hud.tool_selected.connect(func(id: String) -> void: tutorial.notify("tool_selected:" + id))
 	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
 	build.built.connect(func(id: int) -> void:
-		tutorial.notify("built:lift" if ski_area.get_lift(id) != null else "built:piste"))
+		if ski_area.get_lift(id) != null:
+			tutorial.notify("built:lift")
+		else:
+			var bp: Piste = ski_area.get_piste(id)
+			tutorial.notify("built:piste" if bp == null or not ski_area.lifts_serving(bp).is_empty() else "built:piste_unlinked"))
 	build.exit_requested.connect(func() -> void: tutorial.notify("tool_selected:"))
-	tutorial.set_facts(not ski_area.lifts.is_empty(), not ski_area.pistes.is_empty())  # partie rechargée
+	tutorial.set_facts(not ski_area.lifts.is_empty(), not sim.linked_pistes().is_empty())  # partie rechargée
 	tutorial.set_target_provider(tutorial_target)
 	tutorial.set_zone_provider(tutorial_zone)
 	toast.set_avoid_provider(func() -> Rect2:
@@ -349,7 +359,10 @@ func evaluate_progression() -> void:
 	if progression == null:
 		return
 	progression.evaluate(progression_state())
-	hud.set_objective_hint("" if tutorial != null and tutorial.is_running() else progression.hint_text())
+	if tutorial != null and tutorial.is_running():
+		hud.set_objective("", "")
+	else:
+		hud.set_objective(progression.hint_title(), progression.hint_text(), String(progression.current().get("id", "")))
 
 
 ## Récompense d'objectif : versée dans l'économie (un seul compteur), annoncée par le bandeau.

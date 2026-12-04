@@ -155,3 +155,63 @@ func test_load_never_reuses_ids() -> void:
 		"from": [_up(20).x, _up(20).y], "to": [_up(330).x, _up(330).y]}]})
 	var id: int = area.add_piste(Piste.create(_h(), PackedVector2Array([_up(290) + Vector2(60, 0), _up(40) + Vector2(60, 0)])))
 	runner.check(id > 7, "nouvel id au-delà des ids chargés (%d)" % id)
+
+
+## Points de départ définis : 3 par téléski, 4 par télésiège, autour de la gare amont, reliés à la
+## remontée ; arrivées au pied ; plus d'aimantation ailleurs.
+func test_start_points_per_lift() -> void:
+	var area: SkiArea = SkiArea.new(_h())
+	var tbar: Lift = Lift.create(_h(), Lift.Kind.TBAR, (_up(20) + Vector2(-120.0, 0.0)), (_up(210) + Vector2(-120.0, 0.0)))
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, (_up(20) + Vector2(120.0, 0.0)), (_up(690) + Vector2(120.0, 0.0)))
+	runner.check(area.add_lift(tbar) > 0 and area.add_lift(chair) > 0, "remontées posées")
+	runner.check(area.start_points(tbar).size() == 3, "3 départs par téléski")
+	runner.check(area.start_points(chair).size() == 4, "4 départs par télésiège")
+	var starts: int = 0
+	for ap: Dictionary in area.access_points():
+		if String(ap["kind"]) == "start":
+			starts += 1
+			var top: Lift = area.lift_of_start(ap["xz"] as Vector2)
+			runner.check(top != null and (ap["xz"] as Vector2).distance_to(Vector2(top.top.x, top.top.z)) <= SkiArea.LINK_RADIUS,
+					"départ relié à sa remontée")
+	runner.check(starts == 7, "7 départs en tout (%d)" % starts)
+	var mid: Vector2 = Vector2(chair.top.x, chair.top.z).lerp(Vector2(chair.bottom.x, chair.bottom.z), 0.5)
+	runner.check(area.snap_point(mid + Vector2(60.0, 0.0)) == null, "aucune aimantation au milieu de la pente")
+	runner.check(area.snap_point(Vector2(chair.bottom.x, chair.bottom.z), "start") == null, "pas de départ au pied")
+	runner.check(area.snap_point(Vector2(chair.bottom.x, chair.bottom.z), "finish") != null, "arrivée aimantée au pied")
+
+
+## Choix de la couleur : depuis le même télésiège, une verte (lacets) et une noire (ligne directe)
+## sont réalisables par le tracé automatique.
+func test_route_green_and_black_from_same_chair() -> void:
+	# Nouvelle carte : la verte se trace depuis un télésiège du tablier débutant ; bleue, rouge et noire
+	# depuis un télésiège qui monte jusqu'en haut de la bande rouge du secteur central.
+	var area: SkiArea = SkiArea.new(_h())
+	var low: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20, -150.0), _up(400, -150.0))
+	var top_d: float = Heightfield.difficulty_band(Piste.Difficulty.RED, Heightfield.Lane.CENTER).y - 130.0
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20, 60.0), _up(top_d, 60.0))
+	runner.check(area.add_lift(low) > 0 and area.add_lift(chair) > 0, "télésièges posés")
+	var found: Dictionary = {}
+	var t0: int = Time.get_ticks_msec()
+	for d: int in 4:
+		var by: Lift = low if d == Piste.Difficulty.GREEN else chair
+		var sp: PackedVector2Array = area.start_points(by)
+		var fin: PackedVector2Array = area.finish_points(by)
+		for s: Vector2 in sp:
+			for f: Vector2 in fin:
+				if found.has(d):
+					break
+				var r: Dictionary = area.route_piste(s, f, d)
+				if r.has("points"):
+					var p: Piste = Piste.create(_h(), r["points"] as PackedVector2Array)
+					area.check_piste(p)
+					if p.is_valid() and p.difficulty == d and area.lifts_serving(p).size() == 1:
+						found[d] = p
+				elif d == 3:
+					print("    noire : ", r["error"])
+	print("    tracés auto : %d ms, couleurs %s" % [Time.get_ticks_msec() - t0, found.keys()])
+	runner.check(found.has(Piste.Difficulty.GREEN), "verte réalisable (lacets)")
+	runner.check(found.has(Piste.Difficulty.BLACK), "noire réalisable (ligne directe)")
+	runner.check(found.has(Piste.Difficulty.BLUE) and found.has(Piste.Difficulty.RED), "bleue et rouge aussi")
+	# Impossible : message qui dit où aller.
+	var gentle: Dictionary = area.route_piste((_up(-100) + Vector2(200.0, 0.0)), (_up(-270) + Vector2(200.0, 0.0)), Piste.Difficulty.BLACK)
+	runner.check(gentle.has("error") and String(gentle["error"]).length() > 20, "message clair si impossible : %s" % gentle.get("error", ""))

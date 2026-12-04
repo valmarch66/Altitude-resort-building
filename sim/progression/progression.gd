@@ -133,11 +133,18 @@ func _emit_started() -> void:
 
 
 ## Valeur d'une grandeur pour un état donné (records compris). Grandeurs :
-##   lifts.tbar | lifts.chair | lifts.total, linked.<couleur> | linked.total, pistes.<couleur> | pistes.total,
+##   lifts.tbar | lifts.chair | lifts.total, linked.<couleur> | linked.total | linked.colors (couleurs
+##   différentes reliées), pistes.<couleur> | pistes.total, « a|b » (plusieurs façons de réussir : la meilleure),
 ##   buildings.<type>, max_building_level, best_visitors, visitors_today, money, satisfaction,
 ##   day, days_completed, profit_last_day, ticket_price_changed (0/1), lifts_opened (0/1),
 ##   happy_day.<N> (meilleure satisfaction d'une journée terminée d'au moins N visiteurs ; -1 sinon).
 func metric_value(metric: String, state: Dictionary) -> int:
+	if metric.contains("|"):
+		# Plusieurs façons de réussir : la meilleure compte.
+		var best: int = -2147483648
+		for alt: String in metric.split("|", false):
+			best = maxi(best, metric_value(alt, state))
+		return best
 	var parts: PackedStringArray = metric.split(".", true, 1)
 	var head: String = parts[0]
 	var sub: String = parts[1] if parts.size() > 1 else ""
@@ -149,6 +156,8 @@ func metric_value(metric: String, state: Dictionary) -> int:
 		"linked":
 			if sub == "total" and state.has("linked_pistes"):
 				return int(state["linked_pistes"])
+			if sub == "colors":
+				return _colors_count(state.get("linked_by_color", {}))
 			return _sub_count(state.get("linked_by_color", {}), sub)
 		"buildings":
 			return _sub_count(state.get("buildings_by_type", {}), sub)
@@ -171,6 +180,17 @@ func metric_value(metric: String, state: Dictionary) -> int:
 	return int(v) if (v is int or v is float) else 0
 
 
+## Nombre de couleurs différentes présentes (au moins une piste).
+static func _colors_count(v: Variant) -> int:
+	if not v is Dictionary:
+		return 0
+	var n: int = 0
+	for k: Variant in (v as Dictionary):
+		if int((v as Dictionary)[k]) > 0:
+			n += 1
+	return n
+
+
 static func _sub_count(v: Variant, sub: String) -> int:
 	if not v is Dictionary:
 		return 0
@@ -188,13 +208,14 @@ static func _sub_count(v: Variant, sub: String) -> int:
 ## Objectif principal en cours ({} quand toute la chaîne est terminée).
 func current() -> Dictionary:
 	for o: Dictionary in ObjectiveCatalog.CHAIN:
-		if not _done.has(String(o["id"])):
+		if not _done.has(String(o["id"])) and not ObjectiveCatalog.is_optional(o):
 			return o.duplicate(true)
 	return {}
 
 
-## Objectifs actifs : le principal puis au plus 2 secondaires, tous dans le palier en cours.
-## Le dernier objectif d'un palier n'est proposé qu'en principal, pour finir le palier.
+## Objectifs actifs : le principal puis au plus 2 secondaires, qui avancent en parallèle : le suivant du
+## palier en cours, puis les bonus (« optional ») des paliers atteints pas encore remplis, puis les autres
+## objectifs du palier. Le dernier objectif obligatoire d'un palier n'est proposé qu'en principal.
 func active_objectives() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var main: Dictionary = current()
@@ -203,21 +224,40 @@ func active_objectives() -> Array[Dictionary]:
 	out.append(main)
 	var t: int = int(main["tier"])
 	var start: int = ObjectiveCatalog.index_of(String(main["id"])) + 1
-	for i: int in range(start, ObjectiveCatalog.CHAIN.size()):
+	var required: Array[Dictionary] = []
+	var bonus: Array[Dictionary] = []
+	for i: int in ObjectiveCatalog.CHAIN.size():
+		var o: Dictionary = ObjectiveCatalog.CHAIN[i]
+		if _done.has(String(o["id"])) or int(o["tier"]) > t:
+			continue
+		if ObjectiveCatalog.is_optional(o):
+			bonus.append(o)
+		elif i >= start and int(o["tier"]) == t and not _is_tier_finale(i):
+			required.append(o)
+	var order: Array[Dictionary] = []
+	if not required.is_empty():
+		order.append(required.pop_front())
+	order.append_array(bonus)
+	order.append_array(required)
+	for o2: Dictionary in order:
 		if out.size() > MAX_SECONDARY:
 			break
-		var o: Dictionary = ObjectiveCatalog.CHAIN[i]
-		if int(o["tier"]) != t:
-			break
-		if _done.has(String(o["id"])) or _is_tier_finale(i):
-			continue
-		out.append(o.duplicate(true))
+		out.append(o2.duplicate(true))
 	return out
 
 
+## Dernier objectif obligatoire de son palier.
 func _is_tier_finale(index: int) -> bool:
 	var t: int = int(ObjectiveCatalog.CHAIN[index]["tier"])
-	return index == ObjectiveCatalog.CHAIN.size() - 1 or int(ObjectiveCatalog.CHAIN[index + 1]["tier"]) != t
+	if ObjectiveCatalog.is_optional(ObjectiveCatalog.CHAIN[index]):
+		return false
+	for j: int in range(index + 1, ObjectiveCatalog.CHAIN.size()):
+		var o: Dictionary = ObjectiveCatalog.CHAIN[j]
+		if int(o["tier"]) != t:
+			break
+		if not ObjectiveCatalog.is_optional(o):
+			return false
+	return true
 
 
 func is_done(id: String) -> bool:
@@ -261,7 +301,7 @@ func tier() -> int:
 
 func tier_done(n: int) -> bool:
 	for o: Dictionary in ObjectiveCatalog.CHAIN:
-		if int(o["tier"]) == n and not _done.has(String(o["id"])):
+		if int(o["tier"]) == n and not ObjectiveCatalog.is_optional(o) and not _done.has(String(o["id"])):
 			return false
 	return true
 
@@ -277,7 +317,7 @@ func tier_progress(n: int = -1) -> Vector2i:
 	var done: int = 0
 	var total: int = 0
 	for o: Dictionary in ObjectiveCatalog.CHAIN:
-		if int(o["tier"]) == t:
+		if int(o["tier"]) == t and not ObjectiveCatalog.is_optional(o):
 			total += 1
 			if _done.has(String(o["id"])):
 				done += 1
@@ -316,6 +356,71 @@ func hint_text() -> String:
 			txt += " (record : %d %%)" % best
 	elif p.y > 1 and metric != "profit_last_day":
 		txt += " (%d/%d)" % [p.x, p.y]
+	return txt
+
+
+## Ce qu'une piste en cours de tracé apporterait aux objectifs actifs (barre de construction).
+## difficulty : Piste.Difficulty prévue ; linked : la piste part du sommet d'une remontée.
+## Renvoie {} si aucun objectif actif ne porte sur les pistes, sinon {"ok": bool, "text": String, "id": String}.
+func piste_feedback(difficulty: int, linked: bool) -> Dictionary:
+	var names: Array[String] = ["green", "blue", "red", "black"]
+	var color: String = names[clampi(difficulty, 0, 3)]
+	var have: Dictionary = _state.get("linked_by_color", {}) if _state.get("linked_by_color", {}) is Dictionary else {}
+	var miss: Dictionary = {}   # premier objectif de couleur non rempli par cette piste
+	for o: Dictionary in active_objectives():
+		var metric: String = String(o["metric"])
+		if not metric.contains("linked."):
+			continue
+		var wanted: Array[int] = []
+		var fits: bool = false
+		for alt: String in metric.split("|", false):
+			var sub: String = alt.trim_prefix("linked.")
+			if sub == "total":
+				fits = true
+			elif sub == "colors":
+				fits = int(have.get(color, 0)) <= 0
+				if not fits and miss.is_empty():
+					miss = {"id": String(o["id"]), "text": "Tu as déjà une %s : essaie une autre couleur pour « %s »." % [Piste.difficulty_name(difficulty).to_lower(), String(o["title"])]}
+			elif names.has(sub):
+				wanted.append(names.find(sub))
+				if sub == color:
+					fits = true
+		if fits:
+			if not linked:
+				return {"ok": false, "id": String(o["id"]),
+					"text": "Pars du sommet d'une remontée pour que la piste compte pour « %s »." % String(o["title"])}
+			return {"ok": true, "id": String(o["id"]), "text": "Remplit l'objectif « %s »" % String(o["title"])}
+		if not wanted.is_empty() and miss.is_empty():
+			miss = {"id": String(o["id"]), "text": _color_advice(difficulty, wanted)}
+	if miss.is_empty():
+		return {}
+	miss["ok"] = false
+	return miss
+
+
+static func _color_advice(difficulty: int, wanted: Array[int]) -> String:
+	var lo: int = int(wanted.min())
+	var hi: int = int(wanted.max())
+	var target: String = Piste.difficulty_name(lo if difficulty > hi else hi).to_lower()
+	if difficulty > hi:
+		return "Trop raide pour une %s : passe par une pente plus douce, en lacets." % target
+	return "Trop douce pour une %s : descends plus droit dans la pente." % target
+
+
+## Titre court de l'objectif principal avec son avancement, pour la pastille repliée du HUD.
+func hint_title() -> String:
+	var o: Dictionary = current()
+	if o.is_empty():
+		return ""
+	var txt: String = String(o["title"])
+	var metric: String = String(o["metric"])
+	var p: Vector2i = progress_of(String(o["id"]))
+	if metric.begins_with("happy_day."):
+		var best: int = metric_value(metric, _state)
+		if best >= 0:
+			txt += " · record %d %%" % best
+	elif p.y > 1 and metric != "profit_last_day":
+		txt += " · %d/%d" % [p.x, p.y]
 	return txt
 
 

@@ -19,8 +19,13 @@ var marker_scale: float = 6.0:
 		marker_scale = v
 		for p: Node3D in _pins:
 			p.scale = Vector3.ONE * v
+		for st: Node3D in _starts:
+			st.scale = Vector3.ONE * v
 
 var _pins: Array[Node3D] = []
+## Pastilles numérotées des points de départ (outil Pistes) : laiton = libre, gris = déjà utilisé.
+var _starts: Array[Node3D] = []
+var _mat_used: StandardMaterial3D
 var _rings: Array[MeshInstance3D] = []
 var _snapped_rings: Array[MeshInstance3D] = []
 var _time: float = 0.0
@@ -59,6 +64,7 @@ func _init() -> void:
 	_mat_outline.render_priority = 9  # dessinée avant la tête : liseré ardoise lisible sur la neige
 	_mat_ring = _mat(RING_IDLE)
 	_mat_ring_snap = _mat(RING_SNAP)
+	_mat_used = _mat(Color("8C979F"))
 
 
 func _mat(c: Color) -> StandardMaterial3D:
@@ -83,6 +89,61 @@ func set_pins(points: PackedVector3Array) -> void:
 		pin.position = points[i]
 		pin.scale = Vector3.ONE * marker_scale
 		(pin.get_child(1) as MeshInstance3D).material_override = _mat_start if i == 0 else _mat_head
+
+
+## Points de départ numérotés (positions sur le relief), `used[i]` vrai si une piste en part déjà.
+func set_start_points(points: PackedVector3Array, used: Array[bool]) -> void:
+	while _starts.size() > points.size():
+		_starts.pop_back().queue_free()
+	while _starts.size() < points.size():
+		_starts.append(_make_start())
+	for i: int in points.size():
+		var n: Node3D = _starts[i]
+		n.position = points[i]
+		n.scale = Vector3.ONE * marker_scale
+		var busy: bool = i < used.size() and used[i]
+		(n.get_child(0) as MeshInstance3D).material_override = _mat_used if busy else _mat_start
+		var lbl: Label3D = n.get_child(1) as Label3D
+		lbl.text = str(_start_number(points, i))
+
+
+## Numéro affiché : rang du point parmi ceux de sa remontée (les points arrivent groupés par remontée,
+## dans l'ordre de l'éventail) ; on renumérote dès que l'écart au point précédent dépasse 120 m.
+func _start_number(points: PackedVector3Array, i: int) -> int:
+	var n: int = 1
+	for k: int in range(i, 0, -1):
+		if points[k].distance_to(points[k - 1]) > 120.0:
+			break
+		n += 1
+	return n
+
+
+func start_count() -> int:
+	return _starts.size()
+
+
+func _make_start() -> Node3D:
+	var n: Node3D = Node3D.new()
+	var disc: MeshInstance3D = MeshInstance3D.new()
+	disc.mesh = _head_mesh
+	disc.position = Vector3(0.0, 2.2, 0.0)
+	disc.scale = Vector3.ONE * 1.6
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(disc)
+	var lbl: Label3D = Label3D.new()
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.render_priority = 12
+	lbl.outline_render_priority = 11
+	lbl.font_size = 48
+	lbl.outline_size = 10
+	lbl.pixel_size = 0.05
+	lbl.modulate = Color("1F2A33")
+	lbl.outline_modulate = Color("FBFAF7")
+	lbl.position = Vector3(0.0, 2.2, 0.0)
+	n.add_child(lbl)
+	add_child(n)
+	return n
 
 
 ## Anneaux autour des gares (positions sur le relief) ; `snapped` = gares utilisées par le tracé.
@@ -111,6 +172,7 @@ func set_stations(stations: PackedVector3Array, snapped: PackedVector3Array) -> 
 
 func clear() -> void:
 	set_pins(PackedVector3Array())
+	set_start_points(PackedVector3Array(), [] as Array[bool])
 	set_stations(PackedVector3Array(), PackedVector3Array())
 
 

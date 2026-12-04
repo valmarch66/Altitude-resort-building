@@ -168,19 +168,30 @@ func count_type(type_id: String) -> int:
 
 
 ## Effets cumulés du village. Clés garanties : beds, parking, ticket_capacity, food_capacity,
-## rental_capacity, school_capacity, attractiveness, satisfaction, upkeep_per_day, buildings.
+## rental_capacity, school_capacity, attractiveness, satisfaction, upkeep_per_day, buildings, et pour le
+## tourisme :
+## - leisure_capacity : clients des loisirs servis par jour (patinoire, spa, boutiques, luge, place) ;
+## - leisure_revenue : recette d'une journée où tous les loisirs sont pleins (Σ capacité × prix) ;
+## - lodging_revenue : recette d'une nuit où tous les lits sont occupés (Σ lits × prix de la nuit) ;
+## - leisure_satisfaction : satisfaction apportée par les loisirs et le décor.
 func totals() -> Dictionary:
 	var t: Dictionary = {
 		"beds": 0, "parking": 0, "ticket_capacity": 0, "food_capacity": 0, "rental_capacity": 0,
 		"school_capacity": 0, "attractiveness": 0, "satisfaction": 0, "upkeep_per_day": 0,
-		"buildings": buildings.size(),
+		"buildings": buildings.size(), "leisure_capacity": 0, "leisure_revenue": 0, "lodging_revenue": 0,
+		"leisure_satisfaction": 0,
 	}
 	for b: Building in buildings:
 		var e: Dictionary = b.effects()
 		for k: String in ["beds", "parking", "ticket_capacity", "food_capacity", "rental_capacity",
-				"school_capacity", "attractiveness", "satisfaction"]:
+				"school_capacity", "attractiveness", "satisfaction", "leisure_capacity"]:
 			t[k] = int(t[k]) + int(e.get(k, 0))
 		t["upkeep_per_day"] = int(t["upkeep_per_day"]) + b.upkeep()
+		t["lodging_revenue"] = int(t["lodging_revenue"]) + int(e["beds"]) * int(e["night_price"])
+		var cat: String = BuildingCatalog.category_of(b.type_id)
+		if cat == BuildingCatalog.CAT_LEISURE or cat == BuildingCatalog.CAT_DECOR:
+			t["leisure_revenue"] = int(t["leisure_revenue"]) + int(e["leisure_capacity"]) * int(e["revenue_per_visitor"])
+			t["leisure_satisfaction"] = int(t["leisure_satisfaction"]) + int(e["satisfaction"])
 	return t
 
 
@@ -226,7 +237,7 @@ func load_dict(d: Dictionary) -> void:
 		building_added.emit(b)
 
 
-## Village de départ minimal (1 billetterie, 1 parking, 2 chalets-hôtels), positions valides garanties
+## Village de départ minimal (1 billetterie, 1 parking, 1 hôtel, 2 chalets), positions valides garanties
 ## sur le relief donné. Renvoie des bâtiments sans id, à passer à add_building (ou add_starter_layout).
 static func starter_layout(hf: Heightfield) -> Array[Building]:
 	var tmp: Village = Village.new(hf)
@@ -235,7 +246,8 @@ static func starter_layout(hf: Heightfield) -> Array[Building]:
 		[BuildingCatalog.TICKETS, Vector2(0.0, -30.0), 0],
 		[BuildingCatalog.PARKING, Vector2(-36.0, 12.0), 0],
 		[BuildingCatalog.HOTEL, Vector2(30.0, -18.0), 0],
-		[BuildingCatalog.HOTEL, Vector2(30.0, 6.0), 0],
+		[BuildingCatalog.CHALET, Vector2(24.0, 6.0), 0],
+		[BuildingCatalog.CHALET, Vector2(36.0, 6.0), 0],
 	]
 	var out: Array[Building] = []
 	for w: Array in wanted:

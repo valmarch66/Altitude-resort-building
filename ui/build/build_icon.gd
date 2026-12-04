@@ -3,7 +3,11 @@ extends Control
 ## Icônes vectorielles de la barre de construction (dessinées en code, aucune image ni emoji),
 ## dans le même esprit que HudIcon : trait ardoise, accents laiton.
 
-enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH, LOCK }
+enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH, LOCK,
+	SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_TRIANGLE, SHAPE_DIAMOND, HINT }
+
+## Forme de chaque difficulté (vert ●, bleu ■, rouge ▲, noir ◆) : la couleur est toujours doublée d'une forme.
+const DIFFICULTY_SHAPES: Array[Kind] = [Kind.SHAPE_CIRCLE, Kind.SHAPE_SQUARE, Kind.SHAPE_TRIANGLE, Kind.SHAPE_DIAMOND]
 
 var kind: Kind = Kind.CHECK:
 	set(v):
@@ -115,6 +119,20 @@ func _draw() -> void:
 			draw_polyline(arc2, color, w * 1.1, true)
 			_rrect(Rect2(_p(0.22, 0.44), Vector2(_s * 0.56, _s * 0.46)), color)
 			draw_circle(_p(0.5, 0.64), _s * 0.06, AltitudeTheme.SNOW_WHITE, true, -1.0, true)
+		Kind.SHAPE_CIRCLE:
+			draw_circle(_p(0.5, 0.5), _s * 0.36, color, true, -1.0, true)
+		Kind.SHAPE_SQUARE:
+			draw_rect(Rect2(_p(0.18, 0.18), Vector2(_s * 0.64, _s * 0.64)), color)
+		Kind.SHAPE_TRIANGLE:
+			_poly([_p(0.5, 0.12), _p(0.9, 0.84), _p(0.1, 0.84)], color)
+		Kind.SHAPE_DIAMOND:
+			_poly([_p(0.5, 0.06), _p(0.94, 0.5), _p(0.5, 0.94), _p(0.06, 0.5)], color)
+		Kind.HINT:
+			# « i » dans un rond ardoise clair.
+			draw_circle(_p(0.5, 0.5), _s * 0.44, Color(color, 0.14), true, -1.0, true)
+			draw_circle(_p(0.5, 0.5), _s * 0.44, color, false, w * 0.8, true)
+			draw_circle(_p(0.5, 0.29), w * 0.7, color, true, -1.0, true)
+			draw_line(_p(0.5, 0.43), _p(0.5, 0.74), color, w * 1.1, true)
 		Kind.INFO:
 			draw_circle(_p(0.5, 0.5), _s * 0.46, color, true, -1.0, true)
 			draw_polyline(PackedVector2Array([_p(0.27, 0.52), _p(0.44, 0.68), _p(0.74, 0.34)]), AltitudeTheme.SNOW_WHITE, w * 1.1, true)

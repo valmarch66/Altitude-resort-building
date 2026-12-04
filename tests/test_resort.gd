@@ -291,3 +291,28 @@ func test_skier_view_reads_sim() -> void:
 	runner.check(view.get_child_count() == 3, "3 MultiMesh (3 appels de dessin au plus)")
 	cam.free()
 	view.free()
+
+
+## Tourisme : loisirs (poste « leisure » du bilan), nuitées au prix moyen des lits, attractivité et
+## satisfaction des loisirs.
+func test_tourism_leisure_and_lodging() -> void:
+	var base: ResortSim = _sim(_station(), {"beds": 100, "lodging_revenue": 100 * 30})
+	var r0: Dictionary = _run_day(base)
+	runner.check(int((r0["revenue"] as Dictionary).get("leisure", -1)) == 0, "sans loisirs : poste Loisirs à 0")
+	runner.check(int(r0.get("guests", -1)) > 0, "nuitées dans le bilan (%d)" % int(r0.get("guests", -1)))
+	var rich: Dictionary = {"beds": 100, "lodging_revenue": 100 * 80, "leisure_capacity": 300,
+		"leisure_revenue": 300 * 10, "leisure_satisfaction": 12, "attractiveness": 60}
+	var sim: ResortSim = _sim(_station(), rich)
+	var r1: Dictionary = _run_day(sim)
+	var rev: Dictionary = r1["revenue"]
+	var clients: int = int(r1.get("leisure_clients", 0))
+	runner.check(clients > 0 and clients == mini(300, int(round(float(r1["visitors"]) * ResortSim.LEISURE_SHARE))), "clients des loisirs = 50 %% des visiteurs, plafonnés (%d)" % clients)
+	runner.check(int(rev.get("leisure", 0)) == clients * 10, "recette Loisirs = clients × prix moyen (%d)" % int(rev.get("leisure", 0)))
+	runner.check(int(rev.get("lodging", 0)) == int(r1["guests"]) * 80, "nuits payées au prix moyen des lits (hôtel cher)")
+	runner.check(int(r1["visitors"]) > int(r0["visitors"]), "plus d'attractivité = plus de visiteurs (%d > %d)" % [int(r1["visitors"]), int(r0["visitors"])])
+	var found: bool = false
+	for r: Dictionary in sim.satisfaction_reasons():
+		if String(r["text"]).begins_with("Loisirs") and int(r["points"]) == 12:
+			found = true
+	runner.check(found, "les loisirs comptent dans la satisfaction")
+	runner.check(sim.lodging_income(10) == 800 and base.lodging_income(10) == 300, "prix moyen de la nuit")

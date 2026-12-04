@@ -6,7 +6,7 @@ extends ProgressionSheet
 ##   Recettes (forfaits, location, restauration, hébergement) / Dépenses (remontées, pistes, village)
 ##   Satisfaction ▬▬▬▬▬▭▭ 68 %
 ##   Conseils : 2-3 plaintes principales, chacune avec une action concrète
-##   Prix du forfait  [–] 30 € [+]   (conseillé 35 €)        (facultatif)
+##   Prix du forfait  [–] (pièce) 30 [+]   (conseillé (pièce) 35)        (facultatif)
 ##   [ Journée suivante ]
 ## Le toucher hors de la feuille ne la ferme pas (le bilan attend « Journée suivante »).
 ##
@@ -24,7 +24,7 @@ signal new_game_requested
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"]]
 const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
 
 var report: Dictionary = {}
@@ -183,14 +183,22 @@ func _rebuild() -> void:
 		pvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pvb.add_child(make_label("Prix du forfait", "StrongLabel"))
 		if options.has("suggested_price"):
-			pvb.add_child(make_label("Conseillé : %d €" % int(options["suggested_price"]), "SoftLabel"))
+			# Monnaie du jeu : l'icône de pièce, jamais « € ».
+			var sug: HBoxContainer = make_hbox(4)
+			sug.add_child(make_label("Conseillé :", "SoftLabel"))
+			sug.add_child(HudIcon.new(HudIcon.Kind.COIN, 14.0))
+			sug.add_child(make_label("%d" % int(options["suggested_price"]), "SoftLabel"))
+			pvb.add_child(sug)
 		prow.add_child(pvb)
 		_price_minus = make_button("–", "RoundButton")
 		_price_minus.tooltip_text = "Baisser le prix"
 		_price_minus.pressed.connect(_change_price.bind(-PRICE_STEP))
 		prow.add_child(_price_minus)
+		var pcoin: HudIcon = HudIcon.new(HudIcon.Kind.COIN, 20.0)
+		pcoin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		prow.add_child(pcoin)
 		_price_label = make_label("", "BigLabel", HORIZONTAL_ALIGNMENT_CENTER)
-		_price_label.custom_minimum_size.x = 64.0
+		_price_label.custom_minimum_size.x = 44.0
 		prow.add_child(_price_label)
 		_price_plus = make_button("+", "RoundButton")
 		_price_plus.tooltip_text = "Augmenter le prix"
@@ -291,7 +299,7 @@ func _update_new_game() -> void:
 func _update_price() -> void:
 	if _price_label == null:
 		return
-	_price_label.text = "%d €" % price
+	_price_label.text = "%d" % price
 	_price_minus.disabled = price <= Economy.MIN_TICKET_PRICE
 	_price_plus.disabled = price >= Economy.MAX_TICKET_PRICE
 
@@ -324,7 +332,8 @@ static func advice_list(complaints: Variant, count: int = 3) -> Array[Dictionary
 	for c: Variant in complaints:
 		if out.size() >= count:
 			break
-		var text: String = String(c)
+		# La simulation parle en « € » ; l'interface montre la pièce du jeu : on retire le symbole.
+		var text: String = String(c).replace(" €", "").replace("€", "")
 		out.append({"problem": text, "advice": advice_for(text)})
 	return out
 

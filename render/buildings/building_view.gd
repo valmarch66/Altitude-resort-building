@@ -10,7 +10,8 @@ extends Node3D
 ## - set_level(n: int) -> void : reconstruit au niveau n + animation d'amélioration (~0,6 s) ;
 ## - set_window_glow(t: float) -> void : 0 = jour (vitres bleu sombre) … 1 = nuit (vitres chaudes) ;
 ##   compatible avec Atmosphere.window_glow_changed. Le matériau est partagé : un appel règle tout le village.
-## Rendu : 1 maillage = 1 appel de dessin (+ ombres), < 3 000 triangles par bâtiment (bible).
+## Rendu : 1 maillage = 1 appel de dessin (+ ombres), < 3 000 triangles par bâtiment (bible) ;
+## + 1 appel par animation (BuildingFx : patineurs, lugeurs, vapeur) pour les loisirs qui en ont.
 
 const BUILD_TIME: float = 0.8
 const UPGRADE_TIME: float = 0.6
@@ -30,7 +31,10 @@ void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.25;
-	if (kind > 4.5) {
+	if (kind > 5.5) {
+		// Ampoule, lanterne, étoile : couleur chaude le jour, vive le soir.
+		EMISSION = COLOR.rgb * (0.2 + glow * 2.4);
+	} else if (kind > 4.5) {
 		// Enseigne : couleur pleine, légèrement éclairée le soir.
 		EMISSION = COLOR.rgb * glow * 0.45;
 	} else if (kind > 3.5) {
@@ -77,6 +81,8 @@ var _committed: bool = false
 var _anim_t: float = -1.0
 var _anim_len: float = BUILD_TIME
 var _anim_kind: int = 0   ## 0 = construction, 1 = amélioration
+var _fx_desc: Array = []
+var _fx: BuildingFx = null
 
 static var _material: ShaderMaterial
 static var _ghosts: Dictionary = {}
@@ -116,6 +122,7 @@ func set_preview(valid: bool) -> void:
 	_committed = false
 	_mi.material_override = _ghost_material(valid)
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_clear_fx()
 	_stop_anim()
 
 
@@ -123,6 +130,7 @@ func commit() -> void:
 	_committed = true
 	_mi.material_override = null
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_make_fx()
 	_start_anim(0, BUILD_TIME)
 
 
@@ -164,6 +172,30 @@ func _rebuild_mesh() -> void:
 	smoke_points = PackedVector3Array()
 	for p: Vector3 in info["smoke"] as PackedVector3Array:
 		smoke_points.append(transform * p)
+	_fx_desc = info.get("fx", [])
+	if _committed:
+		_make_fx()
+
+
+## Animations (patineurs, lugeurs, vapeur), null si le bâtiment n'en a pas.
+func fx() -> BuildingFx:
+	return _fx
+
+
+func _clear_fx() -> void:
+	if _fx != null:
+		_fx.queue_free()
+		_fx = null
+
+
+func _make_fx() -> void:
+	_clear_fx()
+	if _fx_desc.is_empty():
+		return
+	_fx = BuildingFx.new()
+	_fx.name = "Fx"
+	_mi.add_child(_fx)
+	_fx.setup(_fx_desc, _seed)
 
 
 func _start_anim(kind: int, duration: float) -> void:
