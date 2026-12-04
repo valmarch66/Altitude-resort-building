@@ -69,7 +69,7 @@ void fragment() {
 	float fine_k = 1.0 - smoothstep(0.12, 0.35, fw);
 	float seam = 1.0 - smoothstep(0.0, max(0.18, fw * 1.2), abs(fract(m / 4.7 + 0.5) - 0.5) * 4.7);
 	float seam_k = 1.0 - smoothstep(0.6, 1.6, fw);
-	vec3 col = groomed * (1.0 - 0.045 * fine * fine_k - 0.06 * seam * seam_k);
+	vec3 col = groomed * (1.0 - 0.06 * fine * fine_k - 0.07 * seam * seam_k);
 	// Traces de carving : quelques courbes douces qui serpentent dans la pente (≈ 3 %, de près).
 	float tr = 0.0;
 	for (int i = 0; i < 3; i++) {
@@ -440,7 +440,7 @@ static func marker_mesh(difficulty: int) -> ArrayMesh:
 		return _marker_meshes[difficulty]
 	var col: Color = DIFFICULTY_COLORS[difficulty]
 	var k: MeshKit = MeshKit.new()
-	var r: float = 0.12
+	var r: float = 0.09   # piquet fin (≈ 25 cm affiché) : jalon, pas poteau
 	k.box(Vector3(0.0, 0.6, 0.0), Vector3(r, 0.9, r), Color(0.22, 0.22, 0.24))
 	k.box(Vector3(0.0, 2.15, 0.0), Vector3(r, 0.65, r), col)
 	k.box(Vector3(0.0, 3.05, 0.0), Vector3(r, 0.25, r), Color(0.96, 0.96, 0.94) if difficulty != 3 else Color(0.98, 0.8, 0.2))

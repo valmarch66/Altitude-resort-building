@@ -296,7 +296,7 @@ static func _shadow(k: MeshKit, rx: float, rz: float) -> void:
 
 static func _head(k: MeshKit, z: float, y: float) -> void:
 	_box(k, Vector3(0.0, y, z), Basis.IDENTITY, Vector3(0.115, 0.115, 0.115), SKIN)
-	_box(k, Vector3(0.0, y + 0.115, z + 0.01), Basis.IDENTITY, Vector3(0.13, 0.065, 0.135), Color.WHITE, KIND_HELMET)
+	_box(k, Vector3(0.0, y + 0.1, z + 0.01), Basis.IDENTITY, Vector3(0.14, 0.085, 0.145), Color.WHITE, KIND_HELMET)
 	_box(k, Vector3(0.0, y + 0.02, z - 0.115), Basis.IDENTITY, Vector3(0.1, 0.035, 0.015), GOGGLES)
 
 
@@ -324,8 +324,13 @@ static func _emit_skiing(k: MeshKit) -> void:
 		_beam(k, Vector3(sx * 0.25, 1.3, -0.02), Vector3(sx * 0.3, 0.98, -0.36), 0.055, Color.WHITE, MeshKit.KIND_TINT)
 		# Bâton : main → neige, derrière la main.
 		_beam(k, Vector3(sx * 0.31, 1.0, -0.38), Vector3(sx * 0.36, 0.06, 0.12), 0.016, POLE_COL)
-	_box(k, Vector3(0.0, 1.1, -0.05), Basis(Vector3.RIGHT, -0.28), Vector3(0.21, 0.29, 0.14), Color.WHITE, MeshKit.KIND_TINT)
-	_head(k, -0.16, 1.49)
+		# Gant sombre : ferme la manche, la main se lit au bout du bras.
+		_box(k, Vector3(sx * 0.305, 0.97, -0.39), Basis.IDENTITY, Vector3(0.06, 0.06, 0.06), GOGGLES)
+	# Veste ample (masse de couleur dominante), col montant et bas de veste d'une nuance plus sombre.
+	_box(k, Vector3(0.0, 1.1, -0.05), Basis(Vector3.RIGHT, -0.28), Vector3(0.235, 0.31, 0.155), Color.WHITE, MeshKit.KIND_TINT)
+	_box(k, Vector3(0.0, 0.83, 0.03), Basis(Vector3.RIGHT, -0.28), Vector3(0.225, 0.05, 0.15), Color(0.62, 0.62, 0.62), MeshKit.KIND_TINT)
+	_box(k, Vector3(0.0, 1.39, -0.13), Basis(Vector3.RIGHT, -0.28), Vector3(0.14, 0.05, 0.11), Color(0.7, 0.7, 0.7), MeshKit.KIND_TINT)
+	_head(k, -0.16, 1.5)
 
 
 ## Piéton : skis sur l'épaule droite, jambes balancées par le shader (UV.x = 1 / 2).
@@ -348,5 +353,5 @@ static func _emit_far(k: MeshKit) -> void:
 	_trail(k, [0.0] as Array[float], 0.16, 0.75, 4.5)
 	_box(k, Vector3(0.0, 0.05, -0.1), Basis.IDENTITY, Vector3(0.17, 0.03, 0.85), SKI_COL)
 	_box(k, Vector3(0.0, 0.42, 0.0), Basis.IDENTITY, Vector3(0.17, 0.42, 0.12), PANTS)
-	_box(k, Vector3(0.0, 1.12, 0.0), Basis.IDENTITY, Vector3(0.27, 0.33, 0.18), Color.WHITE, MeshKit.KIND_TINT)
+	_box(k, Vector3(0.0, 1.12, 0.0), Basis.IDENTITY, Vector3(0.3, 0.35, 0.2), Color.WHITE, MeshKit.KIND_TINT)
 	_box(k, Vector3(0.0, 1.58, 0.0), Basis.IDENTITY, Vector3(0.14, 0.14, 0.14), Color.WHITE, KIND_HELMET)

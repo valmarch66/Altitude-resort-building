@@ -87,11 +87,11 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 		var length: float = ws[wi][3]
 		if length < 2.4:
 			continue
-		# Volets sur la façade et les pignons seulement (l'arrière reste sobre : moins de triangles).
+		# Volets et linteaux sur la façade et les pignons seulement (l'arrière reste sobre : moins de triangles).
 		var sh: Color = Color(0, 0, 0, 0) if wi == (front_i + 2) % 4 else shutter
 		var tf: int = int(opts.get("french_from", 99)) if is_front else 99
 		var tt: int = int(opts.get("french_to", 99))
-		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false, 1.1, 1.35, tf, tt)
+		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false, 1.1, 1.35, tf, tt, wi != (front_i + 2) % 4)
 	# Fenêtre de pignon sous le faîtage.
 	for wi: int in [0, 2]:
 		if rise > 2.2:

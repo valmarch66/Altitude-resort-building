@@ -1169,12 +1169,14 @@ static func _emit_pylon(k: MeshKit, kind: int) -> void:
 	_obox(k, Vector3(0.0, top, 0.0), Basis.IDENTITY, Vector3(hw, 0.16, 0.18), STEEL_DARK, KIND_METAL)
 	_obox(k, Vector3(0.0, top + 0.2, 0.0), Basis.IDENTITY, Vector3(hw - 0.05, 0.05, 0.16), SNOW, MeshKit.KIND_SNOW)
 	# Jambes de force sous la traverse (silhouette en Y des pylônes réels).
+	# (plats : faces avant et arrière seulement, 4 triangles par jambe).
 	for sx: float in [-1.0, 1.0]:
-		_beam(k, Vector3(sx * r1, top - 1.6, 0.0), Vector3(sx * hw * 0.8, top - 0.12, 0.0), 0.06, 0.06, STEEL_DARK, KIND_METAL)
-	# Échelle d'entretien (deux montants côté aval, faces avant seulement).
-	var lz: float = r0 + 0.12
-	for lx: float in [-0.16, 0.16]:
-		k.quad(Vector3(lx - 0.025, 0.6, lz), Vector3(lx + 0.025, 0.6, lz), Vector3(lx + 0.025, top - 0.3, lz * 0.75), Vector3(lx - 0.025, top - 0.3, lz * 0.75), STEEL_DARK, KIND_METAL, Vector3.BACK)
+		var j0: Vector3 = Vector3(sx * r1, top - 1.6, 0.0)
+		var j1: Vector3 = Vector3(sx * hw * 0.8, top - 0.12, 0.0)
+		var jw: Vector3 = Vector3(sx * 0.08, -0.08, 0.0)
+		for jz: float in [-1.0, 1.0]:
+			var dz: Vector3 = Vector3(0.0, 0.0, jz * 0.07)
+			k.quad(j0 + dz, j1 + dz, j1 + jw + dz, j0 + jw + dz, STEEL_DARK, KIND_METAL, Vector3(0.0, 0.0, jz))
 	# Chapeau du fût, bague rouge alpin (repère de ligne, lisible de haut).
 	_obox(k, Vector3(0.0, top + 0.45, 0.0), Basis.IDENTITY, Vector3(0.22, 0.25, 0.22), STEEL_DARK, KIND_METAL)
 	_obox(k, Vector3(0.0, top - 0.55, 0.0), Basis.IDENTITY, Vector3(r1 + 0.05, 0.16, r1 + 0.05), ACCENT)
@@ -1190,11 +1192,8 @@ static func _emit_balancier(k: MeshKit, kind: int) -> void:
 		# Console reliant la traverse au balancier.
 		_obox(k, Vector3(x - s * 0.25, -0.62, 0.0), Basis.IDENTITY, Vector3(0.3, 0.1, 0.12), STEEL_DARK, KIND_METAL)
 		_obox(k, Vector3(x, -0.42, 0.0), Basis.IDENTITY, Vector3(0.08, 0.1, half_len), STEEL_DARK, KIND_METAL)
-		# Train de galets : 4 galets caoutchouc sur flasques (1 cadre jaune de sécurité au centre).
-		for zi: int in 4:
-			var z: float = lerpf(-half_len * 0.85, half_len * 0.85, float(zi) / 3.0)
-			_obox(k, Vector3(x, -0.17, z), Basis.IDENTITY, Vector3(0.06, 0.16, 0.16), RUBBER)
-		_obox(k, Vector3(x + s * 0.12, -0.3, 0.0), Basis.IDENTITY, Vector3(0.03, 0.14, half_len * 0.5), TBAR_COL)
+		for z: float in [-half_len * 0.7, half_len * 0.7]:
+			_obox(k, Vector3(x, -0.17, z), Basis.IDENTITY, Vector3(0.07, 0.17, 0.19), RUBBER)
 
 
 ## Grande poulie horizontale : jante (gorge sombre), 4 rayons, moyeu. Origine au moyeu.
@@ -1239,23 +1238,26 @@ static func _emit_chair(k: MeshKit) -> void:
 	_beam(k, Vector3(0.0, 0.0, 0.0), Vector3(0.0, y + 1.05, 0.42), 0.06, 0.06, STEEL, KIND_METAL)
 	_obox(k, Vector3(0.0, y + 0.5, 0.4), Basis.IDENTITY, Vector3(hw, 0.36, 0.06), SEAT_COL)
 	_obox(k, Vector3(0.0, y - 0.04, 0.08), Basis.IDENTITY, Vector3(hw, 0.08, 0.34), SEAT_COL * 0.92)
-	_obox(k, Vector3(0.0, y - 0.72, -0.55), Basis.IDENTITY, Vector3(hw * 0.85, 0.04, 0.1), STEEL, KIND_METAL)
+	# Repose-pieds : barre plate (dessus et face avant, 4 triangles).
+	var f0: Vector3 = Vector3(-hw * 0.85, y - 0.68, -0.65)
+	var f1: Vector3 = Vector3(hw * 0.85, y - 0.68, -0.65)
+	var fd: Vector3 = Vector3(0.0, 0.0, 0.2)
+	var fh: Vector3 = Vector3(0.0, -0.08, 0.0)
+	k.quad(f0, f1, f1 + fd, f0 + fd, STEEL, KIND_METAL, Vector3.UP)
+	k.quad(f0, f1, f1 + fh, f0 + fh, STEEL, KIND_METAL, Vector3.FORWARD)
 	# Garde-corps relevé (barre frontale) : silhouette de télésiège lisible de haut.
 	# Bande mince (dessus seulement : 2 triangles par siège).
 	var b0: Vector3 = Vector3(-hw * 0.9, y + 1.05, -0.54)
 	var b1: Vector3 = Vector3(hw * 0.9, y + 1.05, -0.54)
 	var d: Vector3 = Vector3(0.0, 0.0, 0.08)
 	k.quad(b0, b1, b1 + d, b0 + d, STEEL, KIND_METAL, Vector3.UP)
-	# Accoudoirs latéraux (garde-corps du siège) : tube du dossier vers l'avant, dessus et face externe.
+	# Accoudoirs latéraux (garde-corps du siège) : tube du dossier vers l'avant, face externe seule.
 	for sx: float in [-1.0, 1.0]:
 		var x: float = sx * (hw + 0.03)
 		var a0: Vector3 = Vector3(x, y + 0.42, 0.44)
 		var a1: Vector3 = Vector3(x, y + 0.42, -0.5)
 		var th: Vector3 = Vector3(0.0, 0.07, 0.0)
 		k.quad(a0, a1, a1 + th, a0 + th, STEEL, KIND_METAL, Vector3(sx, 0.0, 0.0))
-		k.quad(a0 + th, a1 + th, a1 + th - Vector3(sx * 0.07, 0, 0), a0 + th - Vector3(sx * 0.07, 0, 0), STEEL, KIND_METAL, Vector3.UP)
-		# Montant du garde-corps frontal relevé.
-		k.quad(Vector3(x, y + 0.42, -0.5), Vector3(x, y + 1.05, -0.54), Vector3(x, y + 1.05, -0.46), Vector3(x, y + 0.42, -0.42), STEEL_DARK, KIND_METAL, Vector3(sx, 0.0, 0.0))
 
 
 ## Siège vu de loin : suspente, dossier et assise (sans pince, repose-pieds ni garde-corps).

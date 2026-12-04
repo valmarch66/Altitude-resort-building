@@ -206,21 +206,31 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 	if w >= 4.0 and zg - d * 0.5 > 0.35:
 		var pz: float = zg - 0.05
 		var pl: float = (zg - d * 0.5) * 0.5
-		for px: float in [0.0, -w * 0.3, w * 0.3]:
+		for px: float in ([0.0, -w * 0.3, w * 0.3] if w >= 9.5 else [0.0]):
 			var py: float = ridge - absf(px) * tp - 0.2
 			for sz: float in [-1.0, 1.0]:
-				k.box(Vector3(px, py, sz * (pz - pl)), Vector3(0.14, 0.17, pl), WOOD_DARK * 0.8)
+				# About et deux flancs seulement (le dessus est caché sous la couverture).
+				var c: Vector3 = Vector3(px, py, sz * (pz - pl))
+				var e: Vector3 = Vector3(0.0, 0.0, sz * pl)
+				var hx: Vector3 = Vector3(0.14, 0.0, 0.0)
+				var hy: Vector3 = Vector3(0.0, 0.17, 0.0)
+				var pc: Color = WOOD_DARK * 0.8
+				pc.a = 1.0
+				k.quad(c + e - hx - hy, c + e + hx - hy, c + e + hx + hy, c + e - hx + hy, pc, MeshKit.KIND_PLAIN, Vector3(0.0, 0.0, sz))
+				for sx: float in [-1.0, 1.0]:
+					k.quad(c - e + hx * sx - hy, c + e + hx * sx - hy, c + e + hx * sx + hy, c - e + hx * sx + hy, pc.darkened(0.15), MeshKit.KIND_PLAIN, Vector3(sx, 0.0, 0.0))
 	return ridge + thick + SNOW_T
 
 
 ## Fenêtre : cadre sombre, vitre (genre lumière), croisillons, appui enneigé, volets facultatifs.
-static func window(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, uc: float, v0: float, w: float, h: float, shutter: Color = Color(0, 0, 0, 0)) -> void:
+static func window(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, uc: float, v0: float, w: float, h: float, shutter: Color = Color(0, 0, 0, 0), lintel: bool = true) -> void:
 	var u0: float = uc - w * 0.5
 	var u1: float = uc + w * 0.5
 	k.wall_rect(o, r, n, u0 - 0.13, v0 - 0.13, u1 + 0.13, v0 + h + 0.13, 0.04, WOOD_DARK)
 	glass(k, o, r, n, u0, v0, u1, v0 + h, 0.07)
 	# Linteau en saillie (ombre portée sur la vitre : profondeur de l'embrasure).
-	k.wall_rect(o, r, n, u0 - 0.18, v0 + h + 0.1, u1 + 0.18, v0 + h + 0.24, 0.11, WOOD_DARK * 0.85)
+	if lintel:
+		k.wall_rect(o, r, n, u0 - 0.18, v0 + h + 0.1, u1 + 0.18, v0 + h + 0.24, 0.11, WOOD_DARK * 0.85)
 	k.wall_rect(o, r, n, uc - 0.05, v0, uc + 0.05, v0 + h, 0.09, WOOD_DARK)
 	k.wall_rect(o, r, n, u0, v0 + h * 0.55 - 0.05, u1, v0 + h * 0.55 + 0.05, 0.09, WOOD_DARK)
 	k.wall_rect(o, r, n, u0 - 0.16, v0 - 0.22, u1 + 0.16, v0 - 0.1, 0.14, SNOW, MeshKit.KIND_SNOW)
@@ -279,7 +289,7 @@ static func lantern(k: MeshKit, at: Vector3) -> void:
 
 ## Fenêtres régulières sur un mur, pour chaque étage de [y0, y0 + floors × 3].
 ## [tall_from, tall_to[ : étages à portes-fenêtres (2,1 m) qui donnent sur les balcons.
-static func window_rows(k: MeshKit, wall: Array, y0: float, floors: int, spacing: float, shutter: Color, skip_center: bool = false, w: float = 1.1, h: float = 1.35, tall_from: int = 99, tall_to: int = 99) -> void:
+static func window_rows(k: MeshKit, wall: Array, y0: float, floors: int, spacing: float, shutter: Color, skip_center: bool = false, w: float = 1.1, h: float = 1.35, tall_from: int = 99, tall_to: int = 99, lintel: bool = true) -> void:
 	var length: float = wall[3]
 	var count: int = maxi(1, int(round(length / spacing)))
 	for f: int in floors:
@@ -289,7 +299,7 @@ static func window_rows(k: MeshKit, wall: Array, y0: float, floors: int, spacing
 			var uc: float = length * (i + 0.5) / count
 			if skip_center and f == 0 and absf(uc - length * 0.5) < 1.4:
 				continue
-			window(k, wall[0], wall[1], wall[2], uc, v0, w, 2.1 if tall else h, shutter)
+			window(k, wall[0], wall[1], wall[2], uc, v0, w, 2.1 if tall else h, shutter, lintel)
 
 
 ## Balcon le long d'un mur : plancher, consoles, garde-corps à planches découpées, main courante enneigée.
@@ -314,8 +324,8 @@ static func balcony(k: MeshKit, wall: Array, u0: float, u1: float, y: float, dep
 		var col: Color = wood * (1.08 if i % 2 == 0 else 0.92)
 		col.a = 1.0
 		k.quad(s0, s0 + r * slat, s0 + r * slat + Vector3.UP * (rail - notch), s0 + Vector3.UP * (rail - notch), col, MeshKit.KIND_PLAIN, n)
-		# Planche découpée (ajourée) : jour sombre en losange au milieu d'une planche sur deux.
-		if i % 2 == 0:
+		# Planche découpée (ajourée) : jour sombre en losange au milieu d'une planche haute sur deux.
+		if i % 4 == 0:
 			var cm: Vector3 = s0 + r * (slat * 0.5) + Vector3.UP * (rail * 0.55) + n * 0.02
 			k.quad(cm - Vector3.UP * 0.2, cm + r * 0.11, cm + Vector3.UP * 0.2, cm - r * 0.11, WOOD_DARK * 0.45, MeshKit.KIND_PLAIN, n)
 	# Dos du garde-corps : un seul panneau sombre (au lieu d'un dos par planche).
@@ -364,8 +374,9 @@ static func chimney(k: MeshKit, x: float, z: float, roof_y: float, top_y: float)
 	var hh: float = (top_y - roof_y + 0.8) * 0.5
 	k.box(Vector3(x, top_y - hh, z), Vector3(0.45, hh, 0.45), STONE, MeshKit.KIND_PLAIN, true, STONE * 0.92)
 	# Chapeau savoyard : bouche sombre, petite toiture à deux pans enneigée posée au-dessus.
-	k.box(Vector3(x, top_y + 0.17, z), Vector3(0.34, 0.17, 0.34), STONE_DEEP * 0.6)
-	var y0: float = top_y + 0.34
+	k.quad(Vector3(x - 0.34, top_y + 0.01, z - 0.34), Vector3(x + 0.34, top_y + 0.01, z - 0.34),
+			Vector3(x + 0.34, top_y + 0.01, z + 0.34), Vector3(x - 0.34, top_y + 0.01, z + 0.34), STONE_DEEP * 0.6, MeshKit.KIND_PLAIN, Vector3.UP)
+	var y0: float = top_y + 0.16
 	var a: Vector3 = Vector3(x - 0.62, y0, z - 0.6)
 	var b: Vector3 = Vector3(x + 0.62, y0, z - 0.6)
 	var ra: Vector3 = Vector3(x, y0 + 0.42, z - 0.6)
