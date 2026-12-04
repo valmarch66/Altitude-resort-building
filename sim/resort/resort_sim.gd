@@ -82,6 +82,12 @@ var events: ResortEvents               ## événements et météo (étape 5)
 var snow: SnowCover                    ## enneigement et canons à neige (étape 6)
 var staff: ResortStaff                 ## personnel et damage de nuit (étape 6)
 var season: SeasonCalendar             ## dates, vacances, bilan de saison (étape 6)
+var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
+## Village du joueur (facultatif) : branché, il active l'occupation par hébergement, le prix des repas
+## selon les restaurants et la dépense selon la satisfaction. Sans village : modèle agrégé d'avant.
+var village: Village = null
+var _meal_price: float = float(Economy.MEAL_PRICE)
+var _spend: float = 1.0                 ## multiplicateur de dépense aux restaurants et loisirs
 ## Secteurs du domaine (facultatif) : situe le bas de chaque piste pour l'enneigement (sinon Front de neige).
 var domain: Domain
 var _closed: Dictionary = {}            ## piste_id -> true : piste fermée faute de neige
@@ -110,6 +116,7 @@ func _init() -> void:
 	snow = SnowCover.new()
 	staff = ResortStaff.new(1)
 	season = SeasonCalendar.new()
+	hotel = Hospitality.new()
 	clock.day_started.connect(_on_day_started)
 	clock.lifts_opened.connect(_on_lifts_opened)
 	clock.lifts_closed.connect(_on_lifts_closed)
@@ -166,6 +173,8 @@ func _tick(dt: float) -> void:
 		_demand_timer = 1.0
 		_refresh_totals()
 		_demand = _raw_demand()
+		if village != null:
+			_spend = spend_factor(satisfaction())
 	_spawn(dt)
 	if clock.is_open():
 		_board(dt)
@@ -402,7 +411,7 @@ func _update_walk(sk: ResortSkier, dt: float) -> void:
 			_today["lunch_wanted"] = float(_today["lunch_wanted"]) + sk.weight
 			if float(_today["meals"]) + sk.weight <= float(_totals["food_capacity"]) + 0.01:
 				_today["meals"] = float(_today["meals"]) + sk.weight
-				economy.earn("food", int(round(float(Economy.MEAL_PRICE) * sk.weight)), sk.pos)
+				economy.earn("food", int(round(_meal_price * _spend * sk.weight)), sk.pos)
 			else:
 				_today["meals_refused"] = float(_today["meals_refused"]) + sk.weight
 				sk.timer = 0.0
@@ -656,11 +665,18 @@ func _on_day_ended(d: int) -> void:
 	queues.clear()
 	var visitors: int = visitors_today()
 	var guests: int = guests_for(visitors)
-	if guests > 0:
+	var night: Dictionary = {}
+	if village != null:
+		night = hotel.simulate(lodgings(), visitors, d, true)
+		guests = int(night["occupied"])
+		if int(night["revenue"]) > 0:
+			economy.earn("lodging", int(night["revenue"]), village_point())
+	elif guests > 0:
 		economy.earn("lodging", lodging_income(guests), village_point())
 	var clients: int = leisure_clients_for(visitors)
 	if clients > 0:
-		economy.earn("leisure", leisure_income(clients), village_point())
+		var fun_spend: float = _spend if village != null else 1.0
+		economy.earn("leisure", int(round(float(leisure_income(clients)) * fun_spend)), village_point())
 	var ev_income: int = events.event_income(visitors)
 	if ev_income > 0:
 		economy.earn("events", ev_income, village_point())
@@ -668,10 +684,18 @@ func _on_day_ended(d: int) -> void:
 	costs["pistes"] = int(costs["pistes"]) + staff.grooming_extra(ski_area.pistes.size())
 	costs["snow"] = snow.upkeep()
 	costs["staff"] = staff.wages()
+	if not night.is_empty():
+		costs["hotel"] = int(night["costs"])
 	var sat: int = satisfaction()
 	var report: Dictionary = economy.close_day(d, costs, visitors, sat, top_complaints(5))
 	report["guests"] = guests
 	report["leisure_clients"] = clients
+	if not night.is_empty():
+		report["lodging"] = night
+	report["basket"] = basket(report)
+	var mk: Dictionary = hotel.marketing_info()
+	report["marketing"] = {"demand_pct": mk["demand_pct"], "lodging_pct": mk["lodging_pct"]}
+	hotel.end_day()
 	if staff.accident != "":
 		report["accident"] = staff.accident
 	_add_event_report(report, events.end_day(d, visitors, ev_income, event_context()))
@@ -679,6 +703,7 @@ func _on_day_ended(d: int) -> void:
 	snow.advance_day(events.weather_today, events.weather_next, SeasonCalendar.month_index(d + 1))
 	if SeasonCalendar.is_last_day(d):
 		snow.reset_season()
+		hotel.reset_stays()
 	_refresh_topology()
 	_add_season_report(report, d, season.record_day(d, visitors, int(report["profit"]), sat))
 	day_ended.emit(report)
@@ -769,6 +794,7 @@ func _refresh_totals() -> void:
 	for k: String in DEFAULT_TOTALS:
 		var val: Variant = got.get(k, DEFAULT_TOTALS[k])
 		_totals[k] = float(val) if (val is float or val is int) else float(DEFAULT_TOTALS[k])
+	_refresh_meal_price()
 
 
 ## Pistes desservies par au moins une remontée.
@@ -810,6 +836,7 @@ func _raw_demand() -> float:
 	d *= 0.6 + 0.8 * float(satisfaction()) / 100.0
 	d *= clampf(float(suggested_ticket_price()) / float(economy.ticket_price), 0.4, 1.3)
 	d *= events.demand_factor()   # météo et événement du jour
+	d *= hotel.demand_factor()    # publicité et offres (étape 8)
 	d *= SeasonCalendar.demand_factor(clock.day)   # vacances scolaires
 	return d
 
@@ -881,6 +908,7 @@ func satisfaction_reasons() -> Array[Dictionary]:
 	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
 	if fun > 0:
 		out.append({"text": "Loisirs et animations au village", "points": fun})
+	out.append_array(_hotel_reasons())
 	var attr: float = float(_totals["attractiveness"])
 	if attr >= 20.0:
 		out.append({"text": "Village attrayant", "points": mini(10, int(attr / 20.0))})
@@ -1023,6 +1051,7 @@ func to_dict() -> Dictionary:
 		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
 		"events": events.to_dict(),
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
+		"hotel": hotel.to_dict(),
 	}
 
 
@@ -1061,6 +1090,7 @@ func load_dict(d: Dictionary) -> void:
 	elif ski_area != null:
 		staff.set_patrollers(patrollers_needed())
 	season.load_dict(d.get("season", {}) as Dictionary if d.get("season", {}) is Dictionary else {}, clock.day)
+	hotel.load_dict(d.get("hotel", {}) as Dictionary if d.get("hotel", {}) is Dictionary else {})   # facultatif (étape 8)
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
 	for k: String in _today:
@@ -1266,3 +1296,137 @@ func _add_season_report(report: Dictionary, d: int, season_result: Dictionary) -
 		report["holiday"] = notice
 	if not season_result.is_empty():
 		report["season_report"] = season_result
+
+
+# ---------------------------------------------------------------------------------------------
+# Hôtellerie, marketing et dépenses (étape 8, lot G ; voir Hospitality)
+# ---------------------------------------------------------------------------------------------
+
+## Branche le village du joueur : occupation par hébergement, prix des repas, dépense selon satisfaction.
+func set_village(v: Village) -> void:
+	village = v
+	_refresh_totals()
+	_spend = spend_factor(satisfaction()) if ski_area != null else 1.0
+
+
+## Hébergements du village (bâtiments à lits), dans l'ordre de construction.
+func lodgings() -> Array[Building]:
+	var out: Array[Building] = []
+	if village == null:
+		return out
+	for b: Building in village.buildings:
+		if Hospitality.is_lodging(b):
+			out.append(b)
+	return out
+
+
+## Multiplicateur de dépense aux restaurants et loisirs : 0,7 (satisfaction 0) à 1,2 (100), 1 à 60 %,
+## plus l'offre Famille.
+func spend_factor(sat: int) -> float:
+	return 0.7 + 0.5 * float(sat) / 100.0 + hotel.spend_bonus()
+
+
+## Prix moyen d'un repas : prix des restaurants (revenue_per_visitor) pondéré par leurs couverts.
+func _refresh_meal_price() -> void:
+	_meal_price = float(Economy.MEAL_PRICE)
+	if village == null:
+		return
+	var cap: float = 0.0
+	var acc: float = 0.0
+	for b: Building in village.buildings:
+		var e: Dictionary = b.effects()
+		var fc: float = float(e.get("food_capacity", 0))
+		if fc > 0.0:
+			cap += fc
+			acc += fc * float(e.get("revenue_per_visitor", Economy.MEAL_PRICE))
+	if cap > 0.0:
+		_meal_price = acc / cap
+
+
+func meal_price() -> int:
+	return int(round(_meal_price * _spend))
+
+
+## Panier moyen par visiteur (€ par poste) d'un bilan : forfait, location, repas, hébergement, loisirs.
+static func basket(report: Dictionary) -> Dictionary:
+	var v: float = float(report.get("visitors", 0))
+	var rev: Dictionary = report.get("revenue", {})
+	var out: Dictionary = {}
+	var total: float = 0.0
+	for k: String in ["tickets", "rental", "food", "lodging", "leisure"]:
+		var x: float = float(rev.get(k, 0)) / v if v > 0.0 else 0.0
+		out[k] = int(round(x))
+		total += x
+	out["total"] = int(round(total))
+	return out
+
+
+## Occupation de chaque hébergement : résultat du dernier soir, ou prévision (visiteurs attendus) pour un
+## établissement qui n'a pas encore passé de nuit. {rows, beds, occupied, rate, revenue, forecast: bool}.
+func lodging_overview() -> Dictionary:
+	var list: Array[Building] = lodgings()
+	var visitors: int = maxi(visitors_today(), expected_visitors()) if clock.phase != GameClock.Phase.NIGHT else visitors_today()
+	var fc: Dictionary = hotel.simulate(list, visitors, clock.day, false)
+	var rows: Array[Dictionary] = []
+	var beds: int = 0
+	var occ: int = 0
+	var rev: int = 0
+	var forecast: bool = false
+	for r: Dictionary in fc["rows"]:
+		var k: String = str(int(r["id"]))
+		var row: Dictionary = r
+		if hotel.last.has(k):
+			var lr: Dictionary = hotel.last[k]
+			row = r.duplicate()
+			# Dernier soir connu ; prix et services actuels (le joueur vient peut-être de les régler).
+			row["occupied"] = mini(int(lr.get("occupied", 0)), int(r["beds"]))
+			row["rate"] = int(round(100.0 * float(row["occupied"]) / maxf(1.0, float(r["beds"]))))
+			row["revenue"] = int(lr.get("revenue", 0))
+			row["known"] = true
+		else:
+			forecast = true
+		row["forecast_rate"] = int(r["rate"])
+		rows.append(row)
+		beds += int(row["beds"])
+		occ += int(row["occupied"])
+		rev += int(row["revenue"])
+	return {"rows": rows, "beds": beds, "occupied": occ, "rate": int(round(100.0 * float(occ) / float(beds))) if beds > 0 else 0,
+		"revenue": rev, "forecast": forecast, "stay": fc["stay"], "high_season": fc["high_season"],
+		"forecast_rate": fc["rate"]}
+
+
+func set_lodging_price(id: int, pct: int) -> int:
+	return hotel.set_price_pct(id, pct)
+
+
+func set_lodging_service(id: int, service: String, on: bool) -> void:
+	hotel.set_service(id, service, on)
+
+
+## Lance une campagne de publicité : payée tout de suite, comptée au bilan (poste « marketing »).
+func launch_campaign(key: String) -> bool:
+	if not Hospitality.CAMPAIGNS.has(key) or hotel.campaign_active(key):
+		return false
+	if not economy.charge("marketing", int(Hospitality.CAMPAIGNS[key]["cost"])):
+		return false
+	return hotel.start_campaign(key)
+
+
+func set_offer(key: String, on: bool) -> void:
+	hotel.set_offer(key, on)
+
+
+func _hotel_reasons() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if village == null:
+		return out
+	var list: Array[Building] = lodgings()
+	if list.is_empty():
+		return out
+	var sv: int = hotel.service_satisfaction(list)
+	if sv > 0:
+		out.append({"text": "Services des hôtels (petit-déjeuner, navette)", "points": sv})
+	var ratio: float = hotel.price_ratio(list, clock.day)
+	if ratio > 1.25:
+		out.append({"text": "Nuits d'hôtel trop chères", "points": -mini(10, 2 + int((ratio - 1.25) * 20.0))})
+	return out
