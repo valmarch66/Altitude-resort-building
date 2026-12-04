@@ -337,6 +337,8 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		var li: int = clampi(int(OS.get_environment("INTEG_LIFT")) if OS.get_environment("INTEG_LIFT") != "" else 0, 0, sa6.lifts.size() - 1)
 		var tt: float = float(OS.get_environment("INTEG_T")) if OS.get_environment("INTEG_T") != "" else 0.97
 		var a: Vector3 = sa6.lifts[li].point_on_cable(tt)
+		if OS.get_environment("INTEG_LIFT") == "both":   # milieu entre télécabine et téléphérique
+			a = sa6.lifts[0].point_on_cable(tt).lerp(sa6.lifts[1].point_on_cable(tt), 0.5)
 		rig.target = Vector3(a.x, hf.height_at(a.x, a.z), a.z)
 		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 120.0
 		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 200.0
@@ -350,8 +352,13 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 				vc += bb.xz
 				nb += 1
 		vc = vc / float(maxi(nb, 1))
+		if OS.get_environment("INTEG_TYPE") != "":   # cadre un bâtiment précis (ex. luxury_hotel)
+			for bb2: Building in (main.get("village") as Village).buildings:
+				if bb2.type_id == OS.get_environment("INTEG_TYPE"):
+					vc = bb2.xz
 		rig.target = Vector3(vc.x, hf.height_at(vc.x, vc.y), vc.y)
 		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 300.0
+		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 10.0
 		return
 	if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus":
 		var c: Vector2 = hf.fall_line(780.0) + Vector2(150.0, 0.0)
