@@ -48,6 +48,7 @@ static func generate(type_id: String, level: int, foundation: float, seed_value:
 ## Corps de chalet : soubassement, murs en madriers, pignons, toit enneigé, fenêtres, porte, cheminée.
 ## ridge_x : faîtage parallèle à la façade (long pan vers l'avant) ; sinon pignon vers l'avant.
 ## opts : shutter (Color), door ("front" | "side" | "none"), front_windows (bool), spacing (float),
+##        french_from / french_to (int : étages à portes-fenêtres sur la façade, pour les balcons),
 ##        chimney (bool), wood (Color), red_door (bool), stucco_floors (int : étages bas crépis), stucco (Color).
 ## Renvoie { xform, walls, front (mur avant, repère xform), eave, ridge_top, lw, ld }.
 static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: float, floors: int,
@@ -88,7 +89,9 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 			continue
 		# Volets sur la façade et les pignons seulement (l'arrière reste sobre : moins de triangles).
 		var sh: Color = Color(0, 0, 0, 0) if wi == (front_i + 2) % 4 else shutter
-		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false)
+		var tf: int = int(opts.get("french_from", 99)) if is_front else 99
+		var tt: int = int(opts.get("french_to", 99))
+		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false, 1.1, 1.35, tf, tt)
 	# Fenêtre de pignon sous le faîtage.
 	for wi: int in [0, 2]:
 		if rise > 2.2:
