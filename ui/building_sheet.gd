@@ -17,7 +17,8 @@ signal close_pressed
 const EFFECT_WORDS: Array[Array] = [
 	["beds", "%d lits"], ["parking", "%d places"], ["ticket_capacity", "%d forfaits/jour"],
 	["food_capacity", "%d repas/jour"], ["rental_capacity", "%d locations/jour"],
-	["school_capacity", "%d élèves"], ["attractiveness", "attrait +%d"], ["satisfaction", "satisfaction +%d"],
+	["school_capacity", "%d élèves"], ["shuttle", "%d visiteurs en navette"], ["leisure_capacity", "%d clients/jour"],
+	["attractiveness", "attrait +%d"], ["satisfaction", "satisfaction +%d"],
 ]
 
 var ui_scale: float = 1.0

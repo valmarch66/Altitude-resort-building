@@ -36,7 +36,10 @@ static func generate(type_id: String, level: int, foundation: float, seed_value:
 		BuildingCatalog.SCHOOL:
 			_school(k, lv, foundation, seed_value, col, glyph, info)
 		_:
-			TourismModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info)
+			if not ResortModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info):
+				TourismModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info)
+	# Niveaux 4 et 5 : même modèle que le niveau 3, enrichi de la parure de prestige.
+	ResortModels.prestige(k, level, size, seed_value, info)
 	info["tris"] = k.tri_count
 	info["mesh"] = k.commit()
 	return info

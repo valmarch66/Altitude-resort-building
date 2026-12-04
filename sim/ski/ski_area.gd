@@ -180,7 +180,9 @@ func pistes_returning_to(l: Lift) -> Array[Piste]:
 
 ## Points de départ définis à la gare amont, en éventail autour d'elle : 3 pour un téléski (gauche,
 ## face, droite), 4 pour un télésiège. Angles (°) mesurés depuis l'axe montant de la ligne.
-const START_FAN: Dictionary = {Lift.Kind.TBAR: [-100.0, 0.0, 100.0], Lift.Kind.CHAIR: [-115.0, -45.0, 45.0, 115.0]}
+const START_FAN: Dictionary = {Lift.Kind.TBAR: [-100.0, 0.0, 100.0], Lift.Kind.CHAIR: [-115.0, -45.0, 45.0, 115.0],
+	Lift.Kind.CARPET: [0.0], Lift.Kind.GONDOLA: [-115.0, -45.0, 45.0, 115.0],
+	Lift.Kind.CABLE_CAR: [-115.0, -45.0, 45.0, 115.0]}
 const START_RADIUS: float = 34.0   ## distance (m) des points de départ au centre de la gare amont
 const FINISH_SNAP: float = 40.0    ## rayon (m) d'aimantation d'une arrivée sur le pied d'une remontée
 
@@ -456,6 +458,10 @@ func check_new_piste(p: Piste) -> void:
 	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
 	if String(a["error"]) != "":
 		p.errors.append(String(a["error"]))
+	if p.difficulty != Piste.Difficulty.GREEN:
+		var src: Lift = lift_at_start(s)
+		if src != null and src.green_only():
+			p.errors.append("Depuis le %s, seules les pistes vertes sont permises." % String(src.spec()["name"]).to_lower())
 	p.join_id = int(a["join_id"])
 	p.shared_from = int(a["shared_from"])
 
@@ -465,6 +471,15 @@ func annotate_join(p: Piste) -> void:
 	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
 	p.join_id = int(a["join_id"])
 	p.shared_from = int(a["shared_from"])
+
+
+## Remontée dont un point de départ est à moins de 3 m de `xz`, ou null.
+func lift_at_start(xz: Vector2) -> Lift:
+	for l: Lift in lifts:
+		for q: Vector2 in start_points(l):
+			if q.distance_to(xz) < 3.0:
+				return l
+	return null
 
 
 ## Piste construite qui part du point de départ `xz` (à 2 m près), ou null.

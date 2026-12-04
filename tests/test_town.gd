@@ -52,7 +52,9 @@ func test_zones_and_starter_layout() -> void:
 		runner.check(not v.roads.rect_hits_road(b.rect()), "%s hors de la chaussée" % b.type_id)
 	for t: String in BuildingCatalog.ORDER:
 		var zone: String = VillageZones.zone_for_type(t)
-		if BuildingCatalog.category_of(t) == BuildingCatalog.CAT_DECOR:
+		if BuildingCatalog.site_of(t) == BuildingCatalog.SITE_SUMMIT:
+			runner.check(zone == VillageZones.ANY, "%s : en montagne, hors quartier" % t)
+		elif BuildingCatalog.category_of(t) == BuildingCatalog.CAT_DECOR:
 			runner.check(zone == VillageZones.ANY, "%s : décor, partout" % t)
 		else:
 			runner.check(zone in VillageZones.ALL, "%s a un quartier" % t)

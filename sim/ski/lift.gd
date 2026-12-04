@@ -3,7 +3,8 @@ extends RefCounted
 ## Remontée mécanique en ligne droite, de la gare aval (bas) à la gare amont (haut). Simulation pure.
 ## Calcule la position des pylônes et le profil du câble au-dessus du relief ; le rendu ne fait que lire.
 
-enum Kind { TBAR, CHAIR }
+## Ordre figé (sauvegardes) : ajouter les nouveaux types à la FIN seulement.
+enum Kind { TBAR, CHAIR, CARPET, GONDOLA, CABLE_CAR }
 
 ## Caractéristiques par type. Débit en skieurs/heure, vitesse en m/s, longueurs en m, pente en %.
 const SPECS: Dictionary = {
@@ -16,6 +17,25 @@ const SPECS: Dictionary = {
 		"name": "Télésiège", "min_len": 200.0, "max_len": 1600.0, "max_slope_pct": 100.0,
 		"speed": 2.3, "capacity": 1800, "spacing": 18.0, "pylon_span": 140.0,
 		"clearance": 6.0, "cable_h": 11.0, "station_h": 3.6, "cost_base": 15000, "cost_per_m": 22,
+	},
+	# Tapis débutant : court, lent, posé au sol (aucun pylône), presque gratuit ; pistes vertes seulement.
+	Kind.CARPET: {
+		"name": "Tapis débutant", "short": "Tapis", "min_len": 30.0, "max_len": 180.0, "max_slope_pct": 22.0, "min_rise": 3.0,
+		"speed": 0.9, "capacity": 700, "spacing": 2.4, "pylon_span": 100000.0,
+		"clearance": -1000.0, "cable_h": 0.45, "station_h": 0.45, "cost_base": 1500, "cost_per_m": 6,
+		"green_only": true, "ground": true,
+	},
+	# Télécabine : cabines 8 places débrayables, rapide, gros débit, chère.
+	Kind.GONDOLA: {
+		"name": "Télécabine", "short": "Cabine", "min_len": 400.0, "max_len": 2600.0, "max_slope_pct": 110.0,
+		"speed": 5.0, "capacity": 2400, "spacing": 38.0, "pylon_span": 210.0,
+		"clearance": 8.0, "cable_h": 15.0, "station_h": 4.6, "cost_base": 60000, "cost_per_m": 45,
+	},
+	# Téléphérique : deux grandes cabines en va-et-vient, très longues portées, jusqu'au sommet.
+	Kind.CABLE_CAR: {
+		"name": "Téléphérique", "short": "Téléph.", "min_len": 600.0, "max_len": 3200.0, "max_slope_pct": 150.0,
+		"speed": 8.0, "capacity": 1000, "spacing": 100000.0, "pylon_span": 950.0,
+		"clearance": 14.0, "cable_h": 26.0, "station_h": 6.5, "cost_base": 120000, "cost_per_m": 60,
 	},
 }
 const PROFILE_STEP: float = 10.0
@@ -31,6 +51,25 @@ var rise: float = 0.0                  ## dénivelé (m)
 var pylons: PackedVector3Array = PackedVector3Array()  ## pieds des pylônes (sur le relief)
 var cable: PackedVector3Array = PackedVector3Array()   ## points d'accroche du câble : gare aval, pylônes, gare amont
 var errors: PackedStringArray = PackedStringArray()
+
+
+## Clé courte du type (progression, statistiques) : tbar, chair, carpet, gondola, cable_car.
+static func kind_key(k: int) -> String:
+	match k:
+		Kind.CHAIR:
+			return "chair"
+		Kind.CARPET:
+			return "carpet"
+		Kind.GONDOLA:
+			return "gondola"
+		Kind.CABLE_CAR:
+			return "cable_car"
+	return "tbar"
+
+
+## Vrai si seules les pistes vertes peuvent partir de ce type (tapis débutant).
+func green_only() -> bool:
+	return bool(spec().get("green_only", false))
 
 
 static func create(hf: Heightfield, p_kind: int, from_xz: Vector2, to_xz: Vector2) -> Lift:
@@ -70,6 +109,8 @@ func ride_seconds() -> float:
 
 ## Nombre d'agrès (perches ou sièges) sur la boucle aller + retour.
 func carrier_count() -> int:
+	if kind == Kind.CABLE_CAR:
+		return 2  # deux cabines en va-et-vient
 	return maxi(2, int(floor(cable_length() * 2.0 / float(spec()["spacing"]))))
 
 
@@ -99,7 +140,7 @@ func rebuild(hf: Heightfield) -> void:
 		if p.x < 0.0 or p.y < 0.0 or p.x > s or p.y > s:
 			errors.append("La remontée sort de la carte.")
 			break
-	if rise < 15.0:
+	if rise < float(sp.get("min_rise", 15.0)):
 		errors.append("La gare d'arrivée doit être plus haute que le départ.")
 	if length < float(sp["min_len"]):
 		errors.append("%s trop court (%d m, minimum %d m)." % [sp["name"], int(length), int(sp["min_len"])])
@@ -107,10 +148,10 @@ func rebuild(hf: Heightfield) -> void:
 		errors.append("%s trop long (%d m, maximum %d m)." % [sp["name"], int(length), int(sp["max_len"])])
 	if length > 1.0 and rise / length * 100.0 > float(sp["max_slope_pct"]):
 		errors.append("Trop raide pour un %s (%d %%)." % [String(sp["name"]).to_lower(), int(rise / length * 100.0)])
-	if kind == Kind.TBAR and _max_ground_slope_pct(hf) > float(sp["max_slope_pct"]) + 15.0:
-		errors.append("Le terrain est trop raide par endroits pour une trace de téléski.")
-	if _max_climb_back(hf) > 3.0 and kind == Kind.TBAR:
-		errors.append("Le téléski doit monter tout du long : le terrain redescend en chemin.")
+	if (kind == Kind.TBAR or kind == Kind.CARPET) and _max_ground_slope_pct(hf) > float(sp["max_slope_pct"]) + 15.0:
+		errors.append("Le terrain est trop raide par endroits pour une trace de %s." % String(sp["name"]).to_lower())
+	if _max_climb_back(hf) > (1.5 if kind == Kind.CARPET else 3.0) and (kind == Kind.TBAR or kind == Kind.CARPET):
+		errors.append("Le %s doit monter tout du long : le terrain redescend en chemin." % String(sp["name"]).to_lower())
 
 
 ## Pylônes régulièrement espacés, plus un pylône ajouté là où le relief viendrait toucher le câble.
@@ -204,7 +245,10 @@ func to_dict() -> Dictionary:
 static func from_dict(hf: Heightfield, d: Dictionary) -> Lift:
 	var f: Array = d.get("from", [0.0, 0.0])
 	var t: Array = d.get("to", [0.0, 0.0])
-	var l: Lift = Lift.create(hf, int(d.get("kind", Kind.TBAR)), Vector2(float(f[0]), float(f[1])),
+	var k: int = int(d.get("kind", Kind.TBAR))
+	if not SPECS.has(k):
+		k = Kind.TBAR  # type inconnu (sauvegarde d'une version future) : téléski
+	var l: Lift = Lift.create(hf, k, Vector2(float(f[0]), float(f[1])),
 			Vector2(float(t[0]), float(t[1])))
 	l.id = int(d.get("id", 0))
 	l.name = String(d.get("name", ""))

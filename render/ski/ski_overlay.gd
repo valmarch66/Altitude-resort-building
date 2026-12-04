@@ -126,13 +126,17 @@ func rebuild() -> void:
 	_build_labels()
 
 
+const SHORT: Dictionary = {Lift.Kind.TBAR: "TK", Lift.Kind.CHAIR: "TS", Lift.Kind.CARPET: "TD",
+	Lift.Kind.GONDOLA: "TC", Lift.Kind.CABLE_CAR: "TPH"}
+
+
 ## Nom court d'une remontée : « TS 2 » (télésiège), « TK 1 » (téléski).
 static func short_name(l: Lift) -> String:
 	var num: String = ""
 	var parts: PackedStringArray = l.name.split(" ")
 	if parts.size() > 1 and parts[parts.size() - 1].is_valid_int():
 		num = " " + parts[parts.size() - 1]
-	return ("TS" if l.kind == Lift.Kind.CHAIR else "TK") + num
+	return String(SHORT.get(l.kind, "TK")) + num
 
 
 ## Texte de la gare du haut : « TS 2 · 2 310 m » si une altitude est fournie, sinon « TS 2 ».

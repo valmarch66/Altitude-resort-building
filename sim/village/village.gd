@@ -35,6 +35,12 @@ var buildings: Array[Building] = []
 var last_error: String = ""
 var _next_id: int = 1
 var _blockers: Callable = Callable()
+var _summit_sites: Callable = Callable()   ## func() -> Array (Vector2 : gares d'arrivée des remontées)
+
+const SUMMIT_RADIUS: float = 110.0   ## distance max (m) centre du bâtiment → gare d'arrivée (site « summit »)
+const SUMMIT_MIN: float = 22.0       ## distance min : laisse la place de la gare et des départs
+const SUMMIT_RELIEF: float = 8.0     ## en montagne : soubassement plus haut permis
+const SUMMIT_SLOPE: float = 28.0
 
 
 func _init(hf: Heightfield) -> void:
@@ -50,6 +56,20 @@ func set_blockers(provider: Callable) -> void:
 
 
 ## Zone constructible (plan xz).
+## Gares d'arrivée où l'on peut poser un bâtiment de montagne (restaurant d'altitude).
+func set_summit_sites(provider: Callable) -> void:
+	_summit_sites = provider
+
+
+func summit_sites() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if _summit_sites.is_valid():
+		for v: Variant in _summit_sites.call():
+			if v is Vector2:
+				out.append(v)
+	return out
+
+
 func buildable_rect() -> Rect2:
 	var v: Rect2 = heightfield.village_rect()
 	var r: Rect2 = v.grow_individual(GROW_LEFT, GROW_TOP, GROW_RIGHT, GROW_BOTTOM)
@@ -73,11 +93,15 @@ func check_building(b: Building) -> bool:
 		b.errors.append("Type de bâtiment inconnu.")
 		return false
 	var r: Rect2 = b.rect()
-	if not buildable_rect().encloses(r):
+	var summit: bool = BuildingCatalog.site_of(b.type_id) == BuildingCatalog.SITE_SUMMIT
+	if summit:
+		if not _check_summit(b, r):
+			return false
+	elif not buildable_rect().encloses(r):
 		b.errors.append("Hors de la zone du village : rapproche-toi des autres bâtiments.")
 		return false
 	var relief: Vector2 = _relief(r)
-	if relief.x > MAX_RELIEF or relief.y > MAX_SLOPE:
+	if relief.x > (SUMMIT_RELIEF if summit else MAX_RELIEF) or relief.y > (SUMMIT_SLOPE if summit else MAX_SLOPE):
 		b.errors.append("Terrain trop pentu ici (%d°) : choisis un endroit plus plat." % int(round(relief.y)))
 	for o: Building in buildings:
 		if o == b or o.id == b.id and b.id != 0:
@@ -104,6 +128,27 @@ func check_building(b: Building) -> bool:
 				b.errors.append("Sur %s : décale le bâtiment au bord de la rue." % str(rd["label"]))
 				break
 	return b.errors.is_empty()
+
+
+## Règles d'un bâtiment de montagne : hors du village, sur la carte, près d'une gare d'arrivée.
+func _check_summit(b: Building, r: Rect2) -> bool:
+	var s: float = heightfield.world_size()
+	if r.position.x < 0.0 or r.position.y < 0.0 or r.end.x > s or r.end.y > s:
+		b.errors.append("Hors de la carte.")
+		return false
+	if buildable_rect().intersects(r):
+		b.errors.append("%s se pose en montagne, près d'une gare d'arrivée, pas au village." % b.display_name())
+		return false
+	var best: float = INF
+	for t: Vector2 in summit_sites():
+		best = minf(best, t.distance_to(b.xz))
+	if best > SUMMIT_RADIUS:
+		b.errors.append("Pose-le près d'une gare d'arrivée de remontée (à moins de %d m)." % int(SUMMIT_RADIUS))
+		return false
+	if best < SUMMIT_MIN:
+		b.errors.append("Trop près de la gare : écarte-le un peu.")
+		return false
+	return true
 
 
 ## Ajoute un bâtiment valide ; renvoie son id (0 si refusé, raisons dans b.errors).
@@ -192,12 +237,12 @@ func totals() -> Dictionary:
 		"beds": 0, "parking": 0, "ticket_capacity": 0, "food_capacity": 0, "rental_capacity": 0,
 		"school_capacity": 0, "attractiveness": 0, "satisfaction": 0, "upkeep_per_day": 0,
 		"buildings": buildings.size(), "leisure_capacity": 0, "leisure_revenue": 0, "lodging_revenue": 0,
-		"leisure_satisfaction": 0,
+		"leisure_satisfaction": 0, "shuttle": 0,
 	}
 	for b: Building in buildings:
 		var e: Dictionary = b.effects()
 		for k: String in ["beds", "parking", "ticket_capacity", "food_capacity", "rental_capacity",
-				"school_capacity", "attractiveness", "satisfaction", "leisure_capacity"]:
+				"school_capacity", "attractiveness", "satisfaction", "leisure_capacity", "shuttle"]:
 			t[k] = int(t[k]) + int(e.get(k, 0))
 		t["upkeep_per_day"] = int(t["upkeep_per_day"]) + b.upkeep()
 		t["lodging_revenue"] = int(t["lodging_revenue"]) + int(e["beds"]) * int(e["night_price"])

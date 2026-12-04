@@ -1,6 +1,9 @@
 class_name LiftView
 extends Node3D
-## Vue d'une remontée (téléski ou télésiège) : gares, pylônes, câble, agrès animés.
+## Vue d'une remontée (téléski, télésiège, tapis débutant, télécabine, téléphérique) : gares, pylônes,
+## câble, agrès animés. Tapis : bande posée au sol, lattes et skieurs debout, sans câble ni pylône.
+## Télécabine : cabines 8 places, grandes gares couvertes. Téléphérique : deux grandes cabines en
+## va-et-vient (pause en gare), pylônes en treillis très hauts, gares-bâtiments.
 ## CONTRAT (fixé par l'orchestrateur, ne pas changer les signatures) :
 ## - build(lift: Lift) -> void : (re)construit toute la vue à partir de la simulation (lecture seule).
 ## - set_preview(valid: bool) -> void : aperçu fantôme pendant le tracé (vert/bleuté si valide, rouge sinon),
@@ -56,6 +59,12 @@ const TBAR_BASE: float = 1.6       ## longueur de perche « repliée » sous le 
 const TBAR_HIP: float = 0.9        ## hauteur de la barre en T au-dessus du sol (m)
 const SEAT_DROP: float = 2.75      ## distance câble → assise du siège (m)
 const SEAT_PITCH: float = 0.62     ## largeur d'une place (m)
+const GONDOLA_DROP: float = 1.3    ## longueur de la suspente de télécabine (m)
+const TRAM_DROP: float = 2.2       ## suspente du téléphérique (m)
+const TRAM_DWELL: float = 26.0     ## arrêt en gare du téléphérique (m de câble « équivalents »)
+const BELT_COL: Color = Color(0.17, 0.19, 0.22)
+const GONDOLA_COL: Color = Color(0.80, 0.16, 0.15)
+const GLASS_COL: Color = Color(0.55, 0.70, 0.80)
 
 const SHADER_SOLID: String = """
 shader_type spatial;
@@ -242,10 +251,9 @@ func build(lift: Lift) -> void:
 	_kind = lift.kind
 	_ensure_nodes()
 	var sp: Dictionary = lift.spec()
-	var chair: bool = _kind == Lift.Kind.CHAIR
-	_offset = 3.0 if chair else 2.0
-	_wheel_h = 3.6 if chair else 3.9
-	_seats = 4 if chair else 2
+	_offset = offset_of(_kind)
+	_wheel_h = float(sp["station_h"])
+	_seats = seats_of(_kind)
 	_speed = float(sp["speed"])
 	var h: float = float(sp["cable_h"])
 	var flat: Vector3 = Vector3(lift.top.x - lift.bottom.x, 0.0, lift.top.z - lift.bottom.z)
@@ -269,7 +277,7 @@ func build(lift: Lift) -> void:
 		cm.mesh = _carrier_mesh(_kind)
 		cm.instance_count = carrier_count
 	var skm: MultiMesh = _skier_mmi.multimesh
-	var max_riders: int = carrier_count * _seats
+	var max_riders: int = carrier_count * _seats if draws_riders(_kind) else 0
 	if skm.mesh != _skier_mesh(_kind) or skm.instance_count != max_riders:
 		skm.instance_count = 0
 		skm.mesh = _skier_mesh(_kind)
@@ -296,6 +304,44 @@ func build(lift: Lift) -> void:
 	_built = true
 	_apply_mode()
 	_update_dynamic()
+
+
+## Écart (m) entre l'axe de la ligne et chaque voie du câble (= rayon de la poulie).
+static func offset_of(kind: int) -> float:
+	match kind:
+		Lift.Kind.CHAIR:
+			return 3.0
+		Lift.Kind.CARPET:
+			return 0.7
+		Lift.Kind.GONDOLA:
+			return 3.4
+		Lift.Kind.CABLE_CAR:
+			return 4.5
+	return 2.0
+
+
+## Places par agrès (occupation affichée).
+static func seats_of(kind: int) -> int:
+	match kind:
+		Lift.Kind.CHAIR:
+			return 4
+		Lift.Kind.CARPET:
+			return 1
+		Lift.Kind.GONDOLA:
+			return 8
+		Lift.Kind.CABLE_CAR:
+			return 60
+	return 2
+
+
+## Skieurs dessinés un par un (téléski, télésiège, tapis) ; dans les cabines, on ne les voit pas.
+static func draws_riders(kind: int) -> bool:
+	return kind == Lift.Kind.TBAR or kind == Lift.Kind.CHAIR or kind == Lift.Kind.CARPET
+
+
+## Remontée suspendue à un câble au-dessus du sol (couloir au sol en aperçu seulement).
+static func is_aerial(kind: int) -> bool:
+	return kind == Lift.Kind.CHAIR or kind == Lift.Kind.GONDOLA or kind == Lift.Kind.CABLE_CAR
 
 
 func set_preview(valid: bool) -> void:
@@ -364,7 +410,7 @@ func _apply_mode() -> void:
 	if _static_mi == null:
 		return
 	# Le couloir au sol du télésiège n'existe qu'en aperçu : on reconstruit le câble au changement.
-	if _built and heightfield != null and _kind == Lift.Kind.CHAIR and _cable_has_corridor == _committed:
+	if _built and heightfield != null and is_aerial(_kind) and _cable_has_corridor == _committed:
 		_build_cable()
 	var ghost: Material = null
 	if not _committed:
@@ -489,7 +535,7 @@ func _append_spans(supports: PackedVector3Array, lateral: Vector3) -> void:
 ## Surélévation nécessaire d'une gare : le relief sous le demi-tour de la poulie (et le couloir
 ## d'embarquement) ne doit pas dépasser le sol de la gare, sous les agrès qui pendent.
 func _raise_needed(station: Vector3) -> float:
-	if heightfield == null:
+	if heightfield == null or _kind == Lift.Kind.CARPET:
 		return 0.0
 	var worst: float = 0.0
 	var r: float = _offset + 1.5
@@ -540,6 +586,8 @@ func _build_cable() -> void:
 	var idx: PackedInt32Array = PackedInt32Array()
 	var n: int = _loop.size() - 1   # le dernier point referme la boucle sur le premier
 	var dirs: Array[Vector3] = [Vector3.UP, Vector3(0.866, -0.5, 0.0), Vector3(-0.866, -0.5, 0.0)]
+	if _kind == Lift.Kind.CARPET:
+		n = 0  # pas de câble : la bande est posée au sol (plus bas)
 	for i: int in n:
 		var t: Vector3 = (_loop[(i + 1) % n] - _loop[(i - 1 + n) % n]).normalized()
 		var side: Vector3 = t.cross(Vector3.UP).normalized()
@@ -568,6 +616,23 @@ func _build_cable() -> void:
 	# Trace du téléski : ruban de neige tassée sous la ligne montante (seulement si le relief est connu).
 	# En aperçu, le télésiège a aussi ce couloir au sol : il rend le tracé lisible de loin.
 	_cable_has_corridor = heightfield != null and _profile.size() > 1 and (_kind == Lift.Kind.TBAR or not _committed)
+	if _kind == Lift.Kind.CARPET and _profile.size() > 1:
+		# Tapis : bande sombre entre deux rebords clairs, posée sur le relief le long de la ligne.
+		_cable_has_corridor = false
+		var lanes: Array[Array] = [[-0.62, 0.62, 0.16, BELT_COL], [-0.95, -0.62, 0.34, TRACE_COL], [0.62, 0.95, 0.34, TRACE_COL]]
+		for lane: Array in lanes:
+			var base0: int = verts.size()
+			for i: int in _profile.size():
+				var p: Vector3 = _profile_origin + _dir * minf(float(i) * PROFILE_STEP, _profile_len)
+				for lat: float in [float(lane[0]), float(lane[1])]:
+					var q: Vector3 = p + _right * lat
+					verts.append(Vector3(q.x, VillageView.ground_height(heightfield, q.x, q.z) + float(lane[2]), q.z))
+					norms.append(Vector3.UP)
+					cols.append(lane[3] as Color)
+					uvs.append(Vector2.ZERO)
+			for i: int in _profile.size() - 1:
+				var a: int = base0 + i * 2
+				idx.append_array(PackedInt32Array([a, a + 2, a + 1, a + 1, a + 2, a + 3]))
 	if _cable_has_corridor:
 		var base: int = verts.size()
 		var half_w: float = 0.85
@@ -612,7 +677,12 @@ func _update_dynamic() -> void:
 		wm.set_instance_color(i, Color.WHITE)
 	if not _committed:
 		return
+	if _kind == Lift.Kind.CABLE_CAR:
+		_update_tram()
+		return
 	var tbar: bool = _kind == Lift.Kind.TBAR
+	var carpet: bool = _kind == Lift.Kind.CARPET
+	var riders_on: bool = draws_riders(_kind)
 	var riders: int = 0
 	var cb: PackedFloat32Array = _carrier_buf
 	var sb: PackedFloat32Array = _skier_buf
@@ -630,19 +700,26 @@ func _update_dynamic() -> void:
 		var ext: float = 0.0
 		var tilt: float = 0.0
 		var up_line: bool = s >= _s_up0 and s <= _s_up1
+		if carpet:
+			# Lattes de la bande : au sol sur la montée, cachées sous la neige au retour.
+			p.y = _ground(p).x + (0.2 if up_line else -1.2)
 		# Occupation déterministe : dépend de l'agrès, du tour et de la remontée (constante de
 		# l'embarquement jusqu'au demi-tour amont, car le tour change au point s = 0, sur la poulie aval).
 		var mask: int = 0
-		if s < _s_top1:
+		if s < _s_top1 and riders_on:
 			var hsh: int = SimRng.hash2(i, lap, lift_id * 7919 + 13)
 			var u: float = float(hsh & 0xFFFF) / 65535.0
 			if occupancy >= 0.0:
 				# Remplissage piloté : en moyenne occupancy × places, réparti au hasard (déterministe).
 				var occ_s: int = clampi(int(floor(occupancy * float(_seats) + u)), 0, _seats)
-				if tbar:
+				if carpet:
+					mask = 1 if occ_s >= 1 else 0
+				elif tbar:
 					mask = 3 if occ_s == 2 else ((1 << ((hsh >> 16) & 1)) if occ_s == 1 else 0)
 				else:
 					mask = _seat_mask(occ_s, (hsh >> 16) & 7)
+			elif carpet:
+				mask = 1 if u < 0.4 else 0
 			elif tbar:
 				var occ_t: int = 0 if u < 0.3 else (1 if u < 0.74 else 2)
 				mask = 3 if occ_t == 2 else ((1 << ((hsh >> 16) & 1)) if occ_t == 1 else 0)
@@ -679,7 +756,10 @@ func _update_dynamic() -> void:
 		if mask == 0 or not up_line or (tbar and s > _s_up1 - 6.0):
 			continue
 		var base: Transform3D
-		if tbar:
+		if carpet:
+			var gs2: Vector2 = _ground(p)
+			base = Transform3D(Basis(x, Vector3.UP, -fwd) * Basis(Vector3.RIGHT, atan(gs2.y)), p + Vector3.UP * 0.02)
+		elif tbar:
 			var foot: Vector3 = p - fwd * (tilt - 0.25)
 			var gs: Vector2 = _ground(foot)
 			foot.y = gs.x + 0.1  # au-dessus de la trace damée (+0,12 m)
@@ -691,7 +771,9 @@ func _update_dynamic() -> void:
 			if (mask >> seat) & 1 == 0:
 				continue
 			var local: Vector3
-			if tbar:
+			if carpet:
+				local = Vector3.ZERO
+			elif tbar:
 				local = Vector3(-0.42 if seat == 0 else 0.42, 0.0, 0.0)
 			else:
 				local = Vector3((float(seat) - 1.5) * SEAT_PITCH, -SEAT_DROP + 0.02, 0.06)
@@ -714,9 +796,45 @@ func _update_dynamic() -> void:
 	_skier_buf = sb
 	_carrier_mmi.multimesh.buffer = cb
 	var skm: MultiMesh = _skier_mmi.multimesh
-	skm.buffer = sb
-	skm.visible_instance_count = riders
+	if skm.instance_count > 0:
+		skm.buffer = sb
+		skm.visible_instance_count = riders
 	riders_visible = riders
+
+
+## Téléphérique : deux cabines en va-et-vient sur les deux voies (l'une monte quand l'autre descend),
+## arrêt en gare puis départ et arrivée en douceur.
+func _update_tram() -> void:
+	var up_len: float = maxf(_s_up1 - _s_up0, 1.0)
+	var cycle: float = 2.0 * (up_len + TRAM_DWELL)
+	var q: float = fposmod(_phase, cycle)
+	var t: float = 0.0
+	if q < TRAM_DWELL:
+		t = 0.0
+	elif q < TRAM_DWELL + up_len:
+		t = (q - TRAM_DWELL) / up_len
+	elif q < 2.0 * TRAM_DWELL + up_len:
+		t = 1.0
+	else:
+		t = 1.0 - (q - 2.0 * TRAM_DWELL - up_len) / up_len
+	t = smoothstep(0.0, 1.0, t)
+	var cb: PackedFloat32Array = _carrier_buf
+	var last: int = _cum.size() - 1
+	for i: int in mini(carrier_count, 2):
+		var s: float = lerpf(_s_up0, _s_up1, t) if i == 0 else lerpf(_s_top1, _cum[last], t)
+		var k: int = clampi(_cum.bsearch(s), 1, last)
+		var s0: float = _cum[k - 1]
+		var p: Vector3 = _loop[k - 1].lerp(_loop[k], clampf((s - s0) / maxf(_cum[k] - s0, 1e-4), 0.0, 1.0))
+		var fwd: Vector3 = _tangent[k]
+		var o: int = i * STRIDE
+		_write_row(cb, o, fwd.cross(Vector3.UP), Vector3.UP, -fwd, p)
+		for j: int in range(12, 16):
+			cb[o + j] = 1.0
+		for j2: int in range(16, 20):
+			cb[o + j2] = 0.0
+	_carrier_buf = cb
+	_carrier_mmi.multimesh.buffer = cb
+	riders_visible = 0
 
 
 ## Nombre de places offertes sur la ligne montante (agrès en montée × places par agrès).
@@ -818,7 +936,7 @@ static func _wheel_mesh(kind: int) -> ArrayMesh:
 	var key: String = "wheel_%d" % kind
 	if not _meshes.has(key):
 		var k: MeshKit = MeshKit.new()
-		_emit_wheel(k, 3.0 if kind == Lift.Kind.CHAIR else 2.0)
+		_emit_wheel(k, offset_of(kind))
 		var m: ArrayMesh = k.commit()
 		m.surface_set_material(0, _solid_material())
 		_meshes[key] = m
@@ -829,10 +947,18 @@ static func _carrier_mesh(kind: int) -> ArrayMesh:
 	var key: String = "carrier_%d" % kind
 	if not _meshes.has(key):
 		var k: MeshKit = MeshKit.new()
-		if kind == Lift.Kind.CHAIR:
-			_emit_chair(k)
-		else:
-			_emit_tbar(k)
+		match kind:
+			Lift.Kind.CHAIR:
+				_emit_chair(k)
+			Lift.Kind.CARPET:
+				# Latte de la bande transporteuse.
+				_obox(k, Vector3(0.0, -0.02, 0.0), Basis.IDENTITY, Vector3(0.6, 0.03, 0.1), Color(0.26, 0.28, 0.31))
+			Lift.Kind.GONDOLA:
+				_emit_cabin(k, GONDOLA_DROP, Vector3(0.95, 1.15, 1.05), GONDOLA_COL)
+			Lift.Kind.CABLE_CAR:
+				_emit_cabin(k, TRAM_DROP, Vector3(2.0, 1.4, 3.2), Color(0.86, 0.20, 0.17))
+			_:
+				_emit_tbar(k)
 		var arr: Array = k.commit().surface_get_arrays(0)
 		if kind == Lift.Kind.TBAR:
 			# Marque le bas de perche (UV.x = 1) : il s'allonge et recule dans le shader.
@@ -858,7 +984,7 @@ static func _skier_mesh(kind: int) -> ArrayMesh:
 		if kind == Lift.Kind.CHAIR:
 			_emit_seated_skier(k)
 		else:
-			_emit_standing_skier(k)
+			_emit_standing_skier(k)  # téléski, tapis (les cabines n'en dessinent pas)
 		var m: ArrayMesh = k.commit()
 		if _mat_skier == null:
 			_mat_skier = _shader_mat(SHADER_SKIER)
@@ -891,6 +1017,12 @@ static func _beam(k: MeshKit, a: Vector3, b: Vector3, hw: float, hd: float, col:
 ## Gare : massif béton, poteau et tête de poulie en acier, cabane d'exploitation en bois.
 ## Repère : origine au sol sous l'axe de la poulie, -Z vers la ligne, `side` = côté de la cabane.
 static func _emit_station(k: MeshKit, kind: int, side: int) -> void:
+	if kind == Lift.Kind.CARPET:
+		_emit_carpet_station(k, side)
+		return
+	if kind == Lift.Kind.GONDOLA or kind == Lift.Kind.CABLE_CAR:
+		_emit_terminal(k, kind, side)
+		return
 	var chair: bool = kind == Lift.Kind.CHAIR
 	var r: float = 3.0 if chair else 2.0
 	var wh: float = 3.6 if chair else 3.9
@@ -945,14 +1077,18 @@ static func _emit_station(k: MeshKit, kind: int, side: int) -> void:
 
 ## Pylône : semelle béton, fût conique gris-bleu, traverse enneigée. Origine au pied, -Z vers l'amont.
 static func _emit_pylon(k: MeshKit, kind: int) -> void:
-	var chair: bool = kind == Lift.Kind.CHAIR
-	var h: float = 11.0 if chair else 7.0
-	var off: float = 3.0 if chair else 2.0
+	if kind == Lift.Kind.CABLE_CAR:
+		_emit_lattice_pylon(k)
+		return
+	var chair: bool = kind == Lift.Kind.CHAIR or kind == Lift.Kind.GONDOLA
+	var h: float = float(Lift.SPECS[kind]["cable_h"])
+	var off: float = offset_of(kind)
 	var top: float = h - 0.75
-	_obox(k, Vector3(0.0, -0.2, 0.0), Basis.IDENTITY, Vector3(0.85, 0.6, 0.85), CONCRETE)
+	var big: float = 1.25 if kind == Lift.Kind.GONDOLA else 1.0
+	_obox(k, Vector3(0.0, -0.2, 0.0), Basis.IDENTITY, Vector3(0.85, 0.6, 0.85) * big, CONCRETE)
 	var segs: int = 6
-	var r0: float = 0.48 if chair else 0.38
-	var r1: float = 0.3 if chair else 0.24
+	var r0: float = (0.48 if chair else 0.38) * big
+	var r1: float = (0.3 if chair else 0.24) * big
 	for i: int in segs:
 		var a0: float = TAU * float(i) / float(segs)
 		var a1: float = TAU * float(i + 1) / float(segs)
@@ -976,9 +1112,9 @@ static func _emit_pylon(k: MeshKit, kind: int) -> void:
 
 ## Balanciers (trains de galets) des deux voies ; origine au point d'appui du câble sur l'axe.
 static func _emit_balancier(k: MeshKit, kind: int) -> void:
-	var chair: bool = kind == Lift.Kind.CHAIR
-	var off: float = 3.0 if chair else 2.0
-	var half_len: float = 1.6 if chair else 1.1
+	var chair: bool = kind != Lift.Kind.TBAR
+	var off: float = offset_of(kind)
+	var half_len: float = 2.2 if kind == Lift.Kind.CABLE_CAR else (1.6 if chair else 1.1)
 	for s: float in [-1.0, 1.0]:
 		var x: float = s * off
 		# Console reliant la traverse au balancier.
@@ -1056,3 +1192,123 @@ static func _emit_seated_skier(k: MeshKit) -> void:
 	_obox(k, Vector3(0.0, 0.5, 0.1), Basis.IDENTITY, Vector3(0.21, 0.3, 0.14), Color.WHITE, MeshKit.KIND_TINT)
 	_obox(k, Vector3(0.0, 0.93, 0.07), Basis.IDENTITY, Vector3(0.12, 0.12, 0.12), SKIN)
 	_obox(k, Vector3(0.0, 1.06, 0.08), Basis.IDENTITY, Vector3(0.135, 0.07, 0.14), Color.WHITE, KIND_HELMET)
+
+
+## Cabine suspendue (télécabine, téléphérique) : pince, suspente, caisse colorée, bandeau vitré, toit.
+## Origine sur le câble, -Z dans le sens de la marche ; `half` = demi-tailles de la caisse.
+static func _emit_cabin(k: MeshKit, drop: float, half: Vector3, col: Color) -> void:
+	_obox(k, Vector3(0.0, -0.02, 0.0), Basis.IDENTITY, Vector3(0.12, 0.14, 0.4), STEEL_DARK, KIND_METAL)
+	var top: float = -drop
+	_beam(k, Vector3(0.0, 0.0, 0.0), Vector3(0.0, top, 0.0), 0.07, 0.07, STEEL, KIND_METAL)
+	_obox(k, Vector3(0.0, top - 0.06, 0.0), Basis.IDENTITY, Vector3(half.x * 0.7, 0.06, half.z * 0.5), STEEL, KIND_METAL)
+	var cy: float = top - 0.12 - half.y
+	_obox(k, Vector3(0.0, cy, 0.0), Basis.IDENTITY, half, col, MeshKit.KIND_PLAIN, false)
+	# Bandeau vitré sur les quatre faces (légèrement en saillie).
+	_obox(k, Vector3(0.0, cy + half.y * 0.25, 0.0), Basis.IDENTITY, Vector3(half.x + 0.02, half.y * 0.42, half.z + 0.02), GLASS_COL, KIND_METAL)
+	_obox(k, Vector3(0.0, top - 0.1, 0.0), Basis.IDENTITY, Vector3(half.x * 0.95, 0.08, half.z * 0.95), SNOW, MeshKit.KIND_SNOW)
+	_obox(k, Vector3(0.0, cy - half.y - 0.04, 0.0), Basis.IDENTITY, Vector3(half.x * 0.9, 0.05, half.z * 0.9), STEEL_DARK, KIND_METAL, false)
+
+
+## Gare de tapis : petit abri de bois au départ, rouleau et marchepied ; aucune poulie aérienne.
+static func _emit_carpet_station(k: MeshKit, side: int) -> void:
+	var sd: float = float(side)
+	_obox(k, Vector3(0.7 * sd, 0.12, 0.0), Basis.IDENTITY, Vector3(0.9, 0.12, 0.6), STEEL_DARK, KIND_METAL)
+	_obox(k, Vector3(0.7 * sd, 0.3, 0.0), Basis.IDENTITY, Vector3(0.75, 0.06, 0.18), TBAR_COL)
+	if side > 0:
+		var hut: Chalet = Chalet.new()
+		hut.width = 2.4
+		hut.depth = 2.4
+		hut.base_h = 0.4
+		hut.floors = 1
+		hut.pitch_deg = 30.0
+		hut.overhang_eave = 0.35
+		hut.overhang_gable = 0.4
+		hut.foundation = 1.0
+		hut.balcony = false
+		hut.chimney_x = 0.3
+		hut.seed_value = 777
+		hut.emit(k, Transform3D(Basis(Vector3.UP, PI), Vector3(3.4, 0.2, 1.0)))
+		k.xform = Transform3D.IDENTITY
+
+
+## Grande gare couverte (télécabine, téléphérique) : quai béton, halle à poteaux d'acier, bardage vitré
+## sur les côtés, mur arrière plein, grand toit plat enneigé à bandeau rouge. Ouverte côté ligne (-Z).
+static func _emit_terminal(k: MeshKit, kind: int, side: int) -> void:
+	var tram: bool = kind == Lift.Kind.CABLE_CAR
+	var r: float = offset_of(kind)
+	var wh: float = float(Lift.SPECS[kind]["station_h"])
+	var hx: float = r + (2.6 if tram else 2.0)       ## demi-largeur de la halle
+	var z0: float = -(r + (5.0 if tram else 3.5))     ## face ouverte, côté ligne
+	var z1: float = r + (3.0 if tram else 2.2)        ## mur arrière
+	var roof_y: float = wh + (3.2 if tram else 2.0)
+	var zc: float = (z0 + z1) * 0.5
+	var hz: float = (z1 - z0) * 0.5
+	# Quai et dalle.
+	_obox(k, Vector3(0.0, 0.25, zc), Basis.IDENTITY, Vector3(hx + 0.4, 0.45, hz + 0.4), CONCRETE)
+	# Mur arrière plein (béton) et poteaux d'angle.
+	_obox(k, Vector3(0.0, roof_y * 0.5, z1), Basis.IDENTITY, Vector3(hx, roof_y * 0.5, 0.3), CONCRETE * 0.95)
+	for sx: float in [-1.0, 1.0]:
+		for z: float in [z0, zc, z1]:
+			_obox(k, Vector3(sx * hx, roof_y * 0.5, z), Basis.IDENTITY, Vector3(0.22, roof_y * 0.5, 0.22), STEEL, KIND_METAL)
+		# Bardage vitré latéral (haut) au-dessus d'un soubassement plein.
+		_obox(k, Vector3(sx * hx, 0.9, zc), Basis.IDENTITY, Vector3(0.12, 0.6, hz), CONCRETE * 0.9)
+		_obox(k, Vector3(sx * hx, (1.6 + roof_y - 0.4) * 0.5, zc), Basis.IDENTITY, Vector3(0.08, (roof_y - 2.0) * 0.5, hz - 0.2), GLASS_COL, KIND_METAL)
+	# Toit : dalle débordante, bandeau rouge, neige.
+	_obox(k, Vector3(0.0, roof_y + 0.25, zc), Basis.IDENTITY, Vector3(hx + 0.9, 0.25, hz + 0.9), STEEL_DARK, KIND_METAL)
+	_obox(k, Vector3(0.0, roof_y + 0.1, zc), Basis.IDENTITY, Vector3(hx + 0.95, 0.12, hz + 0.95), ACCENT)
+	# Neige en bandes sur le toit (le liseré sombre reste visible : la gare se lit de haut).
+	for zz: float in [-0.5, 0.5]:
+		_obox(k, Vector3(0.0, roof_y + 0.6, zc + zz * hz), Basis.IDENTITY, Vector3(hx * 0.8, 0.12, hz * 0.38), SNOW, MeshKit.KIND_SNOW)
+	_obox(k, Vector3(0.0, roof_y + 0.62, zc), Basis.IDENTITY, Vector3(hx * 0.3, 0.14, hz * 0.95), ACCENT)
+	# Poteau de la poulie (sous le moyeu) et machinerie au fond.
+	_beam(k, Vector3(0.0, 0.6, 0.0), Vector3(0.0, wh - 0.25, 0.0), 0.5, 0.5, STEEL, KIND_METAL)
+	_obox(k, Vector3(0.0, wh + 0.8, 0.0), Basis.IDENTITY, Vector3(1.0, 0.5, 1.2), STEEL_DARK, KIND_METAL)
+	if tram:
+		# Téléphérique : tour de contrepoids et cabine de commande vitrée sur le côté.
+		var tx: float = float(side) * (hx + 2.4)
+		_obox(k, Vector3(tx, roof_y * 0.6, z1 - 1.6), Basis.IDENTITY, Vector3(1.6, roof_y * 0.6, 1.6), CONCRETE)
+		_obox(k, Vector3(tx, roof_y * 1.2 + 0.7, z1 - 1.6), Basis.IDENTITY, Vector3(1.7, 0.7, 1.7), GLASS_COL, KIND_METAL)
+		_obox(k, Vector3(tx, roof_y * 1.2 + 1.5, z1 - 1.6), Basis.IDENTITY, Vector3(1.9, 0.12, 1.9), SNOW, MeshKit.KIND_SNOW)
+	else:
+		# Télécabine : cabine d'exploitation (chalet) accolée sur le côté.
+		var hut: Chalet = Chalet.new()
+		hut.width = 4.6
+		hut.depth = 5.0
+		hut.base_h = 0.7
+		hut.floors = 1
+		hut.pitch_deg = 28.0
+		hut.overhang_eave = 0.5
+		hut.overhang_gable = 0.6
+		hut.foundation = 1.0
+		hut.balcony = false
+		hut.chimney_x = 0.4 * float(side)
+		hut.seed_value = 5151 + (1 if side > 0 else 0)
+		hut.emit(k, Transform3D(Basis(Vector3.UP, PI), Vector3(float(side) * (hx + 3.0), 0.3, zc)))
+		k.xform = Transform3D.IDENTITY
+
+
+## Pylône de téléphérique : tour en treillis à quatre montants convergents, entretoises, tête large.
+## Origine au pied, -Z vers l'amont.
+static func _emit_lattice_pylon(k: MeshKit) -> void:
+	var h: float = float(Lift.SPECS[Lift.Kind.CABLE_CAR]["cable_h"])
+	var off: float = offset_of(Lift.Kind.CABLE_CAR)
+	var top: float = h - 0.9
+	var b0: float = 3.2
+	var b1: float = 1.0
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_obox(k, Vector3(sx * b0, -0.1, sz * b0), Basis.IDENTITY, Vector3(0.7, 0.5, 0.7), CONCRETE)
+			_beam(k, Vector3(sx * b0, 0.3, sz * b0), Vector3(sx * b1, top, sz * b1), 0.2, 0.2, STEEL, KIND_METAL)
+	# Entretoises en X sur deux faces (lisibles de haut), à trois hauteurs.
+	for lvl: int in 3:
+		var y0: float = top * float(lvl) / 3.0 + 0.3
+		var y1: float = top * float(lvl + 1) / 3.0
+		var w0: float = lerpf(b0, b1, y0 / top)
+		var w1: float = lerpf(b0, b1, y1 / top)
+		for sz2: float in [-1.0, 1.0]:
+			_beam(k, Vector3(-w0, y0, sz2 * w0), Vector3(w1, y1, sz2 * w1), 0.08, 0.08, STEEL_DARK, KIND_METAL)
+			_beam(k, Vector3(w0, y0, sz2 * w0), Vector3(-w1, y1, sz2 * w1), 0.08, 0.08, STEEL_DARK, KIND_METAL)
+	# Tête : traverse large portant les deux voies, bague rouge, neige.
+	_obox(k, Vector3(0.0, top, 0.0), Basis.IDENTITY, Vector3(off + 0.4, 0.35, 0.6), STEEL_DARK, KIND_METAL)
+	_obox(k, Vector3(0.0, top - 0.5, 0.0), Basis.IDENTITY, Vector3(b1 + 0.2, 0.2, b1 + 0.2), ACCENT)
+	_obox(k, Vector3(0.0, top + 0.42, 0.0), Basis.IDENTITY, Vector3(off + 0.3, 0.07, 0.55), SNOW, MeshKit.KIND_SNOW)

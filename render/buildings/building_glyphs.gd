@@ -10,7 +10,9 @@ extends RefCounted
 ## L'ordre de ALL est l'index du repère lointain : ajouter à la fin seulement.
 
 const ALL: Array[String] = ["ticket", "skis", "food", "bed", "parking", "star",
-	"house", "skate", "spa", "bag", "sled", "bauble", "tree", "lamp", "arch"]
+	"house", "skate", "spa", "bag", "sled", "bauble", "tree", "lamp", "arch",
+	# Étape 6 : chaussure de ski, chope, sommet, couronne, vague, car, croix de secours.
+	"boot", "mug", "peak", "crown", "wave", "bus", "cross"]
 
 
 static func index_of(glyph: String) -> int:
@@ -69,6 +71,32 @@ static func polys(glyph: String) -> Array[PackedVector2Array]:
 			return [_strip(_arc(Vector2(0.0, -0.05), 0.66, PI, 0.0, 10), 0.11),
 					_rect(-0.77, -0.85, -0.55, -0.05), _rect(0.55, -0.85, 0.77, -0.05),
 					_star_at(Vector2(0.0, 0.2), 0.22, 0.1)]
+		"boot":
+			return [PackedVector2Array([Vector2(-0.45, 0.85), Vector2(0.2, 0.85), Vector2(0.2, -0.1), Vector2(0.8, -0.35),
+					Vector2(0.8, -0.62), Vector2(-0.45, -0.62)]),
+					_rect(-0.6, -0.85, 0.9, -0.7), _rect(-0.45, 0.25, 0.32, 0.38)]
+		"mug":
+			return [_rect(-0.6, -0.8, 0.3, 0.45), _strip(_arc(Vector2(0.3, -0.18), 0.32, -PI * 0.5, PI * 0.5, 6), 0.1),
+					_arc_poly(Vector2(-0.38, 0.55), 0.24, 8), _arc_poly(Vector2(0.0, 0.6), 0.28, 8), _arc_poly(Vector2(0.2, 0.5), 0.2, 8)]
+		"peak":
+			return [PackedVector2Array([Vector2(-0.95, -0.75), Vector2(-0.15, 0.85), Vector2(0.35, -0.05), Vector2(0.55, 0.3),
+					Vector2(0.95, -0.75)])]
+		"crown":
+			return [PackedVector2Array([Vector2(-0.85, -0.6), Vector2(0.85, -0.6), Vector2(0.95, 0.55), Vector2(0.45, 0.05),
+					Vector2(0.0, 0.7), Vector2(-0.45, 0.05), Vector2(-0.95, 0.55)]), _rect(-0.85, -0.85, 0.85, -0.68)]
+		"wave":
+			var w_out: Array[PackedVector2Array] = []
+			for y: float in [-0.5, 0.0, 0.5]:
+				var pts: PackedVector2Array = PackedVector2Array()
+				for i: int in 9:
+					var x: float = lerpf(-0.9, 0.9, float(i) / 8.0)
+					pts.append(Vector2(x, y + sin(x * PI * 1.5) * 0.14))
+				w_out.append(_strip(pts, 0.09))
+			return w_out
+		"bus":
+			return [_rect(-0.9, -0.5, 0.9, 0.7), _arc_poly(Vector2(-0.5, -0.55), 0.2, 8), _arc_poly(Vector2(0.5, -0.55), 0.2, 8)]
+		"cross":
+			return [_rect(-0.25, -0.85, 0.25, 0.85), _rect(-0.85, -0.25, 0.85, 0.25)]
 	return []
 
 

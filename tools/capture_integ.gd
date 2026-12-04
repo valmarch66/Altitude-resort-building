@@ -14,6 +14,9 @@ extends SceneTree
 ##              en alternance) : vérifie l'absence de tresse (anti-tresse, jonctions) ;
 ##   zones    : une piste par couleur, Snowpark sur la verte et Stade sur la rouge, outil Pistes ouvert sur « Park » ;
 ##   focus    : idem, puis touche le télésiège central sans outil (sa chaîne en avant, le reste estompé).
+##   lifts6   : étape 6, télécabine + téléphérique + tapis débutant (tout débloqué), vue sur les deux lignes ;
+##   town6    : étape 6, nouveaux bâtiments du village (navettes, résidence, luxe, aquatique, après-ski,
+##              magasin de sport, secours) + restaurant d'altitude près de la gare du haut, vue du village.
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
 
 func _initialize() -> void:
@@ -47,7 +50,9 @@ func _initialize() -> void:
 	if scenario.begins_with("tuto"):
 		await _tutorial_flow(main, scenario)
 	elif scenario != "start":
-		if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones" or scenario == "snow":
+		if scenario == "lifts6" or scenario == "town6":
+			_build_step6(main, scenario)
+		elif scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones" or scenario == "snow":
 			_build_colors(main, scenario == "many" or scenario == "focus")
 			if scenario == "zones":
 				_build_zones(main)
@@ -258,6 +263,55 @@ func _build_colors(main: Node, many: bool = false) -> void:
 	print("CONSTRUIT ", log, " argent ", b.money)
 
 
+## Étape 6 : nouvelles remontées (et bâtiments pour town6), tout débloqué, argent illimité.
+func _build_step6(main: Node, scenario: String) -> void:
+	var hf: Heightfield = main.get("heightfield")
+	var b: BuildController = main.get("build")
+	var village: Village = main.get("village")
+	b.money = 2000000
+	var prog: Progression = main.get("progression")
+	for f: String in ObjectiveCatalog.LOCKABLE:
+		prog._unlocked[f] = true
+	var c: int = Heightfield.Lane.CENTER
+	var up: Callable = func(d: float, side: float = 0.0, lane: int = Heightfield.Lane.CENTER) -> Vector2:
+		return hf.fall_line(d, lane) + Vector2(side, 0.0)
+	var log: Array[String] = []
+	var lifts: Array = [
+		[Lift.Kind.GONDOLA, up.call(20.0, 70.0, c), up.call(1400.0, 70.0, c)],
+		[Lift.Kind.CABLE_CAR, up.call(20.0, 0.0, Heightfield.Lane.RIGHT), up.call(1900.0, 0.0, Heightfield.Lane.RIGHT)],
+		[Lift.Kind.CARPET, up.call(20.0, -150.0, c), up.call(110.0, -150.0, c)],
+	]
+	for l: Array in lifts:
+		b.select_tool("lifts")
+		b.set_lift_kind(int(l[0]))
+		b.tap_ground(l[1])
+		b.tap_ground(l[2])
+		log.append("remontée=%d %s" % [b.confirm(), b.last_error])
+	if scenario == "town6":
+		var c0: Vector2 = village.buildings[0].xz
+		for t: String in [BuildingCatalog.SHUTTLE, BuildingCatalog.RESIDENCE, BuildingCatalog.LUXURY_HOTEL,
+				BuildingCatalog.AQUATIC, BuildingCatalog.APRES_SKI, BuildingCatalog.SPORT_SHOP, BuildingCatalog.FIRST_AID]:
+			var spot: Building = village.find_spot(t, VillageZones.target_for(hf, t, c0), 0)
+			if spot != null:
+				spot.level = 3
+				log.append("%s=%d" % [t, village.add_building(spot)])
+		var sa: SkiArea = main.get("ski_area")
+		if not sa.lifts.is_empty():
+			var top: Lift = sa.lifts[0]
+			var dir: Vector2 = Vector2(top.top.x - top.bottom.x, top.top.z - top.bottom.z).normalized()
+			for d: float in [40.0, 55.0, 70.0]:
+				for side: float in [-1.0, 1.0]:
+					var xz: Vector2 = Vector2(top.top.x, top.top.z) + dir.orthogonal() * side * d
+					var alt: Building = Building.create(BuildingCatalog.ALTITUDE_RESTAURANT, xz, 0, 3)
+					if village.add_building(alt) > 0:
+						log.append("altitude=%d" % alt.id)
+						break
+				if village.count_type(BuildingCatalog.ALTITUDE_RESTAURANT) > 0:
+					break
+	b.select_tool("")
+	print("CONSTRUIT ", log)
+
+
 func _build_zones(main: Node) -> void:
 	var b: BuildController = main.get("build")
 	var sa: SkiArea = main.get("ski_area")
@@ -277,6 +331,35 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 	var rig: CameraRig = main.get("rig")
 	var hf: Heightfield = main.get("heightfield")
 	rig.yaw_deg = 10.0
+	var sa6: SkiArea = main.get("ski_area")
+	if scenario == "lifts6" and sa6.lifts.size() >= 2:
+		# INTEG_LIFT : index de la remontée cadrée (0 télécabine, 1 téléphérique, 2 tapis), INTEG_T : point du câble.
+		var li: int = clampi(int(OS.get_environment("INTEG_LIFT")) if OS.get_environment("INTEG_LIFT") != "" else 0, 0, sa6.lifts.size() - 1)
+		var tt: float = float(OS.get_environment("INTEG_T")) if OS.get_environment("INTEG_T") != "" else 0.97
+		var a: Vector3 = sa6.lifts[li].point_on_cable(tt)
+		if OS.get_environment("INTEG_LIFT") == "both":   # milieu entre télécabine et téléphérique
+			a = sa6.lifts[0].point_on_cable(tt).lerp(sa6.lifts[1].point_on_cable(tt), 0.5)
+		rig.target = Vector3(a.x, hf.height_at(a.x, a.z), a.z)
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 120.0
+		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 200.0
+		return
+	if scenario == "town6":
+		# Cadré sur les nouveaux bâtiments du village (barycentre des bâtiments de l'étape 6, hors montagne).
+		var vc: Vector2 = Vector2.ZERO
+		var nb: int = 0
+		for bb: Building in (main.get("village") as Village).buildings:
+			if bb.id >= 6 and BuildingCatalog.site_of(bb.type_id) == "":
+				vc += bb.xz
+				nb += 1
+		vc = vc / float(maxi(nb, 1))
+		if OS.get_environment("INTEG_TYPE") != "":   # cadre un bâtiment précis (ex. luxury_hotel)
+			for bb2: Building in (main.get("village") as Village).buildings:
+				if bb2.type_id == OS.get_environment("INTEG_TYPE"):
+					vc = bb2.xz
+		rig.target = Vector3(vc.x, hf.height_at(vc.x, vc.y), vc.y)
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 300.0
+		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 10.0
+		return
 	if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus":
 		var c: Vector2 = hf.fall_line(780.0) + Vector2(150.0, 0.0)
 		rig.target = Vector3(c.x, hf.height_at(c.x, c.y), c.y)
