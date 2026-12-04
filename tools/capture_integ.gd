@@ -28,16 +28,29 @@ func _initialize() -> void:
 		await process_frame
 	for i: int in 5:
 		await process_frame
+	# Neige (SnowSurface) : tant que TerrainView.make_material() ne la renvoie pas encore (intégration
+	# chez le propriétaire du relief), la capture l'applique elle-même au relief et au décor.
+	# INTEG_SNOW=off : rendu d'origine (captures « avant »).
+	if OS.get_environment("INTEG_SNOW") != "off":
+		for n: Node in main.find_children("*", "MeshInstance3D", true, false):
+			var mi: MeshInstance3D = n as MeshInstance3D
+			var is_relief: bool = mi is TerrainView or mi is BackdropView
+			if is_relief and mi.mesh != null and not (mi.mesh.surface_get_material(0) is ShaderMaterial):
+				mi.material_override = SnowSurface.terrain_material()
 	if scenario.begins_with("tuto"):
 		await _tutorial_flow(main, scenario)
 	elif scenario != "start":
 		_build_resort(main)
-		main.call("fast_forward_to", float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0)
-		main.call("set_speed", 2)
+		# Heure visée atteinte après le jeu : avance jusqu'à 0,6 h avant, joue, puis pause et complète
+		# (sous llvmpipe une image dure longtemps : jouer à ×2 dépassait l'heure, voire la journée).
+		var target: float = float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0
+		main.call("fast_forward_to", target - 0.6)
+		main.call("set_speed", 1)
 		_frame_station(main)
 		for i: int in 150:   # ~ quelques secondes de jeu : recettes, textes flottants, compteur
 			await process_frame
-		main.call("set_speed", 1)
+		main.call("set_speed", 0)
+		main.call("fast_forward_to", target)
 	var b: BuildController = main.get("build")
 	var hud: Hud = main.get("hud")
 	var village: Village = main.get("village")
@@ -142,6 +155,11 @@ func _frame_station(main: Node) -> void:
 	var s: float = hf.world_size()
 	var z: float = s * 0.74
 	var x: float = Heightfield.combe_axis_u(0.74) * s
+	# INTEG_DIST : distance caméra (m) ; < 300 = vue proche, cadrée sur le bas des pistes et la gare aval.
+	var dist: float = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 520.0
+	if dist < 300.0:
+		z = s * 0.77
+		x = Heightfield.combe_axis_u(0.77) * s
 	rig.target = Vector3(x, hf.height_at(x, z), z)
-	rig.distance = 520.0
+	rig.distance = dist
 	rig.yaw_deg = 10.0

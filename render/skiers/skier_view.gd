@@ -36,6 +36,8 @@ const POLE_COL: Color = Color(0.30, 0.32, 0.36)
 const GOGGLES: Color = Color(0.12, 0.13, 0.17)
 const SHADOW_COL: Color = Color(0.66, 0.72, 0.84)   ## ombre bleutée, jamais noire
 const KIND_HELMET: float = 5.0
+const KIND_TRAIL: float = 6.0
+const TRAIL_COL: Color = Color(0.74, 0.79, 0.88)   ## sillon dans la neige damée (bleuté, discret)
 const TAG_LEFT_LEG: float = 1.0
 const TAG_RIGHT_LEG: float = 2.0
 
@@ -43,13 +45,18 @@ const SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 
-// INSTANCE_CUSTOM.rgb = veste ; INSTANCE_CUSTOM.a = phase du pas (0..1).
+// INSTANCE_CUSTOM.rgb = veste ; INSTANCE_CUSTOM.a = phase du pas (0..1), + 2 en descente (trace visible).
 // Couleur d'instance : alpha = teinte du casque (0 clair … 1 sombre), rgb blanc.
 // UV.y = genre du sommet (1 veste, 5 casque) ; UV.x = jambe gauche (1) / droite (2) pour la marche.
 void vertex() {
 	float helmet = COLOR.a;
 	COLOR.a = 1.0;
-	if (UV.y > 0.5 && UV.y < 1.5) {
+	if (UV.y > 5.5) {
+		// Trace dans la neige (genre 6) : seulement en descente (phase + 2), sinon repliée.
+		if (INSTANCE_CUSTOM.a < 2.0) {
+			VERTEX = vec3(0.0, -0.5, 0.0);
+		}
+	} else if (UV.y > 0.5 && UV.y < 1.5) {
 		COLOR.rgb *= INSTANCE_CUSTOM.rgb;
 	} else if (UV.y > 4.5) {
 		COLOR.rgb *= mix(vec3(0.95, 0.95, 0.93), vec3(0.16, 0.17, 0.2), helmet);
@@ -201,7 +208,7 @@ func refresh(delta: float = 0.0) -> void:
 		buf[o + 16] = jc.r
 		buf[o + 17] = jc.g
 		buf[o + 18] = jc.b
-		buf[o + 19] = _phase[i]
+		buf[o + 19] = _phase[i] + (2.0 if sk.state == ResortSkier.State.SKI and mesh_i != 1 else 0.0)
 	for k: int in 3:
 		var mm: MultiMesh = _mmi[k].multimesh
 		mm.buffer = _bufs[k]
@@ -293,9 +300,21 @@ static func _head(k: MeshKit, z: float, y: float) -> void:
 	_box(k, Vector3(0.0, y + 0.02, z - 0.115), Basis.IDENTITY, Vector3(0.1, 0.035, 0.015), GOGGLES)
 
 
+## Traces de skis derrière le skieur (genre 6 : masquées par le shader hors descente), effilées.
+static func _trail(k: MeshKit, xs: Array[float], w: float, z0: float, z1: float) -> void:
+	for x: float in xs:
+		var a: Vector3 = Vector3(x - w, 0.03, z0)
+		var b: Vector3 = Vector3(x + w, 0.03, z0)
+		var c: Vector3 = Vector3(x + w * 0.25, 0.03, z1)
+		var d: Vector3 = Vector3(x - w * 0.25, 0.03, z1)
+		k.tri(a, b, c, TRAIL_COL, KIND_TRAIL, Vector3.UP)
+		k.tri(a, c, d, TRAIL_COL, KIND_TRAIL, Vector3.UP)
+
+
 ## Skieur en descente : genoux fléchis, buste penché, bâtons tenus vers l'avant.
 static func _emit_skiing(k: MeshKit) -> void:
 	_shadow(k, 0.5, 0.95)
+	_trail(k, [-0.12, 0.12] as Array[float], 0.05, 0.7, 5.5)
 	for sx: float in [-1.0, 1.0]:
 		_box(k, Vector3(sx * 0.12, 0.05, -0.1), Basis.IDENTITY, Vector3(0.045, 0.02, 0.85), SKI_COL)
 		_box(k, Vector3(sx * 0.12, 0.072, -0.86), Basis.IDENTITY, Vector3(0.04, 0.006, 0.08), SKI_TOP)
@@ -324,6 +343,10 @@ static func _emit_walking(k: MeshKit) -> void:
 
 ## Silhouette lointaine : jambes, veste, casque (lisible en point coloré).
 static func _emit_far(k: MeshKit) -> void:
+	# Ombre, skis et trace : de loin, le skieur se lit comme une silhouette qui glisse, pas un point.
+	_shadow(k, 0.45, 0.8)
+	_trail(k, [0.0] as Array[float], 0.16, 0.75, 4.5)
+	_box(k, Vector3(0.0, 0.05, -0.1), Basis.IDENTITY, Vector3(0.17, 0.03, 0.85), SKI_COL)
 	_box(k, Vector3(0.0, 0.42, 0.0), Basis.IDENTITY, Vector3(0.17, 0.42, 0.12), PANTS)
-	_box(k, Vector3(0.0, 1.12, 0.0), Basis.IDENTITY, Vector3(0.25, 0.32, 0.17), Color.WHITE, MeshKit.KIND_TINT)
+	_box(k, Vector3(0.0, 1.12, 0.0), Basis.IDENTITY, Vector3(0.27, 0.33, 0.18), Color.WHITE, MeshKit.KIND_TINT)
 	_box(k, Vector3(0.0, 1.58, 0.0), Basis.IDENTITY, Vector3(0.14, 0.14, 0.14), Color.WHITE, KIND_HELMET)

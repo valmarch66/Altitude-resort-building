@@ -960,8 +960,9 @@ static func _emit_pylon(k: MeshKit, kind: int) -> void:
 	var hw: float = off - 0.35
 	_obox(k, Vector3(0.0, top, 0.0), Basis.IDENTITY, Vector3(hw, 0.2, 0.22), STEEL_DARK, KIND_METAL)
 	_obox(k, Vector3(0.0, top + 0.25, 0.0), Basis.IDENTITY, Vector3(hw - 0.05, 0.06, 0.2), SNOW, MeshKit.KIND_SNOW)
-	# Chapeau du fût.
+	# Chapeau du fût, bague rouge alpin (repère de ligne, lisible de haut).
 	_obox(k, Vector3(0.0, top + 0.45, 0.0), Basis.IDENTITY, Vector3(0.22, 0.25, 0.22), STEEL_DARK, KIND_METAL)
+	_obox(k, Vector3(0.0, top - 0.55, 0.0), Basis.IDENTITY, Vector3(r1 + 0.05, 0.16, r1 + 0.05), ACCENT)
 
 
 ## Balanciers (trains de galets) des deux voies ; origine au point d'appui du câble sur l'axe.
@@ -1021,6 +1022,12 @@ static func _emit_chair(k: MeshKit) -> void:
 	_obox(k, Vector3(0.0, y + 0.5, 0.4), Basis.IDENTITY, Vector3(hw, 0.36, 0.06), SEAT_COL)
 	_obox(k, Vector3(0.0, y - 0.04, 0.08), Basis.IDENTITY, Vector3(hw, 0.08, 0.34), SEAT_COL * 0.92)
 	_obox(k, Vector3(0.0, y - 0.72, -0.55), Basis.IDENTITY, Vector3(hw * 0.85, 0.04, 0.1), STEEL, KIND_METAL)
+	# Garde-corps relevé (barre frontale) : silhouette de télésiège lisible de haut.
+	# Bande mince (dessus seulement : 2 triangles par siège).
+	var b0: Vector3 = Vector3(-hw * 0.9, y + 1.05, -0.54)
+	var b1: Vector3 = Vector3(hw * 0.9, y + 1.05, -0.54)
+	var d: Vector3 = Vector3(0.0, 0.0, 0.08)
+	k.quad(b0, b1, b1 + d, b0 + d, STEEL, KIND_METAL, Vector3.UP)
 
 
 ## Skieur debout (téléski) : skis, jambes, veste teintée, tête et casque. Origine aux pieds, -Z devant.
