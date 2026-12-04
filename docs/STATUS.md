@@ -1,6 +1,14 @@
 # Statut — reprise de session
 
-**Étape en cours : étape 5 « vraie ville station » (4 déc. 2026). Démo v8 publiée, en attente du retour de Valentin.**
+**Étapes 6 et 7 (début) fusionnées le 4 déc. 2026 au soir. Démo v10 publiée, en attente du retour de Valentin.**
+
+Étape 6 (docs/STEP6_BRIEF.md) : tapis, télécabine, téléphérique ; 8 bâtiments, niveaux 4-5 ; neige par secteur, canons, damage, personnel, saison 15 déc.-15 avril ; QA avec vraie partie v7 (fixture save_v1_advanced.json) ; perf (forêt/relief en tuiles, étiquettes en couche 2D, bâtiments fusionnés) : ~309 k triangles / 156 appels en vue station (HUD ~55 appels).
+Étape 7 (partielle) : audio généré (tools/gen_audio.py, ui/game_audio.gd), matin doré, décor de vallée (render/props/valley_decor.gd).
+Reste : interface moins coûteuse (HUD), finitions UI, facettes grises en bas de l'outil Village, étape 8 (scénarios, autres stations).
+Tests : 168 verts.
+
+---
+Historique étape 5 :
 
 Brief : `docs/STEP5_BRIEF.md`. Tests : 153 verts (main).
 
