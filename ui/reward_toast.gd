@@ -28,6 +28,7 @@ var _tween: Tween
 var _top_px: float = -1.0
 var _held: bool = false
 var _hold_reasons: Dictionary = {}
+var _avoid: Callable = Callable()
 var _current: Dictionary = {}
 var _start_queued: bool = false
 
@@ -225,7 +226,33 @@ func _top_limit() -> float:
 
 func _rest_pos() -> Vector2:
 	var sr: Rect2 = safe_rect()
-	return Vector2(sr.position.x + (sr.size.x - _panel.size.x) * 0.5, _top_limit())
+	var pos: Vector2 = Vector2(sr.position.x + (sr.size.x - _panel.size.x) * 0.5, _top_limit())
+	# Zone à éviter (bulle du tutoriel) : le bandeau se range dessous, la bulle ne bouge jamais sous
+	# le doigt du joueur.
+	if _avoid.is_valid() and root.scale.y > 0.0:
+		var v: Variant = _avoid.call()
+		if v is Rect2 and (v as Rect2).size.y > 0.0:
+			var a: Rect2 = vp_to_pt(v as Rect2)
+			if a.intersects(Rect2(pos, _panel.size).grow(4.0)):
+				pos.y = a.end.y + 8.0
+	return pos
+
+
+## Le bandeau glisse vers sa place si la zone à éviter change pendant qu'il est affiché.
+func _process(delta: float) -> void:
+	super._process(delta)
+	if not _busy or _panel == null or not _panel.visible:
+		return
+	if _tween != null and _tween.is_running():
+		return
+	var y: float = _rest_pos().y
+	if absf(_panel.position.y - y) > 0.5:
+		_panel.position.y = lerpf(_panel.position.y, y, 1.0 - exp(-12.0 * delta))
+
+
+## Zone à éviter : func() -> Rect2 en pixels du viewport (Rect2() = rien), ex. la bulle du tutoriel.
+func set_avoid_provider(fn: Callable) -> void:
+	_avoid = fn
 
 
 func _place() -> void:

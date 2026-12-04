@@ -278,6 +278,8 @@ func _setup_progression() -> void:
 	tutorial.set_facts(not ski_area.lifts.is_empty(), not ski_area.pistes.is_empty())  # partie rechargée
 	tutorial.set_target_provider(tutorial_target)
 	tutorial.set_zone_provider(tutorial_zone)
+	toast.set_avoid_provider(func() -> Rect2:
+		return tutorial.bubble_rect_px() if tutorial.is_running() and tutorial.visible else Rect2())
 	tutorial.step_changed.connect(_on_tutorial_step)
 	# Pendant le tutoriel, la pastille d'objectif est masquée (la bulle dit la même chose) ; elle revient après.
 	tutorial.finished.connect(func(_skipped: bool) -> void:
@@ -395,15 +397,13 @@ func tutorial_target(id: String) -> Variant:
 	return null
 
 
-## Zone libre pour la bulle du tutoriel (pixels du viewport) : sous le HUD du haut et le bandeau de
-## récompense, au-dessus de la barre d'outils, de la barre de construction et de ses messages.
+## Zone libre pour la bulle du tutoriel (pixels du viewport) : sous le HUD du haut, au-dessus de la barre
+## d'outils, de la barre de construction et de ses messages. Le bandeau de récompense, lui, se range
+## sous la bulle (toast.set_avoid_provider) : la bulle ne saute jamais sous le doigt.
 func tutorial_zone() -> Dictionary:
 	var vh: float = get_viewport().get_visible_rect().size.y
 	var top: float = hud.top_reserved_px()
 	var bottom: float = vh - hud.bottom_reserved_px()
-	var tr: Rect2 = toast.panel_rect_px()
-	if tr.size.y > 0.0:
-		top = maxf(top, tr.end.y)
 	for r: Rect2 in build_bar.panel_rects().values():
 		if r.size.y > 0.0 and r.position.y > vh * 0.3:
 			bottom = minf(bottom, r.position.y)
