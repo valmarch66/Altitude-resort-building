@@ -267,8 +267,23 @@ static func _route_shapes(legs_list: Array[int], swings: Array[float]) -> Array[
 
 ## Note d'un tracé (plus bas = meilleur) : longueur, couloir étroit (écart latéral pénalisé),
 ## croisement franc toléré mais coûteux, voisinage parallèle (piste qui en double une autre).
-static func _route_score(p: Piste, a: Dictionary, swing: float) -> float:
-	return p.length + swing * 1.5 + float(a["overlap"]) * 60.0 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
+func _route_score(p: Piste, a: Dictionary, swing: float) -> float:
+	return p.length + swing * 1.5 + float(a["overlap"]) * 60.0 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0 \
+			+ float(under_lift_samples(p)) * 30.0
+
+
+## Échantillons d'une piste qui passent sous une ligne de remontée (damé sur l'axe : à moins de 28 m), hors abords
+## des gares : une piste qui suit le câble masque la remontée, on préfère l'en écarter.
+func under_lift_samples(p: Piste) -> int:
+	var n: int = 0
+	for l: Lift in lifts:
+		var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+		var t: Vector2 = Vector2(l.top.x, l.top.z)
+		for q: Vector3 in p.path:
+			var xz: Vector2 = Vector2(q.x, q.z)
+			if xz.distance_to(b) > 60.0 and xz.distance_to(t) > 60.0 and _pt_seg(xz, b, t) < 28.0:
+				n += 1
+	return n
 
 
 ## Meilleure jonction : la piste descend (ligne directe ou petits lacets) jusqu'à une piste existante de
@@ -295,7 +310,7 @@ func _route_join(router: PisteRouter, from: Vector2, to: Vector2, d: int) -> Dic
 					continue
 				var shared: int = int(a["shared_from"])
 				var score: float = float(shared) * Piste.SAMPLE_STEP + float(p.path.size() - shared) * 2.0 \
-						+ sh.y * 1.5 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
+						+ sh.y * 1.5 + float(under_lift_samples(p)) * 30.0 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
 				if best.is_empty() or score < float(best["score"]):
 					best = {"points": pts, "join_id": int(a["join_id"]), "score": score, "near": 0}
 				found = true

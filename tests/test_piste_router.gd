@@ -128,3 +128,22 @@ func test_chain_of() -> void:
 	var cp: Dictionary = area.chain_of("piste", pid)
 	runner.check((cp["lifts"] as Array).has(l.id), "chaîne de la piste : sa remontée")
 	runner.check((area.chain_of("lift", 999)["lifts"] as Array).is_empty(), "id inconnu : chaîne vide")
+
+
+## Lisibilité : étiquettes « TS n » (avec altitude si fournie), lignes de remontée, mise en avant.
+func test_overlay_labels_and_focus() -> void:
+	var area: SkiArea = SkiArea.new(_h())
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20, 60.0), _up(700, 60.0))
+	area.add_lift(l)
+	var ov: SkiOverlay = SkiOverlay.new()
+	ov.setup(area, _h())
+	ov.altitude_of = func(p: Vector3) -> int: return 1450 + int(p.y)
+	ov.rebuild()
+	runner.check(SkiOverlay.short_name(l) == "TS 1", "nom court : %s" % SkiOverlay.short_name(l))
+	runner.check(ov.top_label(l).begins_with("TS 1 · ") and ov.top_label(l).ends_with(" m"), "gare du haut avec altitude : %s" % ov.top_label(l))
+	runner.check(ov.get_node("LiftLines").get("mesh") != null, "ligne de remontée construite")
+	runner.check(ov.get_node("Labels").get_child_count() == 2, "deux étiquettes (gare du bas, gare du haut)")
+	ov.set_focus(area.chain_of("lift", l.id))
+	ov.rebuild()
+	runner.check(not ov.focus().is_empty(), "chaîne mise en avant")
+	ov.free()

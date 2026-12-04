@@ -46,6 +46,10 @@ var ski_area: SkiArea
 var rig: CameraRig
 var bar: BuildBar
 var markers: BuildMarkers
+## Lignes de remontée lisibles à tout zoom, étiquettes de noms, mise en avant d'une chaîne.
+var overlay: SkiOverlay
+## Chaîne mise en avant (toucher une remontée ou une piste sans outil) : {} ou SkiArea.chain_of.
+var focus_chain: Dictionary = {}
 ## Nœud 3D qui reçoit les vues (aperçu puis vues construites).
 var world: Node3D
 
@@ -133,6 +137,9 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 	markers = BuildMarkers.new()
 	markers.name = "BuildMarkers"
 	world.add_child(markers)
+	overlay = SkiOverlay.new()
+	world.add_child(overlay)
+	overlay.setup(area, hf)
 	if rig != null:
 		rig.tapped.connect(tap_screen)
 	if bar != null:
@@ -189,6 +196,8 @@ func select_tool(tool_id: String) -> void:
 		return
 	cancel()
 	close_sheet()
+	if not focus_chain.is_empty():
+		set_focus({})
 	building_type = ""
 	building_rotation = 0
 	tool = t
@@ -200,7 +209,7 @@ func select_tool(tool_id: String) -> void:
 
 ## Branché sur CameraRig.tapped : position écran → point du sol.
 func tap_screen(screen_pos: Vector2) -> void:
-	if rig == null or (tool == "" and village == null):
+	if rig == null:
 		return
 	var hit: Variant = rig.screen_to_ground(screen_pos)
 	if hit == null:
@@ -615,13 +624,51 @@ func upgrade_building(id: int) -> int:
 
 
 func _open_sheet_at(xz: Vector2) -> void:
-	if village == null:
-		return
-	var b: Building = village.building_at(xz, 2.0)
+	var b: Building = village.building_at(xz, 2.0) if village != null else null
 	if b != null:
+		set_focus({})
 		open_sheet(b.id)
+		return
+	close_sheet()
+	focus_at(xz)
+
+
+## Toucher sans outil : une remontée (gare ou ligne) ou une piste met sa chaîne en avant et estompe le
+## reste ; toucher ailleurs (ou le même élément) rend la vue normale.
+func focus_at(xz: Vector2) -> void:
+	var l: Lift = ski_area.lift_at(xz, 22.0, 12.0)
+	var chain: Dictionary = {}
+	if l != null:
+		chain = ski_area.chain_of("lift", l.id)
+		chain["kind"] = "lift"
+		chain["id"] = l.id
 	else:
-		close_sheet()
+		var p: Piste = ski_area.piste_at(xz)
+		if p != null:
+			chain = ski_area.chain_of("piste", p.id)
+			chain["kind"] = "piste"
+			chain["id"] = p.id
+	if not chain.is_empty() and not focus_chain.is_empty() and focus_chain.get("id") == chain["id"] \
+			and focus_chain.get("kind") == chain["kind"]:
+		chain = {}
+	set_focus(chain)
+
+
+func set_focus(chain: Dictionary) -> void:
+	focus_chain = chain
+	if overlay != null:
+		overlay.set_focus(chain)
+	var ls: Array = chain.get("lifts", [])
+	var ps: Array = chain.get("pistes", [])
+	for id: int in _views:
+		var v: Node3D = _views[id]
+		var st: int = 0
+		if not chain.is_empty():
+			st = 1 if (ls.has(id) or ps.has(id)) else -1
+		if v is PisteView:
+			(v as PisteView).set_focus(st)
+		elif v is LiftView:
+			(v as LiftView).set_focus(st)
 
 
 ## « la Billetterie », « l'École de ski »… (messages d'erreur).
@@ -957,6 +1004,8 @@ func _process(delta: float) -> void:
 	if markers != null and rig != null:
 		# Épingles de taille constante à l'écran (≈ 3 % de la hauteur), quel que soit le zoom.
 		markers.marker_scale = clampf(rig.distance * 0.011, 1.6, 22.0)
+	if overlay != null and rig != null:
+		overlay.camera_distance = rig.distance
 
 
 ## L'argent de l'économie a changé (recettes, dépenses) : la barre et la fiche suivent, sans excès.
@@ -1133,6 +1182,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_removed(id: int) -> void:
+	if not focus_chain.is_empty():
+		set_focus({})
 	var v: Node3D = _views.get(id, null)
 	if v != null:
 		v.queue_free()
