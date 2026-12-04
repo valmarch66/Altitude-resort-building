@@ -72,8 +72,9 @@ func test_build_building_debits() -> void:
 	runner.check(id > 0 and village.buildings.size() == before + 1, "bâtiment ajouté au village")
 	runner.check(sim.economy.money == 40000 - cost, "argent débité dans l'économie (%d)" % sim.economy.money)
 	runner.check(log == [id], "signal building_built(id)")
-	runner.check(bc.building_pos == null and bc.building_type == BuildingCatalog.RESTAURANT, "prêt à en poser un autre")
+	runner.check(bc.building_pos == null and bc.building_type == "", "retour au choix des cartes")
 	# Rotation et refus sur une place prise.
+	bc.select_building_type(BuildingCatalog.RESTAURANT)
 	bc.tap_ground(spot.xz + Vector2(200.0, 0.0))
 	bc.rotate_building()
 	runner.check(bc.draft_building.rotation == 90, "tourner : quart de tour")

@@ -696,6 +696,7 @@ func _confirm_building() -> int:
 		return 0
 	_spend(cost)
 	building_pos = null
+	building_type = ""   # retour au choix des cartes (pas de deuxième pose du même type par erreur)
 	_rebuild_draft()
 	if bar != null:
 		bar.flash_success("%s construit : −%s" % [b.display_name(), Hud.format_thousands(cost)])
