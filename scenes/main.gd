@@ -493,7 +493,7 @@ func _process(delta: float) -> void:
 	sim.step(delta * float(speed))
 	_sync_atmosphere()
 	_update_fade(delta)
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 	_ui_timer -= delta
 	if _ui_timer <= 0.0:
 		_ui_timer = UI_REFRESH
@@ -514,7 +514,7 @@ func _refresh_ui() -> void:
 	# Étoiles de la station = paliers d'objectifs terminés (pas la satisfaction).
 	hud.set_stars(progression.tier() if progression != null else 0)
 	hud.set_visitors(sim.present())
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 	_update_lift_riders()
 
 
@@ -757,7 +757,7 @@ func apply_world(d: Dictionary) -> void:
 	var lr: Variant = d.get("last_report", {})
 	_last_report = (lr as Dictionary).duplicate(true) if lr is Dictionary else {}
 	hud.set_money(sim.economy.money)
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 
 
 ## Nouvelle partie : efface la sauvegarde (et l'état « tutoriel fini ») puis recrée la scène principale.

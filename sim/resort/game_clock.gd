@@ -85,6 +85,11 @@ func minute_of_day() -> int:
 	return int(fmod(minutes, 1440.0))
 
 
+## Jour affiché : après minuit (nuit), c'est déjà le jour suivant.
+func display_day() -> int:
+	return day + 1 if minutes >= 1440.0 else day
+
+
 ## Texte « 9 h 05 ».
 func label() -> String:
 	var m: int = minute_of_day()
