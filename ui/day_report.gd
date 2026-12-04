@@ -24,11 +24,13 @@ signal new_game_requested
 ## Événement proposé pour demain : « Organiser » / « Non merci » (un geste). Main répond par set_event_choice.
 signal event_accept_requested
 signal event_decline_requested
+## Étape 6 : réglage du personnel ou du damage depuis le bilan ("patrollers", "instructors", "grooming").
+signal staff_change_requested(what: String, value: int)
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
 const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"], ["events", "Événement"]]
-const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
+const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"]]
 
 var report: Dictionary = {}
 var options: Dictionary = {}
@@ -83,7 +85,8 @@ func _rebuild() -> void:
 	var head: HBoxContainer = make_hbox(8)
 	var hv: VBoxContainer = make_vbox(-2)
 	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hv.add_child(make_label("BILAN DU JOUR %d" % int(report.get("day", 1)), "OverLabel"))
+	var title: String = ("BILAN DU %s" % String(report["date"]).to_upper()) if report.has("date") else "BILAN DU JOUR %d" % int(report.get("day", 1))
+	hv.add_child(make_label(title, "OverLabel"))
 	hv.add_child(make_label(headline(report), "SheetTitle"))
 	head.add_child(hv)
 	var st: HBoxContainer = make_stars(stars, 18.0)
@@ -163,6 +166,9 @@ func _rebuild() -> void:
 	var ev_box: VBoxContainer = _event_block(w)
 	if ev_box != null:
 		_content.add_child(ev_box)
+
+	# Étape 6 : fin de saison, neige, vacances, personnel et damage de nuit.
+	_add_station_blocks(w)
 
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
@@ -365,6 +371,10 @@ static func advice_for(complaint: String) -> String:
 		["forfait trop cher", "Baisse le prix du forfait vers le prix conseillé."],
 		["parking plein", "Agrandis le parking ou construis-en un autre."],
 		["billetterie saturée", "Améliore la billetterie pour vendre plus de forfaits."],
+		["pas assez de neige", "Pose des canons à neige sur cette piste (outil Pistes, bouton Canons)."],
+		["pisteurs", "Embauche des pisteurs-secouristes : bloc Personnel, plus bas dans ce bilan."],
+		["accident", "Embauche des pisteurs-secouristes : bloc Personnel, plus bas dans ce bilan."],
+		["bosselées", "Passe le damage de nuit en « Complet » dans ce bilan."],
 	]
 	for r: Array in rules:
 		if c.contains(String(r[0])):
@@ -503,3 +513,113 @@ class WeatherIcon extends Control:
 				draw_circle(c + Vector2(-4.0, 1.0), 5.0, grey)
 				draw_circle(c + Vector2(3.0, -2.0), 6.5, grey)
 				draw_rect(Rect2(c.x - 9.0, c.y + 1.0, 17.0, 5.0), grey)
+
+
+# --- Neige, saison, personnel (étape 6 : SnowCover, SeasonCalendar, ResortStaff) ---------------------
+
+## Réponse de Main après un réglage : effectifs et coûts à jour (ResortSim.staff_info()).
+func set_staff_info(info: Dictionary) -> void:
+	report["staff"] = info.duplicate()
+	_rebuild()
+
+
+func _add_station_blocks(w: float) -> void:
+	var sr: Dictionary = report.get("season_report", {})
+	if not sr.is_empty():
+		var card: PanelContainer = PanelContainer.new()
+		card.name = "SeasonReport"
+		card.theme_type_variation = "CardPanel"
+		var cv: VBoxContainer = make_vbox(6)
+		card.add_child(cv)
+		cv.add_child(make_label("FIN DE LA SAISON %d" % int(sr.get("season", 1)), "OverLabel"))
+		var sh: HBoxContainer = make_hbox(8)
+		var st: Label = make_label("Note de la saison", "SheetTitle")
+		st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sh.add_child(st)
+		sh.add_child(make_stars(int(sr.get("stars", 1)), 18.0))
+		cv.add_child(sh)
+		cv.add_child(make_wrapped("%s visiteurs en %d jours · bilan %s · satisfaction moyenne %d %%" % [
+			Hud.format_thousands(int(sr.get("visitors", 0))), int(sr.get("days", 0)),
+			signed_money(int(sr.get("profit", 0))), int(sr.get("satisfaction", 0))], "BodyLabel", w - 24.0))
+		cv.add_child(make_wrapped("Meilleur jour : %s (%s visiteurs)" % [String(sr.get("best_date", "")),
+			Hud.format_thousands(int(sr.get("best_visitors", 0)))], "SoftLabel", w - 24.0))
+		cv.add_child(make_wrapped("Demain, la nouvelle saison commence le 15 déc. : ta station et ton argent sont conservés, la neige est revenue.", "SoftLabel", w - 24.0))
+		_content.add_child(card)
+
+	var v: VBoxContainer = make_vbox(6)
+	v.name = "StationBlock"
+	var snow: Dictionary = report.get("snow", {})
+	if not snow.is_empty():
+		v.add_child(make_label("NEIGE", "OverLabel"))
+		v.add_child(make_wrapped("Demain matin : %d cm en haut, %d cm en bas" % [int(snow.get("high", 0)), int(snow.get("low", 0))], "StrongLabel", w))
+		var closed: Array = snow.get("closed", [])
+		if not closed.is_empty():
+			var names: PackedStringArray = PackedStringArray()
+			for n: Variant in closed:
+				names.append(String(n))
+			v.add_child(make_wrapped("Fermée%s faute de neige : %s. Pose des canons à neige (outil Pistes, bouton Canons)." % [
+				"s" if names.size() > 1 else "", ", ".join(names)], "NegativeLabel", w))
+		elif int(snow.get("cannons", 0)) > 0:
+			v.add_child(make_wrapped("%d piste%s équipée%s de canons à neige" % [int(snow["cannons"]),
+				"s" if int(snow["cannons"]) > 1 else "", "s" if int(snow["cannons"]) > 1 else ""], "SoftLabel", w))
+	if report.has("holiday"):
+		v.add_child(make_wrapped(String(report["holiday"]), "PositiveLabel", w))
+	if report.has("accident"):
+		v.add_child(make_wrapped("Accident aujourd'hui sur la piste %s : il manquait des pisteurs." % String(report["accident"]), "NegativeLabel", w))
+	var staff: Dictionary = report.get("staff", {})
+	if not staff.is_empty():
+		var card2: PanelContainer = PanelContainer.new()
+		card2.name = "StaffCard"
+		card2.theme_type_variation = "SoftPanel"
+		var sv: VBoxContainer = make_vbox(4)
+		card2.add_child(sv)
+		sv.add_child(make_label("PERSONNEL ET DAMAGE", "OverLabel"))
+		var need: int = int(staff.get("patrollers_needed", 0))
+		var pat: int = int(staff.get("patrollers", 0))
+		sv.add_child(_staff_row("Pisteurs-secouristes", "Conseillés : %d" % need, "patrollers", pat, pat < need))
+		var school: bool = bool(staff.get("has_school", false))
+		sv.add_child(_staff_row("Moniteurs de ski", "Cours aux débutants" if school else "Utiles avec une école de ski",
+			"instructors", int(staff.get("instructors", 0)), false))
+		var gh: HBoxContainer = make_hbox(6)
+		var gl: Label = make_label("Damage de nuit", "StrongLabel")
+		gl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gh.add_child(gl)
+		var g: int = int(staff.get("grooming", 0))
+		for i: int in ResortStaff.GROOMING_NAMES.size():
+			var b: Button = make_button(ResortStaff.GROOMING_NAMES[i], "BrassButton" if i == g else "GhostButton")
+			b.name = "Grooming%d" % i
+			b.pressed.connect(func() -> void: staff_change_requested.emit("grooming", i))
+			gh.add_child(b)
+		sv.add_child(gh)
+		var full_note: String = "complet : pistes parfaites" if g == ResortStaff.Grooming.FULL else "léger : bosses après la neige"
+		sv.add_child(make_wrapped("Demain : salaires %s · damage %s (%s)" % [Hud.format_thousands(int(staff.get("wages", 0))),
+			Hud.format_thousands(int(staff.get("grooming_cost", 0))), full_note], "SoftLabel", w - 24.0))
+		v.add_child(card2)
+	if v.get_child_count() > 0:
+		_content.add_child(v)
+	else:
+		v.queue_free()
+
+
+func _staff_row(title: String, sub: String, what: String, value: int, warn: bool) -> HBoxContainer:
+	var row: HBoxContainer = make_hbox(6)
+	var tv: VBoxContainer = make_vbox(-2)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(make_label(title, "StrongLabel"))
+	tv.add_child(make_label(sub, "NegativeLabel" if warn else "SoftLabel"))
+	row.add_child(tv)
+	var minus: Button = make_button("–", "RoundButton")
+	minus.name = "%sMinus" % what
+	minus.disabled = value <= 0
+	minus.pressed.connect(func() -> void: staff_change_requested.emit(what, value - 1))
+	row.add_child(minus)
+	var l: Label = make_label("%d" % value, "BigLabel", HORIZONTAL_ALIGNMENT_CENTER)
+	l.name = "%sValue" % what
+	l.custom_minimum_size.x = 32.0
+	row.add_child(l)
+	var plus: Button = make_button("+", "RoundButton")
+	plus.name = "%sPlus" % what
+	plus.disabled = value >= ResortStaff.MAX_STAFF
+	plus.pressed.connect(func() -> void: staff_change_requested.emit(what, value + 1))
+	row.add_child(plus)
+	return row

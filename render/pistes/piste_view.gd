@@ -121,6 +121,7 @@ var _props: MeshInstance3D
 var _ribbon_mat: ShaderMaterial
 var _joined: bool = false            ## piste qui finit sur une autre (jonction) : pas d'arche, queue non redessinée
 var _focus: int = 0                  ## 1 mise en avant, -1 estompée, 0 normale
+var _closed: bool = false            ## fermée faute de neige (étape 6) : estompée
 
 static var _ribbon_shader: Shader = null
 static var _marker_meshes: Dictionary = {}
@@ -264,8 +265,16 @@ func _apply_mode() -> void:
 	_ribbon_mat.set_shader_parameter("preview_color", c)
 	_markers.visible = not _preview and _focus >= 0
 	_props.visible = not _preview
-	_ribbon_mat.set_shader_parameter("dim", 1.0 if _focus < 0 and not _preview else 0.0)
+	_ribbon_mat.set_shader_parameter("dim", 1.0 if (_focus < 0 or _closed) and not _preview else 0.0)
 	_ribbon_mat.set_shader_parameter("glow", 1.0 if _focus > 0 and not _preview else 0.0)
+
+
+## Piste fermée faute de neige (étape 6) : ruban estompé, comme une piste hors de la chaîne en avant.
+func set_closed(closed: bool) -> void:
+	if closed == _closed:
+		return
+	_closed = closed
+	_apply_mode()
 
 
 ## Mise en avant d'une chaîne (toucher une remontée ou une piste) : 1 = en avant, -1 = estompée, 0 = normale.

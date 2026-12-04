@@ -52,7 +52,7 @@ func _initialize() -> void:
 	elif scenario != "start":
 		if scenario == "lifts6" or scenario == "town6":
 			_build_step6(main, scenario)
-		elif scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones":
+		elif scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones" or scenario == "snow":
 			_build_colors(main, scenario == "many" or scenario == "focus")
 			if scenario == "zones":
 				_build_zones(main)
@@ -84,6 +84,23 @@ func _initialize() -> void:
 		"evening":
 			main.call("fast_forward_to", 17.6)
 			print("SOIR vitesse=%d bilan_ouvert=%s jours=%d" % [int(main.get("speed")), str((main.get("day_report") as DayReport).is_open()), int(main.get("days_completed"))])
+		"snow":
+			# Étape 6 : fin de saison sans neige, pistes fermées (grisées), canons sur la première, outil Canons.
+			var ssim: ResortSim = main.get("sim")
+			for i: int in ssim.snow.low.size():
+				ssim.snow.low[i] = 5.0
+				ssim.snow.high[i] = 60.0
+			var sa3: SkiArea = main.get("ski_area")
+			ssim.economy.set_money(ssim.economy.money + 50000)
+			ssim.install_cannons(sa3.pistes[0].id)
+			main.call("_refresh_snow_views")
+			hud._tool_buttons[0].button_pressed = true
+			for i: int in 10:
+				await process_frame
+			b.set_piste_color(BuildController.SNOW_CHOICE)
+			if sa3.pistes.size() > 1:
+				var pp: Piste = sa3.pistes[1]
+				b.tap_ground(Vector2(pp.path[pp.path.size() / 2].x, pp.path[pp.path.size() / 2].z))
 		"zones":
 			hud._tool_buttons[0].button_pressed = true
 			for i: int in 10:

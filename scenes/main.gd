@@ -280,6 +280,20 @@ func _setup_events() -> void:
 		sim.decline_event()
 		day_report.set_event_choice("declined")
 		request_save())
+	# Étape 6 : personnel et damage de nuit réglés depuis le bilan ; canons à neige (outil Pistes).
+	day_report.staff_change_requested.connect(func(what: String, value: int) -> void:
+		sim.set_staff(what, value)
+		day_report.set_staff_info(sim.staff_info())
+		request_save())
+	build.snow_provider = sim
+	build.cannons_installed.connect(func(_id: int) -> void:
+		_refresh_snow_views()
+		request_save())
+	if build.overlay != null:
+		build.overlay.closed_of = sim.is_piste_closed
+	sim.day_ended.connect(func(_r: Dictionary) -> void: _refresh_snow_views())
+	build.built.connect(func(_id: int) -> void: _refresh_snow_views.call_deferred())
+	_refresh_snow_views()
 
 
 ## Progression : objectifs, récompenses, déblocages, bilan du soir, tutoriel.
@@ -429,6 +443,7 @@ func _linked_length(list: Array[Piste]) -> int:
 
 func _setup_domain() -> void:
 	domain = Domain.new(heightfield)
+	sim.domain = domain   # étape 6 : secteur du bas de chaque piste pour l'enneigement
 	if OS.get_environment("ALTITUDE_DOMAIN") == "open":
 		domain.open_all()   # outils de QA / démonstration : tout le domaine constructible
 	build.domain = domain
@@ -475,6 +490,16 @@ func _on_objective_completed(obj: Dictionary, reward: int) -> void:
 	if reward > 0:
 		sim.economy.set_money(sim.economy.money + reward)
 	toast.show_objective(obj, reward)
+
+
+## Étape 6 : pistes fermées faute de neige estompées, étiquettes « fermée ».
+func _refresh_snow_views() -> void:
+	for p: Piste in ski_area.pistes:
+		var pv: PisteView = build.view_for(p.id) as PisteView
+		if pv != null:
+			pv.set_closed(sim.is_piste_closed(p.id))
+	if build.overlay != null:
+		build.overlay.rebuild()
 
 
 ## 17 h 30 : pause et bilan du soir ; « Journée suivante » relance le temps.
@@ -721,7 +746,7 @@ func _update_fade(delta: float) -> void:
 		if _fade_t > 1.0:
 			_fade_t = -1.0
 	_fade.color.a = a * 0.92
-	_fade_label.text = "Jour %d" % (sim.clock.day + (1 if sim.clock.is_night() else 0))
+	_fade_label.text = SeasonCalendar.date_label(sim.clock.day + (1 if sim.clock.is_night() else 0))
 	_fade_label.modulate.a = a
 
 

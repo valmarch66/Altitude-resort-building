@@ -49,6 +49,8 @@ var heightfield: Heightfield
 ## Altitude affichée (m) d'un point du monde : Callable(Vector3) -> int. Invalide = noms seuls.
 ## Branché par le propriétaire des altitudes (lot « domaine ») quand il existe.
 var altitude_of: Callable = Callable()
+## Étape 6 : (piste_id) -> bool, vrai si la piste est fermée faute de neige (étiquette grisée).
+var closed_of: Callable = Callable()
 ## Distance de la caméra (m), relayée par la scène : masque les noms de pistes de loin.
 var camera_distance: float = 500.0:
 	set(v):
@@ -241,7 +243,10 @@ func _build_labels() -> void:
 			col = Color(0.08, 0.08, 0.1)
 		# Étiquette un peu sous le départ (~120 m) : les départs voisins d'une même gare ne se chevauchent pas.
 		var at: Vector3 = p.path[mini(12, p.path.size() / 3)] if p.path.size() > 2 else p.start()
-		var lb: Label3D = _label("%s %s" % [SHAPES[d], p.name], at + Vector3.UP * 5.0, col.darkened(0.1), 22, 1.0 if st >= 0 else 0.3)
+		# Étape 6 : piste fermée faute de neige, étiquette grisée « fermée ».
+		var shut: bool = closed_of.is_valid() and bool(closed_of.call(p.id))
+		var txt: String = "%s %s" % [SHAPES[d], p.name] + (" · fermée" if shut else "")
+		var lb: Label3D = _label(txt, at + Vector3.UP * 5.0, Color(0.45, 0.47, 0.5) if shut else col.darkened(0.1), 22, 1.0 if st >= 0 else 0.3)
 		lb.set_meta("focus", st)
 		_piste_labels.append(lb)
 	_update_label_visibility()
