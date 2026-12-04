@@ -1,0 +1,37 @@
+# ADR-005 — Sauvegardes : jamais de perte de progression
+
+Date : 2026-12-04 · Statut : accepté (demande explicite de Valentin : « comme un jeu qui se met à jour,
+le joueur ne doit pas perdre sa progression »)
+
+## Contexte
+La version 2 agrandit la carte (1 920 → 2 880 m, relief entièrement nouveau). Les pistes et gares d'une
+partie en cours sont posées sur l'ancien relief : les recharger telles quelles serait incohérent, mais
+repartir de zéro ferait perdre argent, objectifs, étoiles et village.
+
+## Décision
+- Une sauvegarde plus ancienne est **toujours** chargée. Seule une sauvegarde d'une version plus récente
+  que le jeu est ignorée (et jamais écrasée par la lecture).
+- `SaveGame.VERSION` porte la version du format et du monde. Chaque saut a sa fonction de migration
+  (`SaveGame._v1_to_v2`, puis `_v2_to_v3`…), branchée dans `SaveGame._migrate_step` et **jamais supprimée** :
+  une partie très ancienne monte de version en version. `SaveGame.upgrade(d, heightfield)` est appelé par
+  `restore_world` et modifie la sauvegarde en place (la progression, chargée ensuite, voit la version à jour).
+- Une migration conserve toujours : argent, jour et horloge, prix du forfait, progression (objectifs, paliers,
+  déblocages, records), compteurs de la scène, tutoriel (fichier séparé), bâtiments avec leur niveau.
+- Ce qui ne peut pas être transposé est **remboursé intégralement** (coût de construction, améliorations
+  comprises) et annoncé une seule fois au chargement (`migration_notice`, bandeau « MISE À JOUR »), puis la
+  partie migrée est réécrite.
+- Toute migration a un test sur une **vraie** sauvegarde de la version précédente (`tests/fixtures/`).
+
+## v1 → v2 (carte 2 880 m)
+- Translation de tout le monde du centre de l'ancien village (960, 1728) vers le nouveau : même position
+  par rapport au village et au pied du versant (écart de 7 m).
+- Bâtiments : gardés ; s'ils ne tiennent plus, replacés au plus près (`Village.find_spot`), niveau conservé ;
+  remboursés seulement si aucune place n'existe.
+- Remontées puis pistes : gardées si elles restent valides sur le nouveau relief (règles du domaine, bâtiments
+  compris), sinon remboursées. Les skieurs présents (positions de l'ancienne carte) sont renvoyés.
+- Fixture : `tests/fixtures/save_v1.json` (écrite par le code de la version 1 : village de départ + restaurant
+  niveau 2, téléski + verte, télésiège + rouge + noire, 7 objectifs, 23 456 €) : tout est conservé.
+
+## Conséquences
+- Chaque changement du monde ou du format demande une migration et sa fixture : plus de travail, mais aucune
+  partie de joueur n'est jamais perdue.

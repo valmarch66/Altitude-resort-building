@@ -71,6 +71,7 @@ var _autosave: SaveGame.Autosave = SaveGame.Autosave.new()
 var _ui_timer: float = 0.0
 var _fade: ColorRect
 var _fade_label: Label
+var _migration_notice: String = ""      ## message de migration de sauvegarde à afficher une fois
 var _fade_t: float = -1.0               ## temps écoulé depuis le début du jour (fondu de sortie), -1 = aucun
 
 
@@ -148,6 +149,10 @@ func _ready() -> void:
 		save_path = ""
 	_load_world_from_save()
 	_setup_progression()
+	if _migration_notice != "":
+		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
+		toast.show_message("MISE À JOUR", _migration_notice)
+		save_now.call_deferred()
 	_setup_web_save_hooks()
 
 	var h: String = OS.get_environment("ALTITUDE_HOUR")
@@ -748,6 +753,9 @@ func _load_world_from_save() -> void:
 	if d.is_empty():
 		return
 	apply_world(d)
+	_migration_notice = String(d.get("migration_notice", ""))
+	d.erase("migration_notice")
+	d.erase("migration_refund")
 	_pending_save = d
 	loaded_from_save = true
 

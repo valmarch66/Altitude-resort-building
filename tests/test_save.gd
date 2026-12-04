@@ -131,10 +131,6 @@ func test_bad_or_newer_save_ignored() -> void:
 	f.store_string(JSON.stringify({"format": SaveGame.FORMAT, "version": SaveGame.VERSION + 1}))
 	f.close()
 	runner.check(SaveGame.read(PATH).is_empty(), "version plus récente ignorée")
-	f = FileAccess.open(PATH, FileAccess.WRITE)
-	f.store_string(JSON.stringify({"format": SaveGame.FORMAT, "version": SaveGame.MIN_VERSION - 1}))
-	f.close()
-	runner.check(SaveGame.read(PATH).is_empty(), "sauvegarde de l'ancienne carte ignorée (nouvelle partie)")
 	SaveGame.erase(PATH)
 	runner.check(not SaveGame.exists(PATH) and SaveGame.read(PATH).is_empty(), "effacée")
 
@@ -158,3 +154,57 @@ func test_periodic_autosave_cadence() -> void:
 	(g["sim"] as ResortSim).step(30.0)
 	var text2: String = JSON.stringify(SaveGame.capture(g["area"], g["village"], g["sim"], g["prog"]))
 	runner.check(a.changed(text2), "la partie a avancé : changé")
+
+
+## Sauvegarde v1 réelle (tests/fixtures/save_v1.json, écrite par le code de la version 1 sur la carte de
+## 1 920 m) : chargée sur la nouvelle carte sans perte d'argent, d'objectifs ni de bâtiments.
+func test_v1_save_migrates_without_loss() -> void:
+	var d: Dictionary = SaveGame.read("res://tests/fixtures/save_v1.json")
+	runner.check(int(d.get("version", 0)) == 1, "fixture v1 lue (version %d)" % int(d.get("version", 0)))
+	var raw: Dictionary = d.duplicate(true)
+	var money_before: int = int(((raw["resort"] as Dictionary)["economy"] as Dictionary)["money"])
+	var g: Dictionary = _game()
+	var area: SkiArea = g["area"]
+	var village: Village = g["village"]
+	var sim: ResortSim = g["sim"]
+	SaveGame.restore_world(d, area, village, sim)
+	var prog: Progression = g["prog"]
+	prog.load_dict(d.get("progression", {}))
+	runner.check(int(d["version"]) == SaveGame.VERSION, "migrée jusqu'à la version %d" % SaveGame.VERSION)
+	var refund: int = int(d.get("migration_refund", -1))
+	runner.check(refund >= 0 and sim.economy.money == money_before + refund,
+		"argent conservé + remboursements (%d = %d + %d)" % [sim.economy.money, money_before, refund])
+	# Bâtiments : tous là, mêmes types et niveaux, tous valides dans la nouvelle zone constructible.
+	var old_b: Array = (raw["village"] as Dictionary)["buildings"]
+	runner.check(village.buildings.size() == old_b.size(), "bâtiments conservés (%d / %d)" % [village.buildings.size(), old_b.size()])
+	var levels_ok: bool = true
+	for bd: Dictionary in old_b:
+		var b: Building = village.get_building(int(bd["id"]))
+		if b == null or b.type_id != String(bd["type"]) or b.level != int(bd["level"]):
+			levels_ok = false
+		elif not village.buildable_rect().encloses(b.rect()):
+			levels_ok = false
+	runner.check(levels_ok, "mêmes ids, types et niveaux, dans la zone constructible")
+	# Progression et compteurs.
+	for id: String in ["first_tbar", "first_green", "first_day", "restaurant"]:
+		runner.check(prog.is_done(id), "objectif « %s » conservé" % id)
+	runner.check(prog.is_unlocked("lift_chair"), "déblocage du télésiège conservé")
+	runner.check(int(d.get("days_completed", 0)) == 3 and bool(d.get("ticket_price_changed", false)), "compteurs conservés")
+	runner.check(sim.clock.day == int(((raw["resort"] as Dictionary)["clock"] as Dictionary).get("day", -1)), "jour conservé")
+	# Domaine : ce qui reste est valide sur le nouveau relief, le reste est remboursé et annoncé.
+	var old_n: int = ((raw["ski_area"] as Dictionary)["pistes"] as Array).size() + ((raw["ski_area"] as Dictionary)["lifts"] as Array).size()
+	var kept: int = area.pistes.size() + area.lifts.size()
+	runner.check(kept >= 2, "le téléski et la verte du village passent sur la nouvelle carte (%d gardés sur %d)" % [kept, old_n])
+	var all_valid: bool = true
+	for p: Piste in area.pistes:
+		all_valid = all_valid and p.is_valid()
+	for l: Lift in area.lifts:
+		all_valid = all_valid and l.is_valid()
+	runner.check(all_valid, "pistes et remontées gardées valides")
+	runner.check((kept == old_n) == (refund == 0), "remboursement seulement si quelque chose est retiré (%d)" % refund)
+	var notice: String = String(d.get("migration_notice", ""))
+	runner.check(notice.begins_with("Ta montagne s'est agrandie"), "message clair : %s" % notice)
+	runner.check(sim.skiers.is_empty(), "skieurs de l'ancienne carte renvoyés")
+	# Une partie déjà à jour n'est pas re-migrée.
+	var again: Dictionary = {"version": SaveGame.VERSION}
+	runner.check(SaveGame.upgrade(again, _h()) == 0, "partie à jour : aucune migration")

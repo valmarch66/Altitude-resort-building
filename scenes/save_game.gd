@@ -9,13 +9,21 @@ extends RefCounted
 ## l'onglet est masqué ou se ferme) : chaque écriture est donc aussi poussée directement dans IndexedDB
 ## et recopiée dans localStorage (synchrone, survit à un rechargement) ; read() prend la plus récente.
 ## Une sauvegarde d'une version plus récente que le jeu n'est pas chargée (et pas écrasée par read()).
+##
+## Migrations (docs/decisions/ADR-005, « Sauvegardes : jamais de perte de progression ») : une sauvegarde plus ancienne est
+## toujours chargée. upgrade() la fait monter de version en version, une fonction par saut
+## (_v1_to_v2, _v2_to_v3…, jamais supprimées), juste avant restore_world. Pour une future mise à jour qui
+## change le format ou le monde : VERSION += 1, puis écrire _vN_to_vN+1 et l'ajouter à _migrate_step.
+## Une migration garde argent, horloge, progression, prix, bâtiments ; ce qui ne peut pas être transposé
+## est remboursé intégralement, et un message unique est laissé dans d["migration_notice"].
 
 const PATH: String = "user://save.json"
 const FORMAT: String = "altitude-save"
+## Historique : 1 = carte 1 920 m (161 × 12 m) ; 2 = carte 2 880 m (241 × 12 m), migration _v1_to_v2.
 const VERSION: int = 2
-## Plus ancienne version encore chargée : la version 2 change le relief (carte 2 880 m), les parties
-## précédentes (pistes et gares posées sur l'ancien relief) sont ignorées : nouvelle partie.
-const MIN_VERSION: int = 2
+## Carte v1 : centre du village (m monde). Les objets sont translatés de ce centre vers le nouveau :
+## même position par rapport au village et au pied du versant (décalé de 7 m seulement).
+const V1_VILLAGE_CENTER: Vector2 = Vector2(960.0, 1728.0)
 ## Sauvegarde périodique : au plus une fois par heure de jeu et toutes les AUTOSAVE_MIN_REAL s réelles.
 const AUTOSAVE_MIN_REAL: float = 20.0
 ## Base IndexedDB d'Emscripten (IDBFS) qui porte user:// sur le web, et sa version de schéma.
@@ -66,10 +74,162 @@ static func capture(area: SkiArea, village: Village, sim: ResortSim, prog: Progr
 
 ## Recharge le monde (village, domaine, puis station : la station lit le domaine) ; prog peut être null
 ## (chargé plus tard). Les vues se recréent par les signaux building_added / piste_added / lift_added.
+## Une sauvegarde plus ancienne est d'abord migrée (en place : la progression, chargée ensuite depuis le
+## même dictionnaire, voit la version à jour).
 static func restore_world(d: Dictionary, area: SkiArea, village: Village, sim: ResortSim) -> void:
+	upgrade(d, area.heightfield)
 	village.load_dict(_dict(d, "village"))
 	area.load_dict(_dict(d, "ski_area"))
 	sim.load_dict(_dict(d, "resort"))
+
+
+# --- Migrations ------------------------------------------------------------------------------------
+
+## Fait monter `d` (modifié en place) jusqu'à VERSION. Renvoie le nombre de sauts appliqués.
+## Sans champ "version" : partie en cours de la version actuelle (rien à faire).
+static func upgrade(d: Dictionary, hf: Heightfield) -> int:
+	if not d.has("version"):
+		return 0
+	var v: int = int(d.get("version", VERSION))
+	var steps: int = 0
+	while v < VERSION:
+		_migrate_step(v, d, hf)
+		v += 1
+		d["version"] = v
+		steps += 1
+	return steps
+
+
+## Un saut de version : v → v + 1.
+static func _migrate_step(from: int, d: Dictionary, hf: Heightfield) -> void:
+	match from:
+		1:
+			_v1_to_v2(d, hf)
+		_:
+			push_warning("Sauvegarde : aucune migration depuis la version %d" % from)
+
+
+## v1 → v2 : la carte passe de 1 920 à 2 880 m. Tout est translaté du centre de l'ancien village vers
+## celui du nouveau. Bâtiments : gardés (niveau compris), replacés au plus près s'ils ne tiennent plus,
+## remboursés en dernier recours. Remontées puis pistes : gardées si encore valides sur le nouveau relief,
+## sinon remboursées. Skieurs présents : renvoyés (positions de l'ancienne carte). Argent, horloge,
+## prix, progression, compteurs : inchangés.
+static func _v1_to_v2(d: Dictionary, hf: Heightfield) -> void:
+	var off: Vector2 = hf.village_rect().get_center() - V1_VILLAGE_CENTER
+	var refund: int = 0
+	var lost_pistes: int = 0
+	var lost_lifts: int = 0
+	var lost_buildings: int = 0
+	var moved: int = 0
+	# Bâtiments.
+	var vd: Dictionary = _dict(d, "village")
+	var tmp_v: Village = Village.new(hf)
+	var bs_out: Array[Dictionary] = []
+	for bd: Variant in vd.get("buildings", []):
+		if not (bd is Dictionary):
+			continue
+		var b: Building = Building.from_dict(bd)
+		if not BuildingCatalog.has_type(b.type_id):
+			continue
+		b.xz += off
+		if not tmp_v.check_building(b):
+			var spot: Building = tmp_v.find_spot(b.type_id, b.xz, b.rotation)
+			if spot == null:
+				refund += b.invested()
+				lost_buildings += 1
+				continue
+			b.xz = spot.xz
+			moved += 1
+		tmp_v.buildings.append(b)
+		bs_out.append(b.to_dict())
+	vd["buildings"] = bs_out
+	d["village"] = vd
+	# Domaine : remontées puis pistes, vérifiées sur le nouveau relief (village et bâtiments compris).
+	var ad: Dictionary = _dict(d, "ski_area")
+	var area: SkiArea = SkiArea.new(hf)
+	var foot: Array[Rect2] = tmp_v.footprints()
+	area.obstacle_provider = func() -> Array:
+		var out: Array = []
+		for r: Rect2 in foot:
+			out.append({"rect": r, "label": "un bâtiment"})
+		return out
+	var lifts_out: Array[Dictionary] = []
+	for ld: Variant in ad.get("lifts", []):
+		if not (ld is Dictionary):
+			continue
+		var l: Lift = Lift.from_dict(hf, _shifted(ld as Dictionary, ["from", "to"], off))
+		area.check_lift(l)
+		if l.is_valid():
+			area.lifts.append(l)
+			lifts_out.append(l.to_dict())
+		else:
+			refund += l.cost()
+			lost_lifts += 1
+	var pistes_out: Array[Dictionary] = []
+	for pd: Variant in ad.get("pistes", []):
+		if not (pd is Dictionary):
+			continue
+		var p: Piste = Piste.from_dict(hf, _shifted(pd as Dictionary, ["points"], off))
+		area.check_piste(p)
+		if p.is_valid():
+			area.pistes.append(p)
+			pistes_out.append(p.to_dict())
+		else:
+			refund += p.cost()
+			lost_pistes += 1
+	ad["lifts"] = lifts_out
+	ad["pistes"] = pistes_out
+	d["ski_area"] = ad
+	# Station : argent remboursé ; skieurs, files et cumuls d'embarquement repartent de zéro.
+	var rd: Dictionary = _dict(d, "resort")
+	var ed: Dictionary = _dict(rd, "economy")
+	ed["money"] = int(ed.get("money", 0)) + refund
+	rd["economy"] = ed
+	rd["skiers"] = []
+	rd["queues"] = {}
+	rd["board_acc"] = {}
+	d["resort"] = rd
+	var parts: PackedStringArray = PackedStringArray()
+	if lost_pistes > 0:
+		parts.append("%d piste%s" % [lost_pistes, "s" if lost_pistes > 1 else ""])
+	if lost_lifts > 0:
+		parts.append("%d remontée%s" % [lost_lifts, "s" if lost_lifts > 1 else ""])
+	if lost_buildings > 0:
+		parts.append("%d bâtiment%s" % [lost_buildings, "s" if lost_buildings > 1 else ""])
+	var notice: String = "Ta montagne s'est agrandie !"
+	if not parts.is_empty():
+		var plural: bool = parts.size() > 1 or lost_pistes + lost_lifts + lost_buildings > 1
+		notice += " %s %s remboursé%s (+%s)." % [", ".join(parts), "ont été" if plural else "a été",
+			"s" if plural else "", _thousands(refund)]
+	if moved > 0:
+		notice += " %d bâtiment%s déplacé%s dans le village." % [moved, "s" if moved > 1 else "", "s" if moved > 1 else ""]
+	d["migration_notice"] = notice
+	d["migration_refund"] = refund
+
+
+## Copie de `src` où les clés listées (tableaux de coordonnées x, z à plat) sont translatées de `off`.
+static func _shifted(src: Dictionary, keys: Array[String], off: Vector2) -> Dictionary:
+	var out: Dictionary = src.duplicate(true)
+	for k: String in keys:
+		var raw: Variant = out.get(k, [])
+		if not (raw is Array):
+			continue
+		var arr: Array = raw
+		for i: int in range(0, arr.size() - 1, 2):
+			arr[i] = float(arr[i]) + off.x
+			arr[i + 1] = float(arr[i + 1]) + off.y
+		out[k] = arr
+	return out
+
+
+## 5400 → « 5 400 ».
+static func _thousands(n: int) -> String:
+	var t: String = str(absi(n))
+	var out: String = ""
+	while t.length() > 3:
+		out = " " + t.substr(t.length() - 3) + out
+		t = t.substr(0, t.length() - 3)
+	return ("-" if n < 0 else "") + t + out
 
 
 static func _dict(d: Dictionary, key: String) -> Dictionary:
@@ -135,9 +295,6 @@ static func read(path: String = PATH) -> Dictionary:
 		return {}
 	if int(d.get("version", 0)) > VERSION:
 		print("Sauvegarde d'une version plus récente (%d) : ignorée" % int(d.get("version", 0)))
-		return {}
-	if int(d.get("version", 0)) < MIN_VERSION:
-		print("Sauvegarde d'une ancienne carte (version %d) : ignorée, nouvelle partie" % int(d.get("version", 0)))
 		return {}
 	return d
 
