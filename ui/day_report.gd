@@ -21,10 +21,13 @@ signal next_day_pressed
 signal ticket_price_requested(price: int)
 ## Le joueur a confirmé « Nouvelle partie » (tout effacer).
 signal new_game_requested
+## Événement proposé pour demain : « Organiser » / « Non merci » (un geste). Main répond par set_event_choice.
+signal event_accept_requested
+signal event_decline_requested
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"], ["events", "Événement"]]
 const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"]]
 
 var report: Dictionary = {}
@@ -50,6 +53,7 @@ func _ready() -> void:
 func show_report(p_report: Dictionary, p_options: Dictionary = {}) -> void:
 	report = p_report.duplicate(true)
 	options = p_options.duplicate()
+	_event_choice = ""
 	price = int(report.get("ticket_price", Economy.DEFAULT_TICKET_PRICE))
 	_rebuild()
 	open_sheet()
@@ -155,6 +159,11 @@ func _rebuild() -> void:
 	sh.add_child(sl)
 	_content.add_child(sh)
 
+	# Événements et météo (étape 5) : résultat du jour, météo et proposition pour demain.
+	var ev_box: VBoxContainer = _event_block(w)
+	if ev_box != null:
+		_content.add_child(ev_box)
+
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
 	var tv: VBoxContainer = make_vbox(6)
@@ -250,7 +259,7 @@ func _money_block(title: String, rows: Array[Array], values: Variant, total: int
 	v.add_child(line)
 	for r: Array in rows:
 		var amount: int = int(vals.get(String(r[0]), 0))
-		if amount == 0 and not income:
+		if amount == 0 and (not income or String(r[0]) == "events"):
 			continue
 		var h: HBoxContainer = make_hbox(8)
 		var l: Label = make_label(String(r[1]), "SoftLabel")
@@ -394,3 +403,102 @@ class Bullet extends Control:
 	func _draw() -> void:
 		var c: Vector2 = Vector2(size.x * 0.5, 10.0)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(5, 0), c + Vector2(0, 5), c + Vector2(-5, 0)]), AltitudeTheme.BRASS)
+
+
+# --- Événements et météo (étape 5, ResortEvents) ----------------------------------------------------
+
+var _event_choice: String = ""      ## "" (en attente), "accepted", "declined", "no_money"
+
+
+## Réponse de Main après « Organiser » / « Non merci » : "accepted", "declined" ou "no_money".
+func set_event_choice(choice: String) -> void:
+	_event_choice = choice
+	_rebuild()
+
+
+func _event_block(w: float) -> VBoxContainer:
+	var res: Dictionary = report.get("event_result", {})
+	var offer: Dictionary = report.get("event_offer", {})
+	var wn: int = int(report.get("weather_next", ResortEvents.NONE))
+	if res.is_empty() and offer.is_empty() and wn == ResortEvents.NONE:
+		return null
+	var v: VBoxContainer = make_vbox(6)
+	v.name = "EventBlock"
+	if not res.is_empty():
+		v.add_child(make_label(String(res.get("name", "")).to_upper(), "OverLabel"))
+		var line: String = "%s visiteurs (+%s grâce à l'événement) · bilan %s · renommée +%d" % [
+			Hud.format_thousands(int(res.get("visitors", 0))), Hud.format_thousands(int(res.get("extra_visitors", 0))),
+			signed_money(int(res.get("profit", 0))), int(res.get("reputation", 0))]
+		if bool(res.get("bad_weather", false)):
+			line += " · gâché par le mauvais temps"
+		v.add_child(make_wrapped(line, "BodyLabel", w))
+	if wn != ResortEvents.NONE:
+		var ws: Dictionary = ResortEvents.weather_spec(wn)
+		var pct: int = int(round((float(ws["demand"]) - 1.0) * 100.0))
+		var wh: HBoxContainer = make_hbox(8)
+		wh.add_child(WeatherIcon.new(wn))
+		var wl: Label = make_label("Météo demain : %s" % String(ws["name"]), "StrongLabel")
+		wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wh.add_child(wl)
+		wh.add_child(make_label("%+d %% de visiteurs" % pct, "PositiveLabel" if pct >= 0 else "NegativeLabel"))
+		v.add_child(wh)
+	if not offer.is_empty():
+		var card: PanelContainer = PanelContainer.new()
+		card.name = "EventOffer"
+		card.theme_type_variation = "CardPanel"
+		var cv: VBoxContainer = make_vbox(6)
+		card.add_child(cv)
+		cv.add_child(make_label("DEMAIN", "OverLabel"))
+		cv.add_child(make_wrapped(String(offer.get("name", "")), "SheetTitle", w - 24.0))
+		cv.add_child(make_wrapped(String(offer.get("text", "")), "SoftLabel", w - 24.0))
+		if _event_choice == "accepted":
+			cv.add_child(make_label("Programmé pour demain", "PositiveLabel"))
+		elif _event_choice == "declined":
+			cv.add_child(make_label("Proposition refusée", "SoftLabel"))
+		else:
+			if _event_choice == "no_money":
+				cv.add_child(make_label("Pas assez d'argent pour l'organiser", "NegativeLabel"))
+			var bh: HBoxContainer = make_hbox(10)
+			var yes: Button = make_button("Organiser · %s" % Hud.format_thousands(int(offer.get("cost", 0))), "BrassButton", Vector2(0.0, TOUCH_MIN))
+			yes.name = "EventAccept"
+			yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			yes.pressed.connect(func() -> void: event_accept_requested.emit())
+			bh.add_child(yes)
+			var no: Button = make_button("Non merci", "GhostButton", Vector2(0.0, TOUCH_MIN))
+			no.name = "EventDecline"
+			no.pressed.connect(func() -> void: event_decline_requested.emit())
+			bh.add_child(no)
+			cv.add_child(bh)
+		v.add_child(card)
+	return v
+
+
+## Pictogramme météo dessiné (soleil, flocon, nuage) : la forme double le texte.
+class WeatherIcon extends Control:
+	var kind: int = 0
+
+	func _init(p_kind: int = 0) -> void:
+		kind = p_kind
+		custom_minimum_size = Vector2(22.0, 22.0)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		match kind:
+			ResortEvents.Weather.SUNNY:
+				var sun: Color = Color("E0A526")
+				draw_circle(c, 5.5, sun)
+				for i: int in 8:
+					var a: float = TAU * float(i) / 8.0
+					draw_line(c + Vector2.from_angle(a) * 7.5, c + Vector2.from_angle(a) * 10.0, sun, 2.0, true)
+			ResortEvents.Weather.FRESH_SNOW:
+				var ice: Color = Color("4F86B8")
+				for i: int in 3:
+					var a: float = PI * float(i) / 3.0
+					draw_line(c - Vector2.from_angle(a) * 9.0, c + Vector2.from_angle(a) * 9.0, ice, 2.0, true)
+			_:
+				var grey: Color = Color("6B7884")
+				draw_circle(c + Vector2(-4.0, 1.0), 5.0, grey)
+				draw_circle(c + Vector2(3.0, -2.0), 6.5, grey)
+				draw_rect(Rect2(c.x - 9.0, c.y + 1.0, 17.0, 5.0), grey)

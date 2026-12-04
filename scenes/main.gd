@@ -153,6 +153,7 @@ func _ready() -> void:
 		save_path = ""
 	_load_world_from_save()
 	_setup_progression()
+	_setup_events()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -235,6 +236,24 @@ func _on_sheet_for_camera(id: int) -> void:
 	var d: float = minf(rig.distance, 300.0)
 	var p: Vector2 = b.xz + Vector2(0.0, d * 0.22)
 	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), d, 0.6)
+
+
+## Événements et météo (étape 5) : décor du jour J, neige, bandeau, choix au bilan du soir.
+func _setup_events() -> void:
+	var ev_view: EventView = EventView.new()
+	ev_view.name = "Events"
+	add_child(ev_view)
+	ev_view.setup(sim, atmosphere)
+	var banner: EventBanner = EventBanner.new()
+	add_child(banner)
+	banner.setup(sim, hud)
+	day_report.event_accept_requested.connect(func() -> void:
+		day_report.set_event_choice("accepted" if sim.accept_event() else "no_money")
+		request_save())
+	day_report.event_decline_requested.connect(func() -> void:
+		sim.decline_event()
+		day_report.set_event_choice("declined")
+		request_save())
 
 
 ## Progression : objectifs, récompenses, déblocages, bilan du soir, tutoriel.
