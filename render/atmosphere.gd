@@ -1,26 +1,52 @@
 class_name Atmosphere
 extends Node3D
 ## Ciel, soleil, brouillard et neige qui tombe, pilotés par l'heure de la journée de ski.
-## Heure en heures décimales : 8.0 (matin doré) → 13.0 (plein jour) → 17.0 (heure dorée) → 18.5 (crépuscule).
+## Heure en heures décimales : 8.0 (matin doré) → 12.0 (plein jour) → 16.5 (heure dorée) → 17.5 (crépuscule)
+## → 18.5 (nuit bleue, lune). La nuit de jeu reste sur la dernière image clé (voir scenes/main.gd).
 ## Le rendu ne lit que l'heure : c'est la simulation qui fera avancer le temps plus tard.
 
 signal window_glow_changed(value: float)
 
-## Images clés : heure, élévation soleil (°), azimut (°), couleur soleil, énergie, ciel haut, horizon, brouillard, ambiance
+## Images clés (bible : ciel bleu franc, neige crème, ombres bleutées jamais noires, brouillard au loin
+## seulement). Champs : heure, élévation (°) et azimut (°) du soleil (azimut 0 = soleil derrière la caméra
+## de départ, + = à droite), couleur et énergie du soleil, ciel haut, horizon, brouillard, couleur et
+## énergie de l'ambiance (le côté à l'ombre : bleu ciel), début du brouillard (m), exposition.
+## La journée garde le soleil de côté (contraste des faces) et une ambiance faible et bleue : les faces
+## à l'ombre restent nettement plus bleues et plus sombres que les faces au soleil à toute heure.
 const KEYS: Array[Dictionary] = [
-	{"h": 8.0, "elev": 9.0, "azim": 112.0, "sun": Color(1.0, 0.72, 0.48), "energy": 0.75,
-		"top": Color(0.30, 0.42, 0.66), "horizon": Color(0.99, 0.78, 0.60), "fog": Color(0.90, 0.84, 0.80), "amb": 0.46},
-	{"h": 10.5, "elev": 27.0, "azim": 96.0, "sun": Color(1.0, 0.90, 0.76), "energy": 0.74,
-		"top": Color(0.24, 0.46, 0.78), "horizon": Color(0.80, 0.87, 0.95), "fog": Color(0.82, 0.87, 0.95), "amb": 0.30},
-	{"h": 13.0, "elev": 32.0, "azim": 72.0, "sun": Color(1.0, 0.95, 0.88), "energy": 0.76,
-		"top": Color(0.22, 0.47, 0.82), "horizon": Color(0.78, 0.87, 0.96), "fog": Color(0.80, 0.86, 0.96), "amb": 0.30},
-	{"h": 16.0, "elev": 25.0, "azim": -88.0, "sun": Color(1.0, 0.84, 0.62), "energy": 0.86,
-		"top": Color(0.30, 0.45, 0.72), "horizon": Color(0.98, 0.82, 0.64), "fog": Color(0.90, 0.86, 0.82), "amb": 0.40},
-	{"h": 17.3, "elev": 6.0, "azim": -102.0, "sun": Color(1.0, 0.62, 0.38), "energy": 0.62,
-		"top": Color(0.30, 0.34, 0.58), "horizon": Color(1.0, 0.62, 0.42), "fog": Color(0.86, 0.66, 0.62), "amb": 0.26},
-	{"h": 18.5, "elev": -2.0, "azim": -112.0, "sun": Color(0.55, 0.50, 0.75), "energy": 0.12,
-		"top": Color(0.10, 0.13, 0.28), "horizon": Color(0.42, 0.34, 0.52), "fog": Color(0.30, 0.30, 0.45), "amb": 0.22},
+	{"h": 8.0, "elev": 8.0, "azim": 112.0, "sun": Color(1.0, 0.76, 0.54), "energy": 1.2,
+		"top": Color(0.26, 0.40, 0.68), "horizon": Color(0.95, 0.80, 0.68), "fog": Color(0.86, 0.80, 0.80),
+		"amb_col": Color(0.50, 0.58, 0.84), "amb": 0.50, "fog_begin": 1700.0, "exposure": 1.0},
+	{"h": 9.0, "elev": 17.0, "azim": 106.0, "sun": Color(1.0, 0.86, 0.70), "energy": 1.35,
+		"top": Color(0.20, 0.40, 0.75), "horizon": Color(0.76, 0.84, 0.94), "fog": Color(0.76, 0.82, 0.92),
+		"amb_col": Color(0.48, 0.60, 0.88), "amb": 0.48, "fog_begin": 1900.0, "exposure": 1.04},
+	{"h": 10.5, "elev": 27.0, "azim": 94.0, "sun": Color(1.0, 0.90, 0.75), "energy": 1.35,
+		"top": Color(0.15, 0.38, 0.78), "horizon": Color(0.66, 0.80, 0.95), "fog": Color(0.70, 0.80, 0.93),
+		"amb_col": Color(0.46, 0.60, 0.90), "amb": 0.42, "fog_begin": 2100.0, "exposure": 1.02},
+	{"h": 12.0, "elev": 33.0, "azim": 78.0, "sun": Color(1.0, 0.91, 0.76), "energy": 1.35,
+		"top": Color(0.13, 0.37, 0.80), "horizon": Color(0.64, 0.79, 0.95), "fog": Color(0.68, 0.79, 0.94),
+		"amb_col": Color(0.45, 0.60, 0.92), "amb": 0.40, "fog_begin": 2200.0, "exposure": 1.0},
+	{"h": 13.5, "elev": 32.0, "azim": 60.0, "sun": Color(1.0, 0.90, 0.75), "energy": 1.35,
+		"top": Color(0.13, 0.37, 0.80), "horizon": Color(0.64, 0.79, 0.95), "fog": Color(0.68, 0.79, 0.94),
+		"amb_col": Color(0.45, 0.60, 0.92), "amb": 0.40, "fog_begin": 2200.0, "exposure": 1.0},
+	{"h": 15.0, "elev": 25.0, "azim": -70.0, "sun": Color(1.0, 0.88, 0.72), "energy": 1.35,
+		"top": Color(0.16, 0.38, 0.76), "horizon": Color(0.72, 0.81, 0.93), "fog": Color(0.74, 0.80, 0.91),
+		"amb_col": Color(0.46, 0.58, 0.88), "amb": 0.42, "fog_begin": 2000.0, "exposure": 1.02},
+	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.80, 0.58), "energy": 1.28,
+		"top": Color(0.24, 0.38, 0.68), "horizon": Color(0.96, 0.80, 0.64), "fog": Color(0.88, 0.82, 0.80),
+		"amb_col": Color(0.60, 0.60, 0.84), "amb": 0.50, "fog_begin": 1800.0, "exposure": 1.04},
+	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.62, 0.38), "energy": 0.85,
+		"top": Color(0.28, 0.32, 0.56), "horizon": Color(1.0, 0.62, 0.42), "fog": Color(0.86, 0.66, 0.62),
+		"amb_col": Color(0.80, 0.62, 0.80), "amb": 0.62, "fog_begin": 1500.0, "exposure": 1.08},
+	{"h": 18.5, "elev": 18.0, "azim": -120.0, "sun": Color(0.56, 0.64, 0.95), "energy": 0.32,
+		"top": Color(0.07, 0.10, 0.24), "horizon": Color(0.26, 0.28, 0.46), "fog": Color(0.20, 0.23, 0.38),
+		"amb_col": Color(0.36, 0.44, 0.78), "amb": 0.40, "fog_begin": 1400.0, "exposure": 0.85},
 ]
+
+## Fin du brouillard = début + FOG_SPAN (m) ; au-delà, crêtes lointaines fondues dans l'horizon.
+const FOG_SPAN: float = 4200.0
+## Part maximale de brouillard sur les crêtes les plus lointaines (jamais un mur opaque).
+const FOG_MAX: float = 0.55
 
 var hour: float = 16.4
 var sun: DirectionalLight3D
@@ -39,17 +65,24 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	# Ambiance en couleur explicite (bleu ciel) plutôt que tirée du ciel : l'horizon pâle du ciel
+	# procédural donnait une ambiance presque blanche qui écrasait le contraste des faces.
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.82
+	env.tonemap_white = 3.0
+	# Brouillard en profondeur : nul sur le premier plan, perspective atmosphérique au loin seulement.
 	env.fog_enabled = true
-	env.fog_density = 0.00007
-	env.fog_aerial_perspective = 0.3
-	env.fog_sky_affect = 0.2
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_curve = 1.6
+	env.fog_density = FOG_MAX
+	env.fog_aerial_perspective = 0.25
+	env.fog_sky_affect = 0.0
+	# Lueur légère, réservée aux vraies hautes lumières (fenêtres le soir, reflets) : pas sur la neige.
 	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.05
-	env.glow_hdr_threshold = 0.9
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.3
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.12
 	var we: WorldEnvironment = WorldEnvironment.new()
@@ -122,7 +155,12 @@ func set_hour(h: float) -> void:
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.05)
 	sky_mat.ground_bottom_color = sky_mat.sky_top_color.darkened(0.3)
 	env.fog_light_color = (a["fog"] as Color).lerp(b["fog"], t)
+	var fb: float = lerpf(a["fog_begin"], b["fog_begin"], t)
+	env.fog_depth_begin = fb
+	env.fog_depth_end = fb + FOG_SPAN
+	env.ambient_light_color = (a["amb_col"] as Color).lerp(b["amb_col"], t)
 	env.ambient_light_energy = lerpf(a["amb"], b["amb"], t)
+	env.tonemap_exposure = lerpf(a["exposure"], b["exposure"], t)
 	# Les fenêtres s'allument quand le soleil descend.
 	var glow: float = clampf(inverse_lerp(16.6, 18.0, hour), 0.0, 1.0)
 	if not is_equal_approx(glow, window_glow):

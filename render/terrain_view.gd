@@ -5,7 +5,7 @@ extends MeshInstance3D
 ## Diagonale de chaque maille choisie pour suivre le relief (crêtes nettes, pas d'escalier).
 ## Budget : (taille − 1)² × 2 triangles, soit 51 200 pour 161 × 161.
 
-const SNOW: Color = Color(0.80, 0.78, 0.75)        ## neige au soleil, blanc chaud
+const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
 const SNOW_COOL: Color = Color(0.60, 0.66, 0.80)   ## neige dans les creux, bleutée
 const SNOW_DUST: Color = Color(0.68, 0.69, 0.74)   ## neige soufflée sur roche
 const ROCK: Color = Color(0.40, 0.41, 0.47)        ## roche (gris froid : le soleil doré la réchauffe)
