@@ -58,6 +58,11 @@ var _pins: MultiMeshInstance3D = null
 ## Lot du village : maillages fusionnés de tous les bâtiments posés et immobiles (1 appel + ombres).
 var _batch: MeshInstance3D = null
 var _batch_dirty: bool = false
+## Ombre lointaine du lot : un pavé par bâtiment (ombre seule), à la place des vrais maillages quand la
+## caméra est à plus de SHADOW_PROXY_DIST m du village (l'ombre n'y fait que quelques pixels).
+var _shadow_proxy: MeshInstance3D = null
+var _proxy_wait: float = 0.0
+const SHADOW_PROXY_DIST: float = 700.0
 var _glow: float = 0.0
 var roads_view: RoadView = null
 var zones_view: ZoneOverlay = null
@@ -89,6 +94,11 @@ func setup(hf: Heightfield, v: Village) -> void:
 	_batch = MeshInstance3D.new()
 	_batch.name = "Batch"
 	add_child(_batch)
+	_shadow_proxy = MeshInstance3D.new()
+	_shadow_proxy.name = "ShadowProxy"
+	_shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_shadow_proxy.visible = false
+	add_child(_shadow_proxy)
 	roads_view = RoadView.new()
 	roads_view.name = "Roads"
 	add_child(roads_view)
@@ -206,10 +216,27 @@ func _mark_batch() -> void:
 	set_process(true)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _batch_dirty:
 		rebuild_batch()
-	set_process(false)
+	_proxy_wait -= delta
+	if _proxy_wait <= 0.0:
+		_proxy_wait = 0.25
+		_update_shadow_mode()
+
+
+## Ombre détaillée (lot) de près, pavés de loin ; hystérésis de 60 m.
+func _update_shadow_mode() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or _batch == null or _batch.mesh == null:
+		return
+	var d: float = cam.global_position.distance_to(_batch.global_transform * _batch.get_aabb().get_center())
+	var far: bool = d > SHADOW_PROXY_DIST + (-60.0 if _shadow_proxy.visible else 0.0)
+	if far == _shadow_proxy.visible:
+		return
+	_shadow_proxy.visible = far
+	_batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if far \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 ## Refait le lot : chaque bâtiment posé et immobile y est recopié dans le repère du village (tableaux non
@@ -222,6 +249,7 @@ func rebuild_batch() -> void:
 	var norms: PackedVector3Array = PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
 	var uvs: PackedVector2Array = PackedVector2Array()
+	var proxy: MeshKit = MeshKit.new()
 	for v: BuildingView in _views.values():
 		var m: ArrayMesh = v.batch_mesh()
 		var a: Array = m.surface_get_arrays(0) if m != null else []
@@ -235,6 +263,12 @@ func rebuild_batch() -> void:
 		cols.append_array(a[Mesh.ARRAY_COLOR] as PackedColorArray)
 		uvs.append_array(a[Mesh.ARRAY_TEX_UV] as PackedVector2Array)
 		v.batched = true
+		# Pavé d'ombre : emprise du bâtiment, 85 % de sa hauteur (les toits en pente portent moins loin).
+		var box: AABB = m.get_aabb()
+		proxy.xform = xf
+		proxy.box(box.get_center() - Vector3(0.0, box.size.y * 0.075, 0.0),
+				Vector3(box.size.x * 0.5, box.size.y * 0.425, box.size.z * 0.5), Color.WHITE)
+	_shadow_proxy.mesh = proxy.commit() if not verts.is_empty() else null
 	if verts.is_empty():
 		_batch.mesh = null
 		return

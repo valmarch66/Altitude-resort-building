@@ -109,13 +109,13 @@ func _split() -> void:
 	var base_d: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	print("SPLIT base primitives=%d draw_calls=%d" % [base_p, base_d])
 	for n: Node in main.get_children():
-		if not (n is Node3D) or not (n as Node3D).visible:
+		if not (n is Node3D or n is CanvasLayer) or not n.get("visible"):
 			continue
-		(n as Node3D).visible = false
+		n.set("visible", false)
 		await _frames(3)
 		var p: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 		var d: int = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
-		(n as Node3D).visible = true
+		n.set("visible", true)
 		if base_p - p > 2000 or base_d - d > 2:
 			print("SPLIT %s (%s) primitives=%d draw_calls=%d" % [n.name, n.get_class() if n.get_script() == null else (n.get_script() as Script).get_global_name(), base_p - p, base_d - d])
 	var atm: Atmosphere = main.get("atmosphere")

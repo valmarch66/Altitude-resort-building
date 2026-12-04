@@ -272,15 +272,15 @@ func build(lift: Lift) -> void:
 	carrier_count = lift.carrier_count()
 	_spacing = _loop_len / float(carrier_count)
 	var cm: MultiMesh = _carrier_mmi.multimesh
-	if cm.mesh != _carrier_mesh(_kind) or cm.instance_count != carrier_count:
+	if cm.mesh != _carrier_mesh(_kind, far_view) or cm.instance_count != carrier_count:
 		cm.instance_count = 0
-		cm.mesh = _carrier_mesh(_kind)
+		cm.mesh = _carrier_mesh(_kind, far_view)
 		cm.instance_count = carrier_count
 	var skm: MultiMesh = _skier_mmi.multimesh
 	var max_riders: int = carrier_count * _seats if draws_riders(_kind) else 0
-	if skm.mesh != _skier_mesh(_kind) or skm.instance_count != max_riders:
+	if skm.mesh != _skier_mesh(_kind, far_view) or skm.instance_count != max_riders:
 		skm.instance_count = 0
-		skm.mesh = _skier_mesh(_kind)
+		skm.mesh = _skier_mesh(_kind, far_view)
 		skm.instance_count = max_riders
 	_carrier_buf.resize(carrier_count * STRIDE)
 	_skier_buf.resize(max_riders * STRIDE)
@@ -421,8 +421,9 @@ func _apply_mode() -> void:
 	var on: GeometryInstance3D.ShadowCastingSetting = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var off: GeometryInstance3D.ShadowCastingSetting = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_static_mi.cast_shadow = on if _committed else off
-	_wheel_mmi.cast_shadow = on if _committed else off
+	_wheel_mmi.cast_shadow = off   # poulies dans l'ombre de la gare : leur ombre propre ne se voit pas
 	_cable_mi.cast_shadow = off
+	_cable_mi.visible = not (far_view and _committed)
 	_carrier_mmi.cast_shadow = off
 	_skier_mmi.cast_shadow = off
 	# Aperçu : ni agrès ni skieurs (lecture claire du tracé, pas d'animation).
@@ -943,11 +944,31 @@ static func _wheel_mesh(kind: int) -> ArrayMesh:
 	return _meshes[key]
 
 
-static func _carrier_mesh(kind: int) -> ArrayMesh:
-	var key: String = "carrier_%d" % kind
+## Vue lointaine (BuildController, caméra au-delà de ~700 m) : sièges et skieurs assis en version
+## simplifiée (2-3 blocs, moins d'un pixel à l'écran), câble masqué (la ligne de SkiOverlay le recouvre) ;
+## les poulies ne projettent jamais d'ombre.
+static var far_view: bool = false
+
+
+## Relit LiftView.far_view : bascule les maillages des sièges et des skieurs (proche / lointain).
+func refresh_detail() -> void:
+	if _carrier_mmi == null or not _built:
+		return
+	_carrier_mmi.multimesh.mesh = _carrier_mesh(_kind, far_view)
+	# De loin, la ligne de SkiOverlay (≈ 3 px, pleine opacité au-delà de 380 m) recouvre le câble.
+	_cable_mi.visible = not (far_view and _committed)
+	if _skier_mmi.multimesh.instance_count > 0:
+		_skier_mmi.multimesh.mesh = _skier_mesh(_kind, far_view)
+
+
+static func _carrier_mesh(kind: int, far: bool = false) -> ArrayMesh:
+	far = far and kind == Lift.Kind.CHAIR
+	var key: String = "carrier_%d%s" % [kind, "_far" if far else ""]
 	if not _meshes.has(key):
 		var k: MeshKit = MeshKit.new()
 		match kind:
+			Lift.Kind.CHAIR when far:
+				_emit_chair_far(k)
 			Lift.Kind.CHAIR:
 				_emit_chair(k)
 			Lift.Kind.CARPET:
@@ -977,11 +998,13 @@ static func _carrier_mesh(kind: int) -> ArrayMesh:
 	return _meshes[key]
 
 
-static func _skier_mesh(kind: int) -> ArrayMesh:
-	var key: String = "skier_%d" % kind
+static func _skier_mesh(kind: int, far: bool = false) -> ArrayMesh:
+	var key: String = "skier_%d%s" % [kind, "_far" if far else ""]
 	if not _meshes.has(key):
 		var k: MeshKit = MeshKit.new()
-		if kind == Lift.Kind.CHAIR:
+		if far:
+			_emit_skier_far(k, kind == Lift.Kind.CHAIR)
+		elif kind == Lift.Kind.CHAIR:
 			_emit_seated_skier(k)
 		else:
 			_emit_standing_skier(k)  # téléski, tapis (les cabines n'en dessinent pas)
@@ -1173,6 +1196,26 @@ static func _emit_chair(k: MeshKit) -> void:
 	var b1: Vector3 = Vector3(hw * 0.9, y + 1.05, -0.54)
 	var d: Vector3 = Vector3(0.0, 0.0, 0.08)
 	k.quad(b0, b1, b1 + d, b0 + d, STEEL, KIND_METAL, Vector3.UP)
+
+
+## Siège vu de loin : suspente, dossier et assise (sans pince, repose-pieds ni garde-corps).
+static func _emit_chair_far(k: MeshKit) -> void:
+	var y: float = -SEAT_DROP
+	var hw: float = SEAT_PITCH * 2.0 + 0.08
+	_beam(k, Vector3(0.0, 0.0, 0.0), Vector3(0.0, y + 1.05, 0.42), 0.06, 0.06, STEEL, KIND_METAL)
+	_obox(k, Vector3(0.0, y + 0.5, 0.4), Basis.IDENTITY, Vector3(hw, 0.36, 0.06), SEAT_COL)
+	_obox(k, Vector3(0.0, y - 0.04, 0.08), Basis.IDENTITY, Vector3(hw, 0.08, 0.34), SEAT_COL * 0.92)
+
+
+## Skieur vu de loin : veste teintée et tête casquée (2 blocs au lieu de 5).
+static func _emit_skier_far(k: MeshKit, seated: bool) -> void:
+	if seated:
+		_obox(k, Vector3(0.0, 0.5, 0.1), Basis.IDENTITY, Vector3(0.21, 0.3, 0.14), Color.WHITE, MeshKit.KIND_TINT)
+		_obox(k, Vector3(0.0, 0.98, 0.08), Basis.IDENTITY, Vector3(0.135, 0.15, 0.14), Color.WHITE, KIND_HELMET)
+	else:
+		_obox(k, Vector3(0.0, 0.46, 0.05), Basis(Vector3.RIGHT, 0.18), Vector3(0.15, 0.4, 0.12), PANTS)
+		_obox(k, Vector3(0.0, 1.13, 0.1), Basis(Vector3.RIGHT, -0.12), Vector3(0.23, 0.32, 0.15), Color.WHITE, MeshKit.KIND_TINT)
+		_obox(k, Vector3(0.0, 1.62, 0.07), Basis.IDENTITY, Vector3(0.135, 0.15, 0.14), Color.WHITE, KIND_HELMET)
 
 
 ## Skieur debout (téléski) : skis, jambes, veste teintée, tête et casque. Origine aux pieds, -Z devant.
