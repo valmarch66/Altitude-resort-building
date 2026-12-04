@@ -7,6 +7,8 @@ signal piste_added(p: Piste)
 signal piste_removed(id: int)
 signal lift_added(l: Lift)
 signal lift_removed(id: int)
+signal zone_added(z: SpecialZone)
+signal zone_removed(id: int)
 
 const LINK_RADIUS: float = 45.0   ## distance max (m) pour relier une piste à une gare
 const ACCESS_OFFSET: float = 24.0  ## point d'accès d'une piste : à 24 m de la gare, sur le côté de la ligne
@@ -16,6 +18,8 @@ const LIFT_SPACING: float = 18.0   ## écart minimal entre deux lignes de remont
 var heightfield: Heightfield
 var pistes: Array[Piste] = []
 var lifts: Array[Lift] = []
+## Zones spéciales (snowpark, stade) posées sur des pistes. Sauvegarde : clé facultative "zones".
+var zones: Array[SpecialZone] = []
 var _next_id: int = 1
 ## Obstacles extérieurs au domaine (bâtiments du village…), fournis par la scène sans que sim/ski
 ## dépende de sim/village. Callable sans argument qui renvoie un Array de Dictionary :
@@ -58,8 +62,16 @@ func add_lift(l: Lift) -> int:
 
 
 func remove(id: int) -> bool:
+	for i: int in zones.size():
+		if zones[i].id == id:
+			zones.remove_at(i)
+			zone_removed.emit(id)
+			return true
 	for i: int in pistes.size():
 		if pistes[i].id == id:
+			for z: SpecialZone in zones.duplicate():
+				if z.piste_id == id:
+					remove(z.id)   # la zone disparaît avec sa piste
 			pistes.remove_at(i)
 			piste_removed.emit(id)
 			return true
@@ -76,6 +88,69 @@ func get_piste(id: int) -> Piste:
 		if p.id == id:
 			return p
 	return null
+
+
+func get_zone(id: int) -> SpecialZone:
+	for z: SpecialZone in zones:
+		if z.id == id:
+			return z
+	return null
+
+
+## Règles d'une zone : piste existante, pas de chevauchement avec une autre zone de la même piste.
+func check_zone(z: SpecialZone) -> void:
+	var p: Piste = get_piste(z.piste_id)
+	if p == null:
+		if z.errors.is_empty():
+			z.errors.append("Touche une piste pour y poser la zone.")
+		return
+	for o: SpecialZone in zones:
+		if o != z and o.piste_id == z.piste_id and o.from_i <= z.to_i + 3 and z.from_i <= o.to_i + 3:
+			z.errors.append("La piste %s a déjà un %s à cet endroit : choisis un autre tronçon." % [p.name, o.display_name()])
+			return
+
+
+## Ajoute une zone valide ; renvoie son id (0 si refusée).
+func add_zone(z: SpecialZone) -> int:
+	check_zone(z)
+	if not z.is_valid():
+		return 0
+	z.id = _next_id
+	_next_id += 1
+	zones.append(z)
+	zone_added.emit(z)
+	return z.id
+
+
+## Crochet lisible des zones spéciales (pour l'économie, la progression et le futur « Accueil de
+## compétition ») : [{"id", "kind", "name", "piste_id", "piste_name", "difficulty", "center": Vector3,
+## "length": float}].
+func special_zones() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for z: SpecialZone in zones:
+		var p: Piste = get_piste(z.piste_id)
+		if p == null or p.path.is_empty():
+			continue
+		var mid: int = clampi((z.from_i + z.to_i) / 2, 0, p.path.size() - 1)
+		out.append({"id": z.id, "kind": z.kind, "name": z.display_name(), "piste_id": p.id, "piste_name": p.name,
+			"difficulty": p.difficulty, "center": p.path[mid], "length": float(z.to_i - z.from_i) * Piste.SAMPLE_STEP})
+	return out
+
+
+## Visiteurs attirés par les zones spéciales (ajoutés à la demande de ResortSim).
+func zone_demand() -> float:
+	var d: float = 0.0
+	for z: SpecialZone in zones:
+		d += float(z.spec()["demand"])
+	return d
+
+
+## Entretien quotidien des zones (modules, portes, damage spécial).
+func zone_upkeep() -> int:
+	var c: int = 0
+	for z: SpecialZone in zones:
+		c += int(z.spec()["upkeep"])
+	return c
 
 
 func get_lift(id: int) -> Lift:
@@ -564,7 +639,10 @@ func to_dict() -> Dictionary:
 	var ls: Array[Dictionary] = []
 	for l: Lift in lifts:
 		ls.append(l.to_dict())
-	return {"next_id": _next_id, "pistes": ps, "lifts": ls}
+	var zs: Array[Dictionary] = []
+	for z: SpecialZone in zones:
+		zs.append(z.to_dict())
+	return {"next_id": _next_id, "pistes": ps, "lifts": ls, "zones": zs}
 
 
 func load_dict(d: Dictionary) -> void:
@@ -572,6 +650,8 @@ func load_dict(d: Dictionary) -> void:
 		remove(p.id)
 	for l: Lift in lifts.duplicate():
 		remove(l.id)
+	for z: SpecialZone in zones.duplicate():
+		remove(z.id)
 	for pd: Dictionary in d.get("pistes", []):
 		var p: Piste = Piste.from_dict(heightfield, pd)
 		annotate_join(p)
@@ -581,12 +661,25 @@ func load_dict(d: Dictionary) -> void:
 		var l: Lift = Lift.from_dict(heightfield, ld)
 		lifts.append(l)
 		lift_added.emit(l)
+	# Zones (clé absente des anciennes sauvegardes) : ignorées si leur piste n'existe plus.
+	var zraw: Variant = d.get("zones", [])
+	for zd: Variant in (zraw as Array if zraw is Array else []):
+		if not zd is Dictionary:
+			continue
+		var z: SpecialZone = SpecialZone.from_dict(zd)
+		var zp: Piste = get_piste(z.piste_id)
+		if zp == null or z.to_i >= zp.path.size() or z.from_i < 0 or z.from_i >= z.to_i:
+			continue
+		zones.append(z)
+		zone_added.emit(z)
 	# L'id suivant ne doit jamais réutiliser un id chargé (sauvegarde modifiée ou incohérente).
 	var max_id: int = 0
 	for p: Piste in pistes:
 		max_id = maxi(max_id, p.id)
 	for l: Lift in lifts:
 		max_id = maxi(max_id, l.id)
+	for z: SpecialZone in zones:
+		max_id = maxi(max_id, z.id)
 	_next_id = maxi(int(d.get("next_id", 1)), max_id + 1)
 
 

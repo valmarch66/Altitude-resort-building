@@ -377,6 +377,20 @@ func _build(compact: bool) -> void:
 		cb.pressed.connect(func() -> void: piste_color_selected.emit(d))
 		_color_buttons.append(cb)
 		cbox.add_child(cb)
+	# Zones spéciales (lot A, étape 5) : mêmes segments, valeurs 4 (Snowpark) et 5 (Stade), voir
+	# BuildController.ZONE_CHOICE.
+	var zone_icons: Array[BuildIcon.Kind] = [BuildIcon.Kind.DROP, BuildIcon.Kind.LENGTH]
+	var zone_names: Array[String] = ["Park", "Stade"]
+	for zk: int in 2:
+		var zb: Button = _icon_button(zone_icons[zk], zone_names[zk], "KindButton",
+				Vector2(0.0, btn_h - 6.0), 13.0 if compact else 16.0, compact)
+		zb.toggle_mode = true
+		zb.button_group = cgroup
+		zb.tooltip_text = ["Snowpark (piste verte ou bleue)", "Stade de slalom géant (piste rouge)"][zk]
+		var v: int = 4 + zk
+		zb.pressed.connect(func() -> void: piste_color_selected.emit(v))
+		_color_buttons.append(zb)
+		cbox.add_child(zb)
 	var cwrap: HBoxContainer = _hbox(0)
 	cwrap.add_child(cpanel)
 	if _narrow:
@@ -669,6 +683,8 @@ func _wire_bump(b: Button) -> Button:
 ## Bouton de couleur : la forme garde la couleur de la piste (noire : blanche quand sélectionnée).
 func _refresh_color_button(b: Button, d: int) -> void:
 	_refresh_kind_button(b)
+	if d >= DIFFICULTY_COLORS.size():
+		return
 	for c: Node in b.get_child(0).get_children():
 		if c is BuildIcon:
 			var col: Color = DIFFICULTY_COLORS[d]

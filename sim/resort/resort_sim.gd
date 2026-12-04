@@ -763,6 +763,7 @@ func _raw_demand() -> float:
 		if _from_lift.has(l.id):
 			d += LIFT_DEMAND
 	d += maxf(0.0, float(_totals["attractiveness"]))
+	d += ski_area.zone_demand()   # zones spéciales (snowpark, stade)
 	d *= 0.6 + 0.8 * float(satisfaction()) / 100.0
 	d *= clampf(float(suggested_ticket_price()) / float(economy.ticket_price), 0.4, 1.3)
 	return d
@@ -823,6 +824,8 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		out.append({"text": "Pas de magasin de location de skis", "points": -5})
 	elif float(_today["rental_refused"]) > 0.15 * maxf(1.0, float(_today["rental_wanted"])):
 		out.append({"text": "Plus de skis à louer", "points": -3})
+	for zi: Dictionary in ski_area.special_zones():
+		out.append({"text": "%s sur la piste %s" % [zi["name"], zi["piste_name"]], "points": int(SpecialZone.SPECS[int(zi["kind"])]["satisfaction"])})
 	if float(_totals["school_capacity"]) > 0.0:
 		out.append({"text": "École de ski", "points": 5})
 	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
