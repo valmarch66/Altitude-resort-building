@@ -19,7 +19,7 @@ const NIGHT_PRICE: int = 30           ## nuit d'hébergement, par lit occupé
 ## Entretien journalier (€/jour) : remontées selon le type, damage forfaitaire par piste.
 const LIFT_UPKEEP: Dictionary = {Lift.Kind.TBAR: 200, Lift.Kind.CHAIR: 500}
 const PISTE_GROOMING: int = 100
-const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure"]
+const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure", "events"]   ## events : sponsors et recettes d'un événement (ResortEvents)
 const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village"]
 
 var money: int = 0

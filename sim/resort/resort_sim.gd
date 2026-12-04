@@ -77,6 +77,7 @@ var ski_area: SkiArea
 var clock: GameClock
 var economy: Economy
 var rng: SimRng
+var events: ResortEvents               ## événements et météo (étape 5)
 var skiers: Array[ResortSkier] = []
 var queues: Dictionary = {}             ## lift_id (int) -> Array[int] des slots en file, tête en premier
 
@@ -97,6 +98,7 @@ func _init() -> void:
 	clock = GameClock.new()
 	economy = Economy.new()
 	rng = SimRng.new(1)
+	events = ResortEvents.new(1)
 	clock.day_started.connect(_on_day_started)
 	clock.lifts_opened.connect(_on_lifts_opened)
 	clock.lifts_closed.connect(_on_lifts_closed)
@@ -113,6 +115,7 @@ func setup(area: SkiArea, village_totals: Callable, seed_value: int = 1) -> void
 	ski_area = area
 	_village_totals = village_totals
 	rng = SimRng.new(seed_value)
+	events = ResortEvents.new(seed_value)
 	for sig: Signal in [area.piste_added, area.piste_removed, area.lift_added, area.lift_removed]:
 		sig.connect(_mark_topology_dirty.unbind(1))
 	_topo_dirty = true
@@ -611,6 +614,8 @@ func _on_day_started(d: int) -> void:
 	queues.clear()
 	_board_acc.clear()
 	_arrival_acc = 0.0
+	events.start_day()
+	_demand_timer = 0.0
 	for sk: ResortSkier in skiers:
 		sk.state = ResortSkier.State.OFFSITE
 	day_started.emit(d)
@@ -638,10 +643,14 @@ func _on_day_ended(d: int) -> void:
 	var clients: int = leisure_clients_for(visitors)
 	if clients > 0:
 		economy.earn("leisure", leisure_income(clients), village_point())
+	var ev_income: int = events.event_income(visitors)
+	if ev_income > 0:
+		economy.earn("events", ev_income, village_point())
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
 	var report: Dictionary = economy.close_day(d, costs, visitors, satisfaction(), top_complaints(5))
 	report["guests"] = guests
 	report["leisure_clients"] = clients
+	_add_event_report(report, events.end_day(d, visitors, ev_income, event_context()))
 	day_ended.emit(report)
 
 
@@ -764,8 +773,10 @@ func _raw_demand() -> float:
 			d += LIFT_DEMAND
 	d += maxf(0.0, float(_totals["attractiveness"]))
 	d += ski_area.zone_demand()   # zones spéciales (snowpark, stade)
+	d += events.reputation_demand()   # renommée gagnée par les événements
 	d *= 0.6 + 0.8 * float(satisfaction()) / 100.0
 	d *= clampf(float(suggested_ticket_price()) / float(economy.ticket_price), 0.4, 1.3)
+	d *= events.demand_factor()   # météo et événement du jour
 	return d
 
 
@@ -828,6 +839,7 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		out.append({"text": "%s sur la piste %s" % [zi["name"], zi["piste_name"]], "points": int(SpecialZone.SPECS[int(zi["kind"])]["satisfaction"])})
 	if float(_totals["school_capacity"]) > 0.0:
 		out.append({"text": "École de ski", "points": 5})
+	out.append_array(events.satisfaction_reasons())
 	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
 	if fun > 0:
 		out.append({"text": "Loisirs et animations au village", "points": fun})
@@ -971,6 +983,7 @@ func to_dict() -> Dictionary:
 		"version": 1, "clock": clock.to_dict(), "economy": economy.to_dict(), "rng": rng.state,
 		"skiers": sks, "queues": qd, "board_acc": bd, "acc_us": _acc_us, "arrival_acc": _arrival_acc,
 		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
+		"events": events.to_dict(),
 	}
 
 
@@ -1000,6 +1013,7 @@ func load_dict(d: Dictionary) -> void:
 	_arrival_acc = float(d.get("arrival_acc", 0.0))
 	_demand = float(d.get("demand", 0.0))
 	_demand_timer = float(d.get("demand_timer", 0.0))
+	events.load_dict(d.get("events", {}) as Dictionary if d.get("events", {}) is Dictionary else {})   # facultatif (ADR-005)
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
 	for k: String in _today:
@@ -1014,3 +1028,60 @@ func load_dict(d: Dictionary) -> void:
 			_today[k] = float(td[k])
 	_topo_dirty = true
 	_refresh_totals()
+
+
+# ---------------------------------------------------------------------------------------------
+# Événements et météo (étape 5, voir ResortEvents)
+# ---------------------------------------------------------------------------------------------
+
+## Conditions des événements : stade de géant, snowpark, restaurant.
+func event_context() -> Dictionary:
+	var ctx: Dictionary = {"stadium": false, "snowpark": false, "restaurant": float(_totals["food_capacity"]) > 0.0}
+	if ski_area != null:
+		for zi: Dictionary in ski_area.special_zones():
+			if int(zi["kind"]) == SpecialZone.Kind.GS_STADIUM:
+				ctx["stadium"] = true
+			elif int(zi["kind"]) == SpecialZone.Kind.SNOWPARK:
+				ctx["snowpark"] = true
+	return ctx
+
+
+## Ajoute au bilan : résultat de l'événement du jour, météo de demain, proposition pour demain.
+func _add_event_report(report: Dictionary, result: Dictionary) -> void:
+	if not result.is_empty():
+		report["event_result"] = result
+	if events.weather_next != ResortEvents.NONE:
+		report["weather_next"] = events.weather_next
+	var info: Dictionary = events.offer_info()
+	if not info.is_empty():
+		report["event_offer"] = info
+
+
+## Le joueur organise l'événement proposé : coût payé tout de suite. Faux si rien à accepter ou
+## si l'argent manque (la proposition reste alors en attente).
+func accept_event() -> bool:
+	if events.offer == ResortEvents.NONE:
+		return false
+	var cost: int = int(ResortEvents.spec(events.offer)["cost"])
+	if not economy.spend(cost):
+		return false
+	events.accept()
+	return true
+
+
+func decline_event() -> void:
+	events.decline()
+
+
+## Zone où se tient l'événement du jour (centre, pour le rendu) : la zone spéciale qu'il demande,
+## sinon le front de neige. Vector3.INF sans événement.
+func event_site() -> Vector3:
+	if events.active == ResortEvents.NONE or ski_area == null:
+		return Vector3.INF
+	var req: String = String(ResortEvents.spec(events.active)["requires"])
+	var want: int = SpecialZone.Kind.GS_STADIUM if req == "stadium" else (SpecialZone.Kind.SNOWPARK if req == "snowpark" else -1)
+	if want >= 0:
+		for zi: Dictionary in ski_area.special_zones():
+			if int(zi["kind"]) == want:
+				return zi["center"] as Vector3
+	return village_point()
