@@ -833,7 +833,9 @@ func status() -> Dictionary:
 				st["title"] = "Piste %s prévue : %s" % [Piste.difficulty_name(draft_piste.difficulty).to_lower(),
 						"touche ailleurs pour changer l'arrivée, ou construis" if not auto_route.is_empty() else "continue plus bas, ou construis"]
 				var linked: bool = not ski_area.lifts_serving(draft_piste).is_empty()
-				if draft_piste.difficulty != piste_color:
+				if route_error != "":
+					pass   # le message d'erreur dit déjà pourquoi la couleur choisie est impossible ici
+				elif draft_piste.difficulty != piste_color:
 					st["goal"] = {"ok": false, "text": "Ce tracé fait une %s, pas une %s : %s" % [
 						Piste.difficulty_name(draft_piste.difficulty).to_lower(), cname,
 						"passe par une pente plus douce, en lacets." if draft_piste.difficulty > piste_color else "descends plus droit dans la pente."]}
@@ -841,7 +843,7 @@ func status() -> Dictionary:
 					var g: Variant = goal_provider.call(draft_piste.difficulty, linked)
 					if g is Dictionary and not (g as Dictionary).is_empty():
 						st["goal"] = g
-				if not st.has("goal"):
+				if not st.has("goal") and route_error == "":
 					st["goal"] = {"ok": true, "text": "Respecte la couleur choisie : %s" % cname}
 			st["length"] = draft_piste.length
 			st["height"] = draft_piste.drop

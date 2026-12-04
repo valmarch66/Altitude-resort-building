@@ -621,7 +621,10 @@ func _place() -> void:
 		if _hint_desc.visible:
 			_hint_desc.text = AltitudeTheme.wrap_text(_hint + "\nTouche pour replier.", _hint_desc.get_theme_font("font"),
 					_hint_desc.get_theme_font_size("font_size"), max_text)
+		# Repliée / dépliée : la taille minimale mise en cache ne suit pas tout de suite la visibilité.
 		(_hint_desc.get_parent() as Control).update_minimum_size()
+		(_hint_desc.get_parent().get_parent() as Control).update_minimum_size()
+		_hint_panel.update_minimum_size()
 		_hint_panel.size = Vector2.ZERO
 		_hint_panel.size = _hint_panel.get_combined_minimum_size()
 		_hint_panel.size.y = maxf(_hint_panel.size.y, TOUCH_MIN)
@@ -784,6 +787,8 @@ func _refresh_hint_text() -> void:
 		return
 	_hint_label.text = _hint_line()
 	_queue_place()
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_queue_place):
+		get_tree().process_frame.connect(_queue_place, CONNECT_ONE_SHOT)   # une image plus tard : tailles à jour
 
 
 func _on_money_input(event: InputEvent) -> void:
