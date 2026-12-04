@@ -60,7 +60,7 @@ const CHAIN: Array[Dictionary] = [
 		"desc": "Ouvre Village et construis un restaurant près des pistes.",
 		"metric": "buildings.restaurant", "target": 1, "reward": 3000, "unlocks": ["building_level_2"]},
 	{"id": "first_blue", "tier": 2, "title": "Première bleue",
-		"desc": "Monte plus haut dans la combe (télésiège) : une bleue demande un passage à plus de 25 %, reliée à une remontée.",
+		"desc": "Monte plus haut dans la combe : pose un télésiège jusqu'à mi-pente, puis descends à son pied. Une bleue demande un passage à plus de 25 % (au-delà de 40 %, elle devient rouge).",
 		"metric": "linked.blue", "target": 1, "reward": 3000, "unlocks": []},
 	{"id": "ticket_price", "tier": 2, "title": "Le juste prix",
 		"desc": "Dans le bilan du soir, ajuste le prix du forfait avec – ou +.",

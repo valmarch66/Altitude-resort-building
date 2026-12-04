@@ -315,3 +315,22 @@ func test_drag_starts_from_lift_top() -> void:
 	bc.drag_end_ground(end)
 	runner.check(bc.waypoints.size() >= 3 and bc.can_build(), "piste glissée du sommet au pied : %s" % bc.last_error)
 	_done(ctx)
+
+
+## Première bleue atteignable : télésiège du bas de la combe jusqu'à mi-pente (v = 0,60), piste tout
+## droit de sa gare d'arrivée à son pied = bleue valide.
+func test_first_blue_reachable() -> void:
+	var h: Heightfield = _h()
+	var area: SkiArea = SkiArea.new(h)
+	var b: Vector2 = _axis(0.80)
+	var t: Vector2 = _axis(0.60)
+	runner.check(area.add_lift(Lift.create(h, Lift.Kind.CHAIR, b, t)) > 0, "télésiège posé")
+	var a: Vector2 = area.snap_point(t) as Vector2
+	var e: Vector2 = area.snap_point(b) as Vector2
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i: int in 9:
+		pts.append(a.lerp(e, float(i) / 8.0))
+	var p: Piste = Piste.create(h, pts)
+	area.check_piste(p)
+	runner.check(p.is_valid() and p.difficulty == Piste.Difficulty.BLUE,
+			"piste bleue valide (%d, %.0f %%) %s" % [p.difficulty, p.max_slope_pct, p.errors])
