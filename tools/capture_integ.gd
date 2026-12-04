@@ -299,7 +299,10 @@ func _build_raccord(main: Node, upgrade: bool) -> void:
 		return
 	var t: Vector2 = Vector2(l.top.x, l.top.z)
 	var n: int = 0
+	var br: int = 0
 	for k: int in 12:
+		if n >= 3 and br == 0:
+			br = _raccord_branch(b, sa)
 		if n >= 7:
 			break
 		for c: int in [1, 2, 3]:
@@ -311,28 +314,28 @@ func _build_raccord(main: Node, upgrade: bool) -> void:
 				break
 			b.cancel()
 	log.append("pistes de la gare=%d" % n)
-	# Embranchement : toucher la première piste au tiers, puis une couleur.
-	var br: int = 0
-	for p: Piste in sa.pistes.duplicate():
-		if br > 0:
-			break
-		for f: float in [0.25, 0.35, 0.2]:
-			var q: Vector3 = p.path[int(p.path.size() * f)]
-			for c2: int in [1, 2, 3, 0]:
-				b.select_tool("pistes")
-				b.set_piste_color(c2)
-				b.tap_ground(Vector2(q.x, q.z))
-				br = b.confirm()
-				if br > 0:
-					break
-				b.cancel()
-			if br > 0:
-				break
 	log.append("embranchement=%d (de %d)" % [br, sa.get_piste(br).branch_of if br > 0 else 0])
 	if upgrade:
 		log.append("amélioré %d %d %d" % [b.upgrade_lift(lid, "capacity"), b.upgrade_lift(lid, "capacity"), b.upgrade_lift(lid, "speed")])
 	b.select_tool("")
 	print("CONSTRUIT ", log)
+
+
+## Embranchement : toucher une piste existante (à 25-50 % de sa longueur), puis une couleur.
+func _raccord_branch(b: BuildController, sa: SkiArea) -> int:
+	for p: Piste in sa.pistes.duplicate():
+		for f: float in [0.3, 0.4, 0.25, 0.5]:
+			var q: Vector3 = p.path[int(p.path.size() * f)]
+			for c2: int in [1, 2, 3, 0]:
+				b.select_tool("pistes")
+				b.set_piste_color(c2)
+				b.tap_ground(Vector2(q.x, q.z))
+				var id: int = b.confirm()
+				if id > 0:
+					return id
+				print("embranchement refusé : ", b.last_error)
+				b.cancel()
+	return 0
 
 
 ## Étape 6 : nouvelles remontées (et bâtiments pour town6), tout débloqué, argent illimité.
@@ -418,8 +421,8 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 	if scenario == "raccord" or scenario == "liftup":
 		var lr: Lift = sa6.lifts[0]
 		var tp: Vector3 = lr.top if scenario == "raccord" else lr.point_on_cable(0.93)
-		rig.target = Vector3(tp.x, hf.height_at(tp.x, tp.z), tp.z) + (Vector3(0.0, 0.0, 120.0) if scenario == "raccord" else Vector3.ZERO)
-		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else (620.0 if scenario == "raccord" else 70.0)
+		rig.target = Vector3(tp.x, hf.height_at(tp.x, tp.z), tp.z) + (Vector3(0.0, 0.0, 330.0) if scenario == "raccord" else Vector3.ZERO)
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else (900.0 if scenario == "raccord" else 70.0)
 		rig.yaw_deg = 0.0 if scenario == "raccord" else 160.0
 		return
 	if scenario == "town6":
