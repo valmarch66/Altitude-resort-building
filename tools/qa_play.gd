@@ -4,7 +4,8 @@ extends SceneTree
 ## Usage : xvfb-run -a -s "-screen 0 1600x1800x24" godot --path . --script res://tools/qa_play.gd -- SCENARIO OUT_DIR
 ## SCENARIO : drag (tracé de piste au doigt : la caméra bouge-t-elle ?), tutobubble (toucher sous la bulle, « Passer »),
 ##   loop (deux journées en suivant les objectifs), ui (captures des panneaux ; QA_SIZE=375x667 pour un petit écran),
-##   perf (draw calls par couche d'interface), leak (cycles construire / démolir).
+##   perf (draw calls par couche d'interface), perfski (draw calls et temps d'image en vue station, skieurs
+##   en piste à ×3), leak (cycles construire / démolir).
 ## Appui et relâché d'un tap sont envoyés dans la même image (sous llvmpipe une image dure ~0,5 s).
 
 var main: Node
@@ -44,6 +45,8 @@ func _initialize() -> void:
 			await scen_ui()
 		"perf":
 			await scen_perf()
+		"perfski":
+			await scen_perfski()
 		"leak":
 			await scen_leak()
 	quit()
@@ -468,3 +471,36 @@ func scen_leak() -> void:
 			print("cycle %d : restaurant coût=%d remb=%d ; piste coût=%d remb=%d" % [i, cost, refund, pcost, prefund])
 	await frames(10)
 	print("après  ", nodes(), " argent=", sim.economy.money)
+
+
+## Draw calls et temps d'image en vue station, avec skieurs en piste à ×3 (téléski + verte, journée avancée).
+func scen_perfski() -> void:
+	(main.get("tutorial") as Tutorial).skip()
+	var b: BuildController = main.get("build")
+	var lift: Lift = build_tuto_lift()
+	b.select_tool("pistes")
+	var top: Vector2 = Vector2(lift.top.x, lift.top.z)
+	var bot: Vector2 = Vector2(lift.bottom.x, lift.bottom.z)
+	for i: int in range(0, 7):
+		var f: float = float(i) / 6.0
+		b.tap_ground(top.lerp(bot, f) + Vector2(sin(f * PI) * 70.0, 0.0))
+	print("piste id=%d err=%s" % [b.confirm(), b.last_error])
+	b.select_tool("")
+	main.call("set_speed", 3)
+	var sim: Object = main.get("sim")
+	var clock: GameClock = sim.get("clock")
+	while clock.minute_of_day() < 11 * 60:
+		sim.call("step", 1.0)
+	await frames(30)
+	var rig: CameraRig = main.get("rig")
+	var hf: Heightfield = main.get("heightfield")
+	var c: Vector2 = top.lerp(bot, 0.6)
+	rig.focus_on(Vector3(c.x, hf.height_at(c.x, c.y), c.y), 450.0, 0.0)
+	await frames(30)
+	print("PERFSKI %02d:%02d skieurs=%d visiteurs=%d " % [clock.minute_of_day() / 60, clock.minute_of_day() % 60,
+		(sim.get("skiers") as Array).size(), int(sim.call("visitors_today"))], await dc())
+	var t0: int = Time.get_ticks_usec()
+	await frames(60)
+	print("PERFSKI temps moyen d'image (llvmpipe) = %.1f ms" % (float(Time.get_ticks_usec() - t0) / 60000.0))
+	print("PERFSKI process=%.2f ms" % (Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0))
+	await shot("perfski.png")
