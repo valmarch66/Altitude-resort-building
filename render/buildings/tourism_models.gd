@@ -191,7 +191,8 @@ static func _hotel(k: MeshKit, lv: int, foundation: float, seed_value: int, col:
 	var shutter: Color = BuildingKit.RED if lv >= 2 else BuildingKit.WOOD_DARK * 1.15
 	var cz: float = -0.9
 	var b: Dictionary = BuildingModels.body(k, Vector3(0, 0, cz), w, d, base_h, floors, true, foundation, seed_value,
-			{"shutter": shutter, "door": "none", "spacing": 3.4 if lv < 3 else 3.9, "stucco_floors": 1 if lv < 3 else 2})
+			{"shutter": shutter, "door": "none", "spacing": 3.4 if lv < 3 else 3.9, "stucco_floors": 1 if lv < 3 else 2,
+			"french_from": 1 if lv < 3 else 2, "french_to": floors if lv < 3 else floors - 1})
 	BuildingModels._add_smoke(info, b)
 	var saved: Transform3D = k.xform
 	k.xform = b["xform"]
@@ -202,11 +203,11 @@ static func _hotel(k: MeshKit, lv: int, foundation: float, seed_value: int, col:
 	# Entrée : double porte rouge au centre.
 	BuildingKit.door(k, sf[0], sf[1], sf[2], length * 0.5 - 0.8, base_h - 0.05, true)
 	BuildingKit.door(k, sf[0], sf[1], sf[2], length * 0.5 + 0.8, base_h - 0.05, true)
-	if lv >= 2:
-		# Balcons filants aux étages de bois (pas au dernier sous le toit en niveau 3 : lucarnes).
-		var first_wood: int = 1 if lv < 3 else 2
-		for f: int in range(first_wood, mini(floors, 4)):
-			BuildingKit.balcony(k, front, 0.8, length - 0.8, base_h + f * BuildingKit.STOREY - 0.05, 1.2, BuildingKit.WOOD)
+	# Balcons filants devant les portes-fenêtres des étages de bois (bois clair : se lit sur le bardage
+	# sombre) ; au niveau 3 le dernier étage, sous les lucarnes, garde des fenêtres simples.
+	var first_wood: int = 1 if lv < 3 else 2
+	for f: int in range(first_wood, floors if lv < 3 else floors - 1):
+		BuildingKit.balcony(k, front, 0.8, length - 0.8, base_h + f * BuildingKit.STOREY - 0.05, 1.25, BuildingKit.WOOD_NEW * 0.92)
 	if lv >= 3:
 		var lw: float = b["lw"]
 		var tp: float = tan(deg_to_rad(BuildingKit.PITCH_DEG))

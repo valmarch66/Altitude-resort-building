@@ -268,9 +268,9 @@ static func _luxury_hotel(k: MeshKit, lv: int, foundation: float, seed_value: in
 	# Cour d'honneur : pavés, fontaine gelée ronde au centre, sapins.
 	k.box(Vector3(3.4, 0.02, 4.6), Vector3(7.6, 0.02, 6.4), BuildingKit.TRODDEN * 0.95)
 	var fc: Vector3 = Vector3(3.6, 0, 4.4)
-	var ring: PackedVector3Array = TourismModels.superellipse(fc + Vector3(0, 0.5, 0), 2.0, 2.0, 12, 1.0)
+	var ring: PackedVector3Array = TourismModels.superellipse(fc + Vector3(0, 0.5, 0), 2.0, 2.0, 8, 1.0)
 	TourismModels.ring_wall(k, ring, fc + Vector3(0, 0.5, 0), 0.0, 0.6, 0.25, BuildingKit.STONE, BuildingKit.STONE_DARK)
-	TourismModels.blob(k, fc + Vector3(0, 0.45, 0), 1.9, 1.9, BuildingKit.ICE, MeshKit.KIND_PLAIN, 12)
+	TourismModels.blob(k, fc + Vector3(0, 0.45, 0), 1.9, 1.9, BuildingKit.ICE, MeshKit.KIND_PLAIN, 8)
 	k.box(fc + Vector3(0, 1.1, 0), Vector3(0.3, 0.7, 0.3), BuildingKit.STONE)
 	TourismModels.fir(k, Vector3(10.0, 0, 9.6), 3.4, 1, seed_value)
 	TourismModels.fir(k, Vector3(-2.4, 0, 10.4), 3.0, 1, seed_value + 1)
