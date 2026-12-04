@@ -114,26 +114,22 @@ func _add_focus(a: PackedStringArray) -> void:
 func _add_rich_village() -> void:
 	var c: Vector2 = heightfield.village_rect().get_center()
 	var plan: Array[Array] = [
-		[BuildingCatalog.PLAZA, Vector2(-12.0, -6.0), 0, 3],
-		[BuildingCatalog.SHOPS, Vector2(-36.0, -12.0), 0, 3],
-		[BuildingCatalog.RESTAURANT, Vector2(-36.0, -30.0), 0, 2],
-		[BuildingCatalog.RENTAL, Vector2(-18.0, -30.0), 0, 2],
-		[BuildingCatalog.SKATING, Vector2(-18.0, 24.0), 0, 3],
-		[BuildingCatalog.SPA, Vector2(54.0, -24.0), 0, 3],
-		[BuildingCatalog.HOTEL, Vector2(60.0, 0.0), 0, 2],
-		[BuildingCatalog.SLEDGE, Vector2(-60.0, 18.0), 0, 2],
-		[BuildingCatalog.CHALET, Vector2(66.0, 24.0), 0, 1],
-		[BuildingCatalog.CHALET, Vector2(78.0, 24.0), 0, 2],
-		[BuildingCatalog.CHALET, Vector2(90.0, 24.0), 0, 3],
-		[BuildingCatalog.CHALET, Vector2(72.0, 42.0), 0, 2],
-		[BuildingCatalog.CHALET, Vector2(84.0, 42.0), 0, 1],
-		[BuildingCatalog.SCHOOL, Vector2(18.0, 36.0), 0, 2],
+		[BuildingCatalog.PLAZA, Vector2(-6.0, -6.0), 0, 3],
+		[BuildingCatalog.SHOPS, Vector2(-24.0, -24.0), 0, 3],
+		[BuildingCatalog.RESTAURANT, Vector2(-24.0, -42.0), 0, 2],
+		[BuildingCatalog.RENTAL, Vector2(-6.0, -48.0), 0, 2],
+		[BuildingCatalog.SPA, Vector2(24.0, -42.0), 0, 3],
+		[BuildingCatalog.SKATING, Vector2(0.0, 30.0), 0, 3],
+		[BuildingCatalog.SLEDGE, Vector2(-30.0, 42.0), 0, 2],
+		[BuildingCatalog.CHALET, Vector2(24.0, 24.0), 0, 2],
+		[BuildingCatalog.CHALET, Vector2(36.0, 24.0), 0, 3],
+		[BuildingCatalog.CHALET, Vector2(30.0, 36.0), 0, 1],
+		[BuildingCatalog.CHALET, Vector2(42.0, 36.0), 0, 2],
 		[BuildingCatalog.DECOR_TREES, Vector2(3.0, -9.0), 0, 3],
-		[BuildingCatalog.DECOR_ARCH, Vector2(-12.0, 9.0), 0, 3],
-		[BuildingCatalog.DECOR_LAMPS, Vector2(-27.0, 3.0), 0, 2],
-		[BuildingCatalog.DECOR_LAMPS, Vector2(15.0, 9.0), 0, 3],
-		[BuildingCatalog.DECOR_TREES, Vector2(-51.0, -3.0), 0, 2],
-		[BuildingCatalog.DECOR_TREES, Vector2(39.0, 15.0), 0, 1],
+		[BuildingCatalog.DECOR_ARCH, Vector2(-6.0, 9.0), 0, 3],
+		[BuildingCatalog.DECOR_LAMPS, Vector2(9.0, 3.0), 0, 3],
+		[BuildingCatalog.DECOR_TREES, Vector2(-15.0, 3.0), 0, 2],
+		[BuildingCatalog.DECOR_LAMPS, Vector2(15.0, -6.0), 0, 2],
 	]
 	for p: Array in plan:
 		var b: Building = village.find_spot(str(p[0]), c + (p[1] as Vector2), int(p[2]))
@@ -187,7 +183,7 @@ func _apply_view(mode: String) -> void:
 					span = 30.0
 				_look(sum / n + Vector3(0, span * 0.2, 0), 24.0, 28.0, maxf(20.0, span * 2.15))
 		"rich":
-			_look(_ground(c.x - 4.0, c.y + 10.0) + Vector3(0, 3, 0), 36.0, 10.0, 215.0)
+			_look(_ground(c.x + 2.0, c.y - 2.0) + Vector3(0, 3, 0), 50.0, 6.0, 200.0)
 		"starter":
 			_look(_ground(955.0, 1722.0) + Vector3(0, 3, 0), 34.0, 8.0, 175.0)
 		"ghost":
