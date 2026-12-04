@@ -14,9 +14,11 @@ signal window_glow_changed(value: float)
 ## La journée garde le soleil de côté (contraste des faces) et une ambiance faible et bleue : les faces
 ## à l'ombre restent nettement plus bleues et plus sombres que les faces au soleil à toute heure.
 const KEYS: Array[Dictionary] = [
-	{"h": 8.0, "elev": 8.0, "azim": 112.0, "sun": Color(1.0, 0.76, 0.54), "energy": 1.2,
-		"top": Color(0.26, 0.40, 0.68), "horizon": Color(0.95, 0.80, 0.68), "fog": Color(0.86, 0.80, 0.80),
-		"amb_col": Color(0.50, 0.58, 0.84), "amb": 0.50, "fog_begin": 1700.0, "exposure": 1.0},
+	# Matin doré : soleil chaud mais pas rouge, ambiance bleu ciel (pas lavande) un peu plus forte, brouillard
+	# crème : la neige à l'ombre reste blanche bleutée au lieu de tirer sur le mauve (retour v8).
+	{"h": 8.0, "elev": 11.0, "azim": 112.0, "sun": Color(1.0, 0.83, 0.60), "energy": 1.3,
+		"top": Color(0.22, 0.41, 0.72), "horizon": Color(0.98, 0.86, 0.68), "fog": Color(0.90, 0.87, 0.80),
+		"amb_col": Color(0.54, 0.65, 0.88), "amb": 0.54, "fog_begin": 1750.0, "exposure": 1.04},
 	{"h": 9.0, "elev": 17.0, "azim": 106.0, "sun": Color(1.0, 0.86, 0.70), "energy": 1.35,
 		"top": Color(0.20, 0.40, 0.75), "horizon": Color(0.76, 0.84, 0.94), "fog": Color(0.76, 0.82, 0.92),
 		"amb_col": Color(0.48, 0.60, 0.88), "amb": 0.48, "fog_begin": 1900.0, "exposure": 1.04},
@@ -32,12 +34,12 @@ const KEYS: Array[Dictionary] = [
 	{"h": 15.0, "elev": 25.0, "azim": -70.0, "sun": Color(1.0, 0.88, 0.72), "energy": 1.35,
 		"top": Color(0.16, 0.38, 0.76), "horizon": Color(0.72, 0.81, 0.93), "fog": Color(0.74, 0.80, 0.91),
 		"amb_col": Color(0.46, 0.58, 0.88), "amb": 0.42, "fog_begin": 2000.0, "exposure": 1.02},
-	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.80, 0.58), "energy": 1.28,
-		"top": Color(0.24, 0.38, 0.68), "horizon": Color(0.96, 0.80, 0.64), "fog": Color(0.88, 0.82, 0.80),
-		"amb_col": Color(0.60, 0.60, 0.84), "amb": 0.50, "fog_begin": 1800.0, "exposure": 1.04},
-	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.62, 0.38), "energy": 0.85,
-		"top": Color(0.28, 0.32, 0.56), "horizon": Color(1.0, 0.62, 0.42), "fog": Color(0.86, 0.66, 0.62),
-		"amb_col": Color(0.80, 0.62, 0.80), "amb": 0.62, "fog_begin": 1500.0, "exposure": 1.08},
+	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.82, 0.60), "energy": 1.28,
+		"top": Color(0.22, 0.39, 0.70), "horizon": Color(0.97, 0.83, 0.64), "fog": Color(0.90, 0.86, 0.80),
+		"amb_col": Color(0.55, 0.63, 0.86), "amb": 0.52, "fog_begin": 1800.0, "exposure": 1.04},
+	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.68, 0.42), "energy": 0.85,
+		"top": Color(0.28, 0.32, 0.56), "horizon": Color(1.0, 0.64, 0.42), "fog": Color(0.88, 0.72, 0.62),
+		"amb_col": Color(0.64, 0.64, 0.84), "amb": 0.58, "fog_begin": 1500.0, "exposure": 1.08},
 	{"h": 18.5, "elev": 18.0, "azim": -120.0, "sun": Color(0.56, 0.64, 0.95), "energy": 0.32,
 		"top": Color(0.07, 0.10, 0.24), "horizon": Color(0.26, 0.28, 0.46), "fog": Color(0.20, 0.23, 0.38),
 		"amb_col": Color(0.36, 0.44, 0.78), "amb": 0.40, "fog_begin": 1400.0, "exposure": 0.85},

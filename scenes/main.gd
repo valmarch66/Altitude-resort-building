@@ -122,6 +122,14 @@ func _ready() -> void:
 	add_child(decor)
 	decor.build(heightfield, heightfield.village_rect(), WORLD_SEED * 97)
 	atmosphere.window_glow_changed.connect(decor.set_window_glow)
+	# Plaine de la vallée : haies, prés, granges, ruisseau gelé, hameaux lointains (décor, hors zones de jeu).
+	var valley: ValleyDecor = ValleyDecor.new()
+	valley.name = "ValleyDecor"
+	add_child(valley)
+	var valley_keep: Array[Rect2] = [zone.grow(12.0)]
+	valley_keep.append_array(heightfield.open_rects())
+	valley.build(heightfield, valley_keep, village.roads.distance_to_road, backdrop.mesh, WORLD_SEED * 113)
+	atmosphere.window_glow_changed.connect(valley.set_window_glow)
 	village.add_starter_layout()
 	village_view = PlayerVillageView.new()
 	village_view.name = "PlayerVillage"
