@@ -20,7 +20,7 @@ var heightfield: Heightfield
 
 
 func _ready() -> void:
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var view: String = args[3] if args.size() > 3 else "over"
 	var opts: PackedStringArray = args.slice(4) if args.size() > 4 else PackedStringArray()

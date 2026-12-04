@@ -14,7 +14,7 @@ extends RefCounted
 ## - un grand versant skiable de ~1 900 m de large, en trois secteurs (couloirs) qui partagent le même
 ##   tablier débutant en bas, séparés plus haut par deux épaulements boisés :
 ##   · centre : progression classique — verte (≈ 15 %) jusqu'à d ≈ 470, bleue (≈ 31 %) de 600 à 1 040,
-##     replat (gare) vers 1 100–1 220, rouge (≈ 50 %) de 1 300 à 1 640, noire (≈ 78 %) au-dessus ;
+##     replat (gare) vers 1 100–1 220, rouge (≈ 47 %) de 1 300 à 1 640, noire (≈ 78 %) au-dessus ;
 ##   · gauche : longue bleue de croisière (≈ 27 %) jusqu'à d ≈ 1 500, puis rouge ;
 ##   · droite : secteur raide près du village — rouge (≈ 42 %) dès d ≈ 520, replat vers 950–1 040,
 ##     mur noir (≈ 72 %) jusqu'à un épaulement haut (replat de gare) vers 1 440–1 850 ;
@@ -39,7 +39,7 @@ const LANE_X: Array[float] = [1440.0, 820.0, 2060.0]
 const LANE_GRADES: Array = [
 	# Centre : verte, bleue, replat, rouge, noire, mur.
 	[Vector2(0, 2), Vector2(60, 12), Vector2(110, 14.5), Vector2(470, 15), Vector2(600, 31), Vector2(1040, 31),
-		Vector2(1100, 12), Vector2(1220, 12), Vector2(1300, 50), Vector2(1640, 50), Vector2(1720, 78),
+		Vector2(1100, 12), Vector2(1220, 12), Vector2(1300, 47), Vector2(1640, 47), Vector2(1720, 78),
 		Vector2(2080, 78), Vector2(2200, 60), Vector2(3000, 40)],
 	# Gauche : longue bleue de croisière, rouge en haut.
 	[Vector2(0, 2), Vector2(60, 12), Vector2(110, 14.5), Vector2(440, 15), Vector2(570, 27), Vector2(1500, 28),

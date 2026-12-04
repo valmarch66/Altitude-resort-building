@@ -9,7 +9,7 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
@@ -80,7 +80,7 @@ func test_valid_overlap_and_zone() -> void:
 
 func test_slope_refused() -> void:
 	# Relief modifié : une rampe raide au milieu du village.
-	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var hf: Heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	var c: Vector2 = hf.village_rect().get_center()
 	for z: int in hf.size:
 		for x: int in hf.size:

@@ -7,25 +7,36 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-func _piste(uv: Array[Vector2]) -> Piste:
-	var s: float = _h().world_size()
+## Points de passage (d = m au-dessus du pied du versant, décalage x) le long d'un secteur du relief.
+func _piste(pts_d: Array[Vector2], lane: int = Heightfield.Lane.CENTER) -> Piste:
 	var pts: PackedVector2Array = PackedVector2Array()
-	for p: Vector2 in uv:
-		pts.append(p * s)
+	for p: Vector2 in pts_d:
+		pts.append(_h().fall_line(p.x, lane) + Vector2(p.y, 0.0))
 	return Piste.create(_h(), pts)
 
 
-## Bleue de la combe (~620 m) et rouge qui traverse la forêt du versant droit.
+## Bleue du secteur central (~620 m).
 func _blue() -> Piste:
-	return _piste([Vector2(0.48, 0.55), Vector2(0.54, 0.63), Vector2(0.46, 0.70), Vector2(0.52, 0.80)])
+	return _piste([Vector2(1000, -30), Vector2(850, 40), Vector2(700, -40), Vector2(480, 20)])
 
 
-func _forest_piste() -> Piste:
-	return _piste([Vector2(0.70, 0.62), Vector2(0.68, 0.72), Vector2(0.62, 0.80)])
+## Piste qui traverse le bosquet le plus dense (calculé sur la forêt construite, sans coordonnées figées).
+func _forest_piste(trees: PackedVector3Array) -> Piste:
+	var best: Vector3 = trees[0]
+	var best_n: int = -1
+	for i: int in range(0, trees.size(), 7):
+		var n: int = 0
+		for o: Vector3 in trees:
+			if absf(o.x - trees[i].x) < 15.0 and absf(o.z - trees[i].z) < 150.0:
+				n += 1
+		if n > best_n:
+			best_n = n
+			best = trees[i]
+	return Piste.create(_h(), PackedVector2Array([Vector2(best.x, best.z - 160.0), Vector2(best.x + 10.0, best.z + 160.0)]))
 
 
 func test_build_preview_commit() -> void:
@@ -60,7 +71,7 @@ func test_build_preview_commit() -> void:
 
 
 func test_build_is_fast_for_one_km() -> void:
-	var p: Piste = _piste([Vector2(0.49, 0.30), Vector2(0.53, 0.45), Vector2(0.46, 0.60), Vector2(0.52, 0.80)])
+	var p: Piste = _piste([Vector2(1000, -10), Vector2(750, 60), Vector2(450, -60), Vector2(30, 20)])
 	runner.check(p.length > 900.0, "tracé d'environ 1 km (%d m)" % int(p.length))
 	var v: PisteView = PisteView.new()
 	v.build(_h(), p)
@@ -99,9 +110,9 @@ func test_forest_clear_corridor() -> void:
 	var forest: ForestView = ForestView.new()
 	var clear: Array[Rect2] = [hf.village_rect().grow(10.0), hf.ski_area_rect()]
 	forest.build(hf, 7 * 31, 3000, clear)
-	var path: PackedVector3Array = _forest_piste().path
-	var hw: float = Piste.WIDTH * 0.5 + 4.0
 	var before: PackedVector3Array = forest.get("_origins")
+	var path: PackedVector3Array = _forest_piste(before).path
+	var hw: float = Piste.WIDTH * 0.5 + 4.0
 	var inside: int = 0
 	for o: Vector3 in before:
 		if ForestView.corridor_distance(path, o.x, o.z) < hw:
@@ -128,7 +139,9 @@ func test_rocks_clear_corridor() -> void:
 	rocks.build(hf, 7 * 53, 240, [hf.village_rect().grow(10.0)])
 	var total: int = rocks.rock_count
 	# Couloir large en travers d'une pente rocheuse : on compte ce qui doit partir.
-	var path: PackedVector3Array = PackedVector3Array([Vector3(300.0, 0.0, 300.0), Vector3(1600.0, 0.0, 900.0)])
+	var a: Vector2 = hf.fall_line(1900.0, Heightfield.Lane.LEFT)
+	var b: Vector2 = hf.fall_line(1900.0, Heightfield.Lane.RIGHT)
+	var path: PackedVector3Array = PackedVector3Array([Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y)])
 	var hw: float = 60.0
 	var inside: int = 0
 	var instances: Array = rocks.get("_instances")

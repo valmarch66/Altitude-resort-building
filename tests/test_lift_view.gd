@@ -8,23 +8,24 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-func _axis(v: float, dx: float = 0.0) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s + dx, v * s)
+## Point sur l'axe du secteur central, à d m (horizontaux) au-dessus du pied du versant, décalé de
+## side m en x. Repères : Heightfield.difficulty_band (vert ≈ 30–450, bleu ≈ 620–1030…).
+func _up(d: float, side: float = 0.0) -> Vector2:
+	return _h().fall_line(d) + Vector2(side, 0.0)
 
 
 func _chair() -> Lift:
-	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80, 40.0), _axis(0.30, 40.0))
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20, 40.0), _up(980, 40.0))
 	l.id = 2
 	return l
 
 
 func _tbar() -> Lift:
-	var l: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.80, -70.0), _axis(0.64, -70.0))
+	var l: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(20, -70.0), _up(330, -70.0))
 	l.id = 1
 	return l
 

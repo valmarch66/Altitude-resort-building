@@ -21,7 +21,7 @@ func _ready() -> void:
 	win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	if args.has("phone"):
 		win.size = Vector2i(844, 390)
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	# Décor partagé (lecture seule) : même ambiance que la scène principale.
 	var atmosphere: Atmosphere = Atmosphere.new()
 	add_child(atmosphere)

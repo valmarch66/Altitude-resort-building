@@ -28,7 +28,7 @@ var _frozen: bool = false   ## vues de détail : la simulation est figée pour c
 func _ready() -> void:
 	if OS.get_environment("SKIERS_PORTRAIT") != "0":
 		get_window().size = Vector2i(720, 1280)
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	var terrain: TerrainView = TerrainView.new()

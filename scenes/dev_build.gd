@@ -53,7 +53,7 @@ func _ready() -> void:
 
 
 func _build_world() -> void:
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	var terrain: TerrainView = TerrainView.new()

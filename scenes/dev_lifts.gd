@@ -18,7 +18,7 @@ var _stats_all: Vector2i = Vector2i.ZERO
 
 
 func _ready() -> void:
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	var view: String = _view_arg()
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)

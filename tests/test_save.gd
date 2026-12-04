@@ -6,18 +6,28 @@ var runner: Object
 var _hf: Heightfield = null
 
 const PATH: String = "user://test_save.json"
-const GREEN: Array[Vector2] = [Vector2(807, 1266), Vector2(880, 1340), Vector2(870, 1460), Vector2(823, 1535)]
 
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-func _axis(v: float, du: float) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
+## Repères de la station de test, calculés sur le relief : d = mètres au-dessus du pied du versant le long
+## de l'axe d'un secteur (Heightfield.fall_line), side = décalage en x. Tablier débutant (vert) au centre,
+## rouge en haut du secteur central (d ≈ 1 300–1 500), noire dans le mur du secteur droit (d ≈ 1 120–1 370).
+func _up(d: float, side: float = 0.0, lane: int = Heightfield.Lane.CENTER) -> Vector2:
+	return _h().fall_line(d, lane) + Vector2(side, 0.0)
+
+
+func _tbar() -> Lift:
+	return Lift.create(_h(), Lift.Kind.TBAR, _up(20, -120.0), _up(290, -120.0))
+
+
+## Verte du sommet du téléski jusqu'à côté de sa gare aval.
+func _green() -> Array[Vector2]:
+	return [_up(289, -139.0), _up(215, -66.0), _up(95, -76.0), _up(20, -170.0)]
 
 
 ## Partie neuve : domaine vide, village de départ, station (comme Main).
@@ -53,8 +63,8 @@ func test_save_reload_same_state() -> void:
 	var village: Village = g["village"]
 	var sim: ResortSim = g["sim"]
 	var prog: Progression = g["prog"]
-	runner.check(area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, _axis(0.80, -0.07), _axis(0.66, -0.07))) > 0, "téléski posé")
-	runner.check(area.add_piste(Piste.create(_h(), PackedVector2Array(GREEN))) > 0, "piste verte posée")
+	runner.check(area.add_lift(_tbar()) > 0, "téléski posé")
+	runner.check(area.add_piste(Piste.create(_h(), PackedVector2Array(_green()))) > 0, "piste verte posée")
 	var spot: Building = village.find_spot(BuildingCatalog.RESTAURANT, village.buildings[0].xz + Vector2(0.0, 40.0), 0)
 	runner.check(spot != null and village.add_building(spot) > 0, "restaurant posé")
 	sim.set_ticket_price(35)
@@ -121,6 +131,10 @@ func test_bad_or_newer_save_ignored() -> void:
 	f.store_string(JSON.stringify({"format": SaveGame.FORMAT, "version": SaveGame.VERSION + 1}))
 	f.close()
 	runner.check(SaveGame.read(PATH).is_empty(), "version plus récente ignorée")
+	f = FileAccess.open(PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"format": SaveGame.FORMAT, "version": SaveGame.MIN_VERSION - 1}))
+	f.close()
+	runner.check(SaveGame.read(PATH).is_empty(), "sauvegarde de l'ancienne carte ignorée (nouvelle partie)")
 	SaveGame.erase(PATH)
 	runner.check(not SaveGame.exists(PATH) and SaveGame.read(PATH).is_empty(), "effacée")
 

@@ -8,13 +8,14 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-func _axis(v: float, side: float = 0.0) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s + side, v * s)
+## Point sur l'axe du secteur central, à d m (horizontaux) au-dessus du pied du versant, décalé de
+## side m en x. Repères : Heightfield.difficulty_band (vert ≈ 30–450, bleu ≈ 620–1030…).
+func _up(d: float, side: float = 0.0) -> Vector2:
+	return _h().fall_line(d) + Vector2(side, 0.0)
 
 
 ## Contrôleur complet (économie + village de départ), sans caméra ni barre.
@@ -127,8 +128,8 @@ func test_demolish_refunds_half() -> void:
 	var sim: ResortSim = ctx["sim"]
 	# Une piste à démolir.
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.62, 0.70]:
-		bc.tap_ground(_axis(v))
+	for d: float in [500.0, 360.0, 210.0]:
+		bc.tap_ground(_up(d))
 	var pid: int = bc.confirm()
 	runner.check(pid > 0, "piste construite : %s" % bc.last_error)
 	var pcost: int = area.get_piste(pid).cost()
@@ -136,7 +137,7 @@ func test_demolish_refunds_half() -> void:
 	var log: Array = []
 	bc.demolished.connect(func(k: String, id: int, r: int) -> void: log.append([k, id, r]))
 	bc.select_tool("demolish")
-	bc.tap_ground(_axis(0.62))
+	bc.tap_ground(_up(360))
 	runner.check(String(bc.demolish_target.get("kind", "")) == "piste", "piste visée")
 	runner.check(String(bc.status()["title"]).begins_with("Démolir"), "confirmation demandée")
 	runner.check(bc.confirm() == pid, "démolition confirmée")
@@ -167,12 +168,12 @@ func test_piste_refuses_building_footprint() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
 	var area: SkiArea = ctx["area"]
-	var r: Rect2 = Rect2(_axis(0.62) - Vector2(10.0, 10.0), Vector2(20.0, 20.0))
+	var r: Rect2 = Rect2(_up(360) - Vector2(10.0, 10.0), Vector2(20.0, 20.0))
 	area.obstacle_provider = func() -> Array: return [{"rect": r, "label": "la Billetterie"}]
-	var p: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.55), _axis(0.62), _axis(0.70)]))
+	var p: Piste = Piste.create(_h(), PackedVector2Array([_up(500), _up(360), _up(210)]))
 	area.check_piste(p)
 	runner.check(not p.is_valid() and str(p.errors).contains("Billetterie"), "piste sur un bâtiment refusée : %s" % str(p.errors))
-	var q: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.55, 120.0), _axis(0.62, 120.0), _axis(0.70, 120.0)]))
+	var q: Piste = Piste.create(_h(), PackedVector2Array([_up(500, 120.0), _up(360, 120.0), _up(210, 120.0)]))
 	area.check_piste(q)
 	runner.check(not str(q.errors).contains("Billetterie"), "piste à côté acceptée par la règle des bâtiments")
 	# Et par le contrôleur, avec les vrais bâtiments du village.
@@ -192,10 +193,10 @@ func test_drag_draws_piste() -> void:
 	var bc: BuildController = ctx["bc"]
 	bc.select_tool("pistes")
 	runner.check(not bc.drag_begin(), "glisser impossible sans premier point")
-	bc.tap_ground(_axis(0.55))
+	bc.tap_ground(_up(500))
 	runner.check(bc.drag_begin(), "glisser depuis l'épingle")
-	var a: Vector2 = _axis(0.55)
-	var b: Vector2 = _axis(0.72)
+	var a: Vector2 = _up(500)
+	var b: Vector2 = _up(170)
 	for i: int in range(1, 41):
 		bc.drag_ground(a.lerp(b, float(i) / 40.0))
 	bc.drag_end_ground(b)
@@ -247,7 +248,7 @@ func test_floating_text_aggregates() -> void:
 
 
 func test_lift_view_occupancy() -> void:
-	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.60))
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20), _up(400))
 	l.id = 5
 	var world: Node3D = Node3D.new()
 	(runner as SceneTree).root.add_child(world)
@@ -300,13 +301,13 @@ func test_drag_starts_from_lift_top() -> void:
 	var ctx: Dictionary = _make(100000)
 	var bc: BuildController = ctx["bc"]
 	var area: SkiArea = ctx["area"]
-	var bottom: Vector2 = _axis(0.80)
-	var top: Vector2 = _axis(0.62)
+	var bottom: Vector2 = _up(20)
+	var top: Vector2 = _up(360)
 	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, bottom, top))
 	bc.select_tool("pistes")
 	var start: Variant = bc.drag_start_for_ground(top + Vector2(10.0, 5.0))
 	runner.check(start is Vector2 and area.access_label(start as Vector2) != "", "départ aimanté sur la gare d'arrivée")
-	runner.check(bc.drag_start_for_ground(_axis(0.45, 300.0)) == null, "loin de toute gare : le glisser déplace la caméra")
+	runner.check(bc.drag_start_for_ground(_up(690, 300.0)) == null, "loin de toute gare : le glisser déplace la caméra")
 	runner.check(bc.drag_begin(start), "glisser commencé depuis le sommet")
 	var a: Vector2 = start as Vector2
 	var end: Vector2 = area.snap_point(bottom) as Vector2
@@ -322,8 +323,10 @@ func test_drag_starts_from_lift_top() -> void:
 func test_first_blue_reachable() -> void:
 	var h: Heightfield = _h()
 	var area: SkiArea = SkiArea.new(h)
-	var b: Vector2 = _axis(0.80)
-	var t: Vector2 = _axis(0.60)
+	# Télésiège depuis le pied jusqu'au milieu de la bande bleue du secteur central.
+	var band: Vector2 = Heightfield.difficulty_band(Piste.Difficulty.BLUE, Heightfield.Lane.CENTER)
+	var b: Vector2 = _up(20)
+	var t: Vector2 = _up((band.x + band.y) * 0.5)
 	runner.check(area.add_lift(Lift.create(h, Lift.Kind.CHAIR, b, t)) > 0, "télésiège posé")
 	var a: Vector2 = area.snap_point(t) as Vector2
 	var e: Vector2 = area.snap_point(b) as Vector2

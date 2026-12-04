@@ -5,32 +5,61 @@ var runner: Object
 var _hf: Heightfield = null
 
 ## Tracés éprouvés sur la carte de graine 7 (téléski à gauche de la combe, télésiège au centre).
-const GREEN: Array[Vector2] = [Vector2(807, 1266), Vector2(880, 1340), Vector2(870, 1460), Vector2(823, 1535)]
-const RED: Array[Vector2] = [Vector2(982, 690), Vector2(900, 850), Vector2(880, 1100), Vector2(930, 1350), Vector2(947, 1535)]
-const BLACK: Array[Vector2] = [Vector2(1030, 692), Vector2(1090, 900), Vector2(1080, 1200), Vector2(995, 1537)]
 
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-func _axis(v: float, du: float) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2((Heightfield.combe_axis_u(v) + du) * s, v * s)
+## Repères de la station de test, calculés sur le relief : d = mètres au-dessus du pied du versant le long
+## de l'axe d'un secteur (Heightfield.fall_line), side = décalage en x. Tablier débutant (vert) au centre,
+## rouge en haut du secteur central (d ≈ 1 300–1 500), noire dans le mur du secteur droit (d ≈ 1 120–1 370).
+func _up(d: float, side: float = 0.0, lane: int = Heightfield.Lane.CENTER) -> Vector2:
+	return _h().fall_line(d, lane) + Vector2(side, 0.0)
+
+
+func _tbar() -> Lift:
+	return Lift.create(_h(), Lift.Kind.TBAR, _up(20, -120.0), _up(290, -120.0))
+
+
+## Verte du sommet du téléski jusqu'à côté de sa gare aval.
+func _green() -> Array[Vector2]:
+	return [_up(289, -139.0), _up(215, -66.0), _up(95, -76.0), _up(20, -170.0)]
+
+
+## Télésiège du secteur central jusqu'au haut de la rouge, et rouge qui en descend.
+func _chair() -> Lift:
+	return Lift.create(_h(), Lift.Kind.CHAIR, _up(20, 60.0), _up(1500, 60.0))
+
+
+func _red() -> Array[Vector2]:
+	return [_up(1490, 80.0), _up(1300, 10.0), _up(900, 0.0), _up(400, 70.0), _up(20, 110.0)]
+
+
+## Télésiège en biais, du pied (près du village) jusqu'en haut du mur du secteur droit, et noire qui
+## descend ce mur puis rejoint sa gare aval par le tablier débutant.
+func _chair_right() -> Lift:
+	return Lift.create(_h(), Lift.Kind.CHAIR, _up(20, 170.0), _up(1440, 0.0, Heightfield.Lane.RIGHT))
+
+
+func _black() -> Array[Vector2]:
+	var r: int = Heightfield.Lane.RIGHT
+	return [_up(1430, 25.0, r), _up(1250, 50.0, r), _up(900, 40.0, r), _up(500, 40.0, r), _up(200, 300.0), _up(20, 230.0)]
 
 
 ## Station de test : téléski (+ piste verte si `green`), et si `full` un télésiège avec rouge et noire.
 func _station(green: bool = true, full: bool = false) -> SkiArea:
 	var area: SkiArea = SkiArea.new(_h())
-	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, _axis(0.80, -0.07), _axis(0.66, -0.07)))
+	area.add_lift(_tbar())
 	if green:
-		_add_piste(area, GREEN)
+		_add_piste(area, _green())
 	if full:
-		area.add_lift(Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80, 0.02), _axis(0.36, 0.02)))
-		_add_piste(area, RED)
-		_add_piste(area, BLACK)
+		area.add_lift(_chair())
+		_add_piste(area, _red())
+		area.add_lift(_chair_right())
+		_add_piste(area, _black())
 	return area
 
 
@@ -180,8 +209,8 @@ func test_satisfaction_drops_without_linked_piste() -> void:
 
 func test_beginners_need_easy_piste() -> void:
 	var area: SkiArea = SkiArea.new(_h())
-	area.add_lift(Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80, 0.02), _axis(0.36, 0.02)))
-	_add_piste(area, RED)
+	area.add_lift(_chair())
+	_add_piste(area, _red())
 	var sim: ResortSim = _sim(area)
 	runner.check(sim.top_complaints(5).has("Aucune piste facile pour les débutants"), "plainte débutants : %s" % str(sim.top_complaints(5)))
 
@@ -248,14 +277,15 @@ func test_skier_view_reads_sim() -> void:
 	view.setup(sim)
 	var cam: Camera3D = Camera3D.new()
 	view.camera = cam
-	cam.position = area.lifts[0].bottom + Vector3(0.0, 60.0, 80.0)
+	# En retrait dans le village : la file du téléski est proche, son sommet (270 m plus haut) lointain.
+	cam.position = area.lifts[0].bottom + Vector3(0.0, 60.0, 250.0)
 	view.refresh(0.016)
 	var expected: int = 0
 	for sk: ResortSkier in sim.skiers:
 		if sk.is_visible():
 			expected += 1
 	runner.check(expected > 40 and view.visible_count() == expected, "tous les skieurs visibles dessinés (%d / %d)" % [view.visible_count(), expected])
-	runner.check(view.near_count + view.walk_count > 0 and view.far_count > 0, "LOD proche et lointain utilisés")
+	runner.check(view.near_count + view.walk_count > 0 and view.far_count > 0, "LOD proche et lointain utilisés (proches %d, à pied %d, lointains %d)" % [view.near_count, view.walk_count, view.far_count])
 	var worst: int = SkierView.mesh_triangles("ski")
 	runner.check(worst <= 300 and worst * ResortSim.MAX_SKIERS < 40000, "budget : %d triangles par skieur" % worst)
 	runner.check(view.get_child_count() == 3, "3 MultiMesh (3 appels de dessin au plus)")

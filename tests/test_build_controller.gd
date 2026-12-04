@@ -7,14 +7,14 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-## Point sur l'axe de la combe à la fraction v de la carte (v = 0 au fond), décalé de `side` m en x.
-func _axis(v: float, side: float = 0.0) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s + side, v * s)
+## Point sur l'axe du secteur central, à d m (horizontaux) au-dessus du pied du versant, décalé de
+## side m en x. Repères : Heightfield.difficulty_band (vert ≈ 30–450, bleu ≈ 620–1030…).
+func _up(d: float, side: float = 0.0) -> Vector2:
+	return _h().fall_line(d) + Vector2(side, 0.0)
 
 
 ## Contrôleur prêt à l'emploi (sans caméra ni barre), avec le relevé des signaux.
@@ -42,8 +42,8 @@ func test_piste_valid_builds_and_debits() -> void:
 	var area: SkiArea = ctx["area"]
 	bc.select_tool("pistes")
 	runner.check(String(bc.status()["title"]).begins_with("Touche le haut"), "consigne initiale : %s" % bc.status()["title"])
-	for v: float in [0.55, 0.62, 0.70, 0.79]:
-		bc.tap_ground(_axis(v))
+	for d: float in [500.0, 360.0, 210.0, 40.0]:
+		bc.tap_ground(_up(d))
 	runner.check(bc.preview_view() is PisteView, "aperçu de piste affiché")
 	runner.check(bc.can_build(), "piste valide et payable : %s" % bc.last_error)
 	runner.check(bc.last_error == "", "aucun message d'erreur")
@@ -66,8 +66,8 @@ func test_piste_invalid_refused_with_message() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
 	bc.select_tool("pistes")
-	bc.tap_ground(_axis(0.79))
-	bc.tap_ground(_axis(0.60))   # du bas vers le haut : la piste remonte
+	bc.tap_ground(_up(40))
+	bc.tap_ground(_up(400))   # du bas vers le haut : la piste remonte
 	runner.check(bc.preview_view() is PisteView, "aperçu affiché même invalide")
 	runner.check(not bc.can_build(), "tracé qui monte : construction impossible")
 	runner.check(bc.last_error != "", "message d'erreur en français : %s" % bc.last_error)
@@ -80,8 +80,8 @@ func test_too_expensive_refused() -> void:
 	var ctx: Dictionary = _make(1000)
 	var bc: BuildController = ctx["bc"]
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.70, 0.79]:
-		bc.tap_ground(_axis(v))
+	for d: float in [500.0, 210.0, 40.0]:
+		bc.tap_ground(_up(d))
 	runner.check(bc.draft_piste.is_valid(), "tracé valide")
 	runner.check(not bc.can_build(), "trop cher : bouton désactivé")
 	runner.check(bc.last_error.contains("argent"), "refus clair : %s" % bc.last_error)
@@ -95,20 +95,20 @@ func test_undo_and_cancel() -> void:
 	var ctx: Dictionary = _make()
 	var bc: BuildController = ctx["bc"]
 	bc.select_tool("pistes")
-	for v: float in [0.55, 0.65, 0.75]:
-		bc.tap_ground(_axis(v))
+	for d: float in [500.0, 310.0, 120.0]:
+		bc.tap_ground(_up(d))
 	bc.undo_point()
 	runner.check(bc.waypoints.size() == 2, "annuler le dernier point (%d points)" % bc.waypoints.size())
 	var preview: Node3D = bc.preview_view()
 	bc.cancel()
 	runner.check(bc.preview_view() == null and preview.is_queued_for_deletion(), "annuler supprime l'aperçu")
 	runner.check(not bc.has_draft() and bc.money == 60000, "brouillon vide, argent intact")
-	bc.tap_ground(_axis(0.6))
+	bc.tap_ground(_up(400))
 	bc.select_tool("")
 	runner.check(bc.tool == "" and not bc.has_draft(), "fermer l'outil abandonne le brouillon")
 	bc.select_tool("village")
 	runner.check(bc.tool == "", "les autres outils ne déclenchent pas le tracé")
-	bc.tap_ground(_axis(0.6))
+	bc.tap_ground(_up(400))
 	runner.check(not bc.has_draft(), "sans outil, un tap ne fait rien")
 	_done(ctx)
 
@@ -119,11 +119,11 @@ func test_lift_valid_moves_top_and_snaps() -> void:
 	var area: SkiArea = ctx["area"]
 	bc.select_tool("lifts")
 	bc.set_lift_kind(Lift.Kind.TBAR)
-	bc.tap_ground(_axis(0.80))
+	bc.tap_ground(_up(20))
 	runner.check(bc.preview_view() == null and String(bc.status()["title"]).contains("haut"), "départ posé, on attend l'arrivée")
-	bc.tap_ground(_axis(0.70))
-	bc.tap_ground(_axis(0.64))   # nouveau tap : l'arrivée se déplace
-	runner.check(bc.lift_top == _axis(0.64) and bc.lift_bottom == _axis(0.80), "un nouveau tap déplace l'arrivée")
+	bc.tap_ground(_up(210))
+	bc.tap_ground(_up(330))   # nouveau tap : l'arrivée se déplace
+	runner.check(bc.lift_top == _up(330) and bc.lift_bottom == _up(20), "un nouveau tap déplace l'arrivée")
 	runner.check(bc.preview_view() is LiftView, "aperçu de remontée")
 	runner.check(bc.can_build(), "téléski valide : %s" % bc.last_error)
 	bc.time_scale = 2.0
@@ -151,8 +151,8 @@ func test_lift_invalid_and_kind_switch() -> void:
 	var bc: BuildController = ctx["bc"]
 	bc.select_tool("lifts")
 	bc.set_lift_kind(Lift.Kind.TBAR)
-	bc.tap_ground(_axis(0.80))
-	bc.tap_ground(_axis(0.30))
+	bc.tap_ground(_up(20))
+	bc.tap_ground(_up(980))
 	runner.check(not bc.can_build() and bc.last_error != "", "téléski trop long refusé : %s" % bc.last_error)
 	runner.check(bc.confirm() == 0 and bc.money == 60000, "rien débité")
 	bc.set_lift_kind(Lift.Kind.CHAIR)

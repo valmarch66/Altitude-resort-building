@@ -145,13 +145,13 @@ func test_zoom_changes_pitch() -> void:
 
 ## Aller-retour : un rayon visant un point du relief doit retomber sur ce point (pente comprise).
 func test_ray_to_ground_round_trip_on_slopes() -> void:
-	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var hf: Heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	var rig: CameraRig = CameraRig.new()
 	rig.set_height_sampler(hf.height_at)
-	var s: float = hf.world_size()
 	var worst: float = 0.0
-	for v: float in [0.25, 0.4, 0.55, 0.7, 0.8]:
-		var g: Vector3 = Vector3(Heightfield.combe_axis_u(v) * s, 0.0, v * s)
+	for d: float in [1900.0, 1450.0, 1000.0, 600.0, 100.0]:
+		var p: Vector2 = hf.fall_line(d)
+		var g: Vector3 = Vector3(p.x, 0.0, p.y)
 		g.y = hf.height_at(g.x, g.z)
 		var pitch: float = deg_to_rad(35.0)
 		var o: Vector3 = g + Vector3(0.0, sin(pitch), cos(pitch)) * 1100.0
@@ -176,10 +176,10 @@ func _max_ground_excess(hf: Heightfield, a: Vector3, b: Vector3) -> float:
 
 
 func test_camera_never_grazes_terrain() -> void:
-	var hf: Heightfield = Heightfield.new(161, 12.0, 7)
+	var hf: Heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	var rig: CameraRig = _make_rig()
 	rig.set_height_sampler(hf.height_at)
-	rig.max_distance = 1900.0
+	rig.max_distance = 2300.0  # comme Main
 	rig.pitch_far_deg = 44.0
 	rig.pitch_near_deg = 32.0
 	var s: float = hf.world_size()

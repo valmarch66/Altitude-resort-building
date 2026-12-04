@@ -7,25 +7,25 @@ var _hf: Heightfield = null
 
 func _h() -> Heightfield:
 	if _hf == null:
-		_hf = Heightfield.new(161, 12.0, 7)
+		_hf = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
 	return _hf
 
 
-## Point sur l'axe de la combe à la fraction v de la carte (v = 0 au fond).
-func _axis(v: float) -> Vector2:
-	var s: float = _h().world_size()
-	return Vector2(Heightfield.combe_axis_u(v) * s, v * s)
+## Point sur l'axe du secteur central, à d m (horizontaux) au-dessus du pied du versant, décalé de
+## side m en x. Repères : Heightfield.difficulty_band (vert ≈ 30–450, bleu ≈ 620–1030…).
+func _up(d: float, side: float = 0.0) -> Vector2:
+	return _h().fall_line(d) + Vector2(side, 0.0)
 
 
-func _axis_line(v0: float, v1: float, n: int) -> PackedVector2Array:
+func _up_line(d0: float, d1: float, n: int) -> PackedVector2Array:
 	var pts: PackedVector2Array = PackedVector2Array()
 	for i: int in n:
-		pts.append(_axis(lerpf(v0, v1, float(i) / float(n - 1))))
+		pts.append(_up(lerpf(d0, d1, float(i) / float(n - 1))))
 	return pts
 
 
 func test_piste_resample_and_measures() -> void:
-	var p: Piste = Piste.create(_h(), _axis_line(0.55, 0.79, 6))
+	var p: Piste = Piste.create(_h(), _up_line(1000, 40, 6))
 	runner.check(p.is_valid(), "piste de combe valide : %s" % str(p.errors))
 	runner.check(p.path.size() > 30, "tracé rééchantillonné (%d points)" % p.path.size())
 	var ok_step: bool = true
@@ -45,23 +45,23 @@ func test_piste_difficulty_follows_slope() -> void:
 	runner.check(Piste.difficulty_for(50.0) == Piste.Difficulty.RED, "50 % = rouge")
 	runner.check(Piste.difficulty_for(80.0) == Piste.Difficulty.BLACK, "80 % = noire")
 	# Sur le relief : le bas de combe est plus facile que le haut.
-	var low: Piste = Piste.create(_h(), _axis_line(0.68, 0.80, 4))
-	var high: Piste = Piste.create(_h(), _axis_line(0.16, 0.30, 4))
+	var low: Piste = Piste.create(_h(), _up_line(250, 20, 4))
+	var high: Piste = Piste.create(_h(), _up_line(1250, 980, 4))
 	runner.check(low.difficulty < high.difficulty, "bas de combe (%s) plus facile que le haut (%s)"
 			% [Piste.difficulty_name(low.difficulty), Piste.difficulty_name(high.difficulty)])
 
 
 func test_piste_rejections() -> void:
-	var up: Piste = Piste.create(_h(), _axis_line(0.79, 0.55, 5))
+	var up: Piste = Piste.create(_h(), _up_line(40, 500, 5))
 	runner.check(not up.is_valid(), "une piste qui monte est refusée")
-	var short: Piste = Piste.create(_h(), _axis_line(0.70, 0.72, 2))
+	var short: Piste = Piste.create(_h(), _up_line(210, 170, 2))
 	runner.check(not short.is_valid(), "une piste trop courte est refusée")
-	var one: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.6)]))
+	var one: Piste = Piste.create(_h(), PackedVector2Array([_up(400)]))
 	runner.check(not one.is_valid() and one.errors.size() > 0, "un seul point : refusé avec un message")
 
 
 func test_tbar_on_beginner_slope() -> void:
-	var l: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.80), _axis(0.64))
+	var l: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(20), _up(330))
 	runner.check(l.is_valid(), "téléski en bas de combe valide : %s" % str(l.errors))
 	runner.check(l.rise > 30.0, "le téléski monte (%.0f m)" % l.rise)
 	runner.check(l.cable.size() == l.pylons.size() + 2, "câble = 2 gares + pylônes")
@@ -71,7 +71,7 @@ func test_tbar_on_beginner_slope() -> void:
 
 
 func test_chairlift_clears_terrain() -> void:
-	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.30))
+	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20), _up(980))
 	runner.check(l.is_valid(), "télésiège long valide : %s" % str(l.errors))
 	runner.check(l.pylons.size() >= 4, "pylônes répartis (%d)" % l.pylons.size())
 	var min_gap: float = INF
@@ -90,20 +90,20 @@ func test_chairlift_clears_terrain() -> void:
 
 
 func test_lift_rejections() -> void:
-	var down: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.40), _axis(0.78))
+	var down: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(790), _up(60))
 	runner.check(not down.is_valid(), "une remontée qui descend est refusée")
-	var steep_tbar: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.34), _axis(0.18))
+	var steep_tbar: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(1720), _up(2000))
 	runner.check(not steep_tbar.is_valid(), "téléski refusé dans le mur du haut : %s" % str(steep_tbar.errors))
-	var long_tbar: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.80), _axis(0.20))
+	var long_tbar: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(20), _up(1000))
 	runner.check(not long_tbar.is_valid(), "téléski trop long refusé")
 
 
 func test_ski_area_links_and_save() -> void:
 	var area: SkiArea = SkiArea.new(_h())
-	var lift: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.45))
+	var lift: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20), _up(690))
 	var lid: int = area.add_lift(lift)
 	runner.check(lid > 0, "remontée ajoutée")
-	var pts: PackedVector2Array = _axis_line(0.45, 0.80, 5)
+	var pts: PackedVector2Array = _up_line(690, 20, 5)
 	pts[0] = Vector2(lift.top.x + 10.0, lift.top.z)
 	pts[pts.size() - 1] = Vector2(lift.bottom.x - 10.0, lift.bottom.z - 5.0)
 	var piste: Piste = Piste.create(_h(), pts)
@@ -112,7 +112,7 @@ func test_ski_area_links_and_save() -> void:
 	runner.check(area.lifts_serving(piste).size() == 1, "la piste part de la gare amont")
 	runner.check(area.pistes_returning_to(lift).size() == 1, "la piste ramène à la gare aval")
 	runner.check(area.snap_point(Vector2(lift.top.x + 20.0, lift.top.z)) != null, "aimantation sur une gare")
-	runner.check(area.add_piste(Piste.create(_h(), _axis_line(0.79, 0.55, 3))) == 0, "piste invalide refusée")
+	runner.check(area.add_piste(Piste.create(_h(), _up_line(40, 500, 3))) == 0, "piste invalide refusée")
 	var saved: Dictionary = area.to_dict()
 	var copy: SkiArea = SkiArea.new(_h())
 	copy.load_dict(JSON.parse_string(JSON.stringify(saved)))
@@ -124,19 +124,19 @@ func test_ski_area_links_and_save() -> void:
 
 func test_footprint_rules() -> void:
 	var area: SkiArea = SkiArea.new(_h())
-	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80), _axis(0.40))
+	var chair: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20), _up(790))
 	runner.check(area.add_lift(chair) > 0, "télésiège de référence")
-	var twin: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _axis(0.80) + Vector2(8.0, 0.0), _axis(0.40) + Vector2(8.0, 0.0))
+	var twin: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20) + Vector2(8.0, 0.0), _up(790) + Vector2(8.0, 0.0))
 	area.check_lift(twin)
 	runner.check(not twin.is_valid(), "remontée superposée refusée : %s" % str(twin.errors))
-	var cross: Lift = Lift.create(_h(), Lift.Kind.TBAR, _axis(0.78) + Vector2(-150.0, 0.0), _axis(0.66) + Vector2(150.0, 0.0))
+	var cross: Lift = Lift.create(_h(), Lift.Kind.TBAR, _up(60) + Vector2(-150.0, 0.0), _up(290) + Vector2(150.0, 0.0))
 	area.check_lift(cross)
 	runner.check(not cross.is_valid(), "remontées qui se croisent refusées")
-	var over: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.30), _axis(0.40), _axis(0.55)]))
+	var over: Piste = Piste.create(_h(), PackedVector2Array([_up(980), _up(790), _up(500)]))
 	area.check_piste(over)
 	runner.check(not over.is_valid(), "piste sur une gare refusée : %s" % str(over.errors))
 	var s: float = _h().world_size()
-	var vil: Piste = Piste.create(_h(), PackedVector2Array([_axis(0.70), Vector2(s * 0.5, s * 0.9)]))
+	var vil: Piste = Piste.create(_h(), PackedVector2Array([_up(210), Vector2(s * 0.5, s * 0.9)]))
 	area.check_piste(vil)
 	runner.check(not vil.is_valid(), "piste dans le village refusée")
 	var snap: Variant = area.snap_point(Vector2(chair.top.x, chair.top.z))
@@ -144,14 +144,14 @@ func test_footprint_rules() -> void:
 			"l'aimantation place le départ à côté de la gare, pas dessus")
 	var zig: PackedVector2Array = PackedVector2Array()
 	for i: int in 12:
-		zig.append(_axis(0.55 + i * 0.018) + Vector2(38.0 if i % 2 == 0 else -38.0, 0.0))
+		zig.append(_up(500.0 - i * 35.0) + Vector2(38.0 if i % 2 == 0 else -38.0, 0.0))
 	runner.check(not Piste.create(_h(), zig).is_valid(), "zig-zag qui se recoupe refusé")
-	runner.check(Piste.create(_h(), PackedVector2Array([_axis(0.6)])).errors.has("Trace au moins deux points."), "un seul point : message clair")
+	runner.check(Piste.create(_h(), PackedVector2Array([_up(400)])).errors.has("Trace au moins deux points."), "un seul point : message clair")
 
 
 func test_load_never_reuses_ids() -> void:
 	var area: SkiArea = SkiArea.new(_h())
 	area.load_dict({"next_id": 1, "pistes": [], "lifts": [{"id": 7, "name": "X", "kind": 0,
-		"from": [_axis(0.80).x, _axis(0.80).y], "to": [_axis(0.64).x, _axis(0.64).y]}]})
-	var id: int = area.add_piste(Piste.create(_h(), PackedVector2Array([_axis(0.66) + Vector2(60, 0), _axis(0.79) + Vector2(60, 0)])))
+		"from": [_up(20).x, _up(20).y], "to": [_up(330).x, _up(330).y]}]})
+	var id: int = area.add_piste(Piste.create(_h(), PackedVector2Array([_up(290) + Vector2(60, 0), _up(40) + Vector2(60, 0)])))
 	runner.check(id > 7, "nouvel id au-delà des ids chargés (%d)" % id)

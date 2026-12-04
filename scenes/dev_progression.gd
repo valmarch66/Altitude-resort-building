@@ -32,7 +32,7 @@ func _ready() -> void:
 			pos.append(a)
 	_mode = pos[3] if pos.size() > 3 else "objectives"
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
-	heightfield = Heightfield.new(161, 12.0, WORLD_SEED)
+	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
 	var atmosphere: Atmosphere = Atmosphere.new()
 	add_child(atmosphere)
 	var terrain: TerrainView = TerrainView.new()

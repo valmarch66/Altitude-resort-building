@@ -12,7 +12,10 @@ extends RefCounted
 
 const PATH: String = "user://save.json"
 const FORMAT: String = "altitude-save"
-const VERSION: int = 1
+const VERSION: int = 2
+## Plus ancienne version encore chargée : la version 2 change le relief (carte 2 880 m), les parties
+## précédentes (pistes et gares posées sur l'ancien relief) sont ignorées : nouvelle partie.
+const MIN_VERSION: int = 2
 ## Sauvegarde périodique : au plus une fois par heure de jeu et toutes les AUTOSAVE_MIN_REAL s réelles.
 const AUTOSAVE_MIN_REAL: float = 20.0
 ## Base IndexedDB d'Emscripten (IDBFS) qui porte user:// sur le web, et sa version de schéma.
@@ -132,6 +135,9 @@ static func read(path: String = PATH) -> Dictionary:
 		return {}
 	if int(d.get("version", 0)) > VERSION:
 		print("Sauvegarde d'une version plus récente (%d) : ignorée" % int(d.get("version", 0)))
+		return {}
+	if int(d.get("version", 0)) < MIN_VERSION:
+		print("Sauvegarde d'une ancienne carte (version %d) : ignorée, nouvelle partie" % int(d.get("version", 0)))
 		return {}
 	return d
 
