@@ -8,7 +8,7 @@ extends RefCounted
 ## - niveau 3 « premium » : soubassement plus haut, grandes baies, guirlandes, drapeaux, équipements.
 ## Silhouettes reconnaissables (bible) : billetterie = auvent rayé et guichets ; location = vitrine et
 ## râteliers de skis ; restaurant = terrasse à parasols ; hôtel = long corps et lucarnes ;
-## parking = voitures sur dalle tracée ; école = jardin des neiges clôturé et tapis.
+## parking = places tracées sur enrobé (voitures : TrafficView) ; école = jardin des neiges clôturé et tapis.
 
 ## Résultat de generate() :
 ## { "mesh": ArrayMesh (1 surface, sans matériau), "tris": int, "pin": Vector3 (ancre du repère lointain),
@@ -266,56 +266,59 @@ static func _restaurant(k: MeshKit, lv: int, foundation: float, seed_value: int,
 		BuildingKit.flag(k, Vector3(tx1 - 0.3, deck_y, tz0 + 0.3), 7.5)
 
 
-# --- Parking : dalle tracée et voitures -----------------------------------------------------------
+# --- Parking : lot de ParkingLot.STALLS places tracées (les voitures sont dessinées par TrafficView) ---
 static func _parking(k: MeshKit, lv: int, foundation: float, seed_value: int, col: Color, glyph: String, info: Dictionary) -> void:
-	var line_col: Color = Color(0.62, 0.60, 0.60)
-	var rows: Array[float] = [-6.5, 3.5]
-	var slot: float = 2.7
-	var slots_per_row: int = 7
-	var x0: float = -9.0
-	# Tracés : un rang au niveau 1, les deux ensuite.
-	for ri: int in rows.size():
-		if lv == 1 and ri == 1:
-			continue
-		for i: int in slots_per_row + 1:
-			var x: float = x0 + i * slot
-			k.quad(Vector3(x - 0.07, 0.03, rows[ri] - 2.3), Vector3(x + 0.07, 0.03, rows[ri] - 2.3),
-					Vector3(x + 0.07, 0.03, rows[ri] + 2.3), Vector3(x - 0.07, 0.03, rows[ri] + 2.3), line_col, MeshKit.KIND_PLAIN, Vector3.UP)
-	var cars: int = [5, 10, 13][lv - 1]
-	var n: int = 0
-	for ri: int in rows.size():
-		if lv == 1 and ri == 1:
-			continue  # niveau 1 : un seul rang tracé
-		for i: int in slots_per_row:
-			if n >= cars:
-				break
-			var key: int = SimRng.hash2(i + ri * 17, seed_value, 31)
-			if (key & 3) == 0 and lv < 3:
-				continue  # place libre
-			var c: Color = BuildingKit.JACKETS[(key >> 4) % BuildingKit.JACKETS.size()]
-			var yaw: float = 0.0 if ri == 0 else PI
-			BuildingKit.car(k, Vector3(x0 + (i + 0.5) * slot, 0.0, rows[ri]), yaw + (float(key % 7) - 3.0) * 0.015, c)
-			n += 1
-	# Cabane du gardien à l'entrée + grand panneau P.
-	var hut: Dictionary = body(k, Vector3(-9.0, 0, 9.0), 3.2, 3.2, 0.5, 1, false, foundation, seed_value,
+	var asphalt: Color = Color(0.30, 0.31, 0.34)
+	var line_col: Color = Color(0.92, 0.92, 0.90)
+	# Enrobé sur toute la dalle (au-dessus du pad).
+	k.quad(Vector3(-11.6, 0.02, -11.6), Vector3(11.6, 0.02, -11.6), Vector3(11.6, 0.02, 11.6), Vector3(-11.6, 0.02, 11.6),
+			asphalt, MeshKit.KIND_PLAIN, Vector3.UP)
+	# Lignes des emplacements (traits de séparation) et numéro de rang (bande de fond).
+	var hd: float = ParkingLot.STALL_DEPTH * 0.5
+	for i: int in ParkingLot.STALLS:
+		var p: Vector3 = ParkingLot.stall_local(i)
+		for sx: float in [-0.5, 0.5]:
+			var x: float = p.x + sx * ParkingLot.STALL_W
+			k.quad(Vector3(x - 0.06, 0.04, p.y - hd), Vector3(x + 0.06, 0.04, p.y - hd),
+					Vector3(x + 0.06, 0.04, p.y + hd), Vector3(x - 0.06, 0.04, p.y + hd), line_col, MeshKit.KIND_PLAIN, Vector3.UP)
+		# Butée au fond de la place.
+		var back: float = p.y - hd if p.z > 1.0 else p.y + hd
+		k.box(Vector3(p.x, 0.1, back), Vector3(0.7, 0.08, 0.12), Color(0.80, 0.78, 0.74))
+	# Flèches de circulation sur la voie d'entrée et l'allée.
+	for z: float in [9.0, 3.0]:
+		_arrow(k, Vector3(ParkingLot.LANE_X, 0.05, z), PI, line_col)
+	_arrow(k, Vector3(2.0, 0.05, ParkingLot.AISLE_Z), -PI * 0.5, line_col)
+	# Bande d'entrée : bordure de neige devant les places, guérite, barrière et grand panneau P.
+	k.box(Vector3(-2.0, 0.2, 6.6), Vector3(9.6, 0.2, 0.5), BuildingKit.SNOW, MeshKit.KIND_SNOW)
+	var hut: Dictionary = body(k, Vector3(-8.5, 0, 9.4), 3.2, 3.0, 0.5, 1, false, foundation, seed_value,
 			{"door": "front", "chimney": lv >= 2, "spacing": 4.0, "shutter": BuildingKit.RED if lv >= 2 else Color(0, 0, 0, 0)})
 	_add_smoke(info, hut)
-	info["pin"] = BuildingKit.sign_post(k, Vector3(9.8, 0, 10.0), 3.6, 1.3 + 0.15 * lv, col, glyph)
+	k.box(Vector3(ParkingLot.LANE_X - 2.3, 0.55, 10.8), Vector3(0.18, 0.55, 0.18), BuildingKit.WOOD_DARK)
+	k.box(Vector3(ParkingLot.LANE_X - 0.6, 1.05, 10.8), Vector3(1.6, 0.06, 0.06), BuildingKit.RED)
+	info["pin"] = BuildingKit.sign_post(k, Vector3(-3.0, 0, 10.6), 3.6, 1.3 + 0.15 * lv, col, glyph)
 	if lv >= 2:
-		for p: Vector3 in [Vector3(-11.0, 0, -1.5), Vector3(0.0, 0, -1.5), Vector3(11.0, 0, -1.5)]:
+		for p: Vector3 in [Vector3(-11.2, 0, -3.0), Vector3(0.0, 0, -11.3), Vector3(11.2, 0, -3.0)]:
 			BuildingKit.lamp(k, p)
 	if lv >= 3:
 		# Abri à navettes : poteaux, toit enneigé, banc.
-		for sx: float in [-3.0, 3.0]:
-			for sz: float in [9.0, 11.0]:
-				k.box(Vector3(2.0 + sx, 1.3, sz), Vector3(0.1, 1.3, 0.1), BuildingKit.WOOD_DARK)
+		for sx: float in [-2.2, 2.2]:
+			for sz: float in [9.4, 11.2]:
+				k.box(Vector3(2.2 + sx, 1.3, sz), Vector3(0.1, 1.3, 0.1), BuildingKit.WOOD_DARK)
 		var saved: Transform3D = k.xform
-		k.xform = saved * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(2.0, 0, 10.0))
-		BuildingKit.roof(k, 2.6, 6.4, 2.6, 0.3)
+		k.xform = saved * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(2.2, 0, 10.3))
+		BuildingKit.roof(k, 2.4, 5.0, 2.6, 0.3)
 		k.xform = saved
-		k.box(Vector3(2.0, 0.45, 10.6), Vector3(2.6, 0.06, 0.3), BuildingKit.RED)
-		BuildingKit.flag(k, Vector3(-11.2, 0, 11.0), 8.0)
-		BuildingKit.lamp(k, Vector3(-4.0, 0, 11.0))
+		k.box(Vector3(2.2, 0.45, 10.9), Vector3(2.0, 0.06, 0.3), BuildingKit.RED)
+		BuildingKit.flag(k, Vector3(-11.2, 0, 11.2), 8.0)
+
+
+## Flèche peinte au sol (pointe vers yaw ; 0 = +z).
+static func _arrow(k: MeshKit, at: Vector3, yaw: float, col: Color) -> void:
+	var saved: Transform3D = k.xform
+	k.xform = saved * Transform3D(Basis(Vector3.UP, yaw), at)
+	k.quad(Vector3(-0.15, 0, -1.0), Vector3(0.15, 0, -1.0), Vector3(0.15, 0, 0.3), Vector3(-0.15, 0, 0.3), col, MeshKit.KIND_PLAIN, Vector3.UP)
+	k.tri(Vector3(-0.55, 0, 0.3), Vector3(0.55, 0, 0.3), Vector3(0, 0, 1.1), col, MeshKit.KIND_PLAIN, Vector3.UP)
+	k.xform = saved
 
 
 # --- École de ski : chalet des moniteurs et jardin des neiges ------------------------------------

@@ -10,7 +10,9 @@ extends Node3D
 ## Utilisation :
 ##   var pv := PlayerVillageView.new(); add_child(pv); pv.setup(heightfield, village)
 ##   atmosphere.window_glow_changed.connect(pv.set_window_glow)
-## Aperçu pendant la pose : show_preview(building, valid) / clear_preview().
+## Aperçu pendant la pose : show_preview(building, valid, good_zone) / clear_preview().
+## Ville (étape 5) : routes (RoadView), calque des quartiers en mode construction (show_zones), voitures
+## (attach_traffic(resort_sim) : TrafficView).
 
 const PIN_SCREEN: float = 0.0095    ## rayon de la pastille = 0,95 % de la distance (≈ 24 points à l'écran)
 const PIN_FADE_NEAR: float = 600.0  ## en deçà : pas de repère (les enseignes 3D se lisent)
@@ -54,6 +56,9 @@ var _views: Dictionary = {}   ## id → BuildingView
 var _preview: BuildingView = null
 var _pins: MultiMeshInstance3D = null
 var _glow: float = 0.0
+var roads_view: RoadView = null
+var zones_view: ZoneOverlay = null
+var traffic_view: TrafficView = null
 
 static var _pin_mesh: ArrayMesh = null
 static var _pin_material: ShaderMaterial = null
@@ -78,6 +83,14 @@ func setup(hf: Heightfield, v: Village) -> void:
 	_pins.custom_aabb = AABB(Vector3(-4000, -1000, -4000), Vector3(8000, 4000, 8000))
 	_pins.visible = show_pins
 	add_child(_pins)
+	roads_view = RoadView.new()
+	roads_view.name = "Roads"
+	add_child(roads_view)
+	roads_view.build(hf, v.roads)
+	zones_view = ZoneOverlay.new()
+	zones_view.name = "Zones"
+	add_child(zones_view)
+	zones_view.build(hf)
 	for b: Building in v.buildings:
 		_create(b, false)
 	_update_pins()
@@ -91,8 +104,29 @@ func view_count() -> int:
 	return _views.size()
 
 
+## Voitures du village, pilotées par l'horloge et la fréquentation de la station.
+func attach_traffic(resort: ResortSim) -> void:
+	if traffic_view == null:
+		traffic_view = TrafficView.new()
+		traffic_view.name = "Traffic"
+		add_child(traffic_view)
+	traffic_view.setup(heightfield, village, resort)
+	traffic_view.set_window_glow(_glow)
+
+
+## Calque des quartiers (mode construction Village) ; `focus` = quartier mis en avant ("" : aucun).
+func show_zones(on: bool, focus: String = "") -> void:
+	if zones_view != null:
+		zones_view.show_overlay(on)
+		zones_view.set_focus(focus)
+
+
 func set_window_glow(t: float) -> void:
 	_glow = t
+	if roads_view != null:
+		roads_view.set_window_glow(t)
+	if traffic_view != null:
+		traffic_view.set_window_glow(t)
 	if not _views.is_empty():
 		(_views.values()[0] as BuildingView).set_window_glow(t)
 	elif _preview != null:
@@ -100,13 +134,13 @@ func set_window_glow(t: float) -> void:
 
 
 ## Aperçu fantôme d'un bâtiment en cours de pose (créé au besoin, reconstruit à chaque appel).
-func show_preview(b: Building, valid: bool) -> BuildingView:
+func show_preview(b: Building, valid: bool, good_zone: bool = true) -> BuildingView:
 	if _preview == null:
 		_preview = BuildingView.new()
 		_preview.name = "Preview"
 		add_child(_preview)
 	_preview.build(heightfield, b)
-	_preview.set_preview(valid)
+	_preview.set_preview(valid, good_zone)
 	return _preview
 
 

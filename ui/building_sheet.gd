@@ -28,6 +28,7 @@ var _badge_holder: HBoxContainer
 var _name: Label
 var _level: Label
 var _now: Label
+var _zone: Label
 var _next: Label
 var _upgrade: Button
 var _upgrade_label: Label
@@ -139,6 +140,9 @@ func _build() -> void:
 	_close.custom_minimum_size = Vector2(44.0, 44.0)
 	_close.pressed.connect(func() -> void: close_pressed.emit())
 	head.add_child(_close)
+	_zone = Label.new()
+	_zone.theme_type_variation = "CaptionLabel"
+	col.add_child(_zone)
 	_now = Label.new()
 	_now.theme_type_variation = "ToolLabel"
 	col.add_child(_now)
@@ -185,6 +189,14 @@ func _fill() -> void:
 	var mx: int = int(_info.get("max_level", 1))
 	_level.text = "Niveau %d sur %d" % [lv, mx]
 	var w: float = _text_room()
+	# Quartier et rôle en une ligne (pastille de la couleur du quartier), occupation d'un parking.
+	var zline: String = String(_info.get("role", VillageZones.role_line(type_id)))
+	if _info.has("occupancy"):
+		zline += "\n" + String(_info["occupancy"])
+	var zf: Font = _zone.get_theme_font("font")
+	_zone.text = AltitudeTheme.wrap_text("● " + zline, zf, _zone.get_theme_font_size("font_size"), w)
+	var zc: Color = VillageZones.zone_color(VillageZones.zone_for_type(type_id)).darkened(0.35)
+	_zone.add_theme_color_override("font_color", zc)
 	var f: Font = _now.get_theme_font("font")
 	_now.text = AltitudeTheme.wrap_text("Maintenant : " + String(_info.get("now", "")), f, _now.get_theme_font_size("font_size"), w)
 	var cost: int = int(_info.get("upgrade_cost", -1))

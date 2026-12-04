@@ -5,7 +5,8 @@ extends Node3D
 ## - build(hf: Heightfield, building: Building) -> void : (re)construit la vue (lecture seule de la simulation) :
 ##   position, orientation, hauteur du plancher au-dessus du point le plus haut de l'emprise, soubassement
 ##   jusqu'au point le plus bas ;
-## - set_preview(valid: bool) -> void : aperçu fantôme vert (valide) ou rouge (refusé), sans ombre ;
+## - set_preview(valid: bool, good_zone: bool = true) -> void : aperçu fantôme vert (valide, bon quartier),
+##   orange (valide hors de son quartier conseillé) ou rouge (refusé), sans ombre ;
 ## - commit() -> void : vue définitive (matériau normal, ombres) + animation de construction (~0,8 s) ;
 ## - set_level(n: int) -> void : reconstruit au niveau n + animation d'amélioration (~0,6 s) ;
 ## - set_window_glow(t: float) -> void : 0 = jour (vitres bleu sombre) … 1 = nuit (vitres chaudes) ;
@@ -118,9 +119,9 @@ func build(hf: Heightfield, building: Building) -> void:
 	_rebuild_mesh()
 
 
-func set_preview(valid: bool) -> void:
+func set_preview(valid: bool, good_zone: bool = true) -> void:
 	_committed = false
-	_mi.material_override = _ghost_material(valid)
+	_mi.material_override = _ghost_material(valid, good_zone)
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_clear_fx()
 	_stop_anim()
@@ -253,13 +254,14 @@ static func _shared_material() -> ShaderMaterial:
 	return _material
 
 
-static func _ghost_material(valid: bool) -> ShaderMaterial:
-	var key: int = 1 if valid else 0
+static func _ghost_material(valid: bool, good_zone: bool = true) -> ShaderMaterial:
+	var key: int = (2 if good_zone else 1) if valid else 0
 	if not _ghosts.has(key):
 		var m: ShaderMaterial = ShaderMaterial.new()
 		var sh: Shader = Shader.new()
 		sh.code = SHADER_GHOST
 		m.shader = sh
-		m.set_shader_parameter("tint", Color(0.35, 0.9, 0.45, 0.5) if valid else Color(1.0, 0.24, 0.2, 0.6))
+		var tints: Array[Color] = [Color(1.0, 0.24, 0.2, 0.6), Color(1.0, 0.66, 0.18, 0.55), Color(0.35, 0.9, 0.45, 0.5)]
+		m.set_shader_parameter("tint", tints[key])
 		_ghosts[key] = m
 	return _ghosts[key]

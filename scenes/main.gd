@@ -104,6 +104,7 @@ func _ready() -> void:
 	var zone: Rect2 = village.buildable_rect()
 	var clear: Array[Rect2] = [zone.grow(6.0)]
 	clear.append_array(heightfield.open_rects())
+	clear.append_array(village.roads.clear_rects())   # route d'accès et rues : sans arbres ni rochers
 	forest = ForestView.new()
 	add_child(forest)
 	forest.build(heightfield, WORLD_SEED * 31, 4200, clear)  # carte 2,25 × plus grande : forêt plus étendue
@@ -180,6 +181,7 @@ func _setup_resort() -> void:
 	skier_view.name = "Skiers"
 	add_child(skier_view)
 	skier_view.setup(sim)
+	village_view.attach_traffic(sim)   # voitures : arrivées le matin, départs le soir
 	floating = FloatingText.new()
 	add_child(floating)
 	floating.camera = rig.camera

@@ -208,3 +208,39 @@ func test_v1_save_migrates_without_loss() -> void:
 	# Une partie déjà à jour n'est pas re-migrée.
 	var again: Dictionary = {"version": SaveGame.VERSION}
 	runner.check(SaveGame.upgrade(again, _h()) == 0, "partie à jour : aucune migration")
+
+
+## Sauvegarde v2 réelle (tests/fixtures/save_v2.json, écrite par le code d'avant le réseau routier) :
+## billetterie, restaurant, parking… posés là où passent désormais la Grande Rue, l'Avenue et le
+## rond-point. Rechargée sans perte : mêmes ids, types, niveaux ; déplacés au plus près hors des routes.
+func test_v2_save_keeps_buildings_off_roads() -> void:
+	var d: Dictionary = SaveGame.read("res://tests/fixtures/save_v2.json")
+	runner.check(int(d.get("version", 0)) == 2, "fixture v2 lue")
+	var raw: Dictionary = d.duplicate(true)
+	var g: Dictionary = _game()
+	var village: Village = g["village"]
+	var sim: ResortSim = g["sim"]
+	SaveGame.restore_world(d, g["area"], village, sim)
+	var old_b: Array = (raw["village"] as Dictionary)["buildings"]
+	runner.check(village.buildings.size() == old_b.size(), "aucun bâtiment perdu (%d / %d)" % [village.buildings.size(), old_b.size()])
+	runner.check(village.relocated_on_load >= 3, "bâtiments sur les routes déplacés (%d)" % village.relocated_on_load)
+	var same: bool = true
+	var off_road: bool = true
+	var far: float = 0.0
+	for bd: Dictionary in old_b:
+		var b: Building = village.get_building(int(bd["id"]))
+		if b == null or b.type_id != String(bd["type"]) or b.level != int(bd["level"]):
+			same = false
+			continue
+		if village.roads.rect_hits_road(b.rect()):
+			off_road = false
+		far = maxf(far, b.xz.distance_to(Vector2(float(bd["x"]), float(bd["z"]))))
+	runner.check(same, "mêmes ids, types et niveaux")
+	runner.check(off_road, "plus aucun bâtiment sur une route")
+	runner.check(far <= 60.0, "déplacés au plus près (au plus %.0f m)" % far)
+	runner.check(sim.economy.money == 31337, "argent conservé")
+	runner.check(int(d.get("days_completed", 0)) == 4, "compteurs conservés")
+	# Rechargé une seconde fois (partie réécrite) : plus rien ne bouge.
+	var again: Village = Village.new(_h())
+	again.load_dict(JSON.parse_string(JSON.stringify(village.to_dict())))
+	runner.check(again.relocated_on_load == 0 and JSON.stringify(again.to_dict()) == JSON.stringify(village.to_dict()), "stable au rechargement suivant")

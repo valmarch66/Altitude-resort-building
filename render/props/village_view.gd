@@ -145,14 +145,17 @@ func _build_decor_only(hf: Heightfield, seed_value: int) -> void:
 	chalets.clear()
 	chalet_transforms.clear()
 	var zone: Rect2 = reserved_rect
-	var s: float = hf.world_size()
 	var k: MeshKit = MeshKit.new()
 	var lamps: Array[Vector3] = []
-	var road_x: float = zone.get_center().x - 18.0
-	var nodes: Array[Vector3] = [Vector3(road_x + 26.0, 0.0, minf(s - 6.0, zone.end.y + 120.0)), Vector3(road_x, 0.0, zone.end.y + 1.5)]
-	var edges: Array[Vector2i] = [Vector2i(0, 1)]
-	if nodes[0].z > nodes[1].z + 4.0:
-		_path(hf, k, nodes[0], nodes[1], 17, lamps)
+	# Étape 5 : la route d'accès est dessinée par RoadView (RoadNetwork) ; ici, seulement les sapins
+	# de lisière, tenus à l'écart de son tracé.
+	var nodes: Array[Vector3] = []
+	var edges: Array[Vector2i] = []
+	var access: PackedVector2Array = RoadNetwork.new(hf).access_points()
+	for i: int in access.size():
+		nodes.append(Vector3(access[i].x, 0.0, access[i].y))
+		if i > 0:
+			edges.append(Vector2i(i - 1, i))
 	for lp: Vector3 in lamps:
 		if not zone.grow(2.0).has_point(Vector2(lp.x, lp.z)):
 			_lamp(k, lp)

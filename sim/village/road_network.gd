@@ -65,8 +65,8 @@ func _init(hf: Heightfield) -> void:
 	ring_center = _p(ROUNDABOUT.x, ROUNDABOUT.y)
 	ring_radius = RING_RADIUS * _k
 	# Route d'accès : depuis le bord avant (z = taille de la carte), en courbe vers le rond-point.
-	var access_d: Array[Vector2] = [Vector2(225.0, 260.0), Vector2(170.0, 228.0), Vector2(116.0, 204.0),
-			Vector2(66.0, 182.0), Vector2(30.0, 163.0)]
+	var access_d: Array[Vector2] = [Vector2(150.0, 262.0), Vector2(108.0, 236.0), Vector2(68.0, 213.0),
+			Vector2(36.0, 192.0), Vector2(14.0, 168.0)]
 	var access: PackedVector2Array = PackedVector2Array()
 	for d: Vector2 in access_d:
 		var p: Vector2 = _origin + d * _k

@@ -22,7 +22,7 @@ const SPEED: float = 11.0              ## m par seconde de simulation (vitesse �
 const LOT_SPEED: float = 4.0           ## dans le parking
 const GAP: float = 6.5                 ## distance mini à la voiture de devant
 const MAX_MOVING: int = 48
-const QUEUE_WAIT: float = 5.0          ## s de simulation en tête de file avant de faire demi-tour
+const QUEUE_WAIT: float = 10.0         ## s de simulation en tête de file avant de faire demi-tour
 const LEAVE_START: float = 900.0       ## 15 h : premiers départs
 const LEAVE_END: float = 1045.0        ## 17 h 25 : parkings vides
 const RESYNC_MINUTES: float = 25.0     ## saut d'horloge au-delà duquel on se recale sans animer
@@ -256,7 +256,8 @@ func _arrivals(visitors: float, turned: float) -> void:
 				have += 1
 			_stalls[b.id] = st
 	# Voitures refusées : une voiture dessinée pour autant de voitures réelles qu'un emplacement.
-	var ratio: float = maxf(1.0, float(capacity()) / float(maxi(1, lots().size() * ParkingLot.STALLS)))
+	# (deux fois plus de voitures dessinées que pour les places : la file se voit bien)
+	var ratio: float = maxf(1.0, 0.5 * float(capacity()) / float(maxi(1, lots().size() * ParkingLot.STALLS)))
 	while _turned_acc >= ratio and moving_count() < MAX_MOVING:
 		_turned_acc -= ratio
 		var c: Car = Car.new()

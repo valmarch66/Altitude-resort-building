@@ -192,6 +192,7 @@ func select_tool(tool_id: String) -> void:
 	building_type = ""
 	building_rotation = 0
 	tool = t
+	_update_zones()
 	if bar != null:
 		bar.open(tool)
 	_update_markers()  # affiche ou retire les anneaux des gares selon l'outil
@@ -480,6 +481,12 @@ func _ground_at(screen_pos: Vector2) -> Variant:
 
 # --- Village -----------------------------------------------------------------------------------------
 
+## Calque des quartiers : visible avec l'outil Village, quartier du bâtiment choisi mis en avant.
+func _update_zones() -> void:
+	if village_view != null:
+		village_view.show_zones(tool == TOOL_VILLAGE, VillageZones.zone_for_type(building_type) if building_type != "" else "")
+
+
 ## Carte touchée dans le sélecteur : le fantôme (s'il est posé) change de type.
 func select_building_type(type_id: String) -> void:
 	if not BuildingCatalog.has_type(type_id):
@@ -491,6 +498,7 @@ func select_building_type(type_id: String) -> void:
 		return
 	building_type = type_id
 	close_sheet()
+	_update_zones()
 	_rebuild_draft()
 
 
@@ -526,7 +534,13 @@ func building_info(id: int) -> Dictionary:
 	if b == null:
 		return {}
 	var cost: int = b.upgrade_cost()
-	return {
+	var extra: Dictionary = {"role": VillageZones.role_line(b.type_id)}
+	if b.type_id == BuildingCatalog.PARKING and village_view != null and village_view.traffic_view != null:
+		var tr: TrafficSim = village_view.traffic_view.traffic
+		extra["occupancy"] = "Occupé : %d / %d places" % [tr.occupied_in(b.id), ParkingLot.capacity(b)]
+	elif b.type_id == BuildingCatalog.PARKING:
+		extra["occupancy"] = "%d places, %d emplacements tracés" % [ParkingLot.capacity(b), ParkingLot.STALLS]
+	var info: Dictionary = {
 		"id": b.id, "type_id": b.type_id, "name": b.display_name(), "level": b.level, "max_level": b.max_level(),
 		"now": BuildingSheet.effects_summary(b.type_id, b.level),
 		"next_title": BuildingCatalog.level_text(b.type_id, b.level + 1) if cost >= 0 else "",
@@ -534,6 +548,8 @@ func building_info(id: int) -> Dictionary:
 		"upgrade_cost": cost, "can_afford": cost >= 0 and cost <= money, "missing": maxi(cost - money, 0),
 		"locked": locked("building_level_%d" % (b.level + 1)) if cost >= 0 else "",
 	}
+	info.merge(extra)
+	return info
 
 
 ## "" si la fonctionnalité est débloquée, sinon la raison (voir lock_reason).
@@ -873,11 +889,15 @@ func status() -> Dictionary:
 			st["cost"] = BuildingCatalog.build_cost(building_type)
 			if building_pos == null:
 				st["title"] = "Touche le sol du village pour placer : %s" % nm
-				info = BuildingCatalog.explain(building_type)
+				info = VillageZones.role_line(building_type) + " " + BuildingCatalog.explain(building_type)
 			else:
 				st["title"] = "%s : Construire, ou touche ailleurs pour déplacer" % nm
 				if draft_building != null and not draft_building.is_valid():
 					err = draft_building.errors[0]
+				elif draft_building != null:
+					# Quartiers : conseil (vert = bon quartier, orange = ailleurs, construction permise).
+					var adv: Array = VillageZones.advice(heightfield, draft_building)
+					st["goal"] = {"ok": bool(adv[0]), "text": str(adv[1])}
 			if err == "" and BuildingCatalog.build_cost(building_type) > money:
 				err = "Pas assez d'argent pour %s : il manque %s." % [nm, Hud.format_thousands(BuildingCatalog.build_cost(building_type) - money)]
 				st["too_expensive"] = true
@@ -1004,7 +1024,7 @@ func _rebuild_draft() -> void:
 func _update_preview() -> void:
 	if village_view != null:
 		if draft_building != null:
-			village_view.show_preview(draft_building, draft_building.is_valid())
+			village_view.show_preview(draft_building, draft_building.is_valid(), village.zone_ok(draft_building))
 		else:
 			village_view.clear_preview()
 	var want_piste: bool = draft_piste != null and waypoints.size() >= 2

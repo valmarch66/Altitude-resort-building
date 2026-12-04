@@ -203,6 +203,15 @@ func _build_cards() -> void:
 		pl.text = Hud.format_thousands(BuildingCatalog.build_cost(type_id))
 		pr.add_child(pl)
 		_prices[type_id] = pl
+		# Quartier conseillé (pastille de sa couleur) : « où va chaque élément ».
+		var zone: String = VillageZones.zone_for_type(type_id)
+		if zone != VillageZones.ANY:
+			var zl: Label = Label.new()
+			zl.name = "Zone"
+			zl.theme_type_variation = "StatLabel"
+			zl.text = "● " + VillageZones.zone_name(zone)
+			zl.add_theme_color_override("font_color", VillageZones.zone_color(zone).darkened(0.3))
+			names.add_child(zl)
 		var ex: Label = Label.new()
 		ex.theme_type_variation = "StatLabel"
 		ex.text = AltitudeTheme.wrap_text(BuildingCatalog.card_text(type_id), font, fs, card_w - 2.0 * margin)
