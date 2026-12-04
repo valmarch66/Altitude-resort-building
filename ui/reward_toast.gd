@@ -27,6 +27,7 @@ var _shine: Shine
 var _tween: Tween
 var _top_px: float = -1.0
 var _held: bool = false
+var _hold_reasons: Dictionary = {}
 var _current: Dictionary = {}
 var _start_queued: bool = false
 
@@ -73,12 +74,18 @@ func panel_rect_px() -> Rect2:
 	return Rect2(root.position + _panel.position * root.scale, _panel.size * root.scale)
 
 
-## Retient la file (bilan du soir ouvert) : l'annonce en cours s'efface et reviendra ensuite.
-func set_held(held: bool) -> void:
-	if held == _held:
-		return
-	_held = held
+## Retient la file (bilan du soir ouvert, étape « monde » du tutoriel…) : l'annonce en cours s'efface et
+## reviendra ensuite. Plusieurs raisons peuvent retenir la file en même temps (reason).
+func set_held(held: bool, reason: String = "report") -> void:
+	var was: bool = _held
 	if held:
+		_hold_reasons[reason] = true
+	else:
+		_hold_reasons.erase(reason)
+	_held = not _hold_reasons.is_empty()
+	if _held == was:
+		return
+	if _held:
 		if _busy and _current.size() > 0:
 			_queue.push_front(_current)
 		_current = {}
@@ -89,6 +96,19 @@ func set_held(held: bool) -> void:
 		_busy = false
 	else:
 		_schedule()
+
+
+## Efface tout de suite l'annonce en cours (déjà vue) sans la remettre en file.
+func hurry() -> void:
+	if not _busy:
+		return
+	_current = {}
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	if _panel != null:
+		_panel.visible = false
+	_busy = false
+	_schedule()
 
 
 func is_held() -> bool:

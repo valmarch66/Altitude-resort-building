@@ -280,7 +280,9 @@ func _setup_progression() -> void:
 	tutorial.set_zone_provider(tutorial_zone)
 	tutorial.step_changed.connect(_on_tutorial_step)
 	# Pendant le tutoriel, la pastille d'objectif est masquée (la bulle dit la même chose) ; elle revient après.
-	tutorial.finished.connect(func(_skipped: bool) -> void: evaluate_progression())
+	tutorial.finished.connect(func(_skipped: bool) -> void:
+		toast.set_held(false, "tutorial")
+		evaluate_progression())
 	tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
 	evaluate_progression()
 
@@ -415,10 +417,18 @@ const TUTO_BUBBLE_CLEAR_PT: float = 225.0
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
 ## (la bulle se cale en haut), avec le village et la pente au-dessus visibles, même en 375×667.
 func _on_tutorial_step(_index: int, id: String) -> void:
+	# Étapes « monde » : le bandeau déjà vu s'efface et les suivants attendent, pour laisser à la bulle
+	# et à la zone d'action tout l'espace (petits écrans).
+	var world: bool = id == "place_lift" or id == "draw_piste"
+	if world:
+		toast.hurry()
+	toast.set_held(world, "tutorial")
+	var vh_pt: float = get_viewport().get_visible_rect().size.y / AltitudeTheme.units_per_pt(get_viewport())
 	match id:
 		"place_lift":
 			var z: Rect2 = village.buildable_rect()
-			_frame_point(Vector2(z.get_center().x, z.position.y - 25.0), 520.0, 0.74)
+			# Petit écran (375×667) : un peu plus loin, pour voir la pente au-dessus du pied.
+			_frame_point(Vector2(z.get_center().x, z.position.y - 25.0), 520.0 if vh_pt >= 780.0 else 640.0, 0.74)
 		"draw_piste":
 			if ski_area.lifts.is_empty():
 				return
