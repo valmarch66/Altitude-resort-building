@@ -5,7 +5,7 @@ extends SceneTree
 ##   start    : la scène telle qu'au lancement ;
 ##   resort   : construit par le contrôleur 1 télésiège + 2 pistes + 2 bâtiments, simule ~1/2 journée,
 ##              puis joue quelques secondes à ×3 (skieurs, « +N » dorés, compteur) et cadre la station ;
-##   village  : idem, puis ouvre l'outil Village (cartes) et pose un fantôme ;
+##   village  : idem, puis ouvre l'outil Village (cartes) et pose un fantôme (type : INTEG_BUILDING, défaut école) ;
 ##   sheet    : idem, puis touche un bâtiment sans outil (fiche du bâtiment).
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
 
@@ -46,8 +46,9 @@ func _initialize() -> void:
 			hud._tool_buttons[2].button_pressed = true
 			for i: int in 10:
 				await process_frame
-			b.select_building_type(BuildingCatalog.SCHOOL)
-			var spot: Building = village.find_spot(BuildingCatalog.SCHOOL, village.buildings[0].xz + Vector2(0.0, 40.0), 0)
+			var want: String = OS.get_environment("INTEG_BUILDING") if OS.get_environment("INTEG_BUILDING") != "" else BuildingCatalog.SCHOOL
+			b.select_building_type(want)
+			var spot: Building = village.find_spot(want, village.buildings[0].xz + Vector2(0.0, 40.0), 0)
 			if spot != null:
 				b.tap_ground(spot.xz)
 		"evening":
@@ -65,7 +66,7 @@ func _initialize() -> void:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	print("ETAT jour=%d heure=%s argent=%d présents=%d visiteurs_jour=%d étoiles=%d bâtiments=%d skieurs_visibles=%d textes=%d" % [
-		sim.clock.day, sim.clock.label(), sim.economy.money, sim.present(), sim.visitors_today(), sim.stars(),
+		sim.clock.day, sim.clock.label(), sim.economy.money, sim.present(), sim.visitors_today(), (main.get("progression") as Progression).tier(),
 		village.buildings.size(), (main.get("skier_view") as SkierView).visible_count(),
 		(main.get("floating") as FloatingText).shown_count])
 	root.get_viewport().get_texture().get_image().save_png(out)
