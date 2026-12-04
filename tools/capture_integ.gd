@@ -12,6 +12,7 @@ extends SceneTree
 ##   far      : idem, vue lointaine (distance maximale).
 ##   many     : mêmes remontées, puis une piste tracée automatiquement depuis chaque départ libre (couleurs
 ##              en alternance) : vérifie l'absence de tresse (anti-tresse, jonctions) ;
+##   zones    : une piste par couleur, Snowpark sur la verte et Stade sur la rouge, outil Pistes ouvert sur « Park » ;
 ##   focus    : idem, puis touche le télésiège central sans outil (sa chaîne en avant, le reste estompé).
 ## Imprime « PERF draw_calls=… primitives=… » (vue station) et l'état de la station.
 
@@ -46,8 +47,10 @@ func _initialize() -> void:
 	if scenario.begins_with("tuto"):
 		await _tutorial_flow(main, scenario)
 	elif scenario != "start":
-		if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus":
+		if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones":
 			_build_colors(main, scenario == "many" or scenario == "focus")
+			if scenario == "zones":
+				_build_zones(main)
 		else:
 			_build_resort(main)
 		# Heure visée atteinte après le jeu : avance jusqu'à 0,6 h avant, joue, puis pause et complète
@@ -76,6 +79,11 @@ func _initialize() -> void:
 		"evening":
 			main.call("fast_forward_to", 17.6)
 			print("SOIR vitesse=%d bilan_ouvert=%s jours=%d" % [int(main.get("speed")), str((main.get("day_report") as DayReport).is_open()), int(main.get("days_completed"))])
+		"zones":
+			hud._tool_buttons[0].button_pressed = true
+			for i: int in 10:
+				await process_frame
+			b.set_piste_color(BuildController.ZONE_CHOICE)
 		"focus":
 			var sa2: SkiArea = main.get("ski_area")
 			if sa2.lifts.size() > 1:
@@ -228,6 +236,21 @@ func _build_colors(main: Node, many: bool = false) -> void:
 	print("CONSTRUIT ", log, " argent ", b.money)
 
 
+func _build_zones(main: Node) -> void:
+	var b: BuildController = main.get("build")
+	var sa: SkiArea = main.get("ski_area")
+	for p: Piste in sa.pistes:
+		var k: int = SpecialZone.Kind.SNOWPARK if p.difficulty <= Piste.Difficulty.BLUE else SpecialZone.Kind.GS_STADIUM
+		if p.difficulty == Piste.Difficulty.BLACK or p.difficulty == Piste.Difficulty.BLUE:
+			continue
+		b.select_tool("pistes")
+		b.set_piste_color(BuildController.ZONE_CHOICE + k)
+		var q: Vector3 = p.path[p.path.size() / 2]
+		b.tap_ground(Vector2(q.x, q.z))
+		print("ZONE ", b.confirm(), " ", b.status().get("error", ""))
+	b.select_tool("")
+
+
 func _frame_station(main: Node, scenario: String = "") -> void:
 	var rig: CameraRig = main.get("rig")
 	var hf: Heightfield = main.get("heightfield")
@@ -237,7 +260,17 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		rig.target = Vector3(c.x, hf.height_at(c.x, c.y), c.y)
 		rig.distance = rig.max_distance if scenario == "far" else 1500.0
 		rig.yaw_deg = 0.0
+		if scenario == "many" or scenario == "focus":
+			rig.distance = 1250.0
+			rig.yaw_deg = 12.0
 		return
+	if scenario == "zones":
+		var zs: Array[Dictionary] = (main.get("ski_area") as SkiArea).special_zones()
+		if not zs.is_empty():
+			rig.target = zs[zs.size() - 1]["center"]
+			rig.distance = 330.0
+			rig.yaw_deg = 20.0
+			return
 	var p: Vector2 = hf.fall_line(330.0)
 	rig.target = Vector3(p.x, hf.height_at(p.x, p.y), p.y)
 	rig.distance = 520.0
