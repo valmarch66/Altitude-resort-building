@@ -46,6 +46,16 @@ var ski_area: SkiArea
 var rig: CameraRig
 var bar: BuildBar
 var markers: BuildMarkers
+## Lignes de remontée lisibles à tout zoom, étiquettes de noms, mise en avant d'une chaîne.
+var overlay: SkiOverlay
+## Chaîne mise en avant (toucher une remontée ou une piste sans outil) : {} ou SkiArea.chain_of.
+var focus_chain: Dictionary = {}
+## Outil Pistes, mode zone spéciale : SpecialZone.Kind choisi (-1 = tracé de piste). Choisi par la barre
+## avec les valeurs ZONE_CHOICE + kind (après les 4 couleurs).
+var zone_kind: int = -1
+var draft_zone: SpecialZone
+var _zone_preview: ZoneView
+const ZONE_CHOICE: int = 4
 ## Nœud 3D qui reçoit les vues (aperçu puis vues construites).
 var world: Node3D
 
@@ -133,6 +143,9 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 	markers = BuildMarkers.new()
 	markers.name = "BuildMarkers"
 	world.add_child(markers)
+	overlay = SkiOverlay.new()
+	world.add_child(overlay)
+	overlay.setup(area, hf)
 	if rig != null:
 		rig.tapped.connect(tap_screen)
 	if bar != null:
@@ -147,6 +160,8 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 	area.lift_removed.connect(_on_removed)
 	area.piste_added.connect(_on_piste_added)
 	area.lift_added.connect(_on_lift_added)
+	area.zone_added.connect(_on_zone_added)
+	area.zone_removed.connect(_on_removed)
 
 
 ## L'argent devient celui de l'économie (un seul compteur dans tout le jeu).
@@ -189,9 +204,12 @@ func select_tool(tool_id: String) -> void:
 		return
 	cancel()
 	close_sheet()
+	if not focus_chain.is_empty():
+		set_focus({})
 	building_type = ""
 	building_rotation = 0
 	tool = t
+	zone_kind = -1
 	_update_zones()
 	if bar != null:
 		bar.open(tool)
@@ -201,7 +219,7 @@ func select_tool(tool_id: String) -> void:
 
 ## Branché sur CameraRig.tapped : position écran → point du sol.
 func tap_screen(screen_pos: Vector2) -> void:
-	if rig == null or (tool == "" and village == null):
+	if rig == null:
 		return
 	var hit: Variant = rig.screen_to_ground(screen_pos)
 	if hit == null:
@@ -250,6 +268,12 @@ func tap_ground(xz: Vector2) -> void:
 ## posé : le toucher devient la nouvelle arrivée (aimantée au pied d'une remontée). Tracé à la main
 ## (après un glisser ou « annuler le point ») : le toucher ajoute un point.
 func _tap_piste(xz: Vector2) -> void:
+	if zone_kind >= 0:
+		draft_zone = SpecialZone.create(zone_kind, ski_area.piste_at(xz, 6.0), xz)
+		ski_area.check_zone(draft_zone)
+		_update_zone_preview()
+		_refresh()
+		return
 	if waypoints.is_empty():
 		var start: Variant = ski_area.snap_point(xz, "start")
 		if start == null:
@@ -258,6 +282,16 @@ func _tap_piste(xz: Vector2) -> void:
 						else "Touche un point de départ numéroté, au sommet d'une remontée.")
 			return
 		var l: Lift = ski_area.lift_of_start(start as Vector2)
+		var owner: Piste = ski_area.piste_at_start(start as Vector2)
+		if owner != null:
+			# Un départ ne porte qu'une piste : on le dit, et on indique s'il reste un départ libre.
+			var free: int = 0
+			for q: Vector2 in ski_area.start_points(l):
+				if ski_area.piste_at_start(q) == null:
+					free += 1
+			_flash_error(("Ce départ porte déjà la piste %s : touche un départ libre du %s." % [owner.name, l.name]) if free > 0
+					else ("Tous les départs du %s sont pris : pose une autre remontée pour ouvrir de nouvelles pistes." % l.name))
+			return
 		var best: Variant = null
 		var best_d: float = INF
 		for f: Vector2 in ski_area.finish_points(l):
@@ -303,6 +337,14 @@ func _auto_route(from: Vector2, to: Vector2, lift: Lift) -> void:
 
 ## Choix de la couleur (barre) : un tracé automatique en cours est refait dans la nouvelle couleur.
 func set_piste_color(d: int) -> void:
+	if d >= ZONE_CHOICE:
+		cancel()
+		zone_kind = clampi(d - ZONE_CHOICE, 0, SpecialZone.Kind.size() - 1)
+		_refresh()
+		return
+	if zone_kind >= 0:
+		zone_kind = -1
+		cancel()
 	piste_color = clampi(d, 0, 3)
 	if tool == TOOL_PISTES and not auto_route.is_empty():
 		var from: Vector2 = auto_route["from"] as Vector2
@@ -336,6 +378,8 @@ func cancel() -> void:
 	dragging = false
 	auto_route = {}
 	route_error = ""
+	draft_zone = null
+	_update_zone_preview()
 	_rebuild_draft()
 
 
@@ -621,13 +665,51 @@ func upgrade_building(id: int) -> int:
 
 
 func _open_sheet_at(xz: Vector2) -> void:
-	if village == null:
-		return
-	var b: Building = village.building_at(xz, 2.0)
+	var b: Building = village.building_at(xz, 2.0) if village != null else null
 	if b != null:
+		set_focus({})
 		open_sheet(b.id)
+		return
+	close_sheet()
+	focus_at(xz)
+
+
+## Toucher sans outil : une remontée (gare ou ligne) ou une piste met sa chaîne en avant et estompe le
+## reste ; toucher ailleurs (ou le même élément) rend la vue normale.
+func focus_at(xz: Vector2) -> void:
+	var l: Lift = ski_area.lift_at(xz, 22.0, 12.0)
+	var chain: Dictionary = {}
+	if l != null:
+		chain = ski_area.chain_of("lift", l.id)
+		chain["kind"] = "lift"
+		chain["id"] = l.id
 	else:
-		close_sheet()
+		var p: Piste = ski_area.piste_at(xz)
+		if p != null:
+			chain = ski_area.chain_of("piste", p.id)
+			chain["kind"] = "piste"
+			chain["id"] = p.id
+	if not chain.is_empty() and not focus_chain.is_empty() and focus_chain.get("id") == chain["id"] \
+			and focus_chain.get("kind") == chain["kind"]:
+		chain = {}
+	set_focus(chain)
+
+
+func set_focus(chain: Dictionary) -> void:
+	focus_chain = chain
+	if overlay != null:
+		overlay.set_focus(chain)
+	var ls: Array = chain.get("lifts", [])
+	var ps: Array = chain.get("pistes", [])
+	for id: int in _views:
+		var v: Node3D = _views[id]
+		var st: int = 0
+		if not chain.is_empty():
+			st = 1 if (ls.has(id) or ps.has(id)) else -1
+		if v is PisteView:
+			(v as PisteView).set_focus(st)
+		elif v is LiftView:
+			(v as LiftView).set_focus(st)
 
 
 ## « la Billetterie », « l'École de ski »… (messages d'erreur).
@@ -713,11 +795,14 @@ func set_lift_kind(kind: int) -> void:
 
 
 func has_draft() -> bool:
-	return not waypoints.is_empty() or lift_bottom != null or building_pos != null or not demolish_target.is_empty()
+	return not waypoints.is_empty() or lift_bottom != null or building_pos != null or not demolish_target.is_empty() \
+			or draft_zone != null
 
 
 ## Coût du brouillon (0 s'il n'y a rien à construire).
 func current_cost() -> int:
+	if tool == TOOL_PISTES and draft_zone != null:
+		return draft_zone.cost()
 	if tool == TOOL_PISTES and draft_piste != null and waypoints.size() >= 2:
 		return draft_piste.cost()
 	if tool == TOOL_LIFTS and draft_lift != null:
@@ -739,6 +824,8 @@ func confirm() -> int:
 		return did if confirm_demolish() >= 0 else 0
 	if tool == TOOL_VILLAGE:
 		return _confirm_building()
+	if tool == TOOL_PISTES and zone_kind >= 0:
+		return _confirm_zone()
 	if not _draft_valid():
 		_refresh()
 		return 0
@@ -783,6 +870,51 @@ func confirm() -> int:
 	return id
 
 
+func _confirm_zone() -> int:
+	if not _draft_valid() or draft_zone.cost() > money:
+		_refresh()
+		return 0
+	var cost: int = draft_zone.cost()
+	var id: int = ski_area.add_zone(draft_zone)
+	if id == 0:
+		_refresh()
+		return 0
+	_spend(cost)
+	var nm: String = draft_zone.display_name()
+	draft_zone = null
+	_update_zone_preview()
+	if bar != null:
+		bar.flash_success("%s construit : −%s" % [nm, Hud.format_thousands(cost)])
+	built.emit(id)
+	_refresh()
+	return id
+
+
+func _update_zone_preview() -> void:
+	if draft_zone == null or ski_area.get_piste(draft_zone.piste_id) == null:
+		if _zone_preview != null:
+			_zone_preview.queue_free()
+			_zone_preview = null
+		return
+	if _zone_preview == null:
+		_zone_preview = ZoneView.new()
+		_zone_preview.name = "ZonePreview"
+		world.add_child(_zone_preview)
+	_zone_preview.build(heightfield, ski_area.get_piste(draft_zone.piste_id), draft_zone)
+	_zone_preview.set_preview(draft_zone.is_valid())
+
+
+func _on_zone_added(z: SpecialZone) -> void:
+	if _views.has(z.id):
+		return
+	var zv: ZoneView = ZoneView.new()
+	zv.name = "Built%d" % z.id
+	world.add_child(zv)
+	zv.build(heightfield, ski_area.get_piste(z.piste_id), z)
+	zv.commit()
+	_views[z.id] = zv
+
+
 func _confirm_building() -> int:
 	if not _draft_valid():
 		_refresh()
@@ -821,7 +953,21 @@ func status() -> Dictionary:
 		"locked": locked_items()}
 	var err: String = ""
 	var info: String = ""
-	if tool == TOOL_PISTES:
+	if tool == TOOL_PISTES and zone_kind >= 0:
+		var zs: Dictionary = SpecialZone.SPECS[zone_kind]
+		st["piste_color"] = ZONE_CHOICE + zone_kind
+		var cn: PackedStringArray = PackedStringArray()
+		for c: int in zs["colors"]:
+			cn.append(Piste.difficulty_name(c).to_lower())
+		if draft_zone == null:
+			st["title"] = "%s : touche une piste %s" % [zs["name"], " ou ".join(cn)]
+			info = "%s m de piste équipée · %s €/jour d'entretien · attire des visiteurs." % [int(zs["length"]), int(zs["upkeep"])]
+		else:
+			st["title"] = "%s : Construire, ou touche ailleurs pour déplacer" % zs["name"]
+			st["cost"] = draft_zone.cost()
+			if not draft_zone.is_valid():
+				err = draft_zone.errors[0]
+	elif tool == TOOL_PISTES:
 		var n: int = waypoints.size()
 		var cname: String = Piste.difficulty_name(piste_color).to_lower()
 		st["piste_color"] = piste_color
@@ -967,6 +1113,8 @@ func _process(delta: float) -> void:
 	if markers != null and rig != null:
 		# Épingles de taille constante à l'écran (≈ 3 % de la hauteur), quel que soit le zoom.
 		markers.marker_scale = clampf(rig.distance * 0.011, 1.6, 22.0)
+	if overlay != null and rig != null:
+		overlay.camera_distance = rig.distance
 
 
 ## L'argent de l'économie a changé (recettes, dépenses) : la barre et la fiche suivent, sans excès.
@@ -993,6 +1141,8 @@ func _credit(amount: int) -> void:
 
 
 func _draft_valid() -> bool:
+	if tool == TOOL_PISTES and zone_kind >= 0:
+		return draft_zone != null and draft_zone.is_valid()
 	if tool == TOOL_PISTES:
 		return draft_piste != null and waypoints.size() >= 2 and draft_piste.is_valid()
 	if tool == TOOL_LIFTS:
@@ -1013,7 +1163,7 @@ func _rebuild_draft() -> void:
 		village.check_building(draft_building)
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
 		draft_piste = Piste.create(heightfield, waypoints)
-		ski_area.check_piste(draft_piste)
+		ski_area.check_new_piste(draft_piste)
 	elif tool == TOOL_LIFTS and lift_bottom != null and lift_top != null:
 		draft_lift = Lift.create(heightfield, lift_kind, lift_bottom as Vector2, lift_top as Vector2)
 		ski_area.check_lift(draft_lift)
@@ -1143,6 +1293,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _on_removed(id: int) -> void:
+	if not focus_chain.is_empty():
+		set_focus({})
 	var v: Node3D = _views.get(id, null)
 	if v != null:
 		v.queue_free()

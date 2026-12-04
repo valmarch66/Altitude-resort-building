@@ -41,6 +41,8 @@ uniform vec3 tint : source_color = vec3(0.2, 0.6, 0.3);
 uniform vec4 preview_color : source_color = vec4(1.0);
 uniform float preview = 0.0;
 uniform float half_width = 14.0;
+uniform float dim = 0.0;       // 1 = estompée (une autre chaîne est mise en avant)
+uniform float glow = 0.0;      // 1 = mise en avant (liseré plus large et plus franc)
 
 varying float v_dist;
 
@@ -80,16 +82,18 @@ void fragment() {
 	float wob = sin(along / 7.3) * 0.018 + sin(along / 2.9 + 1.3) * 0.010;
 	float e = a + wob;
 	// Bourrelet de bord : crête claire, flanc extérieur bleuté (relief sans géométrie supplémentaire).
-	float crest = 1.0 - smoothstep(0.0, 0.05, abs(e - 0.93));
-	float flank = smoothstep(0.93, 0.99, e) * (1.0 - smoothstep(0.99, 1.08, e));
+	float crest = 1.0 - smoothstep(0.0, 0.035, abs(e - 0.95));
+	float flank = smoothstep(0.95, 0.985, e) * (1.0 - smoothstep(0.985, 1.04, e));
 	col *= 1.0 + 0.05 * crest;
 	col = mix(col, col * vec3(0.86, 0.9, 0.98), flank * 0.7);
 	// Liseré de difficulté au pied intérieur du bourrelet : fin et net de près, plus présent au loin.
-	float bw = max(0.32, v_dist * 0.0018) / half_width;
-	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.89 - bw * 0.5)));
+	// Liseré fin : ~0,22 m de près, jamais plus d'environ 1,5 px au loin (bords plus fins qu'avant).
+	float bw = (max(0.22, v_dist * 0.0011) * (1.0 + glow * 1.6)) / half_width;
+	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.92 - bw * 0.5)));
 	float edge_k = mix(0.55, 0.85, smoothstep(150.0, 900.0, v_dist));
-	col = mix(col, tint, edge * edge_k * (1.0 - preview));
-	float alpha = (1.0 - smoothstep(0.975, 1.035, e)) * COLOR.a;
+	edge_k = mix(edge_k, 1.0, glow);
+	col = mix(col, tint, edge * edge_k * (1.0 - preview) * (1.0 - dim * 0.8));
+	float alpha = (1.0 - smoothstep(0.985, 1.03, e)) * COLOR.a * (1.0 - dim * 0.55);
 	if (preview > 0.5) {
 		col = mix(groomed, preview_color.rgb, 0.85);
 		alpha *= preview_color.a;
@@ -115,6 +119,8 @@ var _ribbon: MeshInstance3D
 var _markers: MultiMeshInstance3D
 var _props: MeshInstance3D
 var _ribbon_mat: ShaderMaterial
+var _joined: bool = false            ## piste qui finit sur une autre (jonction) : pas d'arche, queue non redessinée
+var _focus: int = 0                  ## 1 mise en avant, -1 estompée, 0 normale
 
 static var _ribbon_shader: Shader = null
 static var _marker_meshes: Dictionary = {}
@@ -151,7 +157,10 @@ func build(hf: Heightfield, piste: Piste) -> void:
 	_piste = piste
 	_difficulty = clampi(piste.difficulty, 0, DIFFICULTY_COLORS.size() - 1)
 	_ribbon_mat.set_shader_parameter("tint", DIFFICULTY_COLORS[_difficulty])
-	_center = display_path(piste.path)
+	# Jonction : la queue commune avec la piste rejointe n'est pas redessinée (raccord propre, sans
+	# double ruban) ; le ruban s'arrête un peu après le point de jonction, fondu dans la piste rejointe.
+	_joined = piste.join_id != 0 and piste.shared_from > 0 and piste.shared_from < piste.path.size() - 1
+	_center = display_path(piste.path.slice(0, mini(piste.shared_from + 3, piste.path.size())) if _joined else piste.path)
 	_build_ribbon()
 	_props_dirty = true
 	if not _preview:
@@ -198,7 +207,7 @@ static func display_path(path: PackedVector3Array) -> PackedVector2Array:
 		pts[i] = Vector2(path[i].x, path[i].z)
 	if n < 3:
 		return pts
-	for it: int in 3:
+	for it: int in 4:
 		var nxt: PackedVector2Array = pts.duplicate()
 		for i: int in range(1, n - 1):
 			var r: int = mini(2, mini(i, n - 1 - i))
@@ -253,8 +262,16 @@ func _apply_mode() -> void:
 	var c: Color = DIFFICULTY_COLORS[_difficulty] if _preview_valid else INVALID_COLOR
 	c.a = 0.72
 	_ribbon_mat.set_shader_parameter("preview_color", c)
-	_markers.visible = not _preview
+	_markers.visible = not _preview and _focus >= 0
 	_props.visible = not _preview
+	_ribbon_mat.set_shader_parameter("dim", 1.0 if _focus < 0 and not _preview else 0.0)
+	_ribbon_mat.set_shader_parameter("glow", 1.0 if _focus > 0 and not _preview else 0.0)
+
+
+## Mise en avant d'une chaîne (toucher une remontée ou une piste) : 1 = en avant, -1 = estompée, 0 = normale.
+func set_focus(state: int) -> void:
+	_focus = clampi(state, -1, 1)
+	_apply_mode()
 
 
 ## Direction (xz, unitaire) du tracé lissé au point i.
@@ -354,7 +371,8 @@ func _build_props() -> void:
 		return
 	var k: MeshKit = MeshKit.new()
 	_add_start_sign(k)
-	_add_finish_arch(k)
+	if not _joined:
+		_add_finish_arch(k)
 	var m: ArrayMesh = k.commit()
 	if _props_mat == null:
 		_props_mat = StandardMaterial3D.new()

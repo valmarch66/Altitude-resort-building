@@ -26,8 +26,9 @@ func _initialize() -> void:
 	var dir: DirAccess = DirAccess.open("res://tests")
 	var files: PackedStringArray = dir.get_files()
 	files.sort()
+	var only: String = OS.get_environment("TESTS_ONLY")   # filtre facultatif : TESTS_ONLY=piste_router
 	for f: String in files:
-		if f.begins_with("test_") and f.ends_with(".gd"):
+		if f.begins_with("test_") and f.ends_with(".gd") and (only == "" or f.contains(only)):
 			_run_file("res://tests/" + f)
 	OS.remove_logger(_errors)
 	print("\n%d réussis, %d échecs" % [passed, failures])

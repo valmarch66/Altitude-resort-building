@@ -162,6 +162,7 @@ var riders_visible: int = 0
 var occupancy: float = -1.0
 
 var _kind: int = Lift.Kind.TBAR
+var _focus: int = 0
 var _committed: bool = false
 var _preview_valid: bool = true
 var _built: bool = false
@@ -379,8 +380,16 @@ func _apply_mode() -> void:
 	_carrier_mmi.cast_shadow = off
 	_skier_mmi.cast_shadow = off
 	# Aperçu : ni agrès ni skieurs (lecture claire du tracé, pas d'animation).
-	_carrier_mmi.visible = _committed
-	_skier_mmi.visible = _committed
+	# Estompée (une autre chaîne est mise en avant) : agrès et skieurs masqués, la ligne reste.
+	_carrier_mmi.visible = _committed and _focus >= 0
+	_skier_mmi.visible = _committed and _focus >= 0
+
+
+## Mise en avant d'une chaîne (toucher une remontée ou une piste) : 1 = en avant, -1 = estompée, 0 = normale.
+## La ligne lisible à tout zoom et les étiquettes sont dans SkiOverlay.
+func set_focus(state: int) -> void:
+	_focus = clampi(state, -1, 1)
+	_apply_mode()
 
 
 ## Profil du sol sous la ligne montante (décalée sur le côté), pour poser skieurs et trace.
