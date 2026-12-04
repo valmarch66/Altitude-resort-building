@@ -26,11 +26,13 @@ signal event_accept_requested
 signal event_decline_requested
 ## Étape 6 : réglage du personnel ou du damage depuis le bilan ("patrollers", "instructors", "grooming").
 signal staff_change_requested(what: String, value: int)
+## Étape 8 : ouvrir le panneau Hébergement ("lodging") ou Marketing ("marketing").
+signal hotel_panel_requested(tab: String)
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs"], ["events", "Événement"]]
-const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs et boutiques"], ["events", "Événement"]]
+const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"], ["hotel", "Services hôteliers"], ["marketing", "Publicité"]]
 
 var report: Dictionary = {}
 var options: Dictionary = {}
@@ -169,6 +171,7 @@ func _rebuild() -> void:
 
 	# Étape 6 : fin de saison, neige, vacances, personnel et damage de nuit.
 	_add_station_blocks(w)
+	_add_hotel_block(w)
 
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
@@ -623,3 +626,42 @@ func _staff_row(title: String, sub: String, what: String, value: int, warn: bool
 	plus.pressed.connect(func() -> void: staff_change_requested.emit(what, value + 1))
 	row.add_child(plus)
 	return row
+
+
+## Étape 8 (lot hôtel) : panier moyen par visiteur, remplissage des hébergements, accès Hébergement et Marketing.
+func _add_hotel_block(w: float) -> void:
+	var card: PanelContainer = PanelContainer.new()
+	card.name = "HotelBlock"
+	card.theme_type_variation = "SoftPanel"
+	var v: VBoxContainer = make_vbox(4)
+	card.add_child(v)
+	var basket: Dictionary = report.get("basket", {})
+	if int(basket.get("total", 0)) > 0:
+		var bh: HBoxContainer = make_hbox(8)
+		var bl: Label = make_label("Panier moyen par visiteur", "StrongLabel")
+		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bh.add_child(bl)
+		bh.add_child(HudIcon.new(HudIcon.Kind.COIN, 16.0))
+		bh.add_child(make_label("%d" % int(basket["total"]), "BigLabel"))
+		v.add_child(bh)
+		var parts: PackedStringArray = PackedStringArray()
+		for pair: Array in [["tickets", "forfait"], ["food", "repas"], ["rental", "location"], ["lodging", "nuits"], ["leisure", "loisirs et boutiques"]]:
+			if int(basket.get(pair[0], 0)) > 0:
+				parts.append("%s %d" % [pair[1], int(basket[pair[0]])])
+		v.add_child(make_wrapped(" · ".join(parts), "SoftLabel", w - 24.0))
+	var lodging: Dictionary = report.get("lodging", {})
+	if int(lodging.get("beds", 0)) > 0:
+		v.add_child(make_wrapped("Hébergements remplis à %d %% : %s nuits sur %s lits" % [int(lodging["rate"]),
+			Hud.format_thousands(int(lodging["occupied"])), Hud.format_thousands(int(lodging["beds"]))], "StrongLabel", w - 24.0))
+	var mk: Dictionary = report.get("marketing", {})
+	if int(mk.get("demand_pct", 0)) > 0:
+		v.add_child(make_wrapped("Publicité et offres : +%d %% de visiteurs" % int(mk["demand_pct"]), "PositiveLabel", w - 24.0))
+	var row: HBoxContainer = make_hbox(8)
+	for t: Array in [["lodging", "Hébergement"], ["marketing", "Marketing"]]:
+		var b: Button = make_button(String(t[1]), "GhostButton")
+		b.name = "Open_%s" % t[0]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void: hotel_panel_requested.emit(String(t[0])))
+		row.add_child(b)
+	v.add_child(row)
+	_content.add_child(card)

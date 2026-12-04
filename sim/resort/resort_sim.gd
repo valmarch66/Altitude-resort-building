@@ -1382,6 +1382,7 @@ func lodging_overview() -> Dictionary:
 			row["occupied"] = mini(int(lr.get("occupied", 0)), int(r["beds"]))
 			row["rate"] = int(round(100.0 * float(row["occupied"]) / maxf(1.0, float(r["beds"]))))
 			row["revenue"] = int(lr.get("revenue", 0))
+			row["known"] = true
 		else:
 			forecast = true
 		row["forecast_rate"] = int(r["rate"])

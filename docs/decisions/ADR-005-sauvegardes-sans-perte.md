@@ -42,3 +42,10 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - Absentes (ancienne partie) : neige de début de saison (70 cm en bas, 140 cm en haut : aucune piste ne ferme),
   pisteurs au nombre conseillé pour les pistes existantes, statistiques de saison qui démarrent au chargement.
 - Test : `tests/test_systems.gd::test_round_trip_and_old_save` (fixture v1 : aucune piste fermée, argent intact).
+
+## Étape 8 (hôtellerie, lot G) : clés facultatives, sans changement de version
+- `resort.hotel` (Hospitality : prix de la nuit et services par hébergement, clients en séjour, dernière nuit,
+  campagnes et offres), `resort.economy.prepaid` (publicité payée dans la journée).
+- Absentes (ancienne partie) : prix conseillés, aucun service, aucune campagne ; l'occupation s'affiche en
+  prévision jusqu'à la première nuit. Test : `tests/test_hotel.gd::test_old_save_loads_without_loss`
+  (fixture `save_v1_advanced.json` : argent conservé, tous les hébergements listés).

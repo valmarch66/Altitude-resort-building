@@ -17,6 +17,7 @@ signal tool_selected(tool_id: String)   ## "" = aucun outil
 signal perf_toggled(visible: bool)
 signal objectives_pressed               ## bouton « Objectifs » ou pastille d'objectif touchés
 signal layout_changed                   ## la mise en page a changé (zones réservées à relire)
+signal visitors_pressed                 ## étape 8 : compteur de visiteurs touché (panneau Hébergement)
 
 const TOOLS: Array[Dictionary] = [
 	{"id": "pistes", "label": "Pistes", "icon": HudIcon.Kind.PISTE},
@@ -398,6 +399,10 @@ func _build(compact: bool) -> void:
 		_visitors_label.add_theme_font_size_override("font_size", 16)
 	vh.add_child(_visitors_label)
 	root.add_child(_visitors_panel)
+	_visitors_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_visitors_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_visitors_panel.tooltip_text = "Hébergement et marketing"
+	_visitors_panel.gui_input.connect(_on_visitors_input)
 
 	# Objectifs : fanion + mot (la couleur n'est jamais seule).
 	_objectives_button = Button.new()
@@ -826,3 +831,10 @@ func _on_long_press() -> void:
 ## Rectangle d'un enfant direct de root, en pixels du viewport (fonctionne aussi hors arbre).
 func _vp_rect(c: Control) -> Rect2:
 	return Rect2(root.position + c.position * root.scale, c.size * root.scale)
+
+
+func _on_visitors_input(event: InputEvent) -> void:
+	var up: bool = (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT \
+			and not (event as InputEventMouseButton).pressed)   # le toucher est émulé en souris (réglage par défaut)
+	if up:
+		visitors_pressed.emit()
