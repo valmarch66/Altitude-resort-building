@@ -147,7 +147,10 @@ func _range_height(p: Vector2, dir: Vector2, r: float, s: float) -> float:
 	var vx: float = p.x - s * 0.5 - 260.0 * sin(p.y / 900.0)
 	var valley: float = smoothstep(0.0, 0.6, front) * (1.0 - smoothstep(180.0, 650.0, absf(vx)))
 	valley *= 1.0 - smoothstep(2600.0, 3800.0, r)
-	h = lerpf(h, 10.0 + r * 0.02, valley)
+	# Devant la station, une large plaine enneigée prolonge la carte (décor : render/props/valley_decor.gd)
+	# avant les premières collines : vue de près (outil Village), plus de grands pans de roche grise.
+	var plain: float = smoothstep(0.35, 0.75, front) * (1.0 - smoothstep(450.0, 1000.0, r))
+	h = lerpf(h, 10.0 + r * 0.02, maxf(valley, plain))
 	# Les crêtes les plus lointaines remontent un peu : ligne d'horizon franche.
 	h += 260.0 * smoothstep(2200.0, 4000.0, r)
 	return maxf(h, 4.0)
@@ -201,7 +204,7 @@ func _tri(a: Vector3, b: Vector3, c: Vector3, r: float) -> void:
 		forest = 0.0
 	col = col.lerp(FOREST_FAR.lerp(col, jitter * 0.3), forest * 0.85)
 	# Perspective atmosphérique : plus pâle et plus bleu vers l'horizon.
-	col = col.lerp(HAZE, smoothstep(500.0, 4300.0, r) * 0.6)
+	col = col.lerp(HAZE, smoothstep(900.0, 4300.0, r) * 0.6)   # plaine proche : neige franche
 	_verts.append(a)
 	_verts.append(b)
 	_verts.append(c)

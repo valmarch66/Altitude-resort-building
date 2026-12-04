@@ -52,6 +52,7 @@ var toast: RewardToast
 var event_banner: EventBanner
 var tutorial: Tutorial
 var quality: QualitySettings              ## qualité d'image (Auto / Haute / Économie), adaptative
+var game_audio: GameAudio                 ## ambiance sonore et sons d'interface (ui/game_audio.gd)
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
 var speed: int = 1
 ## Journées terminées (bilans reçus) et prix déjà modifié : pour les objectifs.
@@ -121,6 +122,14 @@ func _ready() -> void:
 	add_child(decor)
 	decor.build(heightfield, heightfield.village_rect(), WORLD_SEED * 97)
 	atmosphere.window_glow_changed.connect(decor.set_window_glow)
+	# Plaine de la vallée : haies, prés, granges, ruisseau gelé, hameaux lointains (décor, hors zones de jeu).
+	var valley: ValleyDecor = ValleyDecor.new()
+	valley.name = "ValleyDecor"
+	add_child(valley)
+	var valley_keep: Array[Rect2] = [zone.grow(12.0)]
+	valley_keep.append_array(heightfield.open_rects())
+	valley.build(heightfield, valley_keep, village.roads.distance_to_road, backdrop.mesh, WORLD_SEED * 113)
+	atmosphere.window_glow_changed.connect(valley.set_window_glow)
 	village.add_starter_layout()
 	village_view = PlayerVillageView.new()
 	village_view.name = "PlayerVillage"
@@ -149,6 +158,9 @@ func _ready() -> void:
 
 	quality = QualitySettings.new()
 	add_child(quality)
+	game_audio = GameAudio.new()
+	game_audio.name = "GameAudio"
+	add_child(game_audio)
 	hud = Hud.new()
 	add_child(hud)
 	hud.quality = quality
@@ -161,6 +173,7 @@ func _ready() -> void:
 	_load_world_from_save()
 	_setup_progression()
 	_setup_events()
+	_setup_audio()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -195,6 +208,21 @@ func _setup_resort() -> void:
 	sim.money_gained.connect(floating.add_gain)
 	hud.set_money(sim.economy.money)
 	sim.money_changed.connect(hud.set_money_animated)
+
+
+## Ambiance sonore : sources lues à chaque image et sons des moments forts (ajout isolé, agent premium).
+func _setup_audio() -> void:
+	game_audio.camera = rig.camera
+	game_audio.view_distance_source = func() -> float: return rig.camera.global_position.distance_to(rig.target)
+	game_audio.visitors_source = func() -> int: return sim.present()
+	game_audio.lifts_source = func() -> Array: return ski_area.lifts
+	game_audio.lifts_running_source = func() -> bool: return sim.clock.is_open() and speed > 0
+	build.built.connect(func(_id: int) -> void: game_audio.play("build"))
+	build.building_built.connect(func(_id: int) -> void: game_audio.play("build"))
+	build.building_upgraded.connect(func(_id: int, _l: int) -> void: game_audio.play("coins"))
+	progression.objective_completed.connect(func(_o: Dictionary, _r: int) -> void: game_audio.play("objective"))
+	domain.sector_opened.connect(func(_s: int) -> void: game_audio.play("purchase"))
+	sim.day_ended.connect(func(_r: Dictionary) -> void: game_audio.play("coins"))
 
 
 ## Outils de construction : pistes, remontées, village, démolition.
@@ -305,6 +333,7 @@ func _setup_progression() -> void:
 		_pending_save = {}
 	objectives = ObjectivesPanel.new()
 	objectives.quality = quality
+	objectives.audio = game_audio
 	add_child(objectives)
 	day_report = DayReport.new()
 	add_child(day_report)

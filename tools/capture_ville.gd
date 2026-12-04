@@ -56,6 +56,8 @@ func _initialize() -> void:
 			if s != null:
 				village.add_building(s)
 	var hour: float = {"entry": 9.6, "town": 10.5, "full": 11.8, "zones": 10.5, "evening": 16.3}.get(scenario, 10.0)
+	if OS.get_environment("VILLE_HOUR") != "":
+		hour = float(OS.get_environment("VILLE_HOUR"))
 	main.call("fast_forward_to", hour - 0.5)
 	main.call("set_speed", 1)
 	var rig: CameraRig = main.get("rig")
@@ -71,6 +73,8 @@ func _initialize() -> void:
 			focus = c + Vector2(-10.0, 150.0)
 			dist = 160.0
 	rig.target = Vector3(focus.x, hf.height_at(focus.x, focus.y), focus.y)
+	if OS.get_environment("VILLE_DIST") != "":
+		dist = float(OS.get_environment("VILLE_DIST"))
 	rig.distance = dist
 	if scenario == "zones":
 		(main.get("hud") as Hud)._tool_buttons[2].button_pressed = true   # outil Village (cadrage du jeu)
