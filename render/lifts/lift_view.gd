@@ -1062,6 +1062,10 @@ static func _emit_station(k: MeshKit, kind: int, side: int) -> void:
 		_obox(k, Vector3(0.0, wh + 0.55, 0.45), Basis.IDENTITY, Vector3(0.8, 0.42, 1.35), STEEL_DARK, KIND_METAL)
 		_obox(k, Vector3(0.0, wh + 0.55, 0.45), Basis.IDENTITY, Vector3(0.83, 0.12, 1.38), ACCENT)
 		_obox(k, Vector3(0.0, wh + 1.02, 0.45), Basis.IDENTITY, Vector3(0.76, 0.07, 1.3), SNOW, MeshKit.KIND_SNOW)
+		_emit_drive_house(k, r)
+		# Quai d'embarquement : dalle damée et ligne d'embarquement rouge sous la poulie (côté ligne).
+		_obox(k, Vector3(0.0, 0.02, -r - 1.2), Basis.IDENTITY, Vector3(r + 0.8, 0.1, 1.6), Color(0.78, 0.76, 0.74))
+		_obox(k, Vector3(0.0, 0.13, -r - 2.2), Basis.IDENTITY, Vector3(r + 0.6, 0.02, 0.12), ACCENT)
 	else:
 		_obox(k, Vector3(0.0, 0.2, 0.0), Basis.IDENTITY, Vector3(0.75, 0.35, 0.75), CONCRETE)
 		_beam(k, Vector3(0.0, 0.4, 0.0), Vector3(0.0, wh - 0.2, 0.0), 0.3, 0.3, STEEL, KIND_METAL)
@@ -1070,6 +1074,8 @@ static func _emit_station(k: MeshKit, kind: int, side: int) -> void:
 		# Petit carter au-dessus du moyeu.
 		_obox(k, Vector3(0.0, wh + 0.32, 0.0), Basis.IDENTITY, Vector3(0.45, 0.22, 0.45), TBAR_COL * 0.9)
 		_obox(k, Vector3(0.0, wh + 0.58, 0.0), Basis.IDENTITY, Vector3(0.42, 0.06, 0.42), SNOW, MeshKit.KIND_SNOW)
+		# Tendeur : contrepoids béton suspendu derrière la poulie (gare de téléski).
+		_obox(k, Vector3(0.0, 1.3, r + 1.6), Basis.IDENTITY, Vector3(0.45, 0.5, 0.35), CONCRETE * 0.9)
 	# Cabane d'exploitation (style des chalets du village), façade tournée vers la ligne.
 	var hut: Chalet = Chalet.new()
 	hut.width = 5.0 if chair else 3.6
@@ -1098,6 +1104,40 @@ static func _emit_station(k: MeshKit, kind: int, side: int) -> void:
 		_obox(k, Vector3(fx, 1.05, (z0 + z1) * 0.5), Basis.IDENTITY, Vector3(0.07, 0.04, (z0 - z1) * 0.5), SNOW, MeshKit.KIND_SNOW)
 
 
+## Bâtiment de gare (télésiège) : salle des machines en retrait de la poulie, soubassement béton,
+## bardage bois sombre, bandeau vitré, toit à un pan enneigé à liseré rouge. Repère de gare.
+static func _emit_drive_house(k: MeshKit, r: float) -> void:
+	var c: Vector3 = Vector3(0.0, 0.0, r + 4.9)
+	var hx: float = 2.6
+	var hz: float = 1.8
+	var h0: float = 1.0
+	var h1: float = 3.6
+	_obox(k, c + Vector3(0.0, h0 * 0.5 - 0.3, 0.0), Basis.IDENTITY, Vector3(hx + 0.1, h0 * 0.5 + 0.3, hz + 0.1), CONCRETE)
+	_obox(k, c + Vector3(0.0, (h0 + h1) * 0.5, 0.0), Basis.IDENTITY, Vector3(hx, (h1 - h0) * 0.5, hz), Chalet.WOOD_DARK)
+	# Bandeau vitré tourné vers la poulie (le soir : fenêtres chaudes du poste de conduite).
+	_obox(k, c + Vector3(0.0, h1 - 0.85, -hz - 0.02), Basis.IDENTITY, Vector3(hx - 0.5, 0.42, 0.03), Chalet.GLASS, MeshKit.KIND_GLOW)
+	# Toit à un pan (bas vers l'arrière), débord, neige épaisse et rive rouge alpin.
+	var y_hi: float = h1 + 0.9
+	var y_lo: float = h1 + 0.1
+	var a: Vector3 = c + Vector3(-hx - 0.5, y_hi, -hz - 0.7)
+	var b: Vector3 = c + Vector3(hx + 0.5, y_hi, -hz - 0.7)
+	var d2: Vector3 = c + Vector3(-hx - 0.5, y_lo, hz + 0.6)
+	var e2: Vector3 = c + Vector3(hx + 0.5, y_lo, hz + 0.6)
+	k.quad(a, b, e2, d2, Chalet.WOOD_DARK * 0.7, MeshKit.KIND_PLAIN, Vector3.DOWN)
+	var t: Vector3 = Vector3(0.0, 0.35, 0.0)
+	k.quad(a + t, b + t, e2 + t, d2 + t, SNOW, MeshKit.KIND_SNOW, Vector3.UP)
+	k.quad(a, b, b + t, a + t, ACCENT, MeshKit.KIND_PLAIN, Vector3.FORWARD)
+	k.quad(d2, e2, e2 + t, d2 + t, Chalet.WOOD_DARK, MeshKit.KIND_PLAIN, Vector3.BACK)
+	k.quad(a, d2, d2 + t, a + t, Chalet.WOOD_DARK, MeshKit.KIND_PLAIN, Vector3.LEFT)
+	k.quad(b, e2, e2 + t, b + t, Chalet.WOOD_DARK, MeshKit.KIND_PLAIN, Vector3.RIGHT)
+	# Pignons (triangles entre le mur et la pente du toit).
+	for sx: float in [-1.0, 1.0]:
+		var p0: Vector3 = c + Vector3(sx * hx, h1, -hz)
+		var p1: Vector3 = c + Vector3(sx * hx, h1, hz)
+		var p2: Vector3 = c + Vector3(sx * hx, h1 + 0.8 - 0.1, -hz)
+		k.tri(p0, p1, p2, Chalet.WOOD_DARK * 0.9, MeshKit.KIND_PLAIN, Vector3(sx, 0.0, 0.0))
+
+
 ## Pylône : semelle béton, fût conique gris-bleu, traverse enneigée. Origine au pied, -Z vers l'amont.
 static func _emit_pylon(k: MeshKit, kind: int) -> void:
 	if kind == Lift.Kind.CABLE_CAR:
@@ -1110,8 +1150,8 @@ static func _emit_pylon(k: MeshKit, kind: int) -> void:
 	var big: float = 1.25 if kind == Lift.Kind.GONDOLA else 1.0
 	_obox(k, Vector3(0.0, -0.2, 0.0), Basis.IDENTITY, Vector3(0.85, 0.6, 0.85) * big, CONCRETE)
 	var segs: int = 6
-	var r0: float = (0.48 if chair else 0.38) * big
-	var r1: float = (0.3 if chair else 0.24) * big
+	var r0: float = (0.36 if chair else 0.28) * big
+	var r1: float = (0.22 if chair else 0.17) * big
 	for i: int in segs:
 		var a0: float = TAU * float(i) / float(segs)
 		var a1: float = TAU * float(i + 1) / float(segs)
@@ -1126,8 +1166,15 @@ static func _emit_pylon(k: MeshKit, kind: int) -> void:
 		k.tri(p0, q1, q0, col, KIND_METAL, out)
 	# Traverse (n'atteint pas l'aplomb du câble : les suspentes des agrès passent à l'extérieur).
 	var hw: float = off - 0.35
-	_obox(k, Vector3(0.0, top, 0.0), Basis.IDENTITY, Vector3(hw, 0.2, 0.22), STEEL_DARK, KIND_METAL)
-	_obox(k, Vector3(0.0, top + 0.25, 0.0), Basis.IDENTITY, Vector3(hw - 0.05, 0.06, 0.2), SNOW, MeshKit.KIND_SNOW)
+	_obox(k, Vector3(0.0, top, 0.0), Basis.IDENTITY, Vector3(hw, 0.16, 0.18), STEEL_DARK, KIND_METAL)
+	_obox(k, Vector3(0.0, top + 0.2, 0.0), Basis.IDENTITY, Vector3(hw - 0.05, 0.05, 0.16), SNOW, MeshKit.KIND_SNOW)
+	# Jambes de force sous la traverse (silhouette en Y des pylônes réels).
+	for sx: float in [-1.0, 1.0]:
+		_beam(k, Vector3(sx * r1, top - 1.6, 0.0), Vector3(sx * hw * 0.8, top - 0.12, 0.0), 0.06, 0.06, STEEL_DARK, KIND_METAL)
+	# Échelle d'entretien (deux montants côté aval, faces avant seulement).
+	var lz: float = r0 + 0.12
+	for lx: float in [-0.16, 0.16]:
+		k.quad(Vector3(lx - 0.025, 0.6, lz), Vector3(lx + 0.025, 0.6, lz), Vector3(lx + 0.025, top - 0.3, lz * 0.75), Vector3(lx - 0.025, top - 0.3, lz * 0.75), STEEL_DARK, KIND_METAL, Vector3.BACK)
 	# Chapeau du fût, bague rouge alpin (repère de ligne, lisible de haut).
 	_obox(k, Vector3(0.0, top + 0.45, 0.0), Basis.IDENTITY, Vector3(0.22, 0.25, 0.22), STEEL_DARK, KIND_METAL)
 	_obox(k, Vector3(0.0, top - 0.55, 0.0), Basis.IDENTITY, Vector3(r1 + 0.05, 0.16, r1 + 0.05), ACCENT)
@@ -1143,8 +1190,11 @@ static func _emit_balancier(k: MeshKit, kind: int) -> void:
 		# Console reliant la traverse au balancier.
 		_obox(k, Vector3(x - s * 0.25, -0.62, 0.0), Basis.IDENTITY, Vector3(0.3, 0.1, 0.12), STEEL_DARK, KIND_METAL)
 		_obox(k, Vector3(x, -0.42, 0.0), Basis.IDENTITY, Vector3(0.08, 0.1, half_len), STEEL_DARK, KIND_METAL)
-		for z: float in [-half_len * 0.7, half_len * 0.7]:
-			_obox(k, Vector3(x, -0.17, z), Basis.IDENTITY, Vector3(0.07, 0.17, 0.19), RUBBER)
+		# Train de galets : 4 galets caoutchouc sur flasques (1 cadre jaune de sécurité au centre).
+		for zi: int in 4:
+			var z: float = lerpf(-half_len * 0.85, half_len * 0.85, float(zi) / 3.0)
+			_obox(k, Vector3(x, -0.17, z), Basis.IDENTITY, Vector3(0.06, 0.16, 0.16), RUBBER)
+		_obox(k, Vector3(x + s * 0.12, -0.3, 0.0), Basis.IDENTITY, Vector3(0.03, 0.14, half_len * 0.5), TBAR_COL)
 
 
 ## Grande poulie horizontale : jante (gorge sombre), 4 rayons, moyeu. Origine au moyeu.
@@ -1196,6 +1246,16 @@ static func _emit_chair(k: MeshKit) -> void:
 	var b1: Vector3 = Vector3(hw * 0.9, y + 1.05, -0.54)
 	var d: Vector3 = Vector3(0.0, 0.0, 0.08)
 	k.quad(b0, b1, b1 + d, b0 + d, STEEL, KIND_METAL, Vector3.UP)
+	# Accoudoirs latéraux (garde-corps du siège) : tube du dossier vers l'avant, dessus et face externe.
+	for sx: float in [-1.0, 1.0]:
+		var x: float = sx * (hw + 0.03)
+		var a0: Vector3 = Vector3(x, y + 0.42, 0.44)
+		var a1: Vector3 = Vector3(x, y + 0.42, -0.5)
+		var th: Vector3 = Vector3(0.0, 0.07, 0.0)
+		k.quad(a0, a1, a1 + th, a0 + th, STEEL, KIND_METAL, Vector3(sx, 0.0, 0.0))
+		k.quad(a0 + th, a1 + th, a1 + th - Vector3(sx * 0.07, 0, 0), a0 + th - Vector3(sx * 0.07, 0, 0), STEEL, KIND_METAL, Vector3.UP)
+		# Montant du garde-corps frontal relevé.
+		k.quad(Vector3(x, y + 0.42, -0.5), Vector3(x, y + 1.05, -0.54), Vector3(x, y + 1.05, -0.46), Vector3(x, y + 0.42, -0.42), STEEL_DARK, KIND_METAL, Vector3(sx, 0.0, 0.0))
 
 
 ## Siège vu de loin : suspente, dossier et assise (sans pince, repose-pieds ni garde-corps).
