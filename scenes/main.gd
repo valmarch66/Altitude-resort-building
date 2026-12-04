@@ -138,7 +138,9 @@ func _ready() -> void:
 	# Cible de caméra : le domaine skiable (trois secteurs) et le village, sans aller voir les bords.
 	var dom: Rect2 = heightfield.ski_domain_rect()
 	rig.bounds_min = Vector3(dom.position.x + 80.0, -100.0, dom.position.y + 60.0)
-	rig.bounds_max = Vector3(dom.end.x - 80.0, 1400.0, minf(heightfield.village_rect().end.y + 60.0, s * 0.97))
+	# Étape 5 : jusqu'au bas de la carte (rond-point, parkings, route d'accès) et de quoi cadrer le village
+	# au-dessus des cartes de construction en portrait.
+	rig.bounds_max = Vector3(dom.end.x - 80.0, 1400.0, s - 8.0)
 	_apply_start_view(heightfield.village_rect())
 	atmosphere.attach_snowfall(rig.camera)
 
@@ -225,8 +227,9 @@ func _on_tool_for_camera(tool_id: String) -> void:
 		return
 	var c: Vector2 = village.buildable_rect().get_center()
 	# Cible un peu en aval du centre : le village remonte dans la moitié haute de l'écran.
-	var p: Vector2 = c + Vector2(0.0, 45.0)
-	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), 260.0, 0.8)
+	# (étape 5 : cartes plus hautes et calque des quartiers, la cible descend vers le rond-point).
+	var p: Vector2 = c + Vector2(0.0, 130.0)
+	rig.focus_on(Vector3(p.x, heightfield.height_at(p.x, p.y), p.y), 330.0, 0.8)
 
 
 ## Fiche d'un bâtiment : le bâtiment remonte au-dessus de la fiche (cadrage doux, sans zoom si déjà proche).

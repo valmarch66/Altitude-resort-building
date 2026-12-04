@@ -66,9 +66,13 @@ func _initialize() -> void:
 	rig.target = Vector3(focus.x, hf.height_at(focus.x, focus.y), focus.y)
 	rig.distance = dist
 	if scenario == "zones":
-		b.select_tool("village")
+		(main.get("hud") as Hud)._tool_buttons[2].button_pressed = true   # outil Village (cadrage du jeu)
+		for i: int in 10:
+			await process_frame
 		b.select_building_type(BuildingCatalog.HOTEL)
-		b.tap_ground(c + Vector2(60.0, 20.0))   # quartier Activités : fantôme orange
+		# Hôtel posé dans le quartier Activités : fantôme orange et conseil « va dans Habitation ».
+		var spot: Building = village.find_spot(BuildingCatalog.HOTEL, VillageZones.rect_of(hf, VillageZones.ACTIVITIES).get_center() + Vector2(-60.0, 10.0), 0)
+		b.tap_ground(spot.xz)
 	var t0: int = Time.get_ticks_msec()
 	while sim.clock.minutes < hour * 60.0 and Time.get_ticks_msec() - t0 < 90000:
 		await process_frame
@@ -80,6 +84,7 @@ func _initialize() -> void:
 	print("PERF %s draw_calls=%d primitives=%d" % [scenario,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	print("CAM target=%s dist=%.0f pitch=%.1f" % [str(rig.target), rig.distance, rig.camera.rotation_degrees.x])
 	print("TRAFIC heure=%s visiteurs=%d refusés=%.0f voitures=%d en_mouvement=%d file=%d occupées=%d/%d" % [sim.clock.label(),
 		sim.visitors_today(), sim.turned_parking_today(), tv.traffic.cars.size(), tv.traffic.moving_count(),
 		tv.traffic.queue_length(), tv.traffic.occupied_total(), tv.traffic.capacity()])
