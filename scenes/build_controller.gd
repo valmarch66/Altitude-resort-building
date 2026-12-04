@@ -257,6 +257,16 @@ func _tap_piste(xz: Vector2) -> void:
 						else "Touche un point de départ numéroté, au sommet d'une remontée.")
 			return
 		var l: Lift = ski_area.lift_of_start(start as Vector2)
+		var owner: Piste = ski_area.piste_at_start(start as Vector2)
+		if owner != null:
+			# Un départ ne porte qu'une piste : on le dit, et on indique s'il reste un départ libre.
+			var free: int = 0
+			for q: Vector2 in ski_area.start_points(l):
+				if ski_area.piste_at_start(q) == null:
+					free += 1
+			_flash_error(("Ce départ porte déjà la piste %s : touche un départ libre du %s." % [owner.name, l.name]) if free > 0
+					else ("Tous les départs du %s sont pris : pose une autre remontée pour ouvrir de nouvelles pistes." % l.name))
+			return
 		var best: Variant = null
 		var best_d: float = INF
 		for f: Vector2 in ski_area.finish_points(l):
@@ -993,7 +1003,7 @@ func _rebuild_draft() -> void:
 		village.check_building(draft_building)
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
 		draft_piste = Piste.create(heightfield, waypoints)
-		ski_area.check_piste(draft_piste)
+		ski_area.check_new_piste(draft_piste)
 	elif tool == TOOL_LIFTS and lift_bottom != null and lift_top != null:
 		draft_lift = Lift.create(heightfield, lift_kind, lift_bottom as Vector2, lift_top as Vector2)
 		ski_area.check_lift(draft_lift)

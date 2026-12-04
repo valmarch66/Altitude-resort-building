@@ -38,6 +38,7 @@ func add_piste(p: Piste) -> int:
 	_next_id += 1
 	if p.name == "":
 		p.name = "%s %d" % [Piste.difficulty_name(p.difficulty), _count_difficulty(p.difficulty) + 1]
+	annotate_join(p)
 	pistes.append(p)
 	piste_added.emit(p)
 	return p.id
@@ -195,9 +196,12 @@ const ROUTE_SWING: Array[float] = [0.0, 30.0, 50.0, 75.0, 100.0, 130.0, 170.0, 2
 
 
 ## Tracé automatique d'une piste de la couleur voulue, de `from` à `to` (xz) : ligne directe, ou lacets
-## (n branches d'amplitude latérale croissante, virages adoucis) jusqu'à trouver un tracé valide de cette
-## couleur ; le plus court gagne. Une noire cherche la ligne directe (ou un léger détour par plus raide).
-## Renvoie {"points": PackedVector2Array} ou {"error": String} (où aller pour y arriver).
+## (n branches d'amplitude latérale croissante, virages adoucis). Anti-tresse (PisteRouter) : un tracé qui
+## longe une piste existante ou en croise plus d'une est écarté ; les autres sont notés (longueur, écart
+## latéral du couloir, croisement, voisinage parallèle) et le meilleur gagne. Si aucun tracé propre
+## n'existe, ou si le meilleur double une piste voisine, la piste rejoint une piste existante de même
+## direction (jonction) et finit avec elle.
+## Renvoie {"points": PackedVector2Array, "join_id": int (0 = sans jonction)} ou {"error": String}.
 func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 	var d: int = clampi(difficulty, 0, 3)
 	var lo: int = 99
@@ -205,13 +209,12 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 	var span: Vector2 = to - from
 	if span.length() < Piste.MIN_LENGTH * 0.5:
 		return {"error": "Arrivée trop proche du départ : finis la piste plus bas."}
+	var router: PisteRouter = PisteRouter.new(self)
 	var perp: Vector2 = Vector2(-span.y, span.x).normalized()
-	var shapes: Array[Vector2] = [Vector2(1, 0)]   # (branches, écart) : ligne directe d'abord
-	for legs: int in ROUTE_LEGS:
-		for swing: float in ROUTE_SWING:
-			if swing > 0.0:
-				shapes.append(Vector2(legs, swing))
-	for sh: Vector2 in shapes:
+	var best: Dictionary = {}
+	var right_color: int = 0
+	var blocked_by: String = ""
+	for sh: Vector2 in _route_shapes(ROUTE_LEGS, ROUTE_SWING):
 		for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
 			var pts: PackedVector2Array = _zigzag(from, to, perp * side, int(sh.x), sh.y)
 			var p: Piste = Piste.create(heightfield, pts)
@@ -220,14 +223,85 @@ func route_piste(from: Vector2, to: Vector2, difficulty: int) -> Dictionary:
 				continue
 			lo = mini(lo, p.difficulty)
 			hi = maxi(hi, p.difficulty)
-			if p.difficulty == d:
-				return {"points": pts}
+			if p.difficulty != d:
+				continue
+			right_color += 1
+			var a: Dictionary = router.analyze(p.path)
+			if String(a["error"]) != "":
+				if blocked_by == "":
+					blocked_by = String(a["error"])
+				continue
+			var score: float = _route_score(p, a, sh.y)
+			if best.is_empty() or score < float(best["score"]):
+				best = {"points": pts, "join_id": int(a["join_id"]), "score": score, "near": int(a["near"])}
+		# Le premier tracé propre sans voisinage parallèle suffit : les formes suivantes sont plus longues.
+		if not best.is_empty() and int(best["near"]) == 0 and int(best["join_id"]) == 0 and sh.x >= 2.0:
+			break
+	# Jonction : aucun tracé propre, ou le meilleur double une piste sur plus de 80 m.
+	if router.piste_count() > 0 and (best.is_empty() or int(best["near"]) >= 8):
+		var j: Dictionary = _route_join(router, from, to, d)
+		if not j.is_empty() and (best.is_empty() or float(j["score"]) < float(best["score"]) + 400.0):
+			best = j
+	if not best.is_empty():
+		return {"points": best["points"], "join_id": int(best["join_id"])}
 	var name: String = Piste.difficulty_name(d).to_lower()
+	if right_color > 0:
+		var why: String = blocked_by.substr(0, 1).to_lower() + blocked_by.substr(1)
+		return {"error": "Pas de tracé %s d'ici sans gêner une autre piste (%s). Choisis un autre départ, une autre couleur, ou démolis la piste qui gêne." % [name, why.trim_suffix(".")]}
 	if hi < 0:
 		return {"error": "Aucun tracé possible d'ici : choisis un autre départ ou finis plus bas."}
 	if lo > d:
 		return {"error": "Trop raide ici pour une %s, même en lacets : pars d'une remontée plus basse, où la pente est douce." % name}
 	return {"error": "Pente trop douce ici pour une %s (il faut plus de %d %%) : pose une remontée plus haut, dans la partie raide." % [name, int(Piste.LIMITS_PCT[d - 1])]}
+
+
+## Formes essayées (branches, écart latéral), ligne directe d'abord.
+static func _route_shapes(legs_list: Array[int], swings: Array[float]) -> Array[Vector2]:
+	var shapes: Array[Vector2] = [Vector2(1, 0)]
+	for legs: int in legs_list:
+		for swing: float in swings:
+			if swing > 0.0:
+				shapes.append(Vector2(legs, swing))
+	return shapes
+
+
+## Note d'un tracé (plus bas = meilleur) : longueur, couloir étroit (écart latéral pénalisé),
+## croisement franc toléré mais coûteux, voisinage parallèle (piste qui en double une autre).
+static func _route_score(p: Piste, a: Dictionary, swing: float) -> float:
+	return p.length + swing * 1.5 + float(a["overlap"]) * 60.0 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
+
+
+## Meilleure jonction : la piste descend (ligne directe ou petits lacets) jusqu'à une piste existante de
+## même direction, puis suit sa fin jusqu'à son arrivée. {} si aucune n'est valide.
+func _route_join(router: PisteRouter, from: Vector2, to: Vector2, d: int) -> Dictionary:
+	var best: Dictionary = {}
+	var shapes: Array[Vector2] = _route_shapes([2, 3, 4], [30.0, 50.0, 75.0])
+	for jc: Dictionary in router.join_candidates(heightfield, from, to):
+		var jxz: Vector2 = jc["xz"]
+		var span: Vector2 = jxz - from
+		var perp: Vector2 = Vector2(-span.y, span.x).normalized()
+		for sh: Vector2 in shapes:
+			var found: bool = false
+			for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
+				var own: PackedVector2Array = _zigzag(from, jxz, perp * side, int(sh.x), sh.y)
+				var pts: PackedVector2Array = own.duplicate()
+				pts.append_array(jc["tail"] as PackedVector2Array)
+				var p: Piste = Piste.create(heightfield, pts)
+				check_piste(p)
+				if not p.is_valid() or p.difficulty != d:
+					continue
+				var a: Dictionary = router.analyze(p.path)
+				if String(a["error"]) != "" or int(a["join_id"]) == 0:
+					continue
+				var shared: int = int(a["shared_from"])
+				var score: float = float(shared) * Piste.SAMPLE_STEP + float(p.path.size() - shared) * 2.0 \
+						+ sh.y * 1.5 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
+				if best.is_empty() or score < float(best["score"]):
+					best = {"points": pts, "join_id": int(a["join_id"]), "score": score, "near": 0}
+				found = true
+			if found:
+				break   # forme la plus simple qui marche pour cette jonction
+	return best
 
 
 ## Points d'un tracé en lacets : `legs` branches qui alternent de part et d'autre de la ligne directe
@@ -273,6 +347,77 @@ func _zigzag(from: Vector2, to: Vector2, perp: Vector2, legs: int, swing: float,
 		pts.append(vv.lerp(c, round_k))
 	pts.append(to)
 	return pts
+
+
+## Règles d'une piste NOUVELLE (outil de tracé) : emprise (check_piste), départ libre (un départ ne porte
+## qu'une piste) et anti-tresse (PisteRouter : pas de piste qui en longe une autre, une seule traversée à
+## angle franc). Les pistes déjà construites ou chargées n'y sont pas soumises (aucune perte au chargement).
+func check_new_piste(p: Piste) -> void:
+	check_piste(p)
+	if p.path.size() < 2:
+		return
+	var s: Vector2 = Vector2(p.start().x, p.start().z)
+	var owner: Piste = piste_at_start(s)
+	if owner != null and owner != p:
+		p.errors.append("Ce départ porte déjà la piste %s : choisis un autre départ numéroté." % owner.name)
+	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
+	if String(a["error"]) != "":
+		p.errors.append(String(a["error"]))
+	p.join_id = int(a["join_id"])
+	p.shared_from = int(a["shared_from"])
+
+
+## Calcule la jonction éventuelle d'une piste (queue commune avec une piste existante), sans la valider.
+func annotate_join(p: Piste) -> void:
+	var a: Dictionary = PisteRouter.new(self, p.id).analyze(p.path)
+	p.join_id = int(a["join_id"])
+	p.shared_from = int(a["shared_from"])
+
+
+## Piste construite qui part du point de départ `xz` (à 2 m près), ou null.
+func piste_at_start(xz: Vector2) -> Piste:
+	for p: Piste in pistes:
+		if Vector2(p.start().x, p.start().z).distance_to(xz) < 2.0:
+			return p
+	return null
+
+
+## Chaîne d'une remontée ou d'une piste, pour la mise en avant (toucher un élément) :
+## remontée → ses pistes (qui partent de son sommet) → remontées où elles ramènent ;
+## piste → remontées qui la desservent + remontées à son arrivée (et la piste rejointe).
+## kind : "lift" ou "piste". Renvoie {"lifts": Array[int], "pistes": Array[int]}.
+func chain_of(kind: String, id: int) -> Dictionary:
+	var ls: Array[int] = []
+	var ps: Array[int] = []
+	if kind == "lift":
+		var l: Lift = get_lift(id)
+		if l != null:
+			ls.append(l.id)
+			for p: Piste in pistes:
+				if lifts_serving(p).has(l):
+					ps.append(p.id)
+					_add_piste_ends(p, ls, ps)
+			for p: Piste in pistes_returning_to(l):
+				if not ps.has(p.id):
+					ps.append(p.id)
+	elif kind == "piste":
+		var p: Piste = get_piste(id)
+		if p != null:
+			ps.append(p.id)
+			for l: Lift in lifts_serving(p):
+				if not ls.has(l.id):
+					ls.append(l.id)
+			_add_piste_ends(p, ls, ps)
+	return {"lifts": ls, "pistes": ps}
+
+
+func _add_piste_ends(p: Piste, ls: Array[int], ps: Array[int]) -> void:
+	if p.join_id != 0 and not ps.has(p.join_id):
+		ps.append(p.join_id)
+	var f: Vector2 = Vector2(p.finish().x, p.finish().z)
+	for l: Lift in lifts:
+		if f.distance_to(Vector2(l.bottom.x, l.bottom.z)) <= LINK_RADIUS and not ls.has(l.id):
+			ls.append(l.id)
 
 
 ## Règles d'emprise propres au domaine (village, gares, autres remontées). Ajoute les messages
@@ -414,6 +559,7 @@ func load_dict(d: Dictionary) -> void:
 		remove(l.id)
 	for pd: Dictionary in d.get("pistes", []):
 		var p: Piste = Piste.from_dict(heightfield, pd)
+		annotate_join(p)
 		pistes.append(p)
 		piste_added.emit(p)
 	for ld: Dictionary in d.get("lifts", []):

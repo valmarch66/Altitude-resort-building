@@ -28,6 +28,10 @@ var drop: float = 0.0
 var max_slope_pct: float = 0.0
 var difficulty: int = Difficulty.GREEN
 var errors: PackedStringArray = PackedStringArray()       ## raisons d'invalidité, en français, pour l'interface
+## Jonction (calculée par SkiArea, jamais sauvegardée : elle se déduit du tracé) : piste rejointe (0 = aucune)
+## et premier échantillon de la queue commune avec elle (-1 = aucune). Le rendu ne redessine pas la queue.
+var join_id: int = 0
+var shared_from: int = -1
 
 
 ## Construit une piste à partir de points de passage. Vérifier `is_valid()` ensuite.
