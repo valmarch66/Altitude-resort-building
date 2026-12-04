@@ -13,6 +13,8 @@ extends CanvasLayer
 
 signal upgrade_pressed(building_id: int)
 signal close_pressed
+## Étape 8 : « Gérer » sur un hébergement (prix de la nuit, services) → panneau Hébergement.
+signal manage_lodging_pressed(building_id: int)
 
 const EFFECT_WORDS: Array[Array] = [
 	["beds", "%d lits"], ["parking", "%d places"], ["ticket_capacity", "%d forfaits/jour"],
@@ -37,6 +39,9 @@ var _close: Button
 var _info: Dictionary = {}
 var _hud: Hud
 var _compact: bool = true
+## Étape 8 (lot hôtel) : Callable(id) -> String, ligne d'occupation d'un hébergement ("" sinon).
+var lodging_line: Callable = Callable()
+var _manage: Button
 
 
 func _ready() -> void:
@@ -174,6 +179,15 @@ func _build() -> void:
 		_upgrade_label.add_theme_color_override(k, AltitudeTheme.BRASS_LIGHT)
 	uh.add_child(_upgrade_label)
 	col.add_child(_upgrade)
+	_manage = Button.new()
+	_manage.name = "ManageLodging"
+	_manage.text = "Gérer : prix de la nuit, services"
+	_manage.theme_type_variation = "GhostButton"
+	_manage.focus_mode = Control.FOCUS_NONE
+	_manage.custom_minimum_size = Vector2(0.0, 44.0)
+	_manage.visible = false
+	_manage.pressed.connect(func() -> void: manage_lodging_pressed.emit(building_id))
+	col.add_child(_manage)
 	if not _info.is_empty():
 		_fill()
 
@@ -194,6 +208,11 @@ func _fill() -> void:
 	var zline: String = String(_info.get("role", VillageZones.role_line(type_id)))
 	if _info.has("occupancy"):
 		zline += "\n" + String(_info["occupancy"])
+	var lodging: String = String(lodging_line.call(building_id)) if lodging_line.is_valid() else ""
+	if lodging != "":
+		zline += "\n" + lodging
+	if _manage != null:
+		_manage.visible = lodging != ""
 	var zf: Font = _zone.get_theme_font("font")
 	_zone.text = AltitudeTheme.wrap_text("● " + zline, zf, _zone.get_theme_font_size("font_size"), w)
 	var zc: Color = VillageZones.zone_color(VillageZones.zone_for_type(type_id)).darkened(0.35)

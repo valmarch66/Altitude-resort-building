@@ -21,7 +21,7 @@ const LIFT_UPKEEP: Dictionary = {Lift.Kind.TBAR: 200, Lift.Kind.CHAIR: 500, Lift
 	Lift.Kind.GONDOLA: 1200, Lift.Kind.CABLE_CAR: 1800}
 const PISTE_GROOMING: int = 100
 const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure", "events"]   ## events : sponsors et recettes d'un événement (ResortEvents)
-const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village", "snow", "staff"]   ## snow, staff : étape 6
+const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village", "snow", "staff", "hotel", "marketing"]   ## snow, staff : étape 6 ; hotel (services), marketing : étape 8
 
 var money: int = 0
 var ticket_price: int = DEFAULT_TICKET_PRICE:
@@ -31,6 +31,7 @@ var income: Dictionary = {}      ## recettes du jour en cours, par poste
 var expenses: Dictionary = {}    ## dépenses du jour en cours (remplies à la clôture)
 var last_report: Dictionary = {}
 var history: Array[Dictionary] = []   ## derniers bilans (au plus HISTORY_MAX)
+var prepaid: Dictionary = {}    ## dépenses déjà payées dans la journée (campagne de publicité…), ajoutées au bilan
 
 const HISTORY_MAX: int = 14
 
@@ -47,6 +48,16 @@ func reset_day() -> void:
 	expenses = {}
 	for k: String in EXPENSE_KEYS:
 		expenses[k] = 0
+	prepaid = {}
+
+
+## Dépense payée tout de suite mais comptée dans le bilan du jour (poste `kind` de EXPENSE_KEYS).
+## Refusée si l'argent manque.
+func charge(kind: String, amount: int) -> bool:
+	if not spend(amount):
+		return false
+	prepaid[kind] = int(prepaid.get(kind, 0)) + amount
+	return true
 
 
 ## Fixe l'argent (synchronisation avec l'outil de construction) ; n'émet que s'il change.
@@ -100,8 +111,8 @@ func close_day(day: int, costs: Dictionary, visitors: int, satisfaction: int,
 		complaints: Array[String]) -> Dictionary:
 	var spent: int = 0
 	for k: String in EXPENSE_KEYS:
-		expenses[k] = int(costs.get(k, 0))
-		spent += int(expenses[k])
+		expenses[k] = int(costs.get(k, 0)) + int(prepaid.get(k, 0))
+		spent += int(costs.get(k, 0))
 	money -= spent
 	money_changed.emit(money)
 	var report: Dictionary = current_report(day, visitors, satisfaction, complaints)
@@ -133,7 +144,7 @@ func current_report(day: int, visitors: int, satisfaction: int, complaints: Arra
 
 func to_dict() -> Dictionary:
 	return {"money": money, "ticket_price": ticket_price, "income": income.duplicate(),
-		"expenses": expenses.duplicate(), "last_report": last_report.duplicate(true),
+		"expenses": expenses.duplicate(), "prepaid": prepaid.duplicate(), "last_report": last_report.duplicate(true),
 		"history": history.duplicate(true)}
 
 
@@ -147,6 +158,11 @@ func load_dict(d: Dictionary) -> void:
 	var exp: Dictionary = d.get("expenses", {})
 	for k: String in EXPENSE_KEYS:
 		expenses[k] = int(exp.get(k, 0))
+	var pre: Variant = d.get("prepaid", {})
+	if pre is Dictionary:
+		for k: String in EXPENSE_KEYS:
+			if (pre as Dictionary).has(k):
+				prepaid[k] = int((pre as Dictionary)[k])
 	last_report = (d.get("last_report", {}) as Dictionary).duplicate(true)
 	history = []
 	for r: Variant in d.get("history", []):

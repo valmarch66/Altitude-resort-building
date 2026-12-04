@@ -42,6 +42,8 @@ var domain: Domain                   ## secteurs achetables (sim/world/domain.gd
 var domain_overlay: DomainOverlay
 var build_bar: BuildBar
 var sheet: BuildingSheet
+var hotel_panel: HotelPanel             ## étape 8 : Hébergement et Marketing
+var occupancy: OccupancyOverlay         ## étape 8 : pastilles d'occupation au-dessus des hébergements
 var floating: FloatingText
 var forest: ForestView
 var rocks: RockField
@@ -174,6 +176,7 @@ func _ready() -> void:
 	_setup_progression()
 	_setup_events()
 	_setup_audio()
+	_setup_hotel()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -223,6 +226,33 @@ func _setup_audio() -> void:
 	progression.objective_completed.connect(func(_o: Dictionary, _r: int) -> void: game_audio.play("objective"))
 	domain.sector_opened.connect(func(_s: int) -> void: game_audio.play("purchase"))
 	sim.day_ended.connect(func(_r: Dictionary) -> void: game_audio.play("coins"))
+
+
+## Étape 8 (lot hôtel, ajout isolé) : occupation par hébergement, pastilles, panneaux Hébergement et Marketing.
+func _setup_hotel() -> void:
+	sim.set_village(village)
+	occupancy = OccupancyOverlay.new()
+	occupancy.name = "Occupancy"
+	occupancy.village = village
+	occupancy.heightfield = heightfield
+	occupancy.source = sim.lodging_overview
+	add_child(occupancy)
+	hotel_panel = HotelPanel.new()
+	hotel_panel.sim = sim
+	add_child(hotel_panel)
+	hotel_panel.changed.connect(func() -> void:
+		occupancy.refresh()
+		request_save())
+	hud.visitors_pressed.connect(func() -> void: hotel_panel.open_tab(HotelPanel.TAB_LODGING))
+	day_report.hotel_panel_requested.connect(func(t: String) -> void: hotel_panel.open_tab(t))
+	sheet.lodging_line = func(id: int) -> String:
+		for r: Dictionary in sim.lodging_overview()["rows"]:
+			if int(r["id"]) == id:
+				var stars: String = (" · %d étoile%s" % [int(r["stars"]), "s" if int(r["stars"]) > 1 else ""]) if int(r["stars"]) > 0 else ""
+				return "Occupé à %d %% (%d/%d lits) · nuit %d%s%s" % [int(r["rate"]), int(r["occupied"]), int(r["beds"]),
+					int(r["price"]), stars, "" if bool(r.get("known", false)) else " · prévision"]
+		return ""
+	sheet.manage_lodging_pressed.connect(func(id: int) -> void: hotel_panel.open_tab(HotelPanel.TAB_LODGING, id))
 
 
 ## Outils de construction : pistes, remontées, village, démolition.
