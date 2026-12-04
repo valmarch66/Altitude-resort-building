@@ -44,7 +44,7 @@ const STEPS: Array[Dictionary] = [
 	{"id": "draw_piste", "title": "TA PREMIÈRE PISTE",
 		"text": "Choisis la couleur dans la barre (verte pour les débutants), puis touche un départ numéroté en haut du téléski : le tracé se fait seul. Toutes les couleurs comptent.",
 		"unlinked": "Cette piste ne part pas du haut du téléski : personne ne peut y monter. Trace-en une qui démarre à sa gare d'arrivée.",
-		"target": "world:lift_top", "need_tool": "pistes", "action": "down",
+		"target": "world:lift_top", "need_tool": "pistes",
 		"alt": "Rouvre « Pistes » pour tracer ta descente.", "alt_target": "tool:pistes"},
 	{"id": "speed", "title": "LE TEMPS",
 		"text": "Accélère le temps : les remontées ouvrent et les skieurs arrivent.",

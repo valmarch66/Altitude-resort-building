@@ -552,14 +552,15 @@ func test_tutorial_world_bubble_placement() -> void:
 	tuto._place()
 	br = tuto.bubble_rect_px()
 	runner.check(not br.grow(30.0).has_point(pt[0]) and br.end.y <= 640.5, "bulle hors du point haut (en bas)")
-	# Étape piste (le geste descend) : jamais en dessous ; réduite en haut si la cible est haute.
+	# Étape piste (un toucher sur un départ numéroté) : texte complet, bulle hors de la cible.
 	tuto.notify("built:lift")
 	tuto.notify("tool_selected:pistes")
 	runner.check(tuto.current_id() == "draw_piste", "placement : étape 5")
 	tuto._update_target()
 	tuto._place()
 	br = tuto.bubble_rect_px()
-	runner.check(br.position.y <= 140.0 and not tuto._text.visible, "piste : bulle réduite, en haut, jamais sous la cible (%s)" % br)
+	runner.check(tuto._text.visible and not br.grow(30.0).has_point(pt[0]) and br.end.y <= 640.5,
+			"piste : consigne lisible, bulle hors du départ (%s)" % br)
 	pt[0] = Vector2(195, 500)
 	tuto._update_target()
 	tuto._place()

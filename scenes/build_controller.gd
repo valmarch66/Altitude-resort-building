@@ -371,6 +371,12 @@ func drag_end_ground(xz: Variant) -> void:
 	if not dragging:
 		return
 	dragging = false
+	# Doigt posé puis levé sur un départ sans vraiment glisser : c'est un toucher → tracé automatique.
+	if waypoints.size() == 1 and (not xz is Vector2 or (xz as Vector2).distance_to(waypoints[0]) < DRAG_STEP):
+		var start: Vector2 = waypoints[0]
+		waypoints = PackedVector2Array()
+		_tap_piste(start)
+		return
 	if xz is Vector2:
 		var p: Vector2 = xz
 		var snapped: Variant = ski_area.snap_point(p, "finish")

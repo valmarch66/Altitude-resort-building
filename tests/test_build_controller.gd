@@ -203,6 +203,13 @@ func test_color_choice_reroutes() -> void:
 		elif bc.route_error != "":
 			runner.check(bc.last_error == bc.route_error, "échec expliqué dans la barre : %s" % bc.last_error)
 	runner.check(got.has("green") and got.has("black"), "verte et noire depuis le même télésiège (%s)" % [got.keys()])
+	# Toucher sur un départ reçu comme un glisser très court (écran tactile) : tracé automatique quand même.
+	bc.cancel()
+	bc.set_piste_color(Piste.Difficulty.BLUE)
+	var s0: Vector2 = area.start_points(l)[1]
+	bc.drag_begin(s0)
+	bc.drag_end_ground(s0 + Vector2(3.0, 2.0))
+	runner.check(bc.waypoints.size() > 2 and not bc.auto_route.is_empty(), "toucher bref sur un départ : tracé automatique (%d points)" % bc.waypoints.size())
 	bc.tap_ground(_axis(0.70) + Vector2(400.0, 0.0))
 	runner.check(bc.waypoints.size() >= 1, "toucher loin : nouvelle arrivée tentée sans planter")
 	_done(ctx)
