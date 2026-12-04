@@ -1256,7 +1256,10 @@ static func _emit_terminal(k: MeshKit, kind: int, side: int) -> void:
 	# Toit : dalle débordante, bandeau rouge, neige.
 	_obox(k, Vector3(0.0, roof_y + 0.25, zc), Basis.IDENTITY, Vector3(hx + 0.9, 0.25, hz + 0.9), STEEL_DARK, KIND_METAL)
 	_obox(k, Vector3(0.0, roof_y + 0.1, zc), Basis.IDENTITY, Vector3(hx + 0.95, 0.12, hz + 0.95), ACCENT)
-	_obox(k, Vector3(0.0, roof_y + 0.6, zc), Basis.IDENTITY, Vector3(hx + 0.8, 0.12, hz + 0.8), SNOW, MeshKit.KIND_SNOW)
+	# Neige en bandes sur le toit (le liseré sombre reste visible : la gare se lit de haut).
+	for zz: float in [-0.5, 0.5]:
+		_obox(k, Vector3(0.0, roof_y + 0.6, zc + zz * hz), Basis.IDENTITY, Vector3(hx * 0.8, 0.12, hz * 0.38), SNOW, MeshKit.KIND_SNOW)
+	_obox(k, Vector3(0.0, roof_y + 0.62, zc), Basis.IDENTITY, Vector3(hx * 0.3, 0.14, hz * 0.95), ACCENT)
 	# Poteau de la poulie (sous le moyeu) et machinerie au fond.
 	_beam(k, Vector3(0.0, 0.6, 0.0), Vector3(0.0, wh - 0.25, 0.0), 0.5, 0.5, STEEL, KIND_METAL)
 	_obox(k, Vector3(0.0, wh + 0.8, 0.0), Basis.IDENTITY, Vector3(1.0, 0.5, 1.2), STEEL_DARK, KIND_METAL)

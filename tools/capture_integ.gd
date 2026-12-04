@@ -325,10 +325,16 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 200.0
 		return
 	if scenario == "town6":
-		var v6: Rect2 = (main.get("village") as Village).buildable_rect()
-		var vc: Vector2 = v6.get_center()
+		# Cadré sur les nouveaux bâtiments du village (barycentre des bâtiments de l'étape 6, hors montagne).
+		var vc: Vector2 = Vector2.ZERO
+		var nb: int = 0
+		for bb: Building in (main.get("village") as Village).buildings:
+			if bb.id >= 6 and BuildingCatalog.site_of(bb.type_id) == "":
+				vc += bb.xz
+				nb += 1
+		vc = vc / float(maxi(nb, 1))
 		rig.target = Vector3(vc.x, hf.height_at(vc.x, vc.y), vc.y)
-		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 520.0
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 300.0
 		return
 	if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus":
 		var c: Vector2 = hf.fall_line(780.0) + Vector2(150.0, 0.0)
