@@ -436,3 +436,17 @@ func test_tourism_fx_views() -> void:
 		view.set_level(1)
 		runner.check(view.fx() != null, "%s : animations reconstruites au changement de niveau" % t)
 		view.free()
+
+
+## Toucher dans la zone, au ras du bord (QA web : parking posé contre le bord bas refusé « hors de la
+## zone ») : l'emprise est ramenée à l'intérieur ; hors de la zone, rien ne bouge.
+func test_edge_tap_fits_inside_zone() -> void:
+	var hf: Heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, 7)
+	var v: Village = Village.new(hf)
+	var br: Rect2 = v.buildable_rect()
+	var tap: Vector2 = Vector2(br.position.x + 2.0, br.end.y - 2.0)
+	var p: Vector2 = v.fit_inside("parking", tap, 0)
+	runner.check(br.encloses(Building.create("parking", p, 0).rect()), "emprise entière dans la zone (%s → %s)" % [tap, p])
+	runner.check(p.distance_to(tap) < 40.0, "décalage court (%.0f m)" % p.distance_to(tap))
+	var out: Vector2 = br.end + Vector2(50.0, 50.0)
+	runner.check(v.fit_inside("parking", out, 0) == out, "hors zone : inchangé")

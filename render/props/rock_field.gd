@@ -97,6 +97,8 @@ func build(hf: Heightfield, seed_value: int, max_rocks: int = 260, keep_clear: A
 		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.set_meta("variant", v)
+		# Pas de passe d'ombre (budget iPhone : -14 k triangles en vue station, écart invisible).
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 	_instances = per_variant
 	rock_count = placed

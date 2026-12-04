@@ -86,6 +86,25 @@ func snap(xz: Vector2, type_id: String = "", rotation: int = 0) -> Vector2:
 	return b.xz
 
 
+## Toucher dans la zone du village mais emprise qui déborde du bord : point décalé vers l'intérieur
+## (multiple de la grille) pour que tout le bâtiment tienne. Ailleurs (ou au sommet) : inchangé.
+func fit_inside(type_id: String, xz: Vector2, rotation: int = 0) -> Vector2:
+	var br: Rect2 = buildable_rect()
+	if not BuildingCatalog.has_type(type_id) or not br.has_point(xz) \
+			or BuildingCatalog.site_of(type_id) == BuildingCatalog.SITE_SUMMIT:
+		return xz
+	var g: float = BuildingCatalog.GRID
+	var p: Vector2 = xz
+	for i: int in 3:
+		var r: Rect2 = Building.create(type_id, p, rotation).rect()
+		if br.encloses(r):
+			return p
+		var d: Vector2 = Vector2(maxf(0.0, br.position.x - r.position.x) - maxf(0.0, r.end.x - br.end.x),
+			maxf(0.0, br.position.y - r.position.y) - maxf(0.0, r.end.y - br.end.y))
+		p += Vector2(ceilf(absf(d.x) / g) * g * signf(d.x), ceilf(absf(d.y) / g) * g * signf(d.y))
+	return p
+
+
 ## Vérifie les règles d'emprise ; remplit b.errors (vidé d'abord). Renvoie vrai si constructible.
 func check_building(b: Building) -> bool:
 	b.errors.clear()

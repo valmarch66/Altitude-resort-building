@@ -47,7 +47,7 @@ func _ready() -> void:
 		var forest: ForestView = ForestView.new()
 		add_child(forest)
 		forest.build(heightfield, WORLD_SEED * 31)
-	var tm: int = (terrain.mesh as ArrayMesh).surface_get_array_len(0) / 3
+	var tm: int = terrain.triangles
 	var bm: int = backdrop.triangle_count()
 	print("triangles terrain=", tm, " backdrop=", bm, " sommet=", heightfield.summit_position())
 	_place_camera(view)
