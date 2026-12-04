@@ -53,7 +53,7 @@ func test_piste_valid_builds_and_debits() -> void:
 	var area: SkiArea = ctx["area"]
 	var l: Lift = _chair(area)
 	bc.select_tool("pistes")
-	runner.check(String(bc.status()["title"]).contains("départ numéroté"), "consigne initiale : %s" % bc.status()["title"])
+	runner.check(String(bc.status()["title"]).contains("cercle de départ"), "consigne initiale : %s" % bc.status()["title"])
 	bc.tap_ground(_top(l) + Vector2(10.0, 10.0))   # un départ : le tracé automatique (verte) se fait seul
 	runner.check(bc.draft_piste != null and bc.draft_piste.difficulty == Piste.Difficulty.GREEN, "tracé automatique vert")
 	runner.check(bc.preview_view() is PisteView, "aperçu de piste affiché")
@@ -153,7 +153,7 @@ func test_lift_valid_moves_top_and_snaps() -> void:
 	var top: Vector2 = Vector2(area.lifts[0].top.x, area.lifts[0].top.z)
 	bc.select_tool("pistes")
 	bc.tap_ground(top + Vector2(18.0, 15.0))
-	runner.check(bc.waypoints[0] == area.snap_point(top + Vector2(18.0, 15.0), "start"), "départ de piste aimanté sur un point de départ de la gare")
+	runner.check(area.start_area_lift(bc.waypoints[0]) == area.lifts[0], "départ de piste pris dans l'aire de départ de la gare")
 	runner.check(String(bc.status()["info"]).contains("Téléski 1"), "aimantation annoncée : %s" % bc.status()["info"])
 	# La vue disparaît si la remontée est démolie.
 	area.remove(id)
@@ -191,7 +191,7 @@ func test_color_choice_reroutes() -> void:
 	var l: Lift = Lift.create(_h(), Lift.Kind.CHAIR, _up(20), _up(top_d))
 	area.add_lift(l)
 	bc.select_tool("pistes")
-	runner.check(markers.start_count() == 4, "4 départs numérotés affichés (%d)" % markers.start_count())
+	runner.check(markers.area_count() == 1 and markers.start_count() == 0, "une aire de départ affichée, plus de départs numérotés (%d)" % markers.area_count())
 	var got: Dictionary = {}
 	for i: int in 4:
 		bc.cancel()

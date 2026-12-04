@@ -23,6 +23,9 @@ const MAX_CROSSINGS: int = 1
 var _paths: Array[PackedVector2Array] = []       ## axes xz des pistes existantes
 var _ids: PackedInt32Array = PackedInt32Array()
 var _names: PackedStringArray = PackedStringArray()
+## Embranchement : id de la piste dont part le tracé analysé (0 = aucune). Ses abords au départ ne
+## comptent pas (la nouvelle piste s'en détache).
+var branch_parent: int = 0
 var _grid: Dictionary = {}                       ## Vector2i → PackedInt32Array (piste << 16 | échantillon)
 
 
@@ -121,13 +124,15 @@ func analyze(path: PackedVector3Array) -> Dictionary:
 	for pi: int in _paths.size():
 		var q: PackedVector2Array = _paths[pi]
 		var same_finish: bool = q[q.size() - 1].distance_to(finish) < 8.0
+		var is_parent: bool = branch_parent != 0 and _ids[pi] == branch_parent
 		var last: int = merge_from if pi == join_pi else (n if join_pi < 0 else shared_from)
 		var run: int = 0
 		var run_angle: float = 0.0
 		for i: int in n + 1:
 			var ov: bool = false
 			if i < n and i < last and nb[i].has(pi) and not (same_finish and pts[i].distance_to(finish) < FINISH_ZONE) \
-					and not (pts[i].distance_to(start) < START_ZONE and q[int((nb[i][pi] as Array)[1])].distance_to(q[0]) < START_ZONE + 25.0):
+					and not (pts[i].distance_to(start) < START_ZONE and q[int((nb[i][pi] as Array)[1])].distance_to(q[0]) < START_ZONE + 25.0) \
+					and not (is_parent and pts[i].distance_to(start) < START_ZONE + 15.0):
 				var e: Array = nb[i][pi]
 				var ang: float = _cross_angle(_dir(pts, i), _dir(q, int(e[1])))
 				if float(e[0]) < OVERLAP_D:

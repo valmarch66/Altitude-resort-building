@@ -90,7 +90,7 @@ static func daily_costs(area: SkiArea, village_upkeep: int) -> Dictionary:
 	var pistes_cost: int = 0
 	if area != null:
 		for l: Lift in area.lifts:
-			lifts_cost += int(LIFT_UPKEEP.get(l.kind, 200))
+			lifts_cost += int(round(float(LIFT_UPKEEP.get(l.kind, 200)) * l.upkeep_factor()))   # améliorations (étape 8)
 		pistes_cost = area.pistes.size() * PISTE_GROOMING + area.zone_upkeep()   # zones spéciales comprises
 	return {"lifts": lifts_cost, "pistes": pistes_cost, "village": maxi(0, village_upkeep)}
 

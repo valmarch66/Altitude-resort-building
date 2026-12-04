@@ -87,6 +87,8 @@ var domain: Domain
 var _closed: Dictionary = {}            ## piste_id -> true : piste fermée faute de neige
 var _piste_low: Dictionary = {}         ## piste_id -> Vector2(secteur, altitude affichée du point le plus bas)
 var skiers: Array[ResortSkier] = []
+## Embranchements : id de piste → Array[Piste] des pistes qui s'en détachent (graphe recalculé).
+var _branches: Dictionary = {}
 var queues: Dictionary = {}             ## lift_id (int) -> Array[int] des slots en file, tête en premier
 
 var _village_totals: Callable = Callable()
@@ -464,7 +466,7 @@ func _update_queues(dt: float) -> void:
 func _board(dt: float) -> void:
 	for l: Lift in ski_area.lifts:
 		var q: Array = queues.get(l.id, [])
-		var acc: float = float(_board_acc.get(l.id, 0.0)) + float(l.spec()["capacity"]) / BOARD_RATE_DIVISOR * dt
+		var acc: float = float(_board_acc.get(l.id, 0.0)) + l.capacity() / BOARD_RATE_DIVISOR * dt
 		while not q.is_empty() and acc >= skiers[int(q[0])].weight:
 			var sk: ResortSkier = skiers[int(q.pop_front())]
 			acc -= sk.weight
@@ -556,7 +558,10 @@ func _update_ski(sk: ResortSkier, dt: float) -> void:
 	var seg: Vector3 = p.path[k] - p.path[k - 1]
 	var run: float = maxf(Vector2(seg.x, seg.z).length(), 0.01)
 	var slope: float = clampf(-seg.y / run, 0.0, 1.0)
+	var s_before: float = sk.s
 	sk.s += sk.speed * clampf(0.75 + slope * 0.8, 0.75, 1.3) * dt
+	if _take_branch(sk, p, cum, s_before):
+		return
 	if sk.s >= total:
 		sk.s = total
 		sk.pos = p.finish()
@@ -565,6 +570,30 @@ func _update_ski(sk: ResortSkier, dt: float) -> void:
 		_next_activity(sk)
 		return
 	sk.pos = _piste_pose(sk, p)
+
+
+## Embranchements (étape 8) : en passant le point de départ d'une piste qui se détache de `p`, le skieur
+## la prend selon ses goûts (même tirage que le choix au sommet). Vrai s'il a changé de piste.
+func _take_branch(sk: ResortSkier, p: Piste, cum: PackedFloat32Array, s_before: float) -> bool:
+	if _topo_dirty:
+		_refresh_topology()
+	for b: Piste in _branches.get(p.id, []):
+		if b.branch_at >= cum.size():
+			continue
+		var at: float = cum[b.branch_at]
+		if at <= s_before or at > sk.s:
+			continue
+		if not level_allows(sk.level, b.difficulty) or _closed.has(b.id):
+			continue
+		var wb: float = _piste_weight(sk.level, b.difficulty)
+		var ws: float = _piste_weight(sk.level, p.difficulty)
+		if wb <= 0.0 or rng.next_float() * (wb + maxf(ws, 0.3)) >= wb:
+			continue
+		var lane: float = sk.lane
+		_start_run(sk, b)
+		sk.lane = clampf(lane, -Piste.WIDTH * 0.3, Piste.WIDTH * 0.3)
+		return true
+	return false
 
 
 ## Pose le skieur à l'abscisse sk.s : axe de la piste + couloir personnel + virages (sinusoïde),
@@ -736,10 +765,13 @@ func _mark_topology_dirty() -> void:
 func _refresh_topology() -> void:
 	_topo_dirty = false
 	_from_lift.clear()
+	_branches.clear()
 	_piste_cum.clear()
 	_refresh_snow()
 	for p: Piste in ski_area.pistes:
-		for l: Lift in ski_area.lifts_serving(p):
+		if p.branch_of != 0 and not _branches.has(p.branch_of):
+			_branches[p.branch_of] = ski_area.branches_of(p.branch_of)
+		for l: Lift in ski_area.lifts_at_top(p):   # embranchements : pris en cours de descente (_take_branch)
 			if not _from_lift.has(l.id):
 				_from_lift[l.id] = [] as Array[Piste]
 			(_from_lift[l.id] as Array[Piste]).append(p)
@@ -777,10 +809,13 @@ func linked_pistes() -> Array[Piste]:
 		_refresh_topology()
 	var out: Array[Piste] = []
 	for p: Piste in ski_area.pistes:
+		var hit: bool = false
 		for lid: int in _from_lift:
 			if (_from_lift[lid] as Array).has(p):
-				out.append(p)
+				hit = true
 				break
+		if hit or (p.branch_of != 0 and not ski_area.lifts_serving(p).is_empty()):
+			out.append(p)
 	return out
 
 
@@ -951,7 +986,7 @@ func _queue_wait_sim(l: Lift) -> float:
 	var people: float = 0.0
 	for slot: int in queues.get(l.id, []):
 		people += skiers[slot].weight
-	return people / (float(l.spec()["capacity"]) / BOARD_RATE_DIVISOR)
+	return people / (l.capacity() / BOARD_RATE_DIVISOR)
 
 
 ## Attente en minutes d'horloge : le pire entre l'attente moyenne du jour et l'attente actuelle.
