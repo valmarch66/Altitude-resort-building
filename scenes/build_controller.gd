@@ -101,6 +101,9 @@ var demolish_target: Dictionary = {}
 ## afficher (« Débloqué par l'objectif « Premier téléski » »). Invalide = tout est débloqué.
 ## Fonctionnalités : lift_chair, building_school, building_level_2, building_level_3.
 var lock_reason: Callable = Callable()
+## Objectifs : func(difficulty: int, linked: bool) -> Dictionary ({} ou {ok, text}) : ce que la piste en
+## cours de tracé apporte aux objectifs actifs (Progression.piste_feedback). Invalide = rien d'affiché.
+var goal_provider: Callable = Callable()
 var sheet_id: int = 0                                      ## bâtiment dont la fiche est ouverte (0 = aucune)
 var dragging: bool = false                                 ## glisser de tracé de piste en cours
 
@@ -733,6 +736,12 @@ func status() -> Dictionary:
 			st["title"] = "Continue plus bas (touche ou glisse), ou construis"
 			# La couleur n'a de sens que si la piste descend vraiment.
 			st["difficulty"] = draft_piste.difficulty if draft_piste.drop > 0.0 else -1
+			if int(st["difficulty"]) >= 0:
+				st["title"] = "Piste %s prévue : continue plus bas, ou construis" % Piste.difficulty_name(draft_piste.difficulty).to_lower()
+				if goal_provider.is_valid():
+					var g: Variant = goal_provider.call(draft_piste.difficulty, not ski_area.lifts_serving(draft_piste).is_empty())
+					if g is Dictionary and not (g as Dictionary).is_empty():
+						st["goal"] = g
 			st["length"] = draft_piste.length
 			st["height"] = draft_piste.drop
 			st["cost"] = draft_piste.cost()

@@ -246,6 +246,7 @@ func _setup_progression() -> void:
 		build.refresh())
 	progression.tier_completed.connect(func(t: int) -> void: toast.show_tier(t))
 	build.lock_reason = lock_reason
+	build.goal_provider = func(d: int, linked: bool) -> Dictionary: return progression.piste_feedback(d, linked)
 	hud.objectives_pressed.connect(func() -> void:
 		objectives.toggle()
 		tutorial.notify("objectives_opened"))
@@ -274,9 +275,13 @@ func _setup_progression() -> void:
 	hud.tool_selected.connect(func(id: String) -> void: tutorial.notify("tool_selected:" + id))
 	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
 	build.built.connect(func(id: int) -> void:
-		tutorial.notify("built:lift" if ski_area.get_lift(id) != null else "built:piste"))
+		if ski_area.get_lift(id) != null:
+			tutorial.notify("built:lift")
+		else:
+			var bp: Piste = ski_area.get_piste(id)
+			tutorial.notify("built:piste" if bp == null or not ski_area.lifts_serving(bp).is_empty() else "built:piste_unlinked"))
 	build.exit_requested.connect(func() -> void: tutorial.notify("tool_selected:"))
-	tutorial.set_facts(not ski_area.lifts.is_empty(), not ski_area.pistes.is_empty())  # partie rechargée
+	tutorial.set_facts(not ski_area.lifts.is_empty(), not sim.linked_pistes().is_empty())  # partie rechargée
 	tutorial.set_target_provider(tutorial_target)
 	tutorial.set_zone_provider(tutorial_zone)
 	toast.set_avoid_provider(func() -> Rect2:

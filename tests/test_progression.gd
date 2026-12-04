@@ -621,6 +621,6 @@ func test_piste_feedback_for_objectives() -> void:
 	s["lifts_open"] = true
 	p.evaluate(s)
 	f = p.piste_feedback(Piste.Difficulty.GREEN, true)
-	runner.check(bool(f.get("ok", false)) and String(f["text"]).begins_with("✓"), "verte reliée : ✓ (%s)" % f)
+	runner.check(bool(f.get("ok", false)) and String(f["text"]).begins_with("Remplit"), "verte reliée : remplit (%s)" % f)
 	f = p.piste_feedback(Piste.Difficulty.BLACK, true)
 	runner.check(not bool(f.get("ok", true)) and String(f["text"]).contains("Trop raide pour une verte"), "noire : trop raide pour une verte (%s)" % f)

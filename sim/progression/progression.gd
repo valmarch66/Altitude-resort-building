@@ -389,7 +389,7 @@ func piste_feedback(difficulty: int, linked: bool) -> Dictionary:
 			if not linked:
 				return {"ok": false, "id": String(o["id"]),
 					"text": "Pars du sommet d'une remontée pour que la piste compte pour « %s »." % String(o["title"])}
-			return {"ok": true, "id": String(o["id"]), "text": "✓ Remplit l'objectif « %s »" % String(o["title"])}
+			return {"ok": true, "id": String(o["id"]), "text": "Remplit l'objectif « %s »" % String(o["title"])}
 		if not wanted.is_empty() and miss.is_empty():
 			miss = {"id": String(o["id"]), "text": _color_advice(difficulty, wanted)}
 	if miss.is_empty():

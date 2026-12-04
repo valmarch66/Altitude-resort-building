@@ -7,7 +7,8 @@ extends ProgressionSheet
 ##
 ## Événements attendus (chaînes, via notify) :
 ##   "tool_selected:<id>" (hud.tool_selected, "" = aucun outil), "built:lift", "built:piste"
-##   (construction validée), "speed:0".."speed:3" (hud.speed_selected), "objectives_opened", "next".
+##   (construction validée, piste desservie par une remontée), "built:piste_unlinked" (piste construite
+##   qui ne part d'aucune remontée : ne compte pas, la bulle l'explique), "speed:0".."speed:3" (hud.speed_selected), "objectives_opened", "next".
 ## Le tutoriel garde les faits du jeu (outil ouvert, téléski / piste construits, vitesse) et n'avance que
 ## si l'étape COURANTE est satisfaite ; il enchaîne ensuite les étapes déjà faites. Si le joueur fait
 ## autre chose (mauvais outil, outil refermé), la bulle se reformule (texte et cible « alt ») sans casser.
@@ -40,8 +41,9 @@ const STEPS: Array[Dictionary] = [
 	{"id": "open_pistes", "title": "BRAVO !",
 		"text": "Maintenant, une descente : touche « Pistes ».",
 		"target": "tool:pistes"},
-	{"id": "draw_piste", "title": "UNE PISTE VERTE",
-		"text": "Glisse le doigt depuis le haut du téléski jusqu'à son pied : pente douce = piste verte.",
+	{"id": "draw_piste", "title": "TA PREMIÈRE PISTE",
+		"text": "Glisse le doigt du haut du téléski jusqu'à son pied. La barre montre la couleur : douce = verte, raide = rouge ou noire. Toutes comptent.",
+		"unlinked": "Cette piste ne part pas du haut du téléski : personne ne peut y monter. Trace-en une qui démarre à sa gare d'arrivée.",
 		"target": "world:lift_top", "need_tool": "pistes", "action": "down",
 		"alt": "Rouvre « Pistes » pour tracer ta descente.", "alt_target": "tool:pistes"},
 	{"id": "speed", "title": "LE TEMPS",
@@ -81,6 +83,7 @@ var _shown_off: int = -1           ## dernier affichage : 0 texte normal, 1 refo
 var _tool: String = ""
 var _has_lift: bool = false
 var _has_piste: bool = false
+var _unlinked_piste: bool = false  ## dernière piste construite sans remontée à son départ
 var _speed: int = 1
 
 
@@ -156,6 +159,9 @@ func _learn(event: String) -> void:
 		_has_lift = true
 	elif event == "built:piste":
 		_has_piste = true
+		_unlinked_piste = false
+	elif event == "built:piste_unlinked":
+		_unlinked_piste = true
 	elif event.begins_with("speed:"):
 		_speed = int(event.substr(6))
 
@@ -186,6 +192,8 @@ func _off_track_state() -> int:
 	if _step < 0 or _step >= STEPS.size():
 		return 0
 	var s: Dictionary = STEPS[_step]
+	if _unlinked_piste and s.has("unlinked"):
+		return 2
 	if not s.has("alt"):
 		return 0
 	if s.has("need_tool"):
@@ -196,7 +204,7 @@ func _off_track_state() -> int:
 
 
 func is_off_track() -> bool:
-	return _off_track_state() == 1
+	return _off_track_state() != 0
 
 
 ## Texte affiché par la bulle (tests, contrôle qualité).
@@ -330,7 +338,11 @@ func _show_step(animate: bool = true) -> void:
 	_counter.text = "%d/%d" % [_step + 1, STEPS.size()]
 	var sb: StyleBox = root.theme.get_stylebox("panel", "BubblePanel")
 	var inner: float = _bubble_w() - sb.content_margin_left - sb.content_margin_right
-	var txt: String = String(s["alt"]) if _shown_off == 1 else String(s["text"])
+	var txt: String = String(s["text"])
+	if _shown_off == 1:
+		txt = String(s["alt"])
+	elif _shown_off == 2:
+		txt = String(s["unlinked"])
 	_text.text = AltitudeTheme.wrap_text(txt, _text.get_theme_font("font"),
 			_text.get_theme_font_size("font_size"), inner)
 	_text.visible = true

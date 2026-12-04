@@ -48,6 +48,12 @@ var _title: Label
 var _stats: HBoxContainer
 var _chip: PanelContainer
 var _chip_label: Label
+var _chip_shape: BuildIcon
+## Ligne « objectif » sous les mesures : ce que la piste prévue apporte (vert ✓) ou conseil (laiton).
+var _goal_box: HBoxContainer
+var _goal_icon: BuildIcon
+var _goal_label: Label
+var _goal_text: String = ""
 var _len_label: Label
 var _drop_label: Label
 var _len_box: HBoxContainer
@@ -169,9 +175,22 @@ func show_state(state: Dictionary) -> void:
 	_chip.visible = diff >= 0
 	if diff >= 0:
 		_chip_label.text = Piste.difficulty_name(diff)
+		_chip_shape.kind = BuildIcon.DIFFICULTY_SHAPES[clampi(diff, 0, 3)]
 		var sb: StyleBoxFlat = (_chip.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
 		sb.bg_color = DIFFICULTY_COLORS[clampi(diff, 0, 3)]
 		_chip.add_theme_stylebox_override("panel", sb)
+	# Objectif : la piste prévue le remplit-elle ? (dictionnaire {ok, text} ou vide)
+	var goal: Dictionary = state.get("goal", {})
+	_goal_text = String(goal.get("text", ""))
+	_goal_box.visible = _goal_text != ""
+	if _goal_box.visible:
+		var ok: bool = bool(goal.get("ok", false))
+		_goal_icon.kind = BuildIcon.Kind.INFO if ok else BuildIcon.Kind.WARNING
+		_goal_icon.color = SUCCESS_BG if ok else AltitudeTheme.BRASS_DARK
+		var gc: Color = SUCCESS_BG if ok else Color("7A5A22")
+		_goal_label.add_theme_color_override("font_color", gc)
+		_goal_label.add_theme_color_override("font_outline_color", gc)
+		_goal_label.text = _goal_text
 	var length: float = float(state.get("length", 0.0))
 	_len_box.visible = length > 0.0
 	# Compact : icônes + valeurs ; sinon en toutes lettres.
@@ -354,9 +373,14 @@ func _build(compact: bool) -> void:
 	_chip = PanelContainer.new()
 	_chip.theme_type_variation = "Chip"
 	_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chip_row: HBoxContainer = _hbox(4)
+	_chip.add_child(chip_row)
+	_chip_shape = BuildIcon.new(BuildIcon.Kind.SHAPE_CIRCLE, 11.0 if compact else 13.0)
+	_chip_shape.color = AltitudeTheme.SNOW_WHITE
+	chip_row.add_child(_chip_shape)
 	_chip_label = Label.new()
 	_chip_label.theme_type_variation = "ChipLabel"
-	_chip.add_child(_chip_label)
+	chip_row.add_child(_chip_label)
 	_stats.add_child(_chip)
 	var stat_icon: float = 13.0 if compact else 0.0
 	_len_box = _hbox(3)
@@ -378,6 +402,14 @@ func _build(compact: bool) -> void:
 	_cost_label.theme_type_variation = "StatStrong"
 	cost_box.add_child(_cost_label)
 	_stats.add_child(cost_box)
+	_goal_box = _hbox(5)
+	_goal_icon = BuildIcon.new(BuildIcon.Kind.INFO, 15.0 if compact else 17.0)
+	_goal_box.add_child(_goal_icon)
+	_goal_label = Label.new()
+	_goal_label.theme_type_variation = "GoalLabel"
+	_goal_box.add_child(_goal_label)
+	_goal_box.visible = false
+	info.add_child(_goal_box)
 
 	# Actions.
 	_undo_button = _icon_button(BuildIcon.Kind.UNDO, "", "GhostButton", Vector2(btn_h, btn_h), 22.0 if compact else 24.0)
@@ -448,6 +480,7 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	_label_type(t, "BuildTitle", semi, (15 if _narrow else 13) if compact else 17, AltitudeTheme.SLATE, 1)
 	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
+	_label_type(t, "GoalLabel", semi, 13 if compact else 14, AltitudeTheme.SLATE, 1)
 	_label_type(t, "ChipLabel", semi, 10 if compact else 12, AltitudeTheme.SNOW_WHITE, 1)
 	_label_type(t, "MessageLabel", semi, 13 if compact else 14, AltitudeTheme.SNOW_WHITE, 1)
 
@@ -667,7 +700,8 @@ func _show_message(text: String, tone: Tone) -> void:
 		_:
 			sb.bg_color = Color(0.975, 0.978, 0.985, 0.92)
 			sb.border_color = Color(AltitudeTheme.BRASS, 0.85)
-			_msg_icon.kind = BuildIcon.Kind.MAGNET
+			# Aimant seulement pour un point accroché à une gare ; sinon une simple info.
+			_msg_icon.kind = BuildIcon.Kind.MAGNET if text.contains("ccroch") else BuildIcon.Kind.HINT
 			_msg_icon.color = AltitudeTheme.SLATE
 			_set_msg_color(AltitudeTheme.SLATE)
 	_msg.add_theme_stylebox_override("panel", sb)
@@ -797,6 +831,7 @@ func _place() -> void:
 		# Pleine largeur ; la consigne passe à la ligne si besoin.
 		w = avail
 		_wrap_into(_title, _title_text, w - pad)
+		_wrap_into(_goal_label, _goal_text, w - pad - _goal_icon.custom_minimum_size.x - 5.0)
 	else:
 		# Une ligne : la consigne prend la place restante, et passe à la ligne plutôt que d'être coupée.
 		_title.text = _title_text
@@ -805,7 +840,9 @@ func _place() -> void:
 		var stats_w: float = _stats.get_combined_minimum_size().x if _stats.visible else 0.0
 		var room: float = maxf(avail - base, stats_w)
 		_wrap_into(_title, _title_text, room)
-		var info_w: float = maxf(_title.get_minimum_size().x, stats_w)
+		_wrap_into(_goal_label, _goal_text, room - _goal_icon.custom_minimum_size.x - 5.0)
+		var info_w: float = maxf(maxf(_title.get_minimum_size().x, stats_w),
+				_goal_box.get_combined_minimum_size().x if _goal_box.visible else 0.0)
 		var min_w: float = 560.0 if _compact else 760.0
 		w = minf(maxf(base + info_w, min_w), avail)
 	_bar.size = Vector2(w, 0.0)
@@ -847,6 +884,8 @@ func panel_rects() -> Dictionary:
 ## Vrai si la consigne et le message s'affichent en entier : chaque ligne tient dans son panneau.
 func texts_fit() -> bool:
 	var ok: bool = _lines_fit(_title, _bar)
+	if _goal_box.visible:
+		ok = ok and _lines_fit(_goal_label, _bar)
 	if _msg.visible:
 		ok = ok and _lines_fit(_msg_label, _msg)
 	return ok
@@ -858,7 +897,8 @@ func _lines_fit(label: Label, panel: Control) -> bool:
 	for line: String in label.text.split("\n"):
 		if _text_w(label, line) - 2.0 > room + 0.5:
 			return false
-	return label.text.replace("\n", " ").strip_edges() == (_title_text if label == _title else _msg_text).strip_edges()
+	var want: String = _title_text if label == _title else (_goal_text if label == _goal_label else _msg_text)
+	return label.text.replace("\n", " ").strip_edges() == want.strip_edges()
 
 
 ## Rectangle d'un enfant direct de root, en pixels du viewport (fonctionne aussi hors arbre).

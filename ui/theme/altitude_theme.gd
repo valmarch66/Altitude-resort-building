@@ -168,7 +168,7 @@ static func safe_insets_pt() -> Vector4:
 ## max_w. On évite l'autowrap des Label, dont la hauteur minimale dépend d'une largeur pas encore connue.
 static func wrap_text(text: String, font: Font, font_size: int, max_w: float) -> String:
 	var out: PackedStringArray = PackedStringArray()
-	for para: String in text.split("\n"):
+	for para: String in fr_glue(text).split("\n"):
 		var line: String = ""
 		for word: String in para.split(" ", false):
 			var trial: String = word if line == "" else line + " " + word
@@ -178,7 +178,20 @@ static func wrap_text(text: String, font: Font, font_size: int, max_w: float) ->
 			else:
 				line = trial
 		out.append(line)
-	return "\n".join(out)
+	# Les espaces insécables ont servi à ne pas couper ; le texte affiché garde des espaces simples.
+	return "\n".join(out).replace(NBSP, " ")
+
+
+const NBSP: String = "\u00A0"
+
+
+## Typographie française : jamais de retour à la ligne juste après « ni juste avant », :, ;, !, ?, %
+## (espaces insécables), ni entre un nombre et son unité courte (« 25 % », « 3 000 »).
+static func fr_glue(text: String) -> String:
+	var s: String = text.replace("« ", "«" + NBSP).replace(" »", NBSP + "»")
+	for p: String in [" :", " ;", " !", " ?", " %"]:
+		s = s.replace(p, NBSP + p.substr(1))
+	return s
 
 
 ## Vrai pour un écran de téléphone (taille en points).
