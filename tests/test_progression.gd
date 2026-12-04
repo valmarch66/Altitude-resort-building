@@ -150,6 +150,7 @@ func test_objectives_in_order_and_cascade() -> void:
 		"last_day_visitors": 2600, "last_day_satisfaction": 92,
 		"ticket_price_changed": true, "lifts_open": true, "money": 200000,
 		"lifts_total": 8, "sectors_owned": 3, "pistes_length_m": 31000, "linked_pistes": 25,
+		"zones_by_kind": {"snowpark": 1, "stadium": 1},
 	}
 	s["lifts_by_kind"] = {"tbar": 4, "chair": 4}
 	s["linked_by_color"] = {"green": 6, "blue": 8, "red": 8, "black": 3}

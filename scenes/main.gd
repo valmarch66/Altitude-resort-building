@@ -352,12 +352,22 @@ func progression_state() -> Dictionary:
 		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
 		"sectors_owned": domain.owned_count() if domain != null else 0,
 		"pistes_length_m": _linked_length(linked_list),
+		"zones_by_kind": _zones_by_kind(),
 	}
 	if not _last_report.is_empty():
 		st["profit_last_day"] = int(_last_report.get("profit", 0))
 		st["last_day_visitors"] = int(_last_report.get("visitors", 0))
 		st["last_day_satisfaction"] = int(_last_report.get("satisfaction", 0))
 	return st
+
+
+## Zones spéciales posées (paliers 6 à 10) : {"snowpark": n, "stadium": n}.
+func _zones_by_kind() -> Dictionary:
+	var out: Dictionary = {"snowpark": 0, "stadium": 0}
+	for z: Dictionary in ski_area.special_zones():
+		var k: String = "snowpark" if int(z["kind"]) == SpecialZone.Kind.SNOWPARK else "stadium"
+		out[k] = int(out[k]) + 1
+	return out
 
 
 ## Longueur cumulée (m, échelle de conception) des pistes desservies.
@@ -375,6 +385,9 @@ func _setup_domain() -> void:
 	if OS.get_environment("ALTITUDE_DOMAIN") == "open":
 		domain.open_all()   # outils de QA / démonstration : tout le domaine constructible
 	build.domain = domain
+	if build.overlay != null:
+		# Gares du haut : « TS 2 · 2 310 m » (altitude affichée, Domain.display_altitude).
+		build.overlay.altitude_of = func(p: Vector3) -> int: return Domain.display_altitude(heightfield, p.y)
 	domain_overlay = DomainOverlay.new()
 	add_child(domain_overlay)
 	domain_overlay.stars_source = func() -> int: return progression.tier() if progression != null else 0
