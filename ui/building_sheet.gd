@@ -102,7 +102,7 @@ func _build() -> void:
 	root.theme = t
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 0.95), AltitudeTheme.BRASS, 1, 18, 12.0)
+	var sb: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 1.0), AltitudeTheme.BRASS, 1, 18, 12.0)
 	sb.set_content_margin_all(12.0)
 	_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(_panel)

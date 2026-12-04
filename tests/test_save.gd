@@ -123,3 +123,24 @@ func test_bad_or_newer_save_ignored() -> void:
 	runner.check(SaveGame.read(PATH).is_empty(), "version plus récente ignorée")
 	SaveGame.erase(PATH)
 	runner.check(not SaveGame.exists(PATH) and SaveGame.read(PATH).is_empty(), "effacée")
+
+
+## Sauvegarde périodique : une écriture par heure de jeu, au plus toutes les ~20 s réelles, et seulement
+## si l'état a changé.
+func test_periodic_autosave_cadence() -> void:
+	var a: SaveGame.Autosave = SaveGame.Autosave.new()
+	runner.check(not a.tick(0.1, 33), "premier appel : on note l'heure, pas d'écriture")
+	runner.check(not a.tick(30.0, 33), "même heure de jeu : rien")
+	runner.check(a.tick(0.1, 34), "heure suivante et > 20 s : écriture")
+	runner.check(not a.tick(5.0, 35), "heure suivante mais 5 s seulement : rien")
+	runner.check(not a.tick(10.0, 35), "15 s : toujours rien")
+	runner.check(a.tick(6.0, 35), "21 s : écriture")
+	# État inchangé : pas de réécriture.
+	var g: Dictionary = _game()
+	var text: String = JSON.stringify(SaveGame.capture(g["area"], g["village"], g["sim"], g["prog"]))
+	runner.check(a.changed(text), "état jamais écrit : changé")
+	a.mark(text)
+	runner.check(not a.changed(text), "même état : pas d'écriture")
+	(g["sim"] as ResortSim).step(30.0)
+	var text2: String = JSON.stringify(SaveGame.capture(g["area"], g["village"], g["sim"], g["prog"]))
+	runner.check(a.changed(text2), "la partie a avancé : changé")

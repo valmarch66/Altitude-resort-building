@@ -361,7 +361,7 @@ static func build_theme(compact: bool) -> Theme:
 	var t: Theme = AltitudeTheme.build(compact)
 	var semi: Font = t.get_font("font", "CaptionLabel")
 	var regular: Font = t.default_font
-	var sheet: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.977, 0.982, 0.97), AltitudeTheme.BRASS, 1, 22, 18.0)
+	var sheet: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.977, 0.982, 1.0), AltitudeTheme.BRASS, 1, 22, 18.0)
 	sheet.content_margin_left = 18.0
 	sheet.content_margin_right = 18.0
 	sheet.content_margin_top = 14.0

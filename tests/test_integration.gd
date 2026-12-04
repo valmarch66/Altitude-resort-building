@@ -72,8 +72,9 @@ func test_build_building_debits() -> void:
 	runner.check(id > 0 and village.buildings.size() == before + 1, "bâtiment ajouté au village")
 	runner.check(sim.economy.money == 40000 - cost, "argent débité dans l'économie (%d)" % sim.economy.money)
 	runner.check(log == [id], "signal building_built(id)")
-	runner.check(bc.building_pos == null and bc.building_type == BuildingCatalog.RESTAURANT, "prêt à en poser un autre")
+	runner.check(bc.building_pos == null and bc.building_type == "", "retour au choix des cartes")
 	# Rotation et refus sur une place prise.
+	bc.select_building_type(BuildingCatalog.RESTAURANT)
 	bc.tap_ground(spot.xz + Vector2(200.0, 0.0))
 	bc.rotate_building()
 	runner.check(bc.draft_building.rotation == 90, "tourner : quart de tour")
@@ -291,3 +292,45 @@ func test_locks_and_empty_stars() -> void:
 		if String(o["metric"]).begins_with("happy_day."):
 			runner.check(not prog.is_done(String(o["id"])), "%s non validé à 0 visiteur" % o["id"])
 	_done(ctx)
+
+
+## Tracé vide : un glisser qui part de la gare d'arrivée du téléski commence la piste (point aimanté),
+## un glisser parti ailleurs (loin de toute gare) reste pour la caméra.
+func test_drag_starts_from_lift_top() -> void:
+	var ctx: Dictionary = _make(100000)
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var bottom: Vector2 = _axis(0.80)
+	var top: Vector2 = _axis(0.62)
+	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, bottom, top))
+	bc.select_tool("pistes")
+	var start: Variant = bc.drag_start_for_ground(top + Vector2(10.0, 5.0))
+	runner.check(start is Vector2 and area.access_label(start as Vector2) != "", "départ aimanté sur la gare d'arrivée")
+	runner.check(bc.drag_start_for_ground(_axis(0.45, 300.0)) == null, "loin de toute gare : le glisser déplace la caméra")
+	runner.check(bc.drag_begin(start), "glisser commencé depuis le sommet")
+	var a: Vector2 = start as Vector2
+	var end: Vector2 = area.snap_point(bottom) as Vector2
+	for i: int in range(1, 41):
+		bc.drag_ground(a.lerp(end, float(i) / 40.0))
+	bc.drag_end_ground(end)
+	runner.check(bc.waypoints.size() >= 3 and bc.can_build(), "piste glissée du sommet au pied : %s" % bc.last_error)
+	_done(ctx)
+
+
+## Première bleue atteignable : télésiège du bas de la combe jusqu'à mi-pente (v = 0,60), piste tout
+## droit de sa gare d'arrivée à son pied = bleue valide.
+func test_first_blue_reachable() -> void:
+	var h: Heightfield = _h()
+	var area: SkiArea = SkiArea.new(h)
+	var b: Vector2 = _axis(0.80)
+	var t: Vector2 = _axis(0.60)
+	runner.check(area.add_lift(Lift.create(h, Lift.Kind.CHAIR, b, t)) > 0, "télésiège posé")
+	var a: Vector2 = area.snap_point(t) as Vector2
+	var e: Vector2 = area.snap_point(b) as Vector2
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i: int in 9:
+		pts.append(a.lerp(e, float(i) / 8.0))
+	var p: Piste = Piste.create(h, pts)
+	area.check_piste(p)
+	runner.check(p.is_valid() and p.difficulty == Piste.Difficulty.BLUE,
+			"piste bleue valide (%d, %.0f %%) %s" % [p.difficulty, p.max_slope_pct, p.errors])

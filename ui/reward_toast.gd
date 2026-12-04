@@ -25,6 +25,11 @@ var _reward_label: Label
 var _medal: Medal
 var _shine: Shine
 var _tween: Tween
+## Entrée : décalage vertical animé (−40 → 0) ajouté à la place de repos, recalculée à chaque image
+## (la bulle du tutoriel peut changer pendant l'animation ou l'affichage).
+var _drop: float = 0.0
+var _rest_y: float = 0.0
+var _leaving: bool = false
 var _top_px: float = -1.0
 var _held: bool = false
 var _hold_reasons: Dictionary = {}
@@ -241,13 +246,12 @@ func _rest_pos() -> Vector2:
 ## Le bandeau glisse vers sa place si la zone à éviter change pendant qu'il est affiché.
 func _process(delta: float) -> void:
 	super._process(delta)
-	if not _busy or _panel == null or not _panel.visible:
-		return
-	if _tween != null and _tween.is_running():
+	if not _busy or _panel == null or not _panel.visible or _leaving:
 		return
 	var y: float = _rest_pos().y
-	if absf(_panel.position.y - y) > 0.5:
-		_panel.position.y = lerpf(_panel.position.y, y, 1.0 - exp(-12.0 * delta))
+	if absf(_rest_y - y) > 0.5:
+		_rest_y = lerpf(_rest_y, y, 1.0 - exp(-12.0 * delta))
+	_panel.position.y = _rest_y + _drop
 
 
 ## Zone à éviter : func() -> Rect2 en pixels du viewport (Rect2() = rien), ex. la bulle du tutoriel.
@@ -266,6 +270,7 @@ func _place() -> void:
 	_panel.size = Vector2(clampf(want.x, minf(280.0, max_w), max_w), maxf(want.y, 56.0))
 	if _tween == null or not _tween.is_running():
 		_panel.position = _rest_pos()
+		_rest_y = _panel.position.y
 
 
 func _next() -> void:
@@ -289,6 +294,9 @@ func _next() -> void:
 	_panel.visible = true
 	_place()
 	var rest: Vector2 = _rest_pos()
+	_leaving = false
+	_rest_y = rest.y
+	_drop = -40.0
 	_panel.pivot_offset = _panel.size * 0.5
 	_panel.position = rest - Vector2(0.0, 40.0)
 	_panel.modulate.a = 0.0
@@ -297,6 +305,7 @@ func _next() -> void:
 	_shine.t = 0.0
 	if not is_inside_tree():
 		_panel.position = rest
+		_drop = 0.0
 		_panel.modulate.a = 1.0
 		_panel.scale = Vector2.ONE
 		return
@@ -304,7 +313,7 @@ func _next() -> void:
 		_tween.kill()
 	_tween = create_tween()
 	_tween.set_parallel(true)
-	_tween.tween_property(_panel, "position:y", rest.y, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(self, "_drop", 0.0, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(_panel, "modulate:a", 1.0, 0.2)
 	_tween.tween_property(_panel, "scale", Vector2.ONE, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(_medal, "burst", 1.0, 0.9).set_delay(0.15).set_ease(Tween.EASE_OUT)
@@ -317,6 +326,7 @@ func _dismiss() -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	_current = {}
+	_leaving = true
 	if not is_inside_tree():
 		_panel.visible = false
 		_next()

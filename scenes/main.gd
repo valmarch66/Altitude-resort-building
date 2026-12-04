@@ -66,6 +66,7 @@ var _save_timer: float = -1.0           ## < 0 : aucune écriture en attente
 var _pending_save: Dictionary = {}      ## sauvegarde lue au démarrage, appliquée en deux temps
 var _restarting: bool = false
 var _web_hidden_cb: JavaScriptObject     ## rappel JS gardé en vie (sinon libéré)
+var _autosave: SaveGame.Autosave = SaveGame.Autosave.new()
 
 var _ui_timer: float = 0.0
 var _fade: ColorRect
@@ -492,7 +493,7 @@ func _process(delta: float) -> void:
 	sim.step(delta * float(speed))
 	_sync_atmosphere()
 	_update_fade(delta)
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 	_ui_timer -= delta
 	if _ui_timer <= 0.0:
 		_ui_timer = UI_REFRESH
@@ -505,13 +506,15 @@ func _process(delta: float) -> void:
 		_save_timer -= delta
 		if _save_timer < 0.0:
 			save_now()
+	elif _autosave.tick(delta, (sim.clock.day * 1440 + int(sim.clock.minutes)) / 60):
+		autosave()
 
 
 func _refresh_ui() -> void:
 	# Étoiles de la station = paliers d'objectifs terminés (pas la satisfaction).
 	hud.set_stars(progression.tier() if progression != null else 0)
 	hud.set_visitors(sim.present())
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 	_update_lift_riders()
 
 
@@ -663,8 +666,9 @@ func _notification(what: int) -> void:
 
 
 ## Web : l'onglet masqué gèle la boucle du moteur, et la fermeture n'envoie aucune notification.
-## On écoute donc directement visibilitychange (masqué) et pagehide dans la page : le rappel s'exécute
-## pendant l'événement, la sauvegarde est écrite et IndexedDB synchronisé tout de suite.
+## On écoute donc directement visibilitychange (masqué, le plus tôt) et pagehide dans la page : le rappel
+## s'exécute pendant l'événement et SaveGame.write recopie aussi la partie dans localStorage (synchrone).
+## En jeu, une sauvegarde périodique (autosave) limite de toute façon la perte à quelques heures de jeu.
 func _setup_web_save_hooks() -> void:
 	if not OS.has_feature("web") or save_path == "":
 		return
@@ -680,8 +684,32 @@ func _setup_web_save_hooks() -> void:
 		document.addEventListener("visibilitychange", _web_hidden_cb)
 	if window != null:
 		window.addEventListener("pagehide", _web_hidden_cb)
+	SaveGame.web_prepare()
 	if not SaveGame.is_persistent():
 		push_warning("Stockage du navigateur non persistant : la partie ne survivra pas à la fermeture.")
+
+
+func _exit_tree() -> void:
+	if _web_hidden_cb == null:
+		return
+	var document: JavaScriptObject = JavaScriptBridge.get_interface("document")
+	var window: JavaScriptObject = JavaScriptBridge.get_interface("window")
+	if document != null:
+		document.removeEventListener("visibilitychange", _web_hidden_cb)
+	if window != null:
+		window.removeEventListener("pagehide", _web_hidden_cb)
+	_web_hidden_cb = null
+
+
+## Sauvegarde périodique (toutes les heures de jeu, au plus toutes les ~20 s) : seulement si l'état a
+## changé depuis la dernière écriture. Renvoie true si une écriture a eu lieu.
+func autosave() -> bool:
+	if save_path == "" or sim == null or progression == null or _restarting:
+		return false
+	var text: String = JSON.stringify(save_data(), "", false, true)
+	if not _autosave.changed(text):
+		return false
+	return save_now()
 
 
 ## Programme une écriture dans SAVE_DEBOUNCE s (les demandes rapprochées n'en font qu'une).
@@ -703,7 +731,9 @@ func save_now() -> bool:
 	_save_timer = -1.0
 	if save_path == "" or sim == null or progression == null or _restarting:
 		return false
-	return SaveGame.write(save_data(), save_path)
+	var data: Dictionary = save_data()
+	_autosave.mark(JSON.stringify(data, "", false, true))
+	return SaveGame.write(data, save_path)
 
 
 ## Premier temps du chargement (avant la progression) : village, domaine, station. Les vues se recréent
@@ -727,17 +757,33 @@ func apply_world(d: Dictionary) -> void:
 	var lr: Variant = d.get("last_report", {})
 	_last_report = (lr as Dictionary).duplicate(true) if lr is Dictionary else {}
 	hud.set_money(sim.economy.money)
-	hud.set_clock(sim.clock.day, sim.clock.minute_of_day())
+	hud.set_clock(sim.clock.display_day(), sim.clock.minute_of_day())
 
 
 ## Nouvelle partie : efface la sauvegarde (et l'état « tutoriel fini ») puis recrée la scène principale.
+## Web : on attend qu'IndexedDB ait réellement enregistré l'effacement (sinon un rechargement
+## immédiat ressuscite l'ancienne partie).
 func new_game() -> void:
+	if _restarting:
+		return
 	_restarting = true
 	_save_timer = -1.0
 	if save_path != "":
 		SaveGame.erase(save_path)
-	if tutorial != null and tutorial.save_path != "" and FileAccess.file_exists(tutorial.save_path):
-		DirAccess.remove_absolute(tutorial.save_path)
+	if tutorial != null and tutorial.save_path != "":
+		if FileAccess.file_exists(tutorial.save_path):
+			DirAccess.remove_absolute(tutorial.save_path)
+		SaveGame.web_idb_delete(tutorial.save_path)
+	if OS.has_feature("web"):
+		JavaScriptBridge.force_fs_sync()
+		var tree0: SceneTree = get_tree()
+		var waited: float = 0.0
+		# Deux images au moins (la synchro du moteur part à l'image suivante), puis fin des écritures directes.
+		for i: int in 3:
+			await tree0.process_frame
+		while SaveGame.web_idb_pending() > 0 and waited < 3.0:
+			await tree0.create_timer(0.05).timeout
+			waited += 0.05
 	var tree: SceneTree = get_tree()
 	var parent: Node = get_parent()
 	var packed: PackedScene = load(scene_file_path) as PackedScene if scene_file_path != "" else null

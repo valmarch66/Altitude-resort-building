@@ -8,7 +8,8 @@ extends Node
 ##   (PisteView / LiftView) et la barre contextuelle (BuildBar) affiche consigne, mesures, coût, erreurs.
 ## - confirm() : ajout au domaine, débit de l'argent (refus clair s'il manque de l'argent), vue définitive.
 ## - Pistes : touches successives OU glisser du doigt depuis la dernière épingle (un point tous les
-##   DRAG_STEP m) : le glisser qui part de l'épingle trace, ailleurs il déplace la caméra.
+##   DRAG_STEP m) ; tracé vide : un glisser qui part d'une gare (point d'aimantation) commence la piste.
+##   Ailleurs, le glisser déplace la caméra.
 ## - Village : carte choisie dans BuildingPicker (BuildBar) → toucher le sol → fantôme vert/rouge aimanté
 ##   à la grille → Tourner / Construire. Toucher un bâtiment (outil Village ou aucun outil) ouvre sa fiche
 ##   (BuildingSheet) : niveau, effets, Améliorer.
@@ -258,10 +259,16 @@ func cancel() -> void:
 
 # --- Glisser pour tracer une piste ------------------------------------------------------------------
 
-## Début d'un glisser depuis la dernière épingle (outil Pistes, au moins un point posé).
-func drag_begin() -> bool:
-	if tool != TOOL_PISTES or waypoints.is_empty():
+## Début d'un glisser depuis la dernière épingle (outil Pistes, au moins un point posé), ou, tracé
+## vide, depuis `start` (point d'accès d'une gare) qui devient le premier point.
+func drag_begin(start: Variant = null) -> bool:
+	if tool != TOOL_PISTES:
 		return false
+	if waypoints.is_empty():
+		if not start is Vector2:
+			return false
+		waypoints.append(start as Vector2)
+		_rebuild_draft()
 	dragging = true
 	return true
 
@@ -299,7 +306,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return   # écho souris du tactile (export web) : seul le ScreenDrag trace
 	if event is InputEventScreenTouch:
 		var t: InputEventScreenTouch = event
-		if t.pressed and not dragging and _near_last_pin(t.position) and drag_begin():
+		if t.pressed and not dragging and _drag_start_ok(t.position) and drag_begin(_drag_start_at(t.position)):
 			_drag_touch = t.index
 			get_viewport().set_input_as_handled()
 		elif not t.pressed and dragging and t.index == _drag_touch:
@@ -316,7 +323,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var b: InputEventMouseButton = event
 		if b.button_index != MOUSE_BUTTON_LEFT:
 			return
-		if b.pressed and not dragging and _near_last_pin(b.position) and drag_begin():
+		if b.pressed and not dragging and _drag_start_ok(b.position) and drag_begin(_drag_start_at(b.position)):
 			_drag_touch = -2
 			get_viewport().set_input_as_handled()
 		elif not b.pressed and dragging and _drag_touch == -2:
@@ -327,6 +334,38 @@ func _unhandled_input(event: InputEvent) -> void:
 		if g2 != null:
 			drag_ground(g2)
 		get_viewport().set_input_as_handled()
+
+
+## Un glisser qui part d'ici trace-t-il ? Oui près de la dernière épingle, ou (tracé vide) sur un
+## point d'aimantation (gare). Sinon le glisser déplace la caméra.
+func _drag_start_ok(screen_pos: Vector2) -> bool:
+	return _near_last_pin(screen_pos) if not waypoints.is_empty() else _drag_start_at(screen_pos) != null
+
+
+## Tracé vide : point d'accès de gare sous le doigt (à DRAG_GRAB_PT à l'écran, ou aimanté au sol), ou null.
+func _drag_start_at(screen_pos: Vector2) -> Variant:
+	if not waypoints.is_empty() or ski_area == null:
+		return null
+	var best: Variant = null
+	var best_d: float = DRAG_GRAB_PT * AltitudeTheme.units_per_pt(get_viewport())
+	for ap: Dictionary in ski_area.access_points():
+		var w: Vector3 = _ground(ap["xz"] as Vector2)
+		if rig.camera.is_position_behind(w):
+			continue
+		var d: float = rig.camera.unproject_position(w).distance_to(screen_pos)
+		if d <= best_d:
+			best_d = d
+			best = ap["xz"]
+	if best == null:
+		best = drag_start_for_ground(_ground_at(screen_pos))
+	return best
+
+
+## Tracé vide, doigt posé au sol en `xz` : point d'aimantation (gare) sous le doigt, ou null.
+func drag_start_for_ground(xz: Variant) -> Variant:
+	if tool != TOOL_PISTES or not waypoints.is_empty() or not xz is Vector2 or ski_area == null:
+		return null
+	return ski_area.snap_point(xz as Vector2)
 
 
 func _near_last_pin(screen_pos: Vector2) -> bool:
@@ -657,6 +696,7 @@ func _confirm_building() -> int:
 		return 0
 	_spend(cost)
 	building_pos = null
+	building_type = ""   # retour au choix des cartes (pas de deuxième pose du même type par erreur)
 	_rebuild_draft()
 	if bar != null:
 		bar.flash_success("%s construit : −%s" % [b.display_name(), Hud.format_thousands(cost)])
@@ -682,9 +722,11 @@ func status() -> Dictionary:
 	if tool == TOOL_PISTES:
 		var n: int = waypoints.size()
 		if n == 0:
-			st["title"] = "Touche le haut de la piste"
-			if not ski_area.lifts.is_empty():
-				info = "Pars d'une gare d'arrivée : le départ s'y accroche tout seul."
+			if ski_area.lifts.is_empty():
+				st["title"] = "Touche le haut de la piste"
+			else:
+				st["title"] = "Glisse le doigt depuis le haut du téléski jusqu'à son pied"
+				info = "Le départ s'accroche tout seul à la gare d'arrivée (ou touche point par point)."
 		elif n == 1:
 			st["title"] = "Glisse le doigt depuis l'épingle, ou touche plus bas"
 		else:
@@ -933,8 +975,11 @@ func _snap_info(fallback: String) -> String:
 	for i: int in range(pts.size() - 1, -1, -1):
 		var n: String = _station_name(pts[i])
 		if n != "":
-			var what: String = "Départ" if i == 0 else "Arrivée" if i == pts.size() - 1 else "Point"
-			return "%s accroché à %s" % [what, n]
+			if i == 0:
+				return "Départ accroché à %s" % n
+			if i == pts.size() - 1:
+				return "Arrivée accrochée à %s" % n
+			return "Point accroché à %s" % n
 	return fallback
 
 
