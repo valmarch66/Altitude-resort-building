@@ -198,6 +198,8 @@ func test_color_choice_reroutes() -> void:
 		bc.set_piste_color(Piste.Difficulty.BLUE)
 		bc.tap_ground(area.start_points(l)[i])
 		if bc.draft_piste != null and bc.draft_piste.is_valid() and bc.draft_piste.difficulty == Piste.Difficulty.BLUE:
+			if not got.has("blue"):
+				got["blue_start"] = i
 			got["blue"] = true
 		bc.set_piste_color(Piste.Difficulty.BLACK)   # même départ : nouveau tracé
 		if bc.draft_piste != null and bc.draft_piste.is_valid() and bc.draft_piste.difficulty == Piste.Difficulty.BLACK:
@@ -208,7 +210,7 @@ func test_color_choice_reroutes() -> void:
 	# Toucher sur un départ reçu comme un glisser très court (écran tactile) : tracé automatique quand même.
 	bc.cancel()
 	bc.set_piste_color(Piste.Difficulty.BLUE)
-	var s0: Vector2 = area.start_points(l)[1]
+	var s0: Vector2 = area.start_points(l)[int(got.get("blue_start", 1))]   # un départ d'où la bleue passe
 	bc.drag_begin(s0)
 	bc.drag_end_ground(s0 + Vector2(3.0, 2.0))
 	runner.check(bc.waypoints.size() > 2 and not bc.auto_route.is_empty(), "toucher bref sur un départ : tracé automatique (%d points)" % bc.waypoints.size())

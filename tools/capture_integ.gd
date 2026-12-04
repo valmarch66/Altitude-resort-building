@@ -178,19 +178,26 @@ func _build_colors(main: Node) -> void:
 		b.tap_ground(l[1])
 		b.tap_ground(l[2])
 		log.append("remontée=%d %s" % [b.confirm(), b.last_error])
-	var pistes: Array = [
-		[up.call(289.0, -139.0), up.call(215.0, -66.0), up.call(95.0, -76.0), up.call(20.0, -170.0)],
-		[up.call(870.0, 25.0, Heightfield.Lane.LEFT), up.call(700.0, -50.0, Heightfield.Lane.LEFT), up.call(500.0, 20.0, Heightfield.Lane.LEFT), up.call(250.0, -40.0, Heightfield.Lane.LEFT), up.call(20.0, -50.0, Heightfield.Lane.LEFT)],
-		[up.call(1490.0, 80.0), up.call(1300.0, 10.0), up.call(1080.0, 60.0), up.call(900.0, 70.0), up.call(400.0, 90.0), up.call(20.0, 110.0)],
-		[up.call(1430.0, 25.0, r), up.call(1250.0, 50.0, r), up.call(900.0, 40.0, r), up.call(500.0, 40.0, r), up.call(200.0, 300.0), up.call(20.0, 230.0)],
-	]
+	# Une piste par couleur, tracée automatiquement (comme le joueur : choix de la couleur, toucher un
+	# départ de la remontée) : verte du téléski du village, bleue du téléski du secteur gauche, rouge du
+	# télésiège central, noire du télésiège du secteur droit.
 	var sa: SkiArea = main.get("ski_area")
-	for pts: Array in pistes:
-		b.select_tool("pistes")
-		for p: Vector2 in pts:
-			b.tap_ground(p)
-		var err: String = b.last_error
-		var id: int = b.confirm()
+	var plan: Array = [[Piste.Difficulty.GREEN, 0], [Piste.Difficulty.BLUE, 3], [Piste.Difficulty.RED, 1], [Piste.Difficulty.BLACK, 2]]
+	for pl: Array in plan:
+		if int(pl[1]) >= sa.lifts.size():
+			continue
+		var lift: Lift = sa.lifts[int(pl[1])]
+		var id: int = 0
+		var err: String = ""
+		for sp: Vector2 in sa.start_points(lift):
+			b.select_tool("pistes")
+			b.set_piste_color(int(pl[0]))
+			b.tap_ground(sp)
+			err = b.last_error
+			id = b.confirm()
+			if id > 0:
+				break
+			b.cancel()
 		var pi: Piste = sa.get_piste(id)
 		log.append("piste=%d %s %s" % [id, Piste.difficulty_name(pi.difficulty) if pi != null else "-", err])
 	b.select_tool("")
