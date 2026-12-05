@@ -41,6 +41,7 @@ const LOCKABLE: Dictionary = {
 	"building_aquatic": "Centre aquatique",
 	"building_level_4": "Bâtiments niveau 4",
 	"building_level_5": "Bâtiments niveau 5",
+	"building_snowmobile": "Base motoneige",
 }
 
 ## Nom et sous-titre des paliers (index = palier, 1..5).
@@ -119,7 +120,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "buildings.school", "target": 1, "reward": 4000, "unlocks": ["building_residence"]},
 	{"id": "happy_70", "tier": 3, "title": "Skieurs ravis",
 		"desc": "Termine une journée d'au moins 150 visiteurs avec une satisfaction de 70 % ou plus.",
-		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": ["building_shuttle"]},
+		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": ["building_shuttle", "building_snowmobile"]},
 	# --- Palier 4 : Grand domaine ---
 	{"id": "first_red", "tier": 4, "title": "Piste sportive",
 		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %. Les pentes raides sont dans les secteurs à acheter (Combe Noire, Les Crêtes, haut du Versant Soleil).",

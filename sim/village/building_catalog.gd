@@ -56,8 +56,12 @@ const LUXURY_HOTEL: String = "luxury_hotel"
 const AQUATIC: String = "aquatic"
 const SHUTTLE: String = "shuttle"
 const FIRST_AID: String = "first_aid"
+## Étape 9 (vie de station) : base de motoneiges, hors village au pied du domaine (site « foot »).
+const SNOWMOBILE: String = "snowmobile"
 ## Emplacement particulier : "summit" = hors village, près d'une gare d'arrivée de remontée.
 const SITE_SUMMIT: String = "summit"
+## "foot" = hors de la zone du village mais tout près (≤ Village.FOOT_RADIUS du bord), au pied du domaine.
+const SITE_FOOT: String = "foot"
 
 ## Catégories du sélecteur (ordre des onglets) : id, nom affiché.
 const CAT_SERVICES: String = "services"
@@ -70,7 +74,7 @@ const CATEGORIES: Array[Array] = [
 
 ## Ordre d'affichage dans le catalogue de construction (groupé par catégorie).
 const ORDER: Array[String] = [TICKETS, PARKING, SHUTTLE, RESTAURANT, ALTITUDE_RESTAURANT, RENTAL, SCHOOL,
-	FIRST_AID, HOTEL, LUXURY_HOTEL, RESIDENCE, CHALET, SKATING, SHOPS, SPORT_SHOP, APRES_SKI, SLEDGE, PLAZA, SPA,
+	FIRST_AID, HOTEL, LUXURY_HOTEL, RESIDENCE, CHALET, SKATING, SHOPS, SPORT_SHOP, APRES_SKI, SLEDGE, SNOWMOBILE, PLAZA, SPA,
 	AQUATIC, DECOR_TREES, DECOR_LAMPS, DECOR_ARCH]
 
 ## Clés supplémentaires d'un type : "cat" (catégorie), "article" (« la », « le », « l' », « les »),
@@ -256,6 +260,22 @@ const TYPES: Dictionary = {
 		"card": "Butte et luges : les enfants adorent.",
 		"levels": ["Butte, tour de départ et une piste.", "Deuxième piste et éclairage.", "Tapis de remontée, arche d'arrivée, drapeaux."],
 		"color": Color(0.64, 0.22, 0.38), "glyph": "sled",
+	},
+	SNOWMOBILE: {
+		"name": "Base motoneige", "short": "Motoneige", "cat": CAT_LEISURE, "article": "la",
+		"feature": "building_snowmobile", "site": SITE_FOOT,
+		"size": Vector2(24.0, 24.0),
+		"cost": [12000, 16000, 24000],
+		"upkeep": [90, 150, 230],
+		"effects": [
+			{"leisure_capacity": 40, "revenue_per_visitor": 55, "attractiveness": 10, "satisfaction": 3},
+			{"leisure_capacity": 80, "revenue_per_visitor": 60, "attractiveness": 16, "satisfaction": 4},
+			{"leisure_capacity": 140, "revenue_per_visitor": 65, "attractiveness": 24, "satisfaction": 6},
+		],
+		"explain": "Balades guidées en motoneige sur un circuit balisé, et sortie aux phares après la fermeture des pistes.",
+		"card": "Circuit balisé, sorties aux phares le soir.",
+		"levels": ["Hangar, six machines et un circuit balisé.", "Dix machines et un second circuit plus long.", "Flotte de quatorze machines et randonnée nocturne en convoi."],
+		"color": Color(0.80, 0.20, 0.16), "glyph": "sled",
 	},
 	PLAZA: {
 		"name": "Place du village", "short": "Place", "cat": CAT_LEISURE, "article": "la",
