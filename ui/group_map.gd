@@ -215,9 +215,15 @@ func _on_map_input(event: InputEvent) -> void:
 func select(id: String) -> void:
 	selected = id
 	refresh()
-	var card: Node = _list.get_node_or_null("Card_" + id)
-	if card != null:
-		_list_scroll.ensure_control_visible.call_deferred(card as Control)
+	_show_card.call_deferred(id)
+
+
+func _show_card(id: String) -> void:
+	if _list == null:
+		return
+	var card: Control = _list.get_node_or_null("Card_" + id) as Control
+	if card != null and not card.is_queued_for_deletion():
+		_list_scroll.ensure_control_visible(card)
 
 
 func close() -> void:
