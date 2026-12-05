@@ -64,3 +64,11 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - L'écran d'accueil ne réécrit jamais la partie tant qu'il est ouvert (`main.save_now` bloqué).
 - `resort.snow.fall_factor` / `melt_factor` (climat d'un scénario) : écrits seulement s'ils diffèrent de 1.
 - Test : `tests/test_scenarios.gd::test_career_never_overwritten` (carrière identique octet pour octet).
+
+## Étape 10 (groupe de stations, lot N) : emplacements séparés, carrière intacte
+- La station d'origine (« Val d'Altitude » par défaut, renommable) est la carrière : `user://save.json`, format inchangé.
+- Chaque autre site : `user://site_<id>.json` (`GameSession.site_path`, clé web distincte). Groupe : `user://group.json`
+  (`ResortGroup` : sites ouverts, noms, trésorerie du groupe, revenus cumulés, dernière station jouée). Absent = groupe
+  avec la seule origine ; un site dont le fichier existe reste ouvert même si group.json est perdu.
+- Virement station ↔ groupe : la station et le groupe sont réécrits ensemble (`main._group_transfer` → `save_now`).
+- Test : `tests/test_group.gd::test_career_never_overwritten_by_group` (carrière identique octet pour octet).
