@@ -55,6 +55,19 @@ var sun: DirectionalLight3D
 var env: Environment
 var sky_mat: ProceduralSkyMaterial
 var snow: CPUParticles3D
+var _snow_root: Node3D
+var _snow_cam: Camera3D
+var _snow_layers: Array[CPUParticles3D] = []
+var _snow: float = 0.0
+var _snow_target: float = 0.0
+var _overcast: float = 0.0
+var _overcast_target: float = 0.0
+## Vitesse des transitions météo (part de l'écart franchie par seconde).
+const WEATHER_RATE: float = 0.25
+## Vrai : météo ignorée (écran d'accueil), ciel et neige reviennent au beau temps.
+var weather_muted: bool = false
+## Distance caméra → cible (CameraRig), pour placer la brume de mauvais temps derrière la station.
+var _cam_distance: float = 600.0
 var window_glow: float = 0.0
 ## Vue rapprochée (distance du CameraRig sous ce seuil) : ombres en deux tranches (nettes au premier plan).
 ## Au-delà (vue station, objets petits à l'écran), une seule tranche suffit : passe d'ombre deux fois
@@ -105,7 +118,8 @@ func _ready() -> void:
 	set_hour(hour)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_update_weather(delta)
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam == null or sun == null:
 		return
@@ -114,6 +128,12 @@ func _process(_delta: float) -> void:
 		rig = rig.get_parent()
 	if rig == null:
 		return
+	var cd: float = (rig as CameraRig).distance
+	if _overcast > 0.001 and absf(cd - _cam_distance) > _cam_distance * 0.1:
+		_cam_distance = cd
+		set_hour(hour)
+	elif _overcast <= 0.001:
+		_cam_distance = cd
 	var mode: DirectionalLight3D.ShadowMode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	if (rig as CameraRig).distance >= SHADOW_SPLIT_DISTANCE:
 		mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -121,46 +141,137 @@ func _process(_delta: float) -> void:
 		sun.directional_shadow_mode = mode
 
 
-## Neige qui tombe autour de la caméra (CPU : léger et compatible avec tous les renderers).
+## Neige qui tombe autour de la caméra (CPU : compatible Compatibility et web, un appel de dessin par couche).
+## Trois couches de flocons en coordonnées locales d'un pivot qui suit la POSITION de la caméra (pas sa
+## rotation) : la gravité reste verticale, les flocons ne traînent pas quand on fait glisser la vue, et la
+## chute reste visible à tous les zooms (le volume est devant l'objectif, pas autour de la cible).
+##   - « near » : gros flocons tout près (8-60 m), seulement par vraie chute de neige ;
+##   - « far »  : flocons moyens plus loin, dès la neige légère ;
+##   - « heavy » : renfort dense pour la neige forte.
+## Aucune ombre portée (cast_shadow coupé : les flocons faisaient des taches sur la neige).
 func attach_snowfall(cam: Camera3D, amount: int = 900) -> void:
-	snow = CPUParticles3D.new()
-	snow.amount = amount
-	snow.lifetime = 7.0
-	snow.preprocess = 7.0
-	snow.local_coords = false
-	snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	snow.emission_box_extents = Vector3(140.0, 10.0, 140.0)
-	snow.direction = Vector3(0.15, -1.0, 0.05)
-	snow.spread = 12.0
-	snow.gravity = Vector3(0.6, -2.2, 0.0)
-	snow.initial_velocity_min = 3.0
-	snow.initial_velocity_max = 5.0
-	snow.scale_amount_min = 0.3
-	snow.scale_amount_max = 0.75
-	var quad: QuadMesh = QuadMesh.new()
-	quad.size = Vector2(0.42, 0.42)
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.8)
-	mat.albedo_texture = _flake_texture()
-	quad.material = mat
-	snow.mesh = quad
-	# Le volume suit la caméra, légèrement devant elle.
-	snow.position = Vector3(0.0, 30.0, -190.0)
-	cam.add_child(snow)
+	_snow_cam = cam
+	_snow_root = Node3D.new()
+	_snow_root.name = "Snowfall"
+	_snow_root.top_level = true
+	add_child(_snow_root)
+	var k: float = float(amount) / 900.0
+	_snow_layers.clear()
+	# [nom, nombre, demi-boîte, avance devant l'objectif, taille du flocon, vitesse de chute, dérive]
+	for spec: Array in [["near", 600, Vector3(22, 15, 18), 26.0, 0.2, 1.4, 0.9],
+			["far", 1100, Vector3(90, 45, 70), 110.0, 0.7, 2.2, 1.5],
+			["heavy", 1300, Vector3(70, 40, 60), 70.0, 0.45, 2.6, 2.2]]:
+		var p: CPUParticles3D = CPUParticles3D.new()
+		p.name = String(spec[0])
+		p.amount = maxi(16, int(float(int(spec[1])) * k))
+		p.lifetime = 9.0
+		p.preprocess = 9.0
+		p.local_coords = true
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = spec[2]
+		p.direction = Vector3(0.25, -1.0, 0.1)
+		p.spread = 18.0
+		var fall: float = float(spec[5])
+		p.initial_velocity_min = fall * 0.6
+		p.initial_velocity_max = fall * 1.2
+		p.gravity = Vector3(float(spec[6]) * 0.25, -0.35, float(spec[6]) * 0.08)
+		p.damping_min = 0.0
+		p.damping_max = 0.3
+		# Flocons de tailles variées (le plus souvent petits, quelques gros).
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.6
+		# Petit balancement : vitesse angulaire et orbite légères autour de l'axe vertical.
+		p.orbit_velocity_min = -0.02
+		p.orbit_velocity_max = 0.02
+		var ramp: Gradient = Gradient.new()
+		ramp.set_color(0, Color(1, 1, 1, 0))
+		ramp.set_color(1, Color(1, 1, 1, 0))
+		ramp.add_point(0.12, Color(1, 1, 1, 1))
+		ramp.add_point(0.85, Color(1, 1, 1, 1))
+		p.color_ramp = ramp
+		var quad: QuadMesh = QuadMesh.new()
+		quad.size = Vector2(float(spec[4]), float(spec[4]) * 1.35)   # un peu étiré : flou de chute
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_color = Color(1.25, 1.27, 1.3, 0.0)   # plus clair que la neige au sol (ciel gris)
+		mat.albedo_texture = _flake_texture()
+		mat.disable_fog = false
+		quad.material = mat
+		p.mesh = quad
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.emitting = false
+		p.visible = false
+		p.set_meta("ahead", float(spec[3]))
+		p.set_meta("mat", mat)
+		_snow_root.add_child(p)
+		_snow_layers.append(p)
+	snow = _snow_layers[1]
+	_apply_snow()
 
 
+## Ancienne interface (0..1) : règle l'intensité de la chute ; le ciel suit à moitié.
 func set_snowfall(intensity: float) -> void:
-	if snow:
-		# CPUParticles3D n'a pas amount_ratio : on règle le nombre de flocons (relance l'émetteur).
-		if not snow.has_meta("base_amount"):
-			snow.set_meta("base_amount", snow.amount)
-		var n: int = maxi(1, int(round(float(int(snow.get_meta("base_amount"))) * clampf(intensity, 0.0, 1.0))))
-		if n != snow.amount:
-			snow.amount = n
-		snow.emitting = intensity > 0.01
+	set_weather(intensity, maxf(_overcast_target, intensity * 0.8))
+
+
+## Météo visible : snow = chute de neige (0..1), overcast = ciel couvert (0..1 : ciel bas et gris, brume
+## plus dense, lumière diffuse, ombres adoucies). Les valeurs affichées glissent vers la cible (≈ 4 s).
+func set_weather(snow_amount: float, overcast: float) -> void:
+	_snow_target = clampf(snow_amount, 0.0, 1.0)
+	_overcast_target = clampf(overcast, 0.0, 1.0)
+
+
+## Saute la transition (captures, chargement) : la météo affichée prend tout de suite sa cible.
+func settle_weather() -> void:
+	_snow = 0.0 if weather_muted else _snow_target
+	_overcast = 0.0 if weather_muted else _overcast_target
+	_apply_snow()
+	if sun != null:
+		set_hour(hour)
+
+
+## Couvert du ciel actuellement affiché (0..1), pour les autres vues.
+func overcast_now() -> float:
+	return _overcast
+
+
+## Fait glisser la météo affichée vers la cible et place les couches de flocons devant la caméra.
+func _update_weather(delta: float) -> void:
+	var changed: bool = false
+	var st: float = 0.0 if weather_muted else _snow_target
+	var ot: float = 0.0 if weather_muted else _overcast_target
+	if not is_equal_approx(_snow, st):
+		_snow = move_toward(_snow, st, delta * WEATHER_RATE)
+		_apply_snow()
+	if not is_equal_approx(_overcast, ot):
+		_overcast = move_toward(_overcast, ot, delta * WEATHER_RATE)
+		changed = true
+	if changed and sun != null:
+		set_hour(hour)
+	if _snow_root != null and _snow_cam != null and is_instance_valid(_snow_cam) and _snow > 0.001:
+		var cp: Vector3 = _snow_cam.global_position
+		var fwd: Vector3 = -_snow_cam.global_transform.basis.z
+		for p: CPUParticles3D in _snow_layers:
+			if p.visible:
+				p.position = cp + fwd * float(p.get_meta("ahead"))
+
+
+func _apply_snow() -> void:
+	# Opacité par couche : la neige légère n'allume que les flocons lointains, la forte ajoute tout.
+	var alphas: Array[float] = [smoothstep(0.25, 0.75, _snow), smoothstep(0.0, 0.3, _snow), smoothstep(0.5, 1.0, _snow)]
+	for i: int in _snow_layers.size():
+		var p: CPUParticles3D = _snow_layers[i]
+		var a: float = alphas[mini(i, alphas.size() - 1)]
+		(p.get_meta("mat") as StandardMaterial3D).albedo_color.a = a * 0.9
+		var on: bool = a > 0.01
+		if on != p.visible:
+			p.visible = on
+			p.emitting = on
+			if on:
+				p.restart()
 
 
 func set_hour(h: float) -> void:
@@ -188,14 +299,42 @@ func set_hour(h: float) -> void:
 	env.ambient_light_color = (a["amb_col"] as Color).lerp(b["amb_col"], t)
 	env.ambient_light_energy = lerpf(a["amb"], b["amb"], t)
 	env.tonemap_exposure = lerpf(a["exposure"], b["exposure"], t)
-	# Neige : orientation au soleil et paillettes (éteintes au crépuscule et la nuit : lune).
-	SnowSurface.set_sun(sun.transform.basis.z, sun.light_color, clampf(inverse_lerp(17.9, 17.0, hour), 0.0, 1.0))
+	_apply_overcast()
+	# Neige : orientation au soleil et paillettes (éteintes au crépuscule et la nuit : lune ; ternes sous le gris).
+	SnowSurface.set_sun(sun.transform.basis.z, sun.light_color,
+			clampf(inverse_lerp(17.9, 17.0, hour), 0.0, 1.0) * (1.0 - 0.85 * _overcast))
 	ForestView.set_sun(sun.transform.basis.z)
 	# Les fenêtres s'allument quand le soleil descend.
 	var glow: float = clampf(inverse_lerp(16.6, 18.0, hour), 0.0, 1.0)
 	if not is_equal_approx(glow, window_glow):
 		window_glow = glow
 		window_glow_changed.emit(glow)
+
+
+## Ciel couvert : plafond gris et bas, brume plus proche et plus épaisse, soleil voilé (ombres douces),
+## ambiance plus forte et neutre. La nuit, les gris restent sombres (facteur de jour).
+func _apply_overcast() -> void:
+	var o: float = _overcast
+	sun.shadow_opacity = lerpf(1.0, 0.3, o)
+	env.adjustment_saturation = lerpf(1.12, 0.92, o)
+	env.fog_density = lerpf(FOG_MAX, 0.7, o)
+	if o <= 0.001:
+		return
+	var day: float = clampf(inverse_lerp(18.5, 17.2, hour), 0.0, 1.0)
+	var lit: float = lerpf(0.22, 1.0, day)
+	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.60, 0.64, 0.71) * lit, o)
+	sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.80, 0.82, 0.85) * lit, o)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.05)
+	sky_mat.ground_bottom_color = sky_mat.sky_top_color.darkened(0.3)
+	env.fog_light_color = env.fog_light_color.lerp(Color(0.82, 0.84, 0.88) * lit, o)
+	# Brume qui commence juste derrière la cible de la caméra : la station reste lisible, le lointain s'efface.
+	var near_fog: float = maxf(_cam_distance * 1.05, 450.0)
+	env.fog_depth_begin = lerpf(env.fog_depth_begin, near_fog, o)
+	env.fog_depth_end = lerpf(env.fog_depth_end, near_fog + 2400.0, o)
+	env.tonemap_exposure *= lerpf(1.0, 0.8, o)
+	sun.light_energy *= lerpf(1.0, 0.45, o)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.74, 0.78, 0.86), o * 0.7)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, env.ambient_light_energy + 0.32 * day + 0.06, o)
 
 
 func _flake_texture() -> GradientTexture2D:

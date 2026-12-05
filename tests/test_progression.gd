@@ -287,7 +287,7 @@ func test_advice_and_headline() -> void:
 	runner.check(DayReport.advice_for("Quelque chose d'inconnu") != "", "conseil par défaut")
 	var tips: Array[Dictionary] = DayReport.advice_list(["Pas de restaurant", "Aucune piste verte pour les débutants", "Parking plein : des visiteurs ont fait demi-tour", "x"], 3)
 	runner.check(tips.size() == 3, "3 conseils au plus")
-	runner.check(DayReport.headline({"visitors": 100, "profit": 500, "satisfaction": 70}) == "Belle journée !", "titre positif")
+	runner.check(DayReport.headline({"visitors": 100, "profit": 500, "satisfaction": 70}) == "Belle journée", "titre positif")
 	runner.check(DayReport.headline({"visitors": 100, "profit": -500, "satisfaction": 30}) == "Journée difficile", "titre négatif")
 
 
@@ -419,7 +419,7 @@ func test_tutorial_flow() -> void:
 	tuto.start()
 	# Mauvais outil pendant l'accueil : on passe à « Remontées », reformulé, sans sauter plus loin.
 	runner.check(tuto.notify("tool_selected:pistes") and tuto.current_id() == "open_lifts", "pas de saut en avant (%s)" % tuto.current_id())
-	runner.check(tuto.is_off_track() and tuto.bubble_text().begins_with("Pas cet outil"), "reformulé : mauvais outil")
+	runner.check(tuto.is_off_track() and tuto.bubble_text().begins_with("Ce n'est pas le bon outil"), "reformulé : mauvais outil")
 	tuto.notify("tool_selected:")
 	runner.check(tuto.current_id() == "open_lifts" and not tuto.is_off_track(), "texte normal outil refermé")
 	tuto.notify("tool_selected:lifts")
@@ -640,7 +640,7 @@ func test_objective_pill_is_compact_and_collapsible() -> void:
 	var desc: String = String(ObjectiveCatalog.find("first_piste")["desc"])
 	hud.set_objective("Première descente", desc, "first_piste")
 	hud._place()
-	runner.check(hud.is_hint_expanded() and hud._hint_desc.visible and hud._hint_desc.text.contains("glisse"),
+	runner.check(hud.is_hint_expanded() and hud._hint_desc.visible and hud._hint_desc.text.contains("cercle doré"),
 			"nouvel objectif : pastille dépliée, consigne lisible")
 	hud._set_hint_expanded(false, false)
 	hud._place()

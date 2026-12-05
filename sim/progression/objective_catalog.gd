@@ -41,6 +41,7 @@ const LOCKABLE: Dictionary = {
 	"building_aquatic": "Centre aquatique",
 	"building_level_4": "Bâtiments niveau 4",
 	"building_level_5": "Bâtiments niveau 5",
+	"building_snowmobile": "Base motoneige",
 }
 
 ## Nom et sous-titre des paliers (index = palier, 1..5).
@@ -65,16 +66,16 @@ const MAX_STARS: int = 5
 const CHAIN: Array[Dictionary] = [
 	# --- Palier 1 : Premiers pas ---
 	{"id": "tickets_ready", "tier": 1, "title": "Billetterie prête",
-		"desc": "Ta billetterie vend les forfaits au village : elle est déjà ouverte.",
+		"desc": "La billetterie du village vend les forfaits. Elle est ouverte.",
 		"metric": "buildings.tickets", "target": 1, "reward": 500, "unlocks": []},
 	{"id": "first_tbar", "tier": 1, "title": "Premier téléski",
 		"desc": "Touche Remontées et trace un téléski depuis le village vers la pente.",
 		"metric": "lifts.tbar", "target": 1, "reward": 3000, "unlocks": ["lift_chair"]},
 	{"id": "first_piste", "tier": 1, "title": "Première descente",
-		"desc": "Touche Pistes et glisse le doigt du sommet du téléski jusqu'à son pied. Toutes les couleurs comptent.",
+		"desc": "Touche Pistes, puis le cercle doré en haut du téléski. Toutes les couleurs comptent.",
 		"metric": "linked.total", "target": 1, "reward": 2000, "unlocks": []},
-	{"id": "open_day", "tier": 1, "title": "Ouverture !",
-		"desc": "Lance le temps : les remontées ouvrent et les skieurs arrivent.",
+	{"id": "open_day", "tier": 1, "title": "Jour d'ouverture",
+		"desc": "Lance l'horloge : ouverture des remontées à 8 h 30.",
 		"metric": "lifts_opened", "target": 1, "reward": 1000, "unlocks": ["lift_carpet"]},
 	{"id": "visitors_50", "tier": 1, "title": "50 skieurs",
 		"desc": "Accueille 50 visiteurs dans la même journée.",
@@ -83,7 +84,7 @@ const CHAIN: Array[Dictionary] = [
 		"desc": "Va jusqu'à 17 h 30 et lis le bilan de ta journée.",
 		"metric": "days_completed", "target": 1, "reward": 1500, "unlocks": ["ticket_price"]},
 	{"id": "first_green", "tier": 1, "optional": true, "title": "Bonus : piste verte",
-		"desc": "Bonus : une piste verte pour les débutants (pente de 25 % au plus). Descends en lacets, en travers de la pente : la barre affiche la couleur pendant le tracé.",
+		"desc": "Une piste verte pour les débutants (pente de 25 % au plus). Descends en lacets, en travers de la pente : la barre affiche la couleur pendant le tracé.",
 		"metric": "linked.green", "target": 1, "reward": 2000, "unlocks": []},
 	# --- Palier 2 : Le village s'anime ---
 	{"id": "restaurant", "tier": 2, "title": "Un bon repas",
@@ -102,7 +103,7 @@ const CHAIN: Array[Dictionary] = [
 		"desc": "Termine une journée d'au moins 80 visiteurs avec une satisfaction de 60 % ou plus.",
 		"metric": "happy_day.80", "target": 60, "reward": 5000, "unlocks": ["building_level_3", "building_school", "building_apres_ski"]},
 	{"id": "first_blue", "tier": 2, "optional": true, "title": "Bonus : piste bleue",
-		"desc": "Bonus : monte plus haut dans la combe : pose un télésiège jusqu'à mi-pente, puis descends à son pied. Une bleue demande un passage à plus de 25 % (au-delà de 40 %, elle devient rouge).",
+		"desc": "Monte plus haut dans la combe : pose un télésiège jusqu'à mi-pente, puis descends à son pied. Une bleue demande un passage à plus de 25 % (au-delà de 40 %, elle devient rouge).",
 		"metric": "linked.blue", "target": 1, "reward": 3000, "unlocks": []},
 	# --- Palier 3 : Vraie station ---
 	{"id": "first_chair", "tier": 3, "title": "Télésiège",
@@ -119,7 +120,7 @@ const CHAIN: Array[Dictionary] = [
 		"metric": "buildings.school", "target": 1, "reward": 4000, "unlocks": ["building_residence"]},
 	{"id": "happy_70", "tier": 3, "title": "Skieurs ravis",
 		"desc": "Termine une journée d'au moins 150 visiteurs avec une satisfaction de 70 % ou plus.",
-		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": ["building_shuttle"]},
+		"metric": "happy_day.150", "target": 70, "reward": 8000, "unlocks": ["building_shuttle", "building_snowmobile"]},
 	# --- Palier 4 : Grand domaine ---
 	{"id": "first_red", "tier": 4, "title": "Piste sportive",
 		"desc": "Relie une piste rouge ou noire à une remontée : descends droit dans une pente de plus de 40 %. Les pentes raides sont dans les secteurs à acheter (Combe Noire, Les Crêtes, haut du Versant Soleil).",

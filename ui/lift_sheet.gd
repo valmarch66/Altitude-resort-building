@@ -70,7 +70,7 @@ func _build() -> void:
 	root.theme = AltitudeTheme.build(true)
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 1.0), AltitudeTheme.BRASS, 1, 18, 12.0)
+	var sb: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.CREAM, AltitudeTheme.BRASS, 2, 12, 12.0)
 	sb.set_content_margin_all(12.0)
 	_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(_panel)
@@ -99,9 +99,9 @@ func _build() -> void:
 	_now.theme_type_variation = "CaptionLabel"
 	_now.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_now)
-	var pn: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 12, 4.0)
-	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("141C22"), AltitudeTheme.BRASS, 1, 12)
-	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 12)
+	var pn: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.INK, AltitudeTheme.BRASS, 2, 7)
+	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("142636"), AltitudeTheme.BRASS, 2, 7)
+	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.55), Color(AltitudeTheme.BRASS, 0.35), 1, 7)
 	for track: String in TRACKS:
 		var lbl: Label = Label.new()
 		lbl.theme_type_variation = "ToolLabel"
@@ -152,7 +152,7 @@ func _fill() -> void:
 			b.disabled = not ok
 			txt.text = ("Améliorer : %s" % Hud.format_thousands(cost)) if ok \
 					else ("Améliorer : %s (il manque %s)" % [Hud.format_thousands(cost), Hud.format_thousands(int(d.get("missing", 0)))])
-		var c: Color = AltitudeTheme.BRASS_LIGHT if not b.disabled else AltitudeTheme.SNOW_WHITE
+		var c: Color = AltitudeTheme.CREAM if not b.disabled else Color(AltitudeTheme.CREAM, 0.85)
 		txt.add_theme_color_override("font_color", c)
 	_place.call_deferred()
 

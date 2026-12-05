@@ -176,9 +176,9 @@ func _rebuild() -> void:
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
 	var tv: VBoxContainer = make_vbox(6)
-	tv.add_child(make_label("CONSEILS POUR DEMAIN", "OverLabel"))
+	tv.add_child(make_label("POUR DEMAIN", "OverLabel"))
 	if tips.is_empty():
-		tv.add_child(make_wrapped("Tes skieurs sont ravis. Continue d'agrandir le domaine !", "BodyLabel", w))
+		tv.add_child(make_wrapped("Rien à signaler. Les skieurs sont satisfaits.", "BodyLabel", w))
 	for tip: Dictionary in tips:
 		var row: HBoxContainer = make_hbox(10)
 		var dot: Bullet = Bullet.new()
@@ -334,7 +334,7 @@ static func headline(r: Dictionary) -> String:
 	if int(r.get("visitors", 0)) == 0:
 		return "Station encore vide"
 	if profit >= 0 and sat >= 60:
-		return "Belle journée !"
+		return "Belle journée"
 	if profit >= 0:
 		return "Journée rentable"
 	if sat >= 60:
@@ -546,7 +546,7 @@ func _add_station_blocks(w: float) -> void:
 			signed_money(int(sr.get("profit", 0))), int(sr.get("satisfaction", 0))], "BodyLabel", w - 24.0))
 		cv.add_child(make_wrapped("Meilleur jour : %s (%s visiteurs)" % [String(sr.get("best_date", "")),
 			Hud.format_thousands(int(sr.get("best_visitors", 0)))], "SoftLabel", w - 24.0))
-		cv.add_child(make_wrapped("Demain, la nouvelle saison commence le 15 déc. : ta station et ton argent sont conservés, la neige est revenue.", "SoftLabel", w - 24.0))
+		cv.add_child(make_wrapped("Réouverture le 15 décembre. La station et la trésorerie sont conservées ; la neige est revenue.", "SoftLabel", w - 24.0))
 		_content.add_child(card)
 
 	var v: VBoxContainer = make_vbox(6)
@@ -568,7 +568,7 @@ func _add_station_blocks(w: float) -> void:
 	if report.has("holiday"):
 		v.add_child(make_wrapped(String(report["holiday"]), "PositiveLabel", w))
 	if report.has("accident"):
-		v.add_child(make_wrapped("Accident aujourd'hui sur la piste %s : il manquait des pisteurs." % String(report["accident"]), "NegativeLabel", w))
+		v.add_child(make_wrapped("Accident sur la piste %s : pas assez de pisteurs." % String(report["accident"]), "NegativeLabel", w))
 	var staff: Dictionary = report.get("staff", {})
 	if not staff.is_empty():
 		var card2: PanelContainer = PanelContainer.new()

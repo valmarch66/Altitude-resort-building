@@ -43,6 +43,7 @@ uniform float preview = 0.0;
 uniform float half_width = 14.0;
 uniform float dim = 0.0;       // 1 = estompée (une autre chaîne est mise en avant)
 uniform float glow = 0.0;      // 1 = mise en avant (liseré plus large et plus franc)
+uniform float fresh = 0.0;     // 1 = damage frais du matin (velours net, sans traces), 0 = piste skiée
 
 varying float v_dist;
 
@@ -69,7 +70,7 @@ void fragment() {
 	float fine_k = 1.0 - smoothstep(0.12, 0.35, fw);
 	float seam = 1.0 - smoothstep(0.0, max(0.18, fw * 1.2), abs(fract(m / 4.7 + 0.5) - 0.5) * 4.7);
 	float seam_k = 1.0 - smoothstep(0.6, 1.6, fw);
-	vec3 col = groomed * (1.0 - 0.06 * fine * fine_k - 0.07 * seam * seam_k);
+	vec3 col = groomed * (1.0 + 0.025 * fresh - (0.06 + 0.06 * fresh) * fine * fine_k - (0.07 + 0.03 * fresh) * seam * seam_k);
 	// Traces de carving : quelques courbes douces qui serpentent dans la pente (≈ 3 %, de près).
 	float tr = 0.0;
 	for (int i = 0; i < 3; i++) {
@@ -77,7 +78,7 @@ void fragment() {
 		float c = (fi - 1.0) * 0.45 * half_width + sin(along / (11.0 + fi * 3.0) + fi * 2.1) * 2.6;
 		tr += 1.0 - smoothstep(0.0, max(0.16, fw), abs(m - c));
 	}
-	col *= 1.0 - 0.05 * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw));
+	col *= 1.0 - (0.05 + 0.04 * (1.0 - fresh)) * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw)) * (1.0 - 0.9 * fresh);
 	// Bord irrégulier (neige repoussée par la dameuse) : la limite ondule, jamais tirée à la règle.
 	float wob = sin(along / 7.3) * 0.018 + sin(along / 2.9 + 1.3) * 0.010;
 	float e = a + wob;
@@ -126,6 +127,9 @@ var _closed: bool = false            ## fermée faute de neige (étape 6) : esto
 ## Vue lointaine (caméra de la station au-delà de ~700 m, réglée par BuildController) : jalons masqués (moins
 ## d'un pixel de large à cette distance, 1 appel + ombres par piste) et panneaux sans ombre.
 static var far_view: bool = false
+## Fraîcheur du damage (0..1, réglée par GroomerView) partagée par tous les rubans (paramètre isolé « fresh »).
+static var freshness: float = 0.0
+static var _fresh_mats: Array[WeakRef] = []
 static var _ribbon_shader: Shader = null
 static var _marker_meshes: Dictionary = {}
 static var _props_mat: StandardMaterial3D = null
@@ -142,6 +146,8 @@ func _init() -> void:
 	_ribbon_mat.shader = _ribbon_shader
 	_ribbon_mat.set_shader_parameter("groomed", GROOMED)
 	_ribbon_mat.set_shader_parameter("half_width", Piste.WIDTH * 0.5)
+	_ribbon_mat.set_shader_parameter("fresh", freshness)
+	_fresh_mats.append(weakref(_ribbon_mat))
 	_ribbon.material_override = _ribbon_mat
 	add_child(_ribbon)
 	_markers = MultiMeshInstance3D.new()
@@ -203,6 +209,21 @@ func triangle_count() -> int:
 
 ## Tracé lissé (xz) pour l'affichage : moyenne glissante pondérée (virages arrondis sur ~30 m,
 ## extrémités conservées) puis densification Catmull-Rom au pas ROW_STEP.
+## Fraîcheur du damage sur toutes les pistes (0 skiée, 1 damage frais du matin).
+static func set_freshness(v: float) -> void:
+	var f: float = snappedf(clampf(v, 0.0, 1.0), 0.01)
+	if is_equal_approx(f, freshness):
+		return
+	freshness = f
+	var keep: Array[WeakRef] = []
+	for w: WeakRef in _fresh_mats:
+		var m: ShaderMaterial = w.get_ref() as ShaderMaterial
+		if m != null:
+			m.set_shader_parameter("fresh", f)
+			keep.append(w)
+	_fresh_mats = keep
+
+
 static func display_path(path: PackedVector3Array) -> PackedVector2Array:
 	var n: int = path.size()
 	var pts: PackedVector2Array = PackedVector2Array()

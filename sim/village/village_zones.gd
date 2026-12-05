@@ -63,6 +63,7 @@ const ROLES: Dictionary = {
 	BuildingCatalog.AQUATIC: "occupe les familles les jours de tempête",
 	BuildingCatalog.SHUTTLE: "amène les skieurs de la vallée en car",
 	BuildingCatalog.ALTITUDE_RESTAURANT: "régale les skieurs au sommet",
+	BuildingCatalog.SNOWMOBILE: "balades en motoneige, le soir surtout",
 }
 
 
@@ -110,6 +111,8 @@ static func target_for(hf: Heightfield, type_id: String, fallback: Vector2) -> V
 static func role_line(type_id: String) -> String:
 	var z: String = zone_for_type(type_id)
 	var role: String = str(ROLES.get(type_id, "embellit le village"))
+	if BuildingCatalog.site_of(type_id) == BuildingCatalog.SITE_FOOT:
+		return "Hors du village, au pied des pistes : %s." % role
 	if z == ANY:
 		return "Décor, partout : %s." % role
 	return "Quartier %s : %s." % [zone_name(z), role]
@@ -118,6 +121,8 @@ static func role_line(type_id: String) -> String:
 ## Conseil affiché pendant la pose : [bon quartier ?, texte].
 static func advice(hf: Heightfield, b: Building) -> Array:
 	var want: String = zone_for_type(b.type_id)
+	if BuildingCatalog.site_of(b.type_id) == BuildingCatalog.SITE_FOOT:
+		return [true, "Hors du village, au pied des pistes, sur du plat."]
 	if want == ANY:
 		return [true, "Décor : se pose dans tous les quartiers."]
 	if zone_at(hf, b.xz) == want:

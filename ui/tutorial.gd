@@ -27,31 +27,31 @@ signal step_changed(index: int, id: String)
 signal finished(skipped: bool)
 
 const STEPS: Array[Dictionary] = [
-	{"id": "welcome", "title": "BIENVENUE À ALTITUDE",
-		"text": "Ta mission : faire de cette vallée une station 5 étoiles. On commence par une remontée !",
-		"target": "", "button": "C'est parti"},
+	{"id": "welcome", "title": "LA VALLÉE EST À TOI",
+		"text": "Une route, quelques chalets, de la neige jusqu'aux sommets. Objectif : une station cinq étoiles. Première étape, une remontée.",
+		"target": "", "button": "Commencer"},
 	{"id": "open_lifts", "title": "REMONTÉES",
 		"text": "Touche « Remontées » en bas de l'écran.",
 		"target": "tool:lifts",
-		"alt": "Pas cet outil-là : touche « Remontées » en bas de l'écran."},
-	{"id": "place_lift", "title": "TON PREMIER TÉLÉSKI",
-		"text": "Touche le bas de la pente près du village, puis plus haut. Valide avec « Construire ».",
+		"alt": "Ce n'est pas le bon outil. « Remontées », en bas."},
+	{"id": "place_lift", "title": "LE PREMIER TÉLÉSKI",
+		"text": "Pose la gare de départ au pied de la pente, près du village, puis la gare d'arrivée plus haut. Valide avec « Construire ».",
 		"target": "world:lift_spot", "need_tool": "lifts",
-		"alt": "D'abord le téléski : rouvre « Remontées » pour le poser.", "alt_target": "tool:lifts"},
-	{"id": "open_pistes", "title": "BRAVO !",
-		"text": "Maintenant, une descente : touche « Pistes ».",
+		"alt": "Le téléski d'abord : rouvre « Remontées ».", "alt_target": "tool:lifts"},
+	{"id": "open_pistes", "title": "TÉLÉSKI EN SERVICE",
+		"text": "Il faut maintenant une descente. Touche « Pistes ».",
 		"target": "tool:pistes"},
-	{"id": "draw_piste", "title": "TA PREMIÈRE PISTE",
-		"text": "Choisis la couleur dans la barre (verte pour les débutants), puis touche le cercle doré en haut du téléski : le tracé se fait seul jusqu'en bas. Tu peux aussi glisser le doigt depuis le cercle vers le bas. Toutes les couleurs comptent.",
-		"unlinked": "Cette piste ne part pas du haut du téléski : personne ne peut y monter. Trace-en une qui démarre à sa gare d'arrivée.",
+	{"id": "draw_piste", "title": "LA PREMIÈRE PISTE",
+		"text": "Choisis une couleur (la verte pour les débutants), puis touche le cercle doré en haut du téléski : la piste se trace jusqu'en bas. Pour la dessiner toi-même, glisse le doigt depuis le cercle.",
+		"unlinked": "Cette piste ne part pas du haut du téléski : personne n'y accède. Fais-la partir de la gare d'arrivée.",
 		"target": "world:lift_top", "need_tool": "pistes",
-		"alt": "Rouvre « Pistes » pour tracer ta descente.", "alt_target": "tool:pistes"},
-	{"id": "speed", "title": "LE TEMPS",
-		"text": "Accélère le temps : les remontées ouvrent et les skieurs arrivent.",
+		"alt": "Rouvre « Pistes ».", "alt_target": "tool:pistes"},
+	{"id": "speed", "title": "OUVERTURE",
+		"text": "Lance l'horloge. Les remontées ouvrent à 8 h 30, les premiers skieurs arrivent.",
 		"target": "hud:speed"},
-	{"id": "objectives", "title": "TES OBJECTIFS",
-		"text": "Chaque palier d'objectifs terminé fait gagner une étoile à ta station. Tes objectifs sont ici.",
-		"target": "hud:objectives", "button": "Compris"},
+	{"id": "objectives", "title": "LE CAHIER DES CHARGES",
+		"text": "Chaque palier d'objectifs rempli vaut une étoile à la station. La liste est ici.",
+		"target": "hud:objectives", "button": "Fermer"},
 ]
 const BUBBLE_MAX_W: float = 330.0
 const GAP: float = 16.0
@@ -539,7 +539,7 @@ class Overlay extends Control:
 		var tip: Vector2 = Vector2(ax, base_y + d * (12.0 + bob))
 		var col: Color = ProgressionSheet.BUBBLE_BG
 		draw_colored_polygon(PackedVector2Array([Vector2(ax - 10.0, base_y - d * 1.0), Vector2(ax + 10.0, base_y - d * 1.0), tip]), col)
-		draw_polyline(PackedVector2Array([Vector2(ax - 10.0, base_y), tip, Vector2(ax + 10.0, base_y)]), brass, 1.2, true)
+		draw_polyline(PackedVector2Array([Vector2(ax - 10.0, base_y), tip, Vector2(ax + 10.0, base_y)]), AltitudeTheme.ALPINE_RED, 2.0, true)
 
 	func _round_rect(r: Rect2, col: Color, w: float) -> void:
 		var sb: StyleBoxFlat = StyleBoxFlat.new()

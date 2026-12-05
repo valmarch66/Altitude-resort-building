@@ -1,7 +1,8 @@
 class_name TitleScreen
 extends ProgressionSheet
-## Écran d'accueil (lot J), par-dessus la scène 3D (la station du joueur, caméra qui tourne lentement) :
-## titre ALTITUDE, puis Continuer (partie Carrière), Nouvelle carrière (avec confirmation : n'efface
+## Écran d'accueil : la salle d'attente de la gare de départ (WaitingRoomView, l'enseigne porte le titre),
+## menu en plaques émaillées sous la baie vitrée ; en partant, la salle s'efface sur la station du joueur.
+## Puis Continuer (partie Carrière), Nouvelle carrière (avec confirmation : n'efface
 ## jamais sans un second choix explicite), Scénarios (cartes avec médailles), Bac à sable, Réglages.
 ##
 ## Branchement (scènes/main.gd) : set_career(existe, résumé) puis show_page("home") ; signaux ci-dessous.
@@ -20,9 +21,8 @@ var has_sandbox: bool = false
 var cards: Dictionary = {}
 
 var page: String = "home"
-var _top: TextureRect
-var _bottom: TextureRect
-var _title_box: VBoxContainer
+var _room: WaitingRoomView
+var _veil: ColorRect
 var _scroll_page: ScrollContainer
 var _page_box: VBoxContainer
 var _settings_buttons: Array[Button] = []
@@ -47,20 +47,14 @@ func set_career(exists: bool, summary: String) -> void:
 
 func _build_content(_c: bool) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	_top = _gradient(Color(0.06, 0.09, 0.14, 0.82), Color(0.06, 0.09, 0.14, 0.0))
-	_bottom = _gradient(Color(0.06, 0.09, 0.14, 0.0), Color(0.06, 0.09, 0.14, 0.92))
-	_title_box = make_vbox(2)
-	root.add_child(_title_box)
-	var t: Label = make_label("ALTITUDE", "BigLabel", HORIZONTAL_ALIGNMENT_CENTER)
-	t.add_theme_font_size_override("font_size", 54)
-	t.add_theme_color_override("font_color", AltitudeTheme.SNOW_WHITE)
-	t.add_theme_constant_override("shadow_offset_y", 2)
-	t.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.35))
-	_title_box.add_child(t)
-	var sub: Label = make_label("RESORT  BUILDER", "CaptionLabel", HORIZONTAL_ALIGNMENT_CENTER)
-	sub.add_theme_color_override("font_color", AltitudeTheme.BRASS_LIGHT)
-	sub.add_theme_font_size_override("font_size", 14)
-	_title_box.add_child(sub)
+	_room = WaitingRoomView.new()
+	_room.show_board = false
+	root.add_child(_room)
+	# Voile de bois sombre pour les pages en liste (scénarios, réglages).
+	_veil = ColorRect.new()
+	_veil.color = Color(0.13, 0.08, 0.05, 0.82)
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_veil)
 	_scroll_page = ScrollContainer.new()
 	_scroll_page.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll_page.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -72,25 +66,6 @@ func _build_content(_c: bool) -> void:
 	show_page(page)
 
 
-func _gradient(a: Color, b: Color) -> TextureRect:
-	var g: Gradient = Gradient.new()
-	g.set_color(0, a)
-	g.set_color(1, b)
-	var gt: GradientTexture2D = GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill_from = Vector2(0.5, 0.0)
-	gt.fill_to = Vector2(0.5, 1.0)
-	gt.width = 4
-	gt.height = 128
-	var r: TextureRect = TextureRect.new()
-	r.texture = gt
-	r.stretch_mode = TextureRect.STRETCH_SCALE
-	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(r)
-	return r
-
-
 func _page_width() -> float:
 	return minf(safe_rect().size.x - 32.0, 380.0)
 
@@ -99,17 +74,17 @@ func _place() -> void:
 	if _scroll_page == null:
 		return
 	var sr: Rect2 = safe_rect()
-	_top.position = Vector2.ZERO
-	_top.size = Vector2(root.size.x, root.size.y * 0.42)
-	_bottom.position = Vector2(0.0, root.size.y * 0.42)
-	_bottom.size = Vector2(root.size.x, root.size.y * 0.58)
+	_room.position = Vector2.ZERO
+	_room.size = root.size
+	_veil.position = Vector2.ZERO
+	_veil.size = root.size
 	var w: float = _page_width()
-	var tm: Vector2 = _title_box.get_combined_minimum_size()
-	_title_box.size = Vector2(sr.size.x, tm.y)
-	_title_box.position = Vector2(sr.position.x, sr.position.y + sr.size.y * 0.09)
-	# Pages secondaires (scénarios, réglages) : le titre s'efface, la liste prend la hauteur de l'écran.
-	_title_box.visible = page == "home" or page == "confirm_new"
-	var top: float = sr.position.y + (sr.size.y * 0.24 if _title_box.visible else 12.0)
+	# Accueil : le menu se pose sous la baie vitrée ; pages en liste : voile sombre, toute la hauteur.
+	var home: bool = page == "home" or page == "confirm_new"
+	_veil.visible = not home
+	var top: float = sr.position.y + 12.0
+	if home:
+		top = maxf(sr.position.y + sr.size.y * 0.4, minf(_room.svg_to_pt(Vector2(500, 636)).y, sr.end.y - _page_box.get_combined_minimum_size().y - 14.0))
 	_scroll_page.position = Vector2(sr.position.x + (sr.size.x - w) * 0.5, top)
 	_scroll_page.size = Vector2(w, sr.end.y - 14.0 - top)
 	_page_box.custom_minimum_size = Vector2(w, _scroll_page.size.y)
@@ -137,15 +112,22 @@ func show_page(p: String) -> void:
 
 
 func _big_button(text: String, variation: String) -> Button:
-	var b: Button = make_button(text, variation, Vector2(0.0, 54.0))
+	var b: Button = make_button(text, variation, Vector2(0.0, 50.0))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_font_size_override("font_size", 19)
+	var plate: FontVariation = FontVariation.new()
+	plate.base_font = AltitudeTheme.display_font()
+	plate.spacing_glyph = 1
+	b.add_theme_font_override("font", plate)
+	b.add_theme_constant_override("outline_size", 0)
 	return b
 
 
 func _on_light(text: String, variation: String = "CaptionLabel") -> Label:
 	var l: Label = make_label(text, variation, HORIZONTAL_ALIGNMENT_CENTER)
-	l.add_theme_color_override("font_color", Color(1, 1, 1, 0.82))
+	l.add_theme_color_override("font_color", AltitudeTheme.CREAM)
+	l.add_theme_constant_override("outline_size", 4)
+	l.add_theme_color_override("font_outline_color", Color(0.1, 0.06, 0.03, 0.75))
 	return l
 
 
@@ -179,7 +161,7 @@ func _build_home() -> void:
 	var st: Button = make_button("Réglages", "GhostButton", Vector2(0.0, TOUCH_MIN))
 	st.name = "SettingsButton"
 	st.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	st.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+
 	st.pressed.connect(func() -> void: show_page("settings"))
 	_page_box.add_child(st)
 
@@ -188,11 +170,10 @@ func _header(text: String) -> void:
 	var h: HBoxContainer = make_hbox(8)
 	var back: Button = make_button("‹  Retour", "GhostButton", Vector2(0.0, TOUCH_MIN))
 	back.name = "BackButton"
-	back.add_theme_color_override("font_color", Color(1, 1, 1, 0.92))
 	back.pressed.connect(func() -> void: show_page("home"))
 	h.add_child(back)
 	var l: Label = make_label(text, "SheetTitle", HORIZONTAL_ALIGNMENT_RIGHT)
-	l.add_theme_color_override("font_color", AltitudeTheme.SNOW_WHITE)
+	l.add_theme_color_override("font_color", AltitudeTheme.CREAM)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
@@ -284,8 +265,8 @@ func _build_confirm() -> void:
 	var v: VBoxContainer = make_vbox(10)
 	card.add_child(v)
 	v.add_child(make_label("Nouvelle carrière ?", "StrongLabel", HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(make_wrapped("Votre station actuelle sera effacée définitivement : argent, pistes, village et étoiles. "
-		+ "Les scénarios et le bac à sable ne sont pas touchés.", "BodyLabel", _page_width() - 40.0, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(make_wrapped("Ta station actuelle sera effacée : trésorerie, pistes, village et étoiles. "
+		+ "Les scénarios et le bac à sable sont conservés.", "BodyLabel", _page_width() - 40.0, HORIZONTAL_ALIGNMENT_CENTER))
 	var ok: Button = make_button("Effacer et recommencer", "Button", Vector2(0.0, TOUCH_MIN))
 	ok.name = "ConfirmNewCareer"
 	ok.add_theme_color_override("font_color", NEGATIVE)

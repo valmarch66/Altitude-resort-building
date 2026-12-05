@@ -41,6 +41,7 @@ const SUMMIT_RADIUS: float = 110.0   ## distance max (m) centre du bâtiment →
 const SUMMIT_MIN: float = 22.0       ## distance min : laisse la place de la gare et des départs
 const SUMMIT_RELIEF: float = 8.0     ## en montagne : soubassement plus haut permis
 const SUMMIT_SLOPE: float = 28.0
+const FOOT_RADIUS: float = 240.0     ## site « foot » : au plus à cette distance (m) du bord de la zone du village
 
 
 func _init(hf: Heightfield) -> void:
@@ -91,7 +92,7 @@ func snap(xz: Vector2, type_id: String = "", rotation: int = 0) -> Vector2:
 func fit_inside(type_id: String, xz: Vector2, rotation: int = 0) -> Vector2:
 	var br: Rect2 = buildable_rect()
 	if not BuildingCatalog.has_type(type_id) or not br.has_point(xz) \
-			or BuildingCatalog.site_of(type_id) == BuildingCatalog.SITE_SUMMIT:
+			or BuildingCatalog.site_of(type_id) != "":
 		return xz
 	var g: float = BuildingCatalog.GRID
 	var p: Vector2 = xz
@@ -112,8 +113,11 @@ func check_building(b: Building) -> bool:
 		b.errors.append("Type de bâtiment inconnu.")
 		return false
 	var r: Rect2 = b.rect()
-	var summit: bool = BuildingCatalog.site_of(b.type_id) == BuildingCatalog.SITE_SUMMIT
-	if summit:
+	var summit: bool = BuildingCatalog.site_of(b.type_id) != ""
+	if BuildingCatalog.site_of(b.type_id) == BuildingCatalog.SITE_FOOT:
+		if not _check_foot(b, r):
+			return false
+	elif summit:
 		if not _check_summit(b, r):
 			return false
 	elif not buildable_rect().encloses(r):
@@ -166,6 +170,25 @@ func _check_summit(b: Building, r: Rect2) -> bool:
 		return false
 	if best < SUMMIT_MIN:
 		b.errors.append("Trop près de la gare : écarte-le un peu.")
+		return false
+	return true
+
+
+## Règles du site « foot » (base motoneige) : sur la carte, hors du village mais à moins de FOOT_RADIUS
+## de son bord (au pied du domaine, accessible depuis la station).
+func _check_foot(b: Building, r: Rect2) -> bool:
+	var s: float = heightfield.world_size()
+	if r.position.x < 0.0 or r.position.y < 0.0 or r.end.x > s or r.end.y > s:
+		b.errors.append("Hors de la carte.")
+		return false
+	var br: Rect2 = buildable_rect()
+	if br.intersects(r):
+		b.errors.append("%s se pose hors du village, au pied des pistes." % b.display_name())
+		return false
+	var c: Vector2 = r.get_center()
+	var near: Vector2 = Vector2(clampf(c.x, br.position.x, br.end.x), clampf(c.y, br.position.y, br.end.y))
+	if c.distance_to(near) > FOOT_RADIUS:
+		b.errors.append("Trop loin de la station : rapproche-la du village (moins de %d m)." % int(FOOT_RADIUS))
 		return false
 	return true
 

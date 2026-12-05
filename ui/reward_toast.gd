@@ -352,7 +352,7 @@ func _on_input(event: InputEvent) -> void:
 		_dismiss()
 
 
-## Médaille dorée (étoile / cadenas ouvert / fanion) avec éclats qui s'écartent.
+## Médaille de laiton sur ruban rouge alpin (étoile / cadenas ouvert), avec éclats qui s'écartent.
 class Medal extends Control:
 	var kind: String = "objective":
 		set(v):
@@ -378,6 +378,17 @@ class Medal extends Control:
 				var ang: float = TAU * float(i) / 8.0 + 0.3
 				var d: float = r + 4.0 + burst * 16.0
 				_spark(c + Vector2(cos(ang), sin(ang)) * d, 2.5 + 2.0 * (1.0 - burst), Color(AltitudeTheme.BRASS_LIGHT, a))
+		c.y -= 3.0
+		r -= 3.0
+		# Ruban : deux pans rouges en V sous la médaille, liseré crème.
+		var red: Color = AltitudeTheme.ALPINE_RED
+		for sgn: float in [-1.0, 1.0]:
+			var tail: PackedVector2Array = PackedVector2Array([
+				c + Vector2(sgn * r * 0.15, 0.0), c + Vector2(sgn * r * 0.85, r * 0.2),
+				c + Vector2(sgn * r * 0.95, r * 1.55), c + Vector2(sgn * r * 0.62, r * 1.3),
+				c + Vector2(sgn * r * 0.35, r * 1.6)])
+			draw_colored_polygon(tail, red.darkened(0.12 if sgn > 0.0 else 0.0))
+			draw_line(c + Vector2(sgn * r * 0.5, r * 0.15), c + Vector2(sgn * r * 0.63, r * 1.4), Color(AltitudeTheme.CREAM, 0.7), 1.2, true)
 		draw_circle(c, r, AltitudeTheme.BRASS_DARK, true, -1.0, true)
 		draw_circle(c, r - 2.5, AltitudeTheme.BRASS, true, -1.0, true)
 		draw_circle(c + Vector2(-r * 0.25, -r * 0.3), r * 0.45, Color(1, 1, 1, 0.18), true, -1.0, true)

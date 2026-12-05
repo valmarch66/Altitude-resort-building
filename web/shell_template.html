@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2a1a10">
+<title>$GODOT_PROJECT_NAME</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #2a1a10; overflow: hidden; touch-action: none; color: #efe6d2; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#status { position: fixed; inset: 0; z-index: 10; background: #3b2618; transition: opacity .6s ease; }
+#status.gone { opacity: 0; pointer-events: none; }
+#room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sign { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-weight: 700; }
+.flap { font-family: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif; font-weight: 600; }
+#notice { position: absolute; left: 24px; right: 24px; bottom: 12%; display: none; padding: 14px 16px; text-align: center;
+  font: 15px/1.35 -apple-system, "Segoe UI", sans-serif; color: #2a1a10; background: #f3ecdc; border: 2px solid #a8232c; border-radius: 8px; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Votre navigateur n'affiche pas le jeu.</canvas>
+<noscript>JavaScript est nécessaire pour jouer.</noscript>
+<div id="status">
+<svg id="room" xmlns="http://www.w3.org/2000/svg" viewBox="-400 0 1800 1000" preserveAspectRatio="xMidYMid slice">
+%%ROOM%%
+<g id="dyn">
+  <g clip-path="url(#glassClip)">
+    <g id="snowFar"></g>
+    <g id="cabUp">%%CABIN%%</g>
+    <g id="cabDown">%%CABIN%%</g>
+    <g id="snowNear"></g>
+  </g>
+  <text class="sign" x="500" y="134" text-anchor="middle" font-size="46" letter-spacing="7" fill="#1d3447">ALTITUDE</text>
+  <text class="sign" x="500" y="154" text-anchor="middle" font-size="10.5" letter-spacing="3.2" fill="#a8232c">GARE DE DÉPART · 1 450 M</text>
+  <text class="flap" x="324" y="663" font-size="12" letter-spacing="2" fill="#d9b56a">DÉPARTS</text>
+  <text id="boardTime" class="flap" x="588" y="663" text-anchor="end" font-size="12" letter-spacing="1" fill="#d9b56a">08:30</text>
+  <text class="flap" x="324" y="686" font-size="12.5" letter-spacing="0.6" fill="#f1e9d8">Télécabine du Grand Plan</text>
+  <text class="flap" x="588" y="686" text-anchor="end" font-size="11" letter-spacing="1" fill="#9fcf9a">À L'HEURE</text>
+  <text id="boardStep" class="flap" x="324" y="709" font-size="12.5" letter-spacing="0.6" fill="#f1e9d8">Montée des cabines</text>
+  <text id="boardPct" class="flap" x="588" y="709" text-anchor="end" font-size="11" letter-spacing="1" fill="#d9b56a">0 %</text>
+  <rect id="gauge" x="327" y="723" width="0" height="5" rx="2.5" fill="#d9b56a"/>
+  <g id="hands" transform="translate(652 692)">
+    <path id="hHour" d="M-3 6 L-2.2 -22 L2.2 -22 L3 6Z" fill="#141414"/>
+    <path id="hMin" d="M-2.4 7 L-1.6 -36 L1.6 -36 L2.4 7Z" fill="#141414"/>
+    <g id="hSec"><path d="M-0.8 10 L-0.6 -26 L0.6 -26 L0.8 10Z" fill="#b3262f"/><circle cy="-27" r="4.4" fill="#b3262f"/></g>
+    <circle r="2.2" fill="#141414"/>
+  </g>
+</g>
+</svg>
+<div id="notice"></div>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+(function () {
+  // --- Salle d'attente : neige derrière la vitre, télécabines, horloge, tableau des départs ---
+  const NS = 'http://www.w3.org/2000/svg';
+  const G = { x: 314, y: 214, w: 372, h: 380 };
+  const A = [250, 318], B = [760, 512];
+  const $ = (id) => document.getElementById(id);
+  const flakes = [];
+  for (let i = 0; i < 150; i++) {
+    const near = i % 5 === 0;
+    const c = document.createElementNS(NS, 'circle');
+    const f = { el: c, near, x: G.x + Math.random() * G.w, y: G.y + Math.random() * G.h,
+      r: near ? 1.8 + Math.random() * 1.6 : 0.6 + Math.random() * 1.1,
+      v: near ? 46 + Math.random() * 30 : 16 + Math.random() * 18, ph: Math.random() * 6.28 };
+    c.setAttribute('r', f.r.toFixed(2));
+    c.setAttribute('fill', '#ffffff');
+    c.setAttribute('fill-opacity', near ? '0.85' : (0.45 + Math.random() * 0.4).toFixed(2));
+    $(near ? 'snowNear' : 'snowFar').appendChild(c);
+    flakes.push(f);
+  }
+  const cableAt = (t, off) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + off + 10 * Math.sin(Math.PI * t)];
+  const placeCab = (el, t, off, s) => {
+    const p = cableAt(t, off);
+    el.setAttribute('transform', `translate(${p[0].toFixed(1)} ${(p[1] - 1).toFixed(1)}) scale(${s}) translate(-30 0)`);
+  };
+  const two = (n) => String(n).padStart(2, '0');
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const tsec = now / 1000;
+    for (const f of flakes) {
+      f.y += f.v * dt;
+      f.x += (Math.sin(tsec * 0.7 + f.ph) * 8 + 10) * dt * (f.near ? 1.6 : 1);
+      if (f.y > G.y + G.h + 4) { f.y = G.y - 4; f.x = G.x - 30 + Math.random() * (G.w + 30); }
+      f.el.setAttribute('cx', f.x.toFixed(1));
+      f.el.setAttribute('cy', f.y.toFixed(1));
+    }
+    placeCab($('cabUp'), 1 - ((tsec / 26) % 1) * 1.15 + 0.08, 0, 0.62);
+    placeCab($('cabDown'), ((tsec / 26 + 0.45) % 1) * 1.15 - 0.08, 14, 0.62);
+    const d = new Date();
+    const s = d.getSeconds() + d.getMilliseconds() / 1000;
+    $('hSec').setAttribute('transform', `rotate(${Math.min(s * 6.1, 360).toFixed(1)})`);
+    $('hMin').setAttribute('transform', `rotate(${(d.getMinutes() * 6).toFixed(1)})`);
+    $('hHour').setAttribute('transform', `rotate(${((d.getHours() % 12) * 30 + d.getMinutes() * 0.5).toFixed(1)})`);
+    $('boardTime').textContent = two(d.getHours()) + ':' + two(d.getMinutes());
+    if (!done) requestAnimationFrame(frame);
+  }
+  let done = false;
+  const fit = () => $('room').setAttribute('preserveAspectRatio', innerWidth / innerHeight > 1.6 ? 'xMidYMid meet' : 'xMidYMid slice');
+  fit();
+  addEventListener('resize', fit);
+  requestAnimationFrame(frame);
+  function setGauge(r, label) {
+    r = Math.max(0, Math.min(1, r));
+    $('gauge').setAttribute('width', (r * 260).toFixed(1));
+    $('boardPct').textContent = Math.round(r * 100) + ' %';
+    if (label) $('boardStep').textContent = label;
+  }
+  window.altitudeProgress = setGauge;
+  const status = $('status');
+  function hide() {
+    if (done) return;
+    done = true;
+    status.classList.add('gone');
+    setTimeout(() => status.remove(), 650);
+  }
+  // Godot affiche la même salle d'attente puis appelle altitudeHandoff() : le relais est invisible.
+  window.altitudeHandoff = hide;
+  function fail(err) {
+    console.error(err);
+    const n = $('notice');
+    n.textContent = 'Le jeu ne peut pas démarrer sur ce navigateur. ' + (err && err.message ? err.message : String(err || ''));
+    n.style.display = 'block';
+  }
+  const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+  if (missing.length !== 0) {
+    fail(new Error(missing.join(', ')));
+    return;
+  }
+  setGauge(0, 'Montée des cabines');
+  engine.startGame({
+    onProgress: (current, total) => {
+      if (current > 0 && total > 0) setGauge(0.5 * current / total, 'Montée des cabines');
+    },
+  }).then(() => {
+    setGauge(0.5, 'Ouverture des caisses');
+    setTimeout(hide, 12000);  // filet de sécurité si le relais n'arrive pas
+  }, fail);
+}());
+</script>
+</body>
+</html>
