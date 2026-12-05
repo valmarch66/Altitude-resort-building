@@ -1462,3 +1462,34 @@ func _setup_life_views() -> void:
 	life_extras.name = "LifeExtras"
 	add_child(life_extras)
 	life_extras.setup(sim, atmosphere)
+	_setup_immersion()
+
+
+## Étape 11 (lot R) : caméra embarquée « Monter », piétons, lumières du soir, feu d'artifice.
+var ride_view: RideView
+
+
+func _setup_immersion() -> void:
+	ride_view = RideView.new()
+	ride_view.name = "Ride"
+	add_child(ride_view)
+	ride_view.setup(sim, rig)
+	ride_view.hide_nodes = [build.overlay]
+	var ls: LiftSheet = get_tree().get_first_node_in_group("altitude_lift_sheet") as LiftSheet
+	if ls != null:
+		ls.ride_filter = func(id: int) -> bool: return ski_area.get_lift(id) != null and RideView.can_ride(ski_area.get_lift(id).kind)
+		ls.ride_pressed.connect(func(id: int) -> void:
+			build.close_lift_sheet()
+			ride_view.start(id))
+	var walkers: PedestrianView = PedestrianView.new()
+	walkers.name = "Pedestrians"
+	add_child(walkers)
+	walkers.setup(sim)
+	var lights: NightLights = NightLights.new()
+	lights.name = "NightLights"
+	add_child(lights)
+	lights.setup(sim, atmosphere)
+	var fw: FireworksView = FireworksView.new()
+	fw.name = "Fireworks"
+	add_child(fw)
+	fw.setup(sim)

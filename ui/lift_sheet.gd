@@ -10,6 +10,7 @@ extends CanvasLayer
 
 signal upgrade_pressed(lift_id: int, track: String)
 signal close_pressed
+signal ride_pressed(lift_id: int)   ## étape 11 : « Monter » (caméra embarquée)
 
 const TRACKS: Array[String] = ["speed", "capacity"]
 
@@ -21,10 +22,14 @@ var _now: Label
 var _rows: Dictionary = {}     ## track → {"label": Label, "button": Button, "text": Label}
 var _info: Dictionary = {}
 var _hud: Hud
+var _ride: Button
+## Étape 11 : func(lift_id) -> bool, vrai si « Monter » est proposé (remontées aériennes).
+var ride_filter: Callable = Callable()
 
 
 func _ready() -> void:
 	layer = 12
+	add_to_group("altitude_lift_sheet")
 	root = Control.new()
 	root.name = "LiftSheetRoot"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -85,6 +90,13 @@ func _build() -> void:
 	_name.theme_type_variation = "ValueLabel"
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_name)
+	_ride = Button.new()
+	_ride.text = "Monter"
+	_ride.focus_mode = Control.FOCUS_NONE
+	_ride.custom_minimum_size = Vector2(96.0, 44.0)
+	_ride.visible = false
+	_ride.pressed.connect(func() -> void: ride_pressed.emit(lift_id))
+	head.add_child(_ride)
 	var close: Button = Button.new()
 	var cc: CenterContainer = CenterContainer.new()
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -133,6 +145,7 @@ func _fill() -> void:
 		return
 	_name.text = String(_info.get("name", ""))
 	_now.text = String(_info.get("now", ""))
+	_ride.visible = ride_filter.is_valid() and bool(ride_filter.call(lift_id))
 	for track: String in TRACKS:
 		var d: Dictionary = _info.get(track, {})
 		var row: Dictionary = _rows[track]

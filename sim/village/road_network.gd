@@ -323,6 +323,45 @@ func _path_len(nodes: PackedInt32Array) -> float:
 	return l
 
 
+## Itinéraire piéton (axe des rues) entre les points de route les plus proches de `a` et de `b` (étape 11,
+## piétons du village). Les sens uniques sont ignorés (on essaie les deux sens). Vide si aucun chemin.
+func route_between(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var na: Array = nearest_on_road(a)
+	var nb: Array = nearest_on_road(b)
+	var best: PackedInt32Array = PackedInt32Array()
+	var best_l: float = INF
+	for i: int in [1, 2]:
+		for j: int in [1, 2]:
+			var u: int = int(na[i])
+			var v: int = int(nb[j])
+			if u < 0 or v < 0:
+				continue
+			var path: PackedInt32Array = _dijkstra(u, v)
+			if path.is_empty():
+				path = _dijkstra(v, u)
+				path.reverse()
+			if path.is_empty():
+				continue
+			var l: float = _path_len(path) + _nodes[u].distance_to(na[0]) + _nodes[v].distance_to(nb[0])
+			if l < best_l:
+				best_l = l
+				best = path
+	var out: PackedVector2Array = PackedVector2Array()
+	if best.is_empty():
+		return out
+	out.append(na[0])
+	for k: int in best.size():
+		var q: Vector2 = _nodes[best[k]]
+		# Évite les allers-retours au départ et à l'arrivée (point de route entre deux nœuds du chemin).
+		if k == 0 and best.size() > 1 and _on_segment(na[0], q, _nodes[best[1]]):
+			continue
+		if k == best.size() - 1 and out.size() >= 1 and _on_segment(nb[0], out[out.size() - 1], q):
+			continue
+		out.append(q)
+	out.append(nb[0])
+	return out
+
+
 ## Itinéraire (axe de la route) de l'entrée de la carte jusqu'au point de route le plus proche de `to`.
 func route_from_entry(to: Vector2) -> PackedVector2Array:
 	var near: Array = nearest_on_road(to)
