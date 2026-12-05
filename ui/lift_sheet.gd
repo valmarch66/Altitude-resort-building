@@ -6,10 +6,17 @@ extends CanvasLayer
 ##   Débit 3 240 skieurs/h · montée 4 min · file 6 min · entretien 650 €/jour
 ##   Vitesse — Moteur renforcé (+25 %)              [ Améliorer 12 000 ]
 ##   Capacité — Sièges 4 places                     [ Améliorer 9 000 ]
+## Étape 11 (lot Q), si info["ops"] est fourni :
+##   File : 34 personnes · 6 min · 3 abandons
+##   Vent 42 km/h · risque d'arrêt                  [ Lent ] [ Normal ]
+##   Confort — toilettes : Proche · restauration : Éloigné
+##   [ Nouvelle piste depuis le sommet ]
 ## La fiche ne décide rien : elle affiche BuildController.lift_info(id) et émet upgrade_pressed / close_pressed.
 
 signal upgrade_pressed(lift_id: int, track: String)
 signal close_pressed
+signal wind_mode_pressed(lift_id: int, slow: bool)
+signal new_piste_pressed(lift_id: int)
 
 const TRACKS: Array[String] = ["speed", "capacity"]
 
@@ -21,6 +28,11 @@ var _now: Label
 var _rows: Dictionary = {}     ## track → {"label": Label, "button": Button, "text": Label}
 var _info: Dictionary = {}
 var _hud: Hud
+var _queue: Label
+var _wind: Label
+var _wind_buttons: Array[Button] = []   ## [Lent, Normal]
+var _comfort: Label
+var _new_piste: Button
 
 
 func _ready() -> void:
@@ -126,6 +138,106 @@ func _build() -> void:
 		txt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		col.add_child(b)
 		_rows[track] = {"label": lbl, "button": b, "text": txt}
+	_build_ops(col, pn, pp)
+
+
+## Lignes de l'étape 11 : file, vent et consigne, confort, nouvelle piste.
+func _build_ops(col: VBoxContainer, pn: StyleBoxFlat, pp: StyleBoxFlat) -> void:
+	_queue = Label.new()
+	_queue.theme_type_variation = "CaptionLabel"
+	_queue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_queue)
+	var wrow: HBoxContainer = HBoxContainer.new()
+	wrow.add_theme_constant_override("separation", 6)
+	wrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(wrow)
+	_wind = Label.new()
+	_wind.theme_type_variation = "ToolLabel"
+	_wind.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrow.add_child(_wind)
+	var on: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.BRASS, AltitudeTheme.BRASS_DARK, 2, 7)
+	var off: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.CREAM_DEEP, AltitudeTheme.BRASS, 1, 7)
+	for i: int in 2:
+		var b: Button = Button.new()
+		b.text = "Lent" if i == 0 else "Normal"
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(76.0, 44.0)
+		b.add_theme_stylebox_override("normal", off)
+		b.add_theme_stylebox_override("hover", off)
+		b.add_theme_stylebox_override("pressed", on)
+		b.add_theme_stylebox_override("hover_pressed", on)
+		b.add_theme_color_override("font_color", AltitudeTheme.INK)
+		b.add_theme_color_override("font_pressed_color", AltitudeTheme.INK)
+		b.add_theme_color_override("font_hover_color", AltitudeTheme.INK)
+		b.add_theme_color_override("font_hover_pressed_color", AltitudeTheme.INK)
+		var slow: bool = i == 0
+		b.pressed.connect(func() -> void: wind_mode_pressed.emit(lift_id, slow))
+		wrow.add_child(b)
+		_wind_buttons.append(b)
+	_comfort = Label.new()
+	_comfort.theme_type_variation = "CaptionLabel"
+	_comfort.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_comfort)
+	_new_piste = Button.new()
+	_new_piste.text = "Nouvelle piste depuis le sommet"
+	_new_piste.focus_mode = Control.FOCUS_NONE
+	_new_piste.custom_minimum_size = Vector2(0.0, 46.0)
+	_new_piste.add_theme_stylebox_override("normal", pn)
+	_new_piste.add_theme_stylebox_override("hover", pn)
+	_new_piste.add_theme_stylebox_override("pressed", pp)
+	_new_piste.add_theme_color_override("font_color", AltitudeTheme.CREAM)
+	_new_piste.add_theme_color_override("font_hover_color", AltitudeTheme.CREAM)
+	_new_piste.add_theme_color_override("font_pressed_color", AltitudeTheme.CREAM)
+	_new_piste.pressed.connect(func() -> void: new_piste_pressed.emit(lift_id))
+	col.add_child(_new_piste)
+
+
+## Remplit les lignes de l'étape 11 (masquées si info["ops"] est absent).
+func _fill_ops() -> void:
+	var o: Dictionary = _info.get("ops", {})
+	var has: bool = not o.is_empty()
+	for c: Control in [_queue, _wind.get_parent() as Control, _comfort]:
+		c.visible = has
+	if not has:
+		return
+	var people: int = int(o.get("people", 0))
+	var ab: int = int(o.get("abandons", 0))
+	_queue.text = "File : %d personne%s · %d min%s" % [people, "s" if people > 1 else "", int(round(float(o.get("wait_min", 0.0)))),
+			(" · %d abandon%s aujourd'hui" % [ab, "s" if ab > 1 else ""]) if ab > 0 else ""]
+	_wind.text = "Vent %d km/h : %s\nlent dès %d, fermé dès %d km/h" % [int(round(float(o.get("wind_kmh", 0.0)))),
+			String(o.get("status_text", "")), int(o.get("slow_from", 0.0)), int(o.get("close_from", 0.0))]
+	var red: bool = int(o.get("status", 0)) >= LiftOps.Status.STOPPED
+	_wind.add_theme_color_override("font_color", AltitudeTheme.ALPINE_RED if red else AltitudeTheme.INK)
+	var slow: bool = bool(o.get("slow", false))
+	_wind_buttons[0].set_pressed_no_signal(slow)
+	_wind_buttons[1].set_pressed_no_signal(not slow)
+	var cf: Dictionary = o.get("comfort", {})
+	_comfort.visible = not cf.is_empty()
+	if not cf.is_empty():
+		_comfort.text = "Confort — toilettes : %s · restauration : %s" % [_comfort_word(cf.get("toilets", {})), _comfort_word(cf.get("food", {}))]
+
+
+static func _comfort_word(d: Dictionary) -> String:
+	var dist: float = float(d.get("dist", INF))
+	return String(d.get("word", "Aucune")) + ((" (%d m)" % int(round(dist / 10.0) * 10)) if dist < INF else "")
+
+
+## Textes des lignes d'exploitation (tests).
+func ops_texts() -> Dictionary:
+	return {"queue": _queue.text, "wind": _wind.text, "comfort": _comfort.text, "slow": _wind_buttons[0].button_pressed}
+
+
+## Appuie sur un bouton de la fiche (tests) : "slow", "normal" ou "new_piste".
+func press(what: String) -> void:
+	match what:
+		"slow":
+			_wind_buttons[0].pressed.emit()
+		"normal":
+			_wind_buttons[1].pressed.emit()
+		"new_piste":
+			_new_piste.pressed.emit()
 
 
 func _fill() -> void:
@@ -154,6 +266,7 @@ func _fill() -> void:
 					else ("Améliorer : %s (il manque %s)" % [Hud.format_thousands(cost), Hud.format_thousands(int(d.get("missing", 0)))])
 		var c: Color = AltitudeTheme.CREAM if not b.disabled else Color(AltitudeTheme.CREAM, 0.85)
 		txt.add_theme_color_override("font_color", c)
+	_fill_ops()
 	_place.call_deferred()
 
 

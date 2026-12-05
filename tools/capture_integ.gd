@@ -62,6 +62,14 @@ func _initialize() -> void:
 				_build_zones(main)
 		else:
 			_build_resort(main)
+		if scenario == "queue" or scenario == "newpiste" or scenario == "liftsheet":
+			# Étape 11 : vent fort sur le télésiège en marche lente (débit ÷ 2) : une file se forme.
+			var qsim: ResortSim = main.get("sim")
+			var qsa: SkiArea = main.get("ski_area")
+			qsim.ops.base_kmh = float(OS.get_environment("INTEG_WIND")) if OS.get_environment("INTEG_WIND") != "" else 48.0
+			qsim.ops.hourly.clear()
+			for ql: Lift in qsa.lifts:
+				ql.wind_slow = true
 		# Heure visée atteinte après le jeu : avance jusqu'à 0,6 h avant, joue, puis pause et complète
 		# (sous llvmpipe une image dure longtemps : jouer à ×2 dépassait l'heure, voire la journée).
 		var target: float = float(OS.get_environment("INTEG_HOUR")) if OS.get_environment("INTEG_HOUR") != "" else 12.0
@@ -124,6 +132,25 @@ func _initialize() -> void:
 			var sa2: SkiArea = main.get("ski_area")
 			if sa2.lifts.size() > 1:
 				b.focus_at(Vector2(sa2.lifts[1].top.x, sa2.lifts[1].top.z))
+		"queue", "newpiste", "liftsheet":
+			# Étape 11 : chicane et pastille à la gare aval, fiche de la remontée (file, vent, confort).
+			var qsa2: SkiArea = main.get("ski_area")
+			var ql2: Lift = qsa2.lifts[0]
+			var qrig: CameraRig = main.get("rig")
+			hud.clear_tool()
+			b.select_tool("")
+			if scenario != "queue":
+				b.open_lift_sheet(ql2.id)
+			if scenario == "newpiste":
+				b.lift_sheet.press("new_piste")
+				for i: int in 60:
+					await process_frame
+			if scenario != "newpiste":
+				var dd: Vector2 = Vector2(ql2.top.x - ql2.bottom.x, ql2.top.z - ql2.bottom.z).normalized()
+				var back: float = 25.0 if scenario == "queue" else -70.0   # fiche ouverte : gare en haut de l'écran
+				qrig.target = ql2.bottom + Vector3(-dd.y, 0.0, dd.x) * 10.0 + Vector3(dd.x, 0.0, dd.y) * back
+				qrig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else (95.0 if scenario == "queue" else 150.0)
+				qrig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else rad_to_deg(atan2(dd.x, dd.y)) + 200.0
 		"sheet":
 			hud.clear_tool()
 			b.select_tool("")
