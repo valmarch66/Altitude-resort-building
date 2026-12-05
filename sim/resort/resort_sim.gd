@@ -85,6 +85,7 @@ var snow: SnowCover                    ## enneigement et canons à neige (étape
 var staff: ResortStaff                 ## personnel et damage de nuit (étape 6)
 var season: SeasonCalendar             ## dates, vacances, bilan de saison (étape 6)
 var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
+var groom: PisteGrooming = PisteGrooming.new()   ## qualité de neige et damage du soir (étape 11)
 ## Village du joueur (facultatif) : branché, il active l'occupation par hébergement, le prix des repas
 ## selon les restaurants et la dépense selon la satisfaction. Sans village : modèle agrégé d'avant.
 var village: Village = null
@@ -334,6 +335,11 @@ static func _piste_weight(level: int, difficulty: int) -> float:
 	return [0.3, 1.0, 3.0, 3.0][difficulty]
 
 
+## Poids de choix d'une piste : niveau du skieur × attrait de sa neige (étape 11).
+func _piste_appeal(level: int, p: Piste) -> float:
+	return _piste_weight(level, p.difficulty) * PisteGrooming.appeal(groom.quality_of(p.id))
+
+
 ## Pistes praticables à ce niveau au départ de la gare amont de `l`.
 func pistes_for(l: Lift, level: int) -> Array[Piste]:
 	var out: Array[Piste] = []
@@ -528,11 +534,11 @@ func _update_ride(sk: ResortSkier, dt: float) -> void:
 		return
 	var total: float = 0.0
 	for p: Piste in choices:
-		total += _piste_weight(sk.level, p.difficulty)
+		total += _piste_appeal(sk.level, p)
 	var pick: float = rng.next_float() * total
 	var chosen: Piste = choices[choices.size() - 1]
 	for p: Piste in choices:
-		pick -= _piste_weight(sk.level, p.difficulty)
+		pick -= _piste_appeal(sk.level, p)
 		if pick < 0.0:
 			chosen = p
 			break
@@ -549,6 +555,7 @@ func _start_run(sk: ResortSkier, p: Piste) -> void:
 	sk.state = ResortSkier.State.SKI
 	sk.piste_id = p.id
 	sk.s = 0.0
+	groom.wear_run(p.id, sk.weight)
 	var f: float = DIFF_SPEED[p.difficulty]
 	if sk.level == ResortSkier.Level.BEGINNER and p.difficulty == Piste.Difficulty.BLUE:
 		f *= 0.8
@@ -600,8 +607,8 @@ func _take_branch(sk: ResortSkier, p: Piste, cum: PackedFloat32Array, s_before: 
 			continue
 		if not level_allows(sk.level, b.difficulty) or _closed.has(b.id):
 			continue
-		var wb: float = _piste_weight(sk.level, b.difficulty)
-		var ws: float = _piste_weight(sk.level, p.difficulty)
+		var wb: float = _piste_appeal(sk.level, b)
+		var ws: float = _piste_appeal(sk.level, p)
 		if wb <= 0.0 or rng.next_float() * (wb + maxf(ws, 0.3)) >= wb:
 			continue
 		var lane: float = sk.lane
@@ -681,6 +688,7 @@ func _on_day_started(d: int) -> void:
 		snow.reset_season()   # nouvelle saison : neige de début de saison
 	_refresh_topology()
 	staff.roll_accident(patrollers_needed(), _steep_open_names())
+	groom.night(groom_ids(), staff.grooming, events.weather_today)
 	day_started.emit(d)
 
 
@@ -717,7 +725,11 @@ func _on_day_ended(d: int) -> void:
 	if ev_income > 0:
 		economy.earn("events", ev_income, village_point())
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
-	costs["pistes"] = int(costs["pistes"]) + staff.grooming_extra(ski_area.pistes.size())
+	# Étape 11 : le damage n'est plus un forfait par piste ; on paie les dameuses et les pistes damées
+	# la nuit dernière (zones spéciales toujours comprises).
+	costs["pistes"] = int(costs["pistes"]) - ski_area.pistes.size() * Economy.PISTE_GROOMING \
+			+ groom.wages() + groom.last_cost
+	groom.refresh_plan(groom_ids(), staff.grooming)
 	costs["snow"] = snow.upkeep()
 	costs["staff"] = staff.wages()
 	if not night.is_empty():
@@ -953,6 +965,13 @@ func satisfaction_reasons() -> Array[Dictionary]:
 	out.append_array(_snow_reasons())
 	var fresh: bool = events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD
 	out.append_array(staff.satisfaction_reasons(patrollers_needed(), has_school(), fresh))
+	var gids: Array[int] = []
+	var gnames: Dictionary = {}
+	for p: Piste in linked_pistes():
+		if not _closed.has(p.id):
+			gids.append(p.id)
+			gnames[p.id] = p.name
+	out.append_array(groom.satisfaction_reasons(gids, gnames))
 	var fun: int = mini(LEISURE_SAT_MAX, int(_totals["leisure_satisfaction"]))
 	if fun > 0:
 		out.append({"text": "Loisirs et animations au village", "points": fun})
@@ -1159,7 +1178,7 @@ func to_dict() -> Dictionary:
 		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
 		"events": events.to_dict(),
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
-		"hotel": hotel.to_dict(), "lift_ops": ops.to_dict(),
+		"hotel": hotel.to_dict(), "groom": groom.to_dict(), "lift_ops": ops.to_dict(),
 	}
 
 
@@ -1199,6 +1218,7 @@ func load_dict(d: Dictionary) -> void:
 		staff.set_patrollers(patrollers_needed())
 	season.load_dict(d.get("season", {}) as Dictionary if d.get("season", {}) is Dictionary else {}, clock.day)
 	hotel.load_dict(d.get("hotel", {}) as Dictionary if d.get("hotel", {}) is Dictionary else {})   # facultatif (étape 8)
+	groom.load_dict(d.get("groom", {}) as Dictionary if d.get("groom", {}) is Dictionary else {})   # facultatif (étape 11)
 	ops.load_dict(d.get("lift_ops", {}) as Dictionary if d.get("lift_ops", {}) is Dictionary else {})   # facultatif (étape 11)
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
@@ -1379,12 +1399,38 @@ func snow_info() -> Dictionary:
 ## Personnel pour le bilan : effectifs, conseil, réglage du damage, coût de demain.
 func staff_info() -> Dictionary:
 	var n: int = ski_area.pistes.size() if ski_area != null else 0
+	var ids: Array[int] = groom_ids()
+	groom.refresh_plan(ids, staff.grooming)
+	var rows: Array[Dictionary] = []
+	for id: int in ids:
+		var p: Piste = ski_area.get_piste(id)
+		rows.append({"id": id, "name": p.name, "difficulty": p.difficulty, "quality": int(round(groom.quality_of(id))),
+			"planned": groom.plan.has(id)})
 	return {"patrollers": staff.patrollers, "patrollers_needed": patrollers_needed(),
 		"instructors": staff.instructors, "has_school": has_school(), "grooming": staff.grooming,
-		"wages": staff.wages(), "grooming_cost": ResortStaff.GROOMING_COST[staff.grooming] * n, "pistes": n}
+		"wages": staff.wages(), "grooming_cost": groom.night_cost(staff.grooming) + groom.wages(), "pistes": n,
+		"groomers": groom.groomers, "groom_capacity": groom.capacity(staff.grooming),
+		"groom_custom": groom.custom, "groom_pistes": rows}
 
 
-## Réglages du bilan : "patrollers", "instructors" (effectif) ou "grooming" (ResortStaff.Grooming).
+## Pistes ouvertes et tracées, candidates au damage (ordre du domaine).
+func groom_ids() -> Array[int]:
+	var out: Array[int] = []
+	if ski_area == null:
+		return out
+	for p: Piste in ski_area.pistes:
+		if p.path.size() >= 2 and not is_piste_closed(p.id):
+			out.append(p.id)
+	return out
+
+
+## Qualité de neige d'une piste (0..100).
+func piste_quality(piste_id: int) -> float:
+	return groom.quality_of(piste_id)
+
+
+## Réglages du bilan : "patrollers", "instructors" (effectif), "grooming" (ResortStaff.Grooming),
+## "groomers" (dameuses), "groom_piste" (piste_id ajoutée ou retirée du damage), "groom_auto" (plan par défaut).
 func set_staff(what: String, value: int) -> void:
 	match what:
 		"patrollers":
@@ -1393,6 +1439,14 @@ func set_staff(what: String, value: int) -> void:
 			staff.set_instructors(value)
 		"grooming":
 			staff.set_grooming(value)
+			groom.refresh_plan(groom_ids(), staff.grooming)
+		"groomers":
+			groom.set_groomers(value)
+			groom.refresh_plan(groom_ids(), staff.grooming)
+		"groom_piste":
+			groom.toggle(value, groom_ids(), staff.grooming)
+		"groom_auto":
+			groom.reset_auto(groom_ids(), staff.grooming)
 	_demand_timer = 0.0
 
 

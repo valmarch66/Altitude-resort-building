@@ -253,6 +253,10 @@ func refresh() -> void:
 	var rank: Array[String] = group.ranking()
 	if group.open.size() > 1:
 		_list.add_child(_section("Classement du groupe · revenus cumulés %s\u00A0€" % Hud.format_thousands(group.total_revenue())))
+		if not group.earnings.is_empty():
+			var tot: Label = make_label("Gains du groupe · %s" % ResortGroup.per_minute_text(group.total_earnings_per_minute()), "StrongLabel")
+			tot.name = "GroupEarnings"
+			_list.add_child(tot)
 	for id: String in rank:
 		_list.add_child(_open_card(id, rank.find(id) + 1, w))
 	var locked: Array[String] = []
@@ -330,6 +334,12 @@ func _open_card(id: String, place: int, w: float) -> PanelContainer:
 	if st.has("money"):
 		facts += " · trésorerie %s\u00A0€" % Hud.format_thousands(int(st["money"]))
 	v.add_child(make_wrapped(facts, "BodyLabel", w - 64.0))
+	if group.earnings.has(id):
+		var epm: float = group.earnings_per_minute(id)
+		var gl: Label = make_label("Gains %s · moyenne des %d derniers jours" % [ResortGroup.per_minute_text(epm),
+			(group.earnings[id] as Array).size()], "NegativeLabel" if epm < 0.0 else "SoftLabel")
+		gl.name = "Earnings_" + id
+		v.add_child(gl)
 	var row: HBoxContainer = make_hbox(8)
 	v.add_child(row)
 	if id == current_site:
