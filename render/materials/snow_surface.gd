@@ -70,8 +70,15 @@ void fragment() {
 	float dist = length(w_pos - CAMERA_POSITION_WORLD);
 	// Orientation : chaud au soleil, bleuté à contre-jour (léger, la lumière fait le reste).
 	float facing = smoothstep(-0.3, 0.55, ndl);
-	vec3 tint = mix(vec3(0.95, 0.975, 1.025), vec3(1.025, 1.0, 0.965), facing);
+	// Étape 10 : côté ombre plus neutre et un peu plus clair (le ciel bleute déjà l'ombre : l'albédo
+	// bleuté doublait l'effet et dessinait des stries gris-bleu dans les couloirs du haut).
+	vec3 tint = mix(vec3(1.06, 1.05, 1.03), vec3(1.025, 1.0, 0.965), facing);
 	col = mix(col, col * tint, snow * sun_up);
+	// Étape 10 : couloirs et creux du haut de la montagne (couleur de sommet bleutée) : on retire la moitié
+	// du bleu et on éclaircit un peu les tons moyens ; le relief reste porté par l'éclairage et la luminance.
+	float cool = clamp((col.b - col.r) * 12.0, 0.0, 1.0) * smoothstep(0.0, 0.6, snow);
+	float l0 = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(col, vec3(l0) * vec3(1.0, 1.0, 1.02) * 1.06, 0.75 * cool);
 	// Grain de neige soufflée (deux échelles), estompé au très loin.
 	vec2 q = w_pos.xz;
 	float g = vnoise(q / vec2(9.0, 5.0)) * 0.55 + vnoise(q / 31.0 + 7.3) * 0.45;
@@ -100,7 +107,7 @@ void fragment() {
 			float fw = max(fwidth(lk), 1e-4);
 			locked = smoothstep(0.5 - fw, 0.5 + fw, lk);
 			float lum = dot(col, vec3(0.299, 0.587, 0.114));
-			col = mix(col, vec3(lum) * vec3(0.80, 0.83, 0.88), 0.50 * locked);
+			col = mix(col, vec3(lum) * vec3(0.86, 0.865, 0.88), 0.45 * locked);
 			float edge = 1.0 - smoothstep(1.0, 2.2, abs(lk - 0.5) / fw);
 			col = mix(col, vec3(0.80, 0.63, 0.33), 0.85 * edge);
 		}
@@ -133,6 +140,9 @@ void light() {
 	float w = wrap * mix(0.5, 1.0, v_snow);
 	float d = clamp((ndl + w) / (1.0 + w), 0.0, 1.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * d / PI;
+	// Étape 10 : lumière renvoyée par la neige alentour (teinte du soleil) dans les faces à l'ombre :
+	// les couloirs ne virent plus au gris-bleu du seul ciel ; le relief reste lisible (≤ 22 % du plein soleil).
+	DIFFUSE_LIGHT += LIGHT_COLOR * mix(ATTENUATION, 1.0, 0.5) * (1.0 - d) * 0.22 * v_snow / PI;
 	vec3 hv = normalize(LIGHT + VIEW);
 	float sp = pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 18.0) * mix(0.04, 0.10, v_snow) * clamp(ndl * 3.0, 0.0, 1.0);
 	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * sp / PI;

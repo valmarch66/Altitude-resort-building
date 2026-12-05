@@ -893,6 +893,7 @@ func _on_built(id: int) -> void:
 	if p != null:
 		forest.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
 		rocks.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
+		_plant_piste_edges([p.path])
 		return
 	var l: Lift = ski_area.get_lift(id)
 	if l != null:
@@ -901,6 +902,22 @@ func _on_built(id: int) -> void:
 				PackedVector2Array([Vector2(l.bottom.x, l.bottom.z), Vector2(l.top.x, l.top.z)]), 10.0)
 		forest.clear_corridor(line, 9.0)
 		rocks.clear_corridor(line, 9.0)
+
+
+## Étape 10 : lisières de sapins serrés le long des pistes `paths` (jamais sur une piste, sous un câble,
+## près d'une gare ni dans le village et ses rues).
+func _plant_piste_edges(paths: Array[PackedVector3Array]) -> void:
+	if forest == null or village == null:
+		return
+	var blockers: Array[PackedVector3Array] = []
+	for pp: Piste in ski_area.pistes:
+		blockers.append(pp.path)
+	var lines: Array[PackedVector3Array] = []
+	for l: Lift in ski_area.lifts:
+		lines.append(PackedVector3Array([l.bottom, l.top]))
+	var no_rects: Array[Rect2] = [village.buildable_rect().grow(12.0)]
+	no_rects.append_array(village.roads.clear_rects())
+	forest.plant_edges(heightfield, paths, Piste.WIDTH * 0.5 + 7.0, blockers, lines, no_rects, WORLD_SEED * 37)
 
 
 ## Laisse le moteur dessiner une image (affiche l'écran de chargement) avant l'étape suivante.
@@ -1052,6 +1069,10 @@ func _load_world_from_save() -> void:
 ## Recharge le monde d'une sauvegarde (village, domaine, station, compteurs) dans la scène en place.
 func apply_world(d: Dictionary) -> void:
 	SaveGame.restore_world(d, ski_area, village, sim)
+	var edge_paths: Array[PackedVector3Array] = []
+	for pp: Piste in ski_area.pistes:
+		edge_paths.append(pp.path)
+	_plant_piste_edges(edge_paths)
 	if domain != null:
 		# Champ facultatif ; tout secteur qui contient déjà une construction est ouvert (ADR-005).
 		var dd: Variant = d.get("domain", {})
