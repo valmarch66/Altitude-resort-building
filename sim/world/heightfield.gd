@@ -75,16 +75,85 @@ var cell: float          ## taille d'une maille en mètres
 var seed_value: int
 var heights: PackedFloat32Array
 
+# --- Paramètres du site (SiteCatalog, étape 10). Par défaut : les constantes du site d'origine. ---
+var site_id: String = SiteCatalog.ORIGIN
+var lane_x: Array[float] = LANE_X.duplicate()
+var lane_grades: Array = LANE_GRADES
+var lane_bands: Array = LANE_BANDS
+var suggest_lane: Array[int] = SUGGEST_LANE.duplicate()
+var spur_x: Array[float] = SPUR_X.duplicate()
+var spur_peak_x: Array[float] = SPUR_PEAK_X.duplicate()
+var spur_k: float = 1.0                     ## amplitude des épaulements (0 : aucun)
+var summit_h: float = SUMMIT_H
+var summit_grade: float = 1.05
+var side_peaks: Array[Vector3] = [Vector3(720.0, 140.0, 1250.0), Vector3(2190.0, 170.0, 1300.0)]
+var side_peak_grade: float = 1.0
+var crest_h: float = 1000.0
+var crest_z: float = 300.0
+var back_grade: float = 0.95
+var domain_top_d: float = DOMAIN_TOP_D
+var divide: Dictionary = {}                 ## arête centrale et col (grand domaine) ; vide : aucune
+var glacier_d: float = -1.0                 ## début du glacier (d, m de conception) ; < 0 : aucun
+var valley_altitude: float = 1450.0         ## altitude affichée du fond de vallée (m)
+var open_design: Array = []                 ## zones sans forêt [x0, z0, x1, z1] ; vide : celles d'origine
+var _prof: Array[PackedFloat32Array] = []
+
 static var _profiles: Array[PackedFloat32Array] = []
+static var _site_profiles: Dictionary = {}
 
 
-func _init(p_size: int = DEFAULT_SIZE, p_cell: float = DEFAULT_CELL, p_seed: int = 1) -> void:
+func _init(p_size: int = DEFAULT_SIZE, p_cell: float = DEFAULT_CELL, p_seed: int = 1, p_site: String = SiteCatalog.ORIGIN) -> void:
 	size = p_size
 	cell = p_cell
 	seed_value = p_seed
+	_apply_site(p_site)
 	heights = PackedFloat32Array()
 	heights.resize(size * size)
 	_generate()
+
+
+## Relief d'un site du catalogue (taille par défaut, graine du site).
+static func for_site(id: String, p_size: int = DEFAULT_SIZE, p_cell: float = DEFAULT_CELL) -> Heightfield:
+	return Heightfield.new(p_size, p_cell, SiteCatalog.seed_of(id), id if SiteCatalog.has(id) else SiteCatalog.ORIGIN)
+
+
+func _apply_site(id: String) -> void:
+	site_id = id
+	var r: Dictionary = SiteCatalog.relief(id)
+	valley_altitude = float(SiteCatalog.get_site(id)["village_alt"])
+	if r.has("lane_x"):
+		lane_x.assign(r["lane_x"])
+	if r.has("lane_grades"):
+		lane_grades = r["lane_grades"]
+	if r.has("lane_bands"):
+		lane_bands = r["lane_bands"]
+	if r.has("suggest_lane"):
+		suggest_lane.assign(r["suggest_lane"])
+	if r.has("spur_x"):
+		spur_x.assign(r["spur_x"])
+	if r.has("spur_peak_x"):
+		spur_peak_x.assign(r["spur_peak_x"])
+	if r.has("side_peaks"):
+		side_peaks.assign(r["side_peaks"])
+	spur_k = float(r.get("spur_k", spur_k))
+	summit_h = float(r.get("summit_h", summit_h))
+	summit_grade = float(r.get("summit_grade", summit_grade))
+	side_peak_grade = float(r.get("side_peak_grade", side_peak_grade))
+	crest_h = float(r.get("crest_h", crest_h))
+	crest_z = float(r.get("crest_z", crest_z))
+	back_grade = float(r.get("back_grade", back_grade))
+	domain_top_d = float(r.get("domain_top_d", domain_top_d))
+	glacier_d = float(r.get("glacier_d", glacier_d))
+	divide = r.get("divide", {}) as Dictionary
+	open_design = r.get("open_rects", []) as Array
+	if id == SiteCatalog.ORIGIN or not r.has("lane_grades"):
+		if _profiles.is_empty():
+			_build_profiles()
+		_prof = _profiles
+	else:
+		if not _site_profiles.has(id):
+			_site_profiles[id] = _profiles_for(lane_grades)
+		_prof.assign(_site_profiles[id])
 
 
 func idx(x: int, z: int) -> int:
@@ -140,7 +209,7 @@ func village_rect() -> Rect2:
 ## Secteur central dégagé (pas de forêt) : du pied du versant jusqu'au pied du mur sommital.
 ## Les secteurs latéraux (boisés) restent skiables : voir ski_domain_rect().
 func ski_area_rect() -> Rect2:
-	return _rect(1185.0, FOOT_Z - DOMAIN_TOP_D, 1705.0, FOOT_Z + 20.0)
+	return _rect(1185.0, FOOT_Z - domain_top_d, 1705.0, FOOT_Z + 20.0)
 
 
 ## Tablier débutant (bas du versant, toute la largeur) : dégagé lui aussi.
@@ -150,13 +219,19 @@ func beginner_rect() -> Rect2:
 
 ## Zones à garder sans forêt (secteur central et tablier débutant).
 func open_rects() -> Array[Rect2]:
-	return [ski_area_rect(), beginner_rect()]
+	if open_design.is_empty():
+		return [ski_area_rect(), beginner_rect()]
+	var out: Array[Rect2] = []
+	for r: Variant in open_design:
+		var a: Array = r as Array
+		out.append(_rect(float(a[0]), float(a[1]), float(a[2]), float(a[3])))
+	return out
 
 
 ## Emprise de tout le domaine skiable (trois secteurs), en mètres monde : sert aux limites de caméra
 ## et au niveau de détail du rendu.
 func ski_domain_rect() -> Rect2:
-	return _rect(520.0, FOOT_Z - DOMAIN_TOP_D, 2360.0, FOOT_Z)
+	return _rect(520.0, FOOT_Z - domain_top_d, 2360.0, FOOT_Z)
 
 
 ## Zone où se joue la partie (domaine + village) : rendue en pleine résolution. Elle ne touche pas
@@ -173,7 +248,7 @@ func foot_z() -> float:
 ## Point (xz monde) sur l'axe d'un secteur, à `d` mètres (horizontaux, échelle de conception)
 ## au-dessus du pied du versant. d = 0 : pied ; d croissant : vers le sommet.
 func fall_line(d: float, lane: int = Lane.CENTER) -> Vector2:
-	return Vector2(_lane_axis_x(lane, d), FOOT_Z - d) * scale()
+	return Vector2(lane_axis_x(lane, d), FOOT_Z - d) * scale()
 
 
 ## Bande (d min, d max) où une piste de cette difficulté se trace facilement dans le secteur donné
@@ -183,12 +258,23 @@ static func difficulty_band(difficulty: int, lane: int = -1) -> Vector2:
 	return LANE_BANDS[l][clampi(difficulty, 0, 3)]
 
 
+## Bande de difficulté du site (instance) : comme difficulty_band, avec les couloirs de ce site.
+func band(difficulty: int, lane: int = -1) -> Vector2:
+	var l: int = suggest_lane[clampi(difficulty, 0, 3)] if lane < 0 else lane
+	return lane_bands[l][clampi(difficulty, 0, 3)]
+
+
+## Vrai si ce site offre une piste de cette couleur dans son couloir suggéré.
+func has_band(difficulty: int) -> bool:
+	return band(difficulty) != Vector2.ZERO
+
+
 ## Centre (xz monde) d'une zone où une piste de cette couleur (Piste.Difficulty) est facile à tracer,
 ## dans le secteur le plus proche du village qui l'offre. Pour guider le joueur (caméra, bulle).
 func suggest_zone(difficulty: int) -> Vector2:
 	var d: int = clampi(difficulty, 0, 3)
-	var band: Vector2 = difficulty_band(d)
-	return fall_line((band.x + band.y) * 0.5, SUGGEST_LANE[d])
+	var b: Vector2 = band(d)
+	return fall_line((b.x + b.y) * 0.5, suggest_lane[d])
 
 
 ## Tracé type (xz monde, du haut vers le bas) d'une piste de cette couleur dans la pente de ligne :
@@ -196,11 +282,11 @@ func suggest_zone(difficulty: int) -> Vector2:
 ## bas de cette bande (vert : du haut du tablier jusqu'au pied).
 func suggest_run(difficulty: int, points: int = 6) -> PackedVector2Array:
 	var d: int = clampi(difficulty, 0, 3)
-	var band: Vector2 = difficulty_band(d)
-	var lane: int = SUGGEST_LANE[d]
+	var b: Vector2 = band(d)
+	var lane: int = suggest_lane[d]
 	var out: PackedVector2Array = PackedVector2Array()
 	for i: int in points:
-		out.append(fall_line(lerpf(band.y - 20.0, band.x + 20.0, float(i) / float(points - 1)), lane))
+		out.append(fall_line(lerpf(b.y - 20.0, b.x + 20.0, float(i) / float(points - 1)), lane))
 	return out
 
 
@@ -246,13 +332,24 @@ static func lane_profile(lane: int, d: float) -> float:
 	return lerpf(tab[i], tab[i + 1], f - i)
 
 
+## Altitude théorique d'un couloir de CE site (même calcul que lane_profile).
+func profile(lane: int, d: float) -> float:
+	if d <= 0.0:
+		return 0.0
+	var tab: PackedFloat32Array = _prof[lane]
+	var f: float = d / PROFILE_STEP
+	var i: int = int(f)
+	if i >= tab.size() - 1:
+		return tab[tab.size() - 1]
+	return lerpf(tab[i], tab[i + 1], f - i)
+
+
 ## (Compatibilité) altitude théorique du secteur central pour v normalisé.
 static func combe_profile(v: float) -> float:
 	return lane_profile(Lane.CENTER, FOOT_Z - v * DESIGN)
 
 
-static func _grade(lane: int, d: float) -> float:
-	var knots: Array = LANE_GRADES[lane]
+static func _grade(knots: Array, d: float) -> float:
 	for k: int in range(1, knots.size()):
 		var b: Vector2 = knots[k]
 		if d <= b.x:
@@ -262,7 +359,12 @@ static func _grade(lane: int, d: float) -> float:
 
 
 static func _build_profiles() -> void:
-	for lane: int in LANE_GRADES.size():
+	_profiles = _profiles_for(LANE_GRADES)
+
+
+static func _profiles_for(grades: Array) -> Array[PackedFloat32Array]:
+	var out: Array[PackedFloat32Array] = []
+	for lane: int in grades.size():
 		var tab: PackedFloat32Array = PackedFloat32Array()
 		var n: int = int(3000.0 / PROFILE_STEP) + 1
 		tab.resize(n)
@@ -270,15 +372,22 @@ static func _build_profiles() -> void:
 		tab[0] = 0.0
 		for i: int in range(1, n):
 			var dm: float = (i - 0.5) * PROFILE_STEP
-			h += _grade(lane, dm) * PROFILE_STEP
+			h += _grade(grades[lane], dm) * PROFILE_STEP
 			tab[i] = h
-		_profiles.append(tab)
+		out.append(tab)
+	return out
 
 
 ## Axe d'un secteur (m de conception) : légèrement sinueux vers le haut.
 static func _lane_axis_x(lane: int, d: float) -> float:
 	var wig: float = 28.0 * sin(d / 340.0 + 0.8 + lane * 1.7) * smoothstep(300.0, 900.0, d)
 	return LANE_X[lane] + wig
+
+
+## Axe d'un couloir de CE site (m de conception).
+func lane_axis_x(lane: int, d: float) -> float:
+	var wig: float = 28.0 * sin(d / 340.0 + 0.8 + lane * 1.7) * smoothstep(300.0, 900.0, d)
+	return lane_x[lane] + wig
 
 
 func _value_noise(px: float, pz: float, s: int) -> float:
@@ -353,19 +462,21 @@ func _shape(x: float, z: float) -> float:
 	for lane: int in 3:
 		if w[lane] <= 0.0:
 			continue
-		var dx: float = minf(absf(x - _lane_axis_x(lane, d)), 320.0)
-		h += w[lane] * lane_profile(lane, dw + dx * dx * bowl_m)
+		var dx: float = minf(absf(x - lane_axis_x(lane, d)), 320.0)
+		h += w[lane] * profile(lane, dw + dx * dx * bowl_m)
 	var up: float = smoothstep(-40.0, 80.0, d)   # 0 dans le fond de vallée, 1 sur le versant
 	# Épaulements boisés entre secteurs (nuls sur le tablier débutant) qui deviennent, en montant,
 	# des arêtes rocheuses rejoignant les sommets latéraux : trois combes lisibles.
-	var spur_a: float = 75.0 * smoothstep(480.0, 1300.0, d) + 230.0 * smoothstep(1650.0, 2350.0, d)
+	var spur_a: float = (75.0 * smoothstep(480.0, 1300.0, d) + 230.0 * smoothstep(1650.0, 2350.0, d)) * spur_k
 	var sharp: float = smoothstep(1500.0, 2200.0, d)
-	for i: int in SPUR_X.size():
-		var ax_x: float = lerpf(SPUR_X[i], SPUR_PEAK_X[i], smoothstep(1450.0, 2400.0, d))
+	for i: int in (spur_x.size() if spur_k > 0.0 else 0):
+		var ax_x: float = lerpf(spur_x[i], spur_peak_x[i], smoothstep(1450.0, 2400.0, d))
 		var width: float = lerpf(105.0, 150.0, sharp)
 		var off: float = (x - ax_x - 30.0 * sin(d / 260.0 + i)) / width
 		var bump: float = lerpf(exp(-off * off), exp(-absf(off) * 1.6) * (1.0 + 0.25 * _fbm(d / 90.0, i * 3.0, 97)), sharp)
 		h += spur_a * bump
+	if not divide.is_empty():
+		h += _divide(x, d)
 	# Ondulations dans le sens de la pente (côtes et couloirs), plus marquées en montant ;
 	# bosses très douces sur le tablier débutant.
 	var rib_a: float = 2.0 + 6.0 * smoothstep(520.0, 1000.0, d) + 4.0 * smoothstep(1250.0, 1800.0, d)
@@ -384,12 +495,12 @@ func _shape(x: float, z: float) -> float:
 	var hills: float = 70.0 * smoothstep(700.0, 1300.0, ax) * (1.0 - up)
 	h += frame + hills
 	# Mur sommital : crête festonnée et trois sommets au fond.
-	var crest_z: float = 300.0 + 150.0 * _fbm(x / 380.0, 7.5, 53)
-	var crest_h: float = 1000.0 + 170.0 * _fbm(x / 260.0, 2.5, 59)
-	var back: float = crest_h - maxf(0.0, z - crest_z) * 0.95 - maxf(0.0, crest_z - z) * 0.9
-	var peaks: float = _peak(x, z, SUMMIT_UV * DESIGN, SUMMIT_H, 1.05, 1.6)
-	peaks = maxf(peaks, _peak(x, z, Vector2(720.0, 140.0), 1250.0, 1.0, 1.3))
-	peaks = maxf(peaks, _peak(x, z, Vector2(2190.0, 170.0), 1300.0, 1.0, 1.3))
+	var c_z: float = crest_z + 150.0 * _fbm(x / 380.0, 7.5, 53)
+	var c_h: float = crest_h + 170.0 * _fbm(x / 260.0, 2.5, 59)
+	var back: float = c_h - maxf(0.0, z - c_z) * back_grade - maxf(0.0, c_z - z) * 0.9
+	var peaks: float = _peak(x, z, SUMMIT_UV * DESIGN, summit_h, summit_grade, 1.6)
+	for sp: Vector3 in side_peaks:
+		peaks = maxf(peaks, _peak(x, z, Vector2(sp.x, sp.y), sp.z, side_peak_grade, 1.3))
 	var base: float = h
 	h = _smax(h, maxf(back, peaks), 40.0)
 	# Détail rocheux : sur le haut du versant, le cadre et les sommets.
@@ -399,6 +510,23 @@ func _shape(x: float, z: float) -> float:
 	# Fond de vallée : légère ondulation, plus aucune au centre du village.
 	var floor_h: float = FLOOR_H + _fbm(x / 640.0, z / 640.0, 53) * 3.0
 	return floor_h + maxf(h, 0.0)
+
+
+## Arête centrale entre deux vallées, abaissée en un col (site « grand domaine »).
+func _divide(x: float, d: float) -> float:
+	var amp: float = float(divide["low"]) * smoothstep(450.0, 950.0, d) + float(divide["high"]) * smoothstep(1500.0, 2250.0, d)
+	var col: float = (d - float(divide["col_d"])) / float(divide["col_w"])
+	amp *= 1.0 - float(divide["col_depth"]) * exp(-col * col)
+	var off: float = (x - float(divide["x"]) - 35.0 * sin(d / 300.0)) / float(divide["width"])
+	return amp * exp(-off * off) * (1.0 + 0.15 * _fbm(d / 120.0, 4.0, 89))
+
+
+## Altitude affichée (m) au-dessus de laquelle commence le glacier (-1 : pas de glacier) : hauteur
+## du couloir central à glacier_d.
+func glacier_height() -> float:
+	if glacier_d < 0.0:
+		return -1.0
+	return (FLOOR_H + profile(Lane.CENTER, glacier_d) - 25.0) * scale()
 
 
 func _generate() -> void:

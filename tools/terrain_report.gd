@@ -6,7 +6,9 @@ extends SceneTree
 
 func _initialize() -> void:
 	var t0: int = Time.get_ticks_msec()
-	var hf: Heightfield = Heightfield.new()
+	var site: String = OS.get_environment("ALTITUDE_SITE")
+	var hf: Heightfield = Heightfield.new() if site == "" else Heightfield.for_site(site)
+	var quiet: bool = OS.get_environment("REPORT_MAP") == "off"
 	print("génération %d ms, taille %.0f m" % [Time.get_ticks_msec() - t0, hf.world_size()])
 	for lane: int in 3:
 		var line: String = "secteur %d : " % lane
@@ -18,7 +20,7 @@ func _initialize() -> void:
 	var s: float = hf.world_size()
 	var step: float = 60.0
 	var z: float = 0.0
-	while z < s:
+	while z < s and not quiet:
 		var row: String = ""
 		var x: float = 0.0
 		while x < s:
@@ -35,6 +37,9 @@ func _initialize() -> void:
 		print("%4d %4.0f %s" % [int(z), hf.height_at(s * 0.5, z), row])
 		z += step
 	for dif: int in 4:
+		if not hf.has_band(dif):
+			print("suggest_run(%s) : absente de ce site" % Piste.difficulty_name(dif))
+			continue
 		var run: PackedVector2Array = hf.suggest_run(dif)
 		var p: Piste = Piste.create(hf, run)
 		print("suggest_run(%s) zone=%s : %s pente max %.0f %% long %.0f m dénivelé %.0f m err=%s" % [
@@ -46,7 +51,7 @@ func _initialize() -> void:
 	var l: Lift = Lift.create(hf, Lift.Kind.TBAR, b, b + Vector2(0, -300))
 	var g: Piste = Piste.create(hf, PackedVector2Array([Vector2(l.top.x + 30, l.top.z), b + Vector2(60, -150), Vector2(b.x + 20, b.y - 10)]))
 	print("téléski tuto valide=%s %s ; verte depuis son sommet : %s %.0f %% %s" % [l.is_valid(), l.errors, Piste.difficulty_name(g.difficulty), g.max_slope_pct, g.errors])
-	print("summit ", hf.summit_position())
+	print("summit ", hf.summit_position(), " altitude ", Domain.display_altitude(hf, hf.summit_position().y))
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.size() > 0:
 		_save_map(hf, args[0])

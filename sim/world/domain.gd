@@ -41,10 +41,62 @@ signal sector_opened(sector: int)
 
 var heightfield: Heightfield
 var _open: Array[bool] = [true, false, false, false]
+## Étape 10 : secteurs et limites du site (SiteCatalog) ; site d'origine = constantes ci-dessus.
+var sectors: Array[Dictionary] = SECTORS
+var apron_d: float = APRON_D
+var apron_x: Vector2 = APRON_X
+var mid_d: float = MID_D
+var anchors: Array[Vector2] = [Vector2(Heightfield.Lane.CENTER, 500.0), Vector2(Heightfield.Lane.LEFT, 1050.0),
+	Vector2(Heightfield.Lane.RIGHT, 1000.0), Vector2(Heightfield.Lane.CENTER, 1600.0)]
 
 
 func _init(hf: Heightfield) -> void:
 	heightfield = hf
+	var site: Dictionary = SiteCatalog.get_site(hf.site_id)
+	var secs: Array = site.get("sectors", []) as Array
+	if not secs.is_empty():
+		sectors = []
+		for d: Variant in secs:
+			sectors.append(d as Dictionary)
+	if site.has("anchors"):
+		anchors.assign(site["anchors"])
+	var dm: Dictionary = site.get("domain", {}) as Dictionary
+	apron_d = float(dm.get("apron_d", apron_d))
+	mid_d = float(dm.get("mid_d", mid_d))
+	apron_x = dm.get("apron_x", apron_x) as Vector2
+
+
+## Domaine d'un site du catalogue (relief construit si non fourni).
+static func for_site(id: String, hf: Heightfield = null) -> Domain:
+	return Domain.new(hf if hf != null else Heightfield.for_site(id))
+
+
+## Nom, prix, étoiles, accroche et identifiant d'un secteur de CE site.
+func name_of(s: int) -> String:
+	return String(sectors[clampi(s, 0, sectors.size() - 1)]["name"])
+
+
+func price_of(s: int) -> int:
+	return int(sectors[clampi(s, 0, sectors.size() - 1)]["price"])
+
+
+func stars_of(s: int) -> int:
+	return int(sectors[clampi(s, 0, sectors.size() - 1)]["stars"])
+
+
+func pitch_of(s: int) -> String:
+	return String(sectors[clampi(s, 0, sectors.size() - 1)]["pitch"])
+
+
+func id_of(s: int) -> String:
+	return String(sectors[clampi(s, 0, sectors.size() - 1)]["id"])
+
+
+func index_of_id(id: String) -> int:
+	for i: int in sectors.size():
+		if String(sectors[i]["id"]) == id:
+			return i
+	return -1
 
 
 static func count() -> int:
@@ -81,23 +133,29 @@ static func spur_x(i: int, d: float) -> float:
 	return ax + 30.0 * sin(d / 260.0 + i)
 
 
+## Épaulement i de CE site (frontière entre secteurs), m de conception.
+func site_spur_x(i: int, d: float) -> float:
+	var ax: float = lerpf(heightfield.spur_x[i], heightfield.spur_peak_x[i], smoothstep(1450.0, 2400.0, d))
+	return ax + 30.0 * sin(d / 260.0 + i)
+
+
 ## Secteur d'un point (xz en mètres monde). Tout point de la carte appartient à un secteur.
 func sector_at(xz: Vector2) -> int:
 	var p: Vector2 = xz / heightfield.scale()
 	var d: float = Heightfield.FOOT_Z - p.y
 	if d < 0.0:
 		return Sector.FRONT          # fond de vallée, village
-	if d < APRON_D:
-		if p.x < APRON_X.x:
+	if d < apron_d:
+		if p.x < apron_x.x:
 			return Sector.SOLEIL
-		if p.x > APRON_X.y:
+		if p.x > apron_x.y:
 			return Sector.COMBE
 		return Sector.FRONT
-	if p.x < spur_x(0, d):
+	if p.x < site_spur_x(0, d):
 		return Sector.SOLEIL
-	if p.x > spur_x(1, d):
+	if p.x > site_spur_x(1, d):
 		return Sector.COMBE
-	return Sector.FRONT if d < MID_D else Sector.CRETES
+	return Sector.FRONT if d < mid_d else Sector.CRETES
 
 
 ## Vrai si le terrain voilé (verrouillé) doit être assombri à ce point : seulement dans l'enveloppe du
@@ -141,11 +199,11 @@ func locked_sectors() -> Array[int]:
 ## Raison pour laquelle le secteur ne peut pas être acheté ("" = possible).
 func buy_block_reason(s: int, stars: int, money: int) -> String:
 	if is_sector_open(s):
-		return "%s est déjà ouvert." % sector_name(s)
-	if stars < sector_stars(s):
-		return "%s demande %d étoiles (tu en as %d)." % [sector_name(s), sector_stars(s), stars]
-	if money < sector_price(s):
-		return "Il manque %d pièces pour acheter %s." % [sector_price(s) - money, sector_name(s)]
+		return "%s est déjà ouvert." % name_of(s)
+	if stars < stars_of(s):
+		return "%s demande %d étoiles (tu en as %d)." % [name_of(s), stars_of(s), stars]
+	if money < price_of(s):
+		return "Il manque %d pièces pour acheter %s." % [price_of(s) - money, name_of(s)]
 	return ""
 
 
@@ -173,7 +231,7 @@ func first_locked(points: PackedVector2Array) -> int:
 
 
 func _locked_message(s: int, what: String) -> String:
-	return "%s hors domaine : achète %s (%s pièces) pour construire ici." % [what, sector_name(s), _thousands(sector_price(s))]
+	return "%s hors domaine : achète %s (%s pièces) pour construire ici." % [what, name_of(s), _thousands(price_of(s))]
 
 
 ## Ajoute une erreur à la piste si son tracé sort du domaine ouvert.
@@ -225,14 +283,8 @@ func open_for_existing(area: SkiArea) -> Array[int]:
 
 ## Centre (xz monde) d'un secteur, pour y poser son panneau : point de l'axe du couloir correspondant.
 func sector_anchor(s: int) -> Vector2:
-	match s:
-		Sector.SOLEIL:
-			return heightfield.fall_line(1050.0, Heightfield.Lane.LEFT)
-		Sector.COMBE:
-			return heightfield.fall_line(1000.0, Heightfield.Lane.RIGHT)
-		Sector.CRETES:
-			return heightfield.fall_line(1600.0, Heightfield.Lane.CENTER)
-	return heightfield.fall_line(500.0, Heightfield.Lane.CENTER)
+	var a: Vector2 = anchors[clampi(s, 0, anchors.size() - 1)]
+	return heightfield.fall_line(a.y, int(a.x))
 
 
 # --- Altitudes réelles ---------------------------------------------------------------------------
@@ -244,7 +296,7 @@ const VALLEY_ALTITUDE: float = 1450.0   ## altitude affichée du fond de vallée
 ## (Heightfield.FLOOR_H) vaut 1 450 m, l'échelle de conception est rétablie (carte de test comprise).
 static func display_altitude(hf: Heightfield, h: float) -> int:
 	var k: float = hf.scale()
-	return int(round(VALLEY_ALTITUDE + (h - Heightfield.FLOOR_H * k) / k))
+	return int(round(hf.valley_altitude + (h - Heightfield.FLOOR_H * k) / k))
 
 
 ## Altitude affichée au point xz (m monde).
@@ -277,7 +329,7 @@ func to_dict() -> Dictionary:
 	var ids: Array[String] = []
 	for s: int in _open.size():
 		if _open[s]:
-			ids.append(sector_id(s))
+			ids.append(id_of(s))
 	return {"open": ids}
 
 
@@ -289,7 +341,7 @@ func load_dict(d: Dictionary, area: SkiArea = null) -> Array[int]:
 	var ids: Variant = d.get("open", [])
 	if ids is Array:
 		for id: Variant in ids:
-			var s: int = index_of(String(id))
+			var s: int = index_of_id(String(id))
 			if s >= 0:
 				_open[s] = true
 	if area == null:
