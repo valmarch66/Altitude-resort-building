@@ -15,6 +15,10 @@ const FOV: float = 68.0
 const MAX_RIDE_S: float = 55.0        ## durée réelle maximale d'une montée (accélérée au besoin)
 const LOOK_YAW: float = 1.4           ## regard de côté, un peu vers l'aval (rad depuis l'avant)
 const LOOK_PITCH: float = -0.48        ## et vers le bas (rad)
+## Télésiège : vue « par-dessus l'épaule », juste derrière et au-dessus du siège, regard vers l'amont
+## (câble, pylônes, sommet) et un peu vers le bas pour voir pistes et station défiler.
+const CHAIR_YAW: float = 0.22
+const CHAIR_PITCH: float = -0.14
 const SEATED_JACKETS: Array[Color] = [Color(0.16, 0.36, 0.62), Color(0.86, 0.62, 0.16), Color(0.22, 0.48, 0.36),
 	Color(0.48, 0.24, 0.52), Color(0.12, 0.14, 0.18)]
 
@@ -183,8 +187,9 @@ func _place(delta: float, snap: bool) -> void:
 	_carrier.global_transform = Transform3D(cf.basis.scaled(_carrier_scale()), cf.origin)
 	var eye: Vector3 = cf * _eye_local()
 	var fwd: Vector3 = -f.basis.z
-	var dir: Vector3 = (fwd.rotated(Vector3.UP, LOOK_YAW * _look_side())).normalized()
-	dir = dir.rotated(dir.cross(Vector3.UP).normalized(), LOOK_PITCH)
+	var chair: bool = _lift.kind == Lift.Kind.CHAIR
+	var dir: Vector3 = (fwd.rotated(Vector3.UP, (CHAIR_YAW if chair else LOOK_YAW) * _look_side())).normalized()
+	dir = dir.rotated(dir.cross(Vector3.UP).normalized(), CHAIR_PITCH if chair else LOOK_PITCH)
 	var goal: Quaternion = Basis.looking_at(dir, Vector3.UP).get_rotation_quaternion()
 	if snap:
 		_look = goal
@@ -210,7 +215,7 @@ func _eye_local() -> Vector3:
 	match _lift.kind:
 		Lift.Kind.CHAIR:
 			var hw: float = (LiftView.SEAT_PITCH * 2.0 + 0.08) * _carrier_scale().x
-			return Vector3(hw + 0.75, -LiftView.SEAT_DROP + 2.1, 0.3)
+			return Vector3(hw * 0.55, -LiftView.SEAT_DROP + 1.85, 1.6)
 		Lift.Kind.GONDOLA:
 			return Vector3(0.35, -LiftView.GONDOLA_DROP - 0.12 - 2.0 + 1.2, 0.55)
 		_:
