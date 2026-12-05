@@ -1,5 +1,11 @@
 # Statut — reprise de session
 
+**Étape 10 fusionnée le 5 déc. 2026 (~19 h Madrid). Démo v13 publiée, en attente du retour de Valentin.**
+
+Étape 10 (docs/STEP10_BRIEF.md) : groupe de stations (sim/world/group.gd, écran « Carte du massif » ui/group_map.gd, bouton « Mes stations » ; carrière d'origine = « Val d'Altitude » dans user://save.json inchangé, autres sites user://site_<id>.json, groupe user://group.json) ; 3 nouveaux sites (sim/world/site_catalog.gd : haute_altitude 1 850–3 301 m avec glacier, alpage 1 100 m familial, grand_domaine deux vallées + col ; Heightfield.for_site, Domain.for_site, SnowCover.apply_site ; non-régression bit à bit de l'origine, tests/fixtures/heights_origin.json) ; barre de construction et HUD au thème crème/laiton ; lisières de forêt le long des pistes (ForestView.plant_edges) ; stries bleutées atténuées (snow_surface.gd). QA web v12 : aucun bloquant (rapport /mnt/project-files/altitude/etape10/rapport_qa_v12.md). Tests : 202. Perf station avancée ~249 k triangles / 107 appels.
+Reste : prix d'ouverture des sites non équilibrés, clientèle des sites non branchée à la simulation, forêt d'alpage clairsemée, col du grand domaine peu lisible de loin, colonne « Recette » collée au bord (Hébergement), « Canons » sur 2 lignes, lisières denses entre pistes voisines, virements absents de l'accueil.
+
+---
 **Étape 9 fusionnée le 5 déc. 2026 (~16 h Madrid). Démo v12 publiée, en attente du retour de Valentin.**
 
 Étape 9 (docs/STEP9_BRIEF.md) : écran d'attente salle de gare (tools/gen_waiting_room.py → ui/waiting_room/, web/altitude_shell.html), thème UI ui/theme/altitude_theme.gd (Caladea OFL), textes sobres ; village premium (shader bois/pierre, town_decor.gd, chapelle), Front de neige élargi (domain.gd), relief rocheux, 5 000 sapins ; météo visible (Atmosphere.set_weather), dameuses de nuit, base motoneige, moniteurs, hélico. Nuit complète vers 19 h 15. Tests : 192. Perf vue station ~352 k triangles / 144 appels.
