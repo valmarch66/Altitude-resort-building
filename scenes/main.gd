@@ -798,6 +798,8 @@ func _update_lift_riders() -> void:
 ## Heure affichée par le ciel : celle de l'horloge le jour ; la nuit, le crépuscule s'installe
 ## (fenêtres allumées) puis reste jusqu'au fondu du matin.
 func visual_hour() -> float:
+	if title_screen != null:
+		return TITLE_HOUR   # écran d'accueil : lumière dorée de fin d'après-midi, quelle que soit l'heure de jeu
 	var c: GameClock = sim.clock
 	if not c.is_night():
 		return c.hour()
@@ -1234,10 +1236,14 @@ func _setup_title() -> void:
 	set_speed(0)
 	# Vue rasante et lointaine (plan de « drone ») ; l'inclinaison de jeu revient à la fermeture.
 	_title_pitch = rig.pitch_far_deg
-	rig.pitch_far_deg = 22.0
+	rig.pitch_far_deg = TITLE_PITCH
+	build.overlay.visible = false   # étiquettes des pistes et remontées : la vue d'accueil reste un paysage
+	rig.yaw_deg = TITLE_YAW
 	var dom: Rect2 = heightfield.ski_domain_rect()
-	var c: Vector2 = dom.get_center()
-	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y - dom.size.y * 0.05), 1900.0, 0.01)
+	var vil: Vector2 = heightfield.village_rect().get_center()
+	var c: Vector2 = vil.lerp(dom.get_center(), 0.45)
+	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y), TITLE_DIST, 0.01)
+	_sync_atmosphere()
 	title_screen.continue_pressed.connect(_close_title)
 	title_screen.new_career_confirmed.connect(func() -> void:
 		if loaded_from_save:
@@ -1259,13 +1265,21 @@ func _close_title() -> void:
 	tutorial.visible = true
 	domain_overlay.visible = true
 	rig.pitch_far_deg = _title_pitch
+	build.overlay.visible = true
 	toast.set_held(false, "title")
 	rig.yaw_deg = 0.0
 	_apply_start_view(heightfield.village_rect())
 	set_speed(1)
 
 
+## Écran d'accueil : heure de la lumière (soleil bas mais latéral : relief modelé sans longues stries
+## d'ombre), angle de vue et cap de la caméra (village au premier plan, pistes et sommets derrière).
+const TITLE_HOUR: float = 15.4
+const TITLE_PITCH: float = 27.0
+const TITLE_DIST: float = 1450.0
+const TITLE_YAW: float = -18.0
+
 ## Caméra de l'écran d'accueil : lent balancement autour du domaine.
 func _update_title_camera(delta: float) -> void:
 	_title_time += delta
-	rig.yaw_deg = sin(_title_time * 0.12) * 28.0
+	rig.yaw_deg = TITLE_YAW + sin(_title_time * 0.12) * 14.0
