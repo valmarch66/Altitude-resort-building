@@ -242,6 +242,10 @@ func _setup_resort() -> void:
 	skier_view.name = "Skiers"
 	add_child(skier_view)
 	skier_view.setup(sim)
+	var queue_view: QueueView = QueueView.new()   # étape 11 : chicanes et pastilles d'attente des gares
+	queue_view.name = "LiftQueues"
+	add_child(queue_view)
+	queue_view.setup(sim)
 	village_view.attach_traffic(sim)   # voitures : arrivées le matin, départs le soir
 	floating = FloatingText.new()
 	add_child(floating)
@@ -313,6 +317,8 @@ func _setup_building() -> void:
 	add_child(lift_sheet)
 	build.set_lift_sheet(lift_sheet)
 	build.wait_provider = func(lid: int) -> float: return sim.queue_wait_minutes(lid)
+	build.ops_provider = func(lid: int) -> Dictionary: return sim.lift_ops_info(lid)   # étape 11 : file, vent, confort
+	build.tool_requested.connect(hud.press_tool)
 	hud.tool_selected.connect(build.select_tool)
 	hud.tool_selected.connect(_on_tool_for_camera)
 	build.sheet_opened.connect(_on_sheet_for_camera)

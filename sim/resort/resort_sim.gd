@@ -60,6 +60,7 @@ const PISTE_DEMAND: Array[float] = [60.0, 60.0, 50.0, 40.0]
 const LIFT_DEMAND: float = 30.0
 const BASE_SATISFACTION: int = 60
 const WAIT_LIMIT_MIN: float = 10.0      ## au-delà de 10 min d'attente, les skieurs râlent
+const ABANDON_MIN: float = 25.0         ## au-delà de 25 min en file, le client abandonne (étape 11)
 const LEVEL_SHARE: Array[float] = [0.35, 0.45, 0.20]
 const RENT_SHARE: Array[float] = [0.8, 0.35, 0.15]
 const LUNCH_SHARE: float = 0.6
@@ -79,6 +80,7 @@ var clock: GameClock
 var economy: Economy
 var rng: SimRng
 var events: ResortEvents               ## événements et météo (étape 5)
+var ops: LiftOps                       ## vent et exploitation des remontées (étape 11, lot Q)
 var snow: SnowCover                    ## enneigement et canons à neige (étape 6)
 var staff: ResortStaff                 ## personnel et damage de nuit (étape 6)
 var season: SeasonCalendar             ## dates, vacances, bilan de saison (étape 6)
@@ -115,6 +117,7 @@ func _init() -> void:
 	economy = Economy.new()
 	rng = SimRng.new(1)
 	events = ResortEvents.new(1)
+	ops = LiftOps.new(1)
 	snow = SnowCover.new()
 	staff = ResortStaff.new(1)
 	season = SeasonCalendar.new()
@@ -136,6 +139,7 @@ func setup(area: SkiArea, village_totals: Callable, seed_value: int = 1) -> void
 	_village_totals = village_totals
 	rng = SimRng.new(seed_value)
 	events = ResortEvents.new(seed_value)
+	ops = LiftOps.new(seed_value)
 	staff = ResortStaff.new(seed_value)
 	for sig: Signal in [area.piste_added, area.piste_removed, area.lift_added, area.lift_removed]:
 		sig.connect(_mark_topology_dirty.unbind(1))
@@ -177,6 +181,8 @@ func _tick(dt: float) -> void:
 		_demand = _raw_demand()
 		if village != null:
 			_spend = spend_factor(satisfaction())
+		if clock.is_open():
+			_lift_ops_second()
 	_spawn(dt)
 	if clock.is_open():
 		_board(dt)
@@ -338,13 +344,13 @@ func pistes_for(l: Lift, level: int) -> Array[Piste]:
 
 
 ## Remontée la plus intéressante depuis `from` : marche + attente estimée + un peu de hasard.
-func _pick_lift(from: Vector3, level: int) -> Lift:
+func _pick_lift(from: Vector3, level: int, exclude_id: int = -1) -> Lift:
 	if _topo_dirty:
 		_refresh_topology()
 	var best: Lift = null
 	var best_score: float = INF
 	for l: Lift in ski_area.lifts:
-		if pistes_for(l, level).is_empty():
+		if pistes_for(l, level).is_empty() or l.id == exclude_id or ops.is_closed(l, clock.minutes):
 			continue
 		var d: float = Vector2(from.x - l.bottom.x, from.z - l.bottom.z).length()
 		var score: float = d / WALK_SPEED + _queue_wait_sim(l) + rng.range_float(0.0, 12.0)
@@ -475,7 +481,7 @@ func _update_queues(dt: float) -> void:
 func _board(dt: float) -> void:
 	for l: Lift in ski_area.lifts:
 		var q: Array = queues.get(l.id, [])
-		var acc: float = float(_board_acc.get(l.id, 0.0)) + l.capacity() / BOARD_RATE_DIVISOR * dt
+		var acc: float = float(_board_acc.get(l.id, 0.0)) + l.capacity() * ops.throughput_factor(l, clock.minutes) / BOARD_RATE_DIVISOR * dt
 		while not q.is_empty() and acc >= skiers[int(q[0])].weight:
 			var sk: ResortSkier = skiers[int(q.pop_front())]
 			acc -= sk.weight
@@ -667,6 +673,7 @@ func _on_day_started(d: int) -> void:
 	_board_acc.clear()
 	_arrival_acc = 0.0
 	events.start_day()
+	ops.start_day(events.weather_today)
 	_demand_timer = 0.0
 	for sk: ResortSkier in skiers:
 		sk.state = ResortSkier.State.OFFSITE
@@ -773,7 +780,7 @@ func _reset_today() -> void:
 		"visitors": 0.0, "turned_ticket": 0.0, "turned_parking": 0.0, "turned_back": 0.0,
 		"rental_wanted": 0.0, "rentals": 0.0, "rental_refused": 0.0,
 		"lunch_wanted": 0.0, "meals": 0.0, "meals_refused": 0.0,
-		"wait_sum": {}, "wait_n": {}, "stranded": {},
+		"wait_sum": {}, "wait_n": {}, "stranded": {}, "abandons": {},
 	}
 
 
@@ -921,6 +928,10 @@ func satisfaction_reasons() -> Array[Dictionary]:
 			if wait > WAIT_LIMIT_MIN:
 				out.append({"text": "Files d'attente trop longues au %s (%d min)" % [l.name, int(wait)],
 					"points": -mini(20, 3 + int(wait - WAIT_LIMIT_MIN))})
+			var gave_up: float = float((_today["abandons"] as Dictionary).get(str(l.id), 0.0))
+			if gave_up / visitors > 0.02:
+				out.append({"text": "Des clients abandonnent la file du %s" % l.name,
+					"points": -mini(12, 2 + int(gave_up / visitors * 60.0))})
 			var stuck: float = float((_today["stranded"] as Dictionary).get(str(l.id), 0.0))
 			if stuck / visitors > 0.03:
 				out.append({"text": "Débutants coincés au sommet du %s (pistes trop difficiles)" % l.name, "points": -6})
@@ -937,6 +948,8 @@ func satisfaction_reasons() -> Array[Dictionary]:
 	if float(_totals["school_capacity"]) > 0.0:
 		out.append({"text": "École de ski", "points": 5})
 	out.append_array(events.satisfaction_reasons())
+	if ski_area != null:
+		out.append_array(ops.satisfaction_reasons(ski_area.lifts))
 	out.append_array(_snow_reasons())
 	var fresh: bool = events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD
 	out.append_array(staff.satisfaction_reasons(patrollers_needed(), has_school(), fresh))
@@ -1014,7 +1027,9 @@ func _queue_wait_sim(l: Lift) -> float:
 	var people: float = 0.0
 	for slot: int in queues.get(l.id, []):
 		people += skiers[slot].weight
-	return people / (l.capacity() / BOARD_RATE_DIVISOR)
+	# Vent : débit réduit (marche lente) ; à l'arrêt, l'estimation compte un débit d'un quart.
+	var f: float = maxf(0.25, ops.throughput_factor(l, clock.minutes))
+	return people / (l.capacity() * f / BOARD_RATE_DIVISOR)
 
 
 ## Attente en minutes d'horloge : le pire entre l'attente moyenne du jour et l'attente actuelle.
@@ -1040,7 +1055,8 @@ func stats() -> Dictionary:
 			active += 1
 	if ski_area != null:
 		for l: Lift in ski_area.lifts:
-			qs[l.id] = {"name": l.name, "people": queue_people(l.id), "wait_min": int(round(queue_wait_minutes(l.id)))}
+			qs[l.id] = {"name": l.name, "people": queue_people(l.id), "wait_min": int(round(queue_wait_minutes(l.id))),
+				"abandons": int(round(abandons_today(l.id)))}
 	return {
 		"day": clock.day, "minutes": clock.minute_of_day(), "time": clock.label(), "phase": clock.phase,
 		"present": present(), "visitors_today": visitors_today(), "expected_visitors": expected_visitors(),
@@ -1067,6 +1083,63 @@ func set_ticket_price(price: int) -> void:
 
 
 # ---------------------------------------------------------------------------------------------
+# Vent, abandons et confort (étape 11, lot Q)
+# ---------------------------------------------------------------------------------------------
+
+## Une fois par seconde de simulation pendant l'ouverture : arrêts dus au vent, files fermées, abandons.
+func _lift_ops_second() -> void:
+	ops.tick(ski_area.lifts, clock.minutes, GameClock.clock_minutes(1.0))
+	for lid: int in queues.keys():
+		var l: Lift = ski_area.get_lift(lid)
+		if l == null:
+			continue
+		var closed: bool = ops.is_closed(l, clock.minutes)
+		var q: Array = queues[lid]
+		var keep: Array[int] = []
+		for slot: int in q:
+			var sk: ResortSkier = skiers[slot]
+			if closed or clock.minutes - sk.queue_since > ABANDON_MIN:
+				if not closed:
+					var ab: Dictionary = _today["abandons"]
+					ab[str(lid)] = float(ab.get(str(lid), 0.0)) + sk.weight
+				var other: Lift = _pick_lift(sk.pos, sk.level, lid)
+				if other != null:
+					_go_queue(sk, other)
+				else:
+					_go_village(sk, ResortSkier.Goal.LEAVE)
+			else:
+				keep.append(slot)
+		queues[lid] = keep
+
+
+## Clients (réels) qui ont abandonné la file de la remontée aujourd'hui.
+func abandons_today(lift_id: int) -> float:
+	return float((_today.get("abandons", {}) as Dictionary).get(str(lift_id), 0.0))
+
+
+## Consigne de vent d'une remontée : vrai = « Lent ».
+func set_wind_slow(lift_id: int, slow: bool) -> void:
+	var l: Lift = ski_area.get_lift(lift_id) if ski_area != null else null
+	if l != null:
+		l.wind_slow = slow
+
+
+## État d'exploitation d'une remontée pour la fiche et la pastille : file, vent, confort.
+## Clés : people, wait_min, abandons, wind_kmh, status (LiftOps.Status), status_text, slow (consigne),
+## slow_from / close_from (seuils km/h), comfort (LiftOps.comfort, vide sans village).
+func lift_ops_info(lift_id: int) -> Dictionary:
+	var l: Lift = ski_area.get_lift(lift_id) if ski_area != null else null
+	if l == null:
+		return {}
+	var st: int = ops.status(l, clock.minutes)
+	var lim: Dictionary = LiftOps.limits(l.kind)
+	return {"people": queue_people(lift_id), "wait_min": queue_wait_minutes(lift_id), "abandons": int(round(abandons_today(lift_id))),
+		"wind_kmh": ops.wind_at(clock.minutes), "status": st, "status_text": LiftOps.status_text(st), "slow": l.wind_slow,
+		"slow_from": float(lim["slow"]), "close_from": float(lim["close"]),
+		"comfort": LiftOps.comfort(l, village.buildings) if village != null else {}}
+
+
+# ---------------------------------------------------------------------------------------------
 # Sauvegarde
 # ---------------------------------------------------------------------------------------------
 
@@ -1086,7 +1159,7 @@ func to_dict() -> Dictionary:
 		"demand": _demand, "demand_timer": _demand_timer, "today": _today.duplicate(true),
 		"events": events.to_dict(),
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
-		"hotel": hotel.to_dict(),
+		"hotel": hotel.to_dict(), "lift_ops": ops.to_dict(),
 	}
 
 
@@ -1126,6 +1199,7 @@ func load_dict(d: Dictionary) -> void:
 		staff.set_patrollers(patrollers_needed())
 	season.load_dict(d.get("season", {}) as Dictionary if d.get("season", {}) is Dictionary else {}, clock.day)
 	hotel.load_dict(d.get("hotel", {}) as Dictionary if d.get("hotel", {}) is Dictionary else {})   # facultatif (étape 8)
+	ops.load_dict(d.get("lift_ops", {}) as Dictionary if d.get("lift_ops", {}) is Dictionary else {})   # facultatif (étape 11)
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
 	for k: String in _today:

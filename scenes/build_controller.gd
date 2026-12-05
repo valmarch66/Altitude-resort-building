@@ -227,6 +227,8 @@ func set_lift_sheet(s: LiftSheet) -> void:
 	lift_sheet = s
 	s.upgrade_pressed.connect(func(id: int, track: String) -> void: upgrade_lift(id, track))
 	s.close_pressed.connect(close_lift_sheet)
+	s.wind_mode_pressed.connect(set_lift_wind_slow)
+	s.new_piste_pressed.connect(start_piste_from_lift)
 
 
 func open_lift_sheet(id: int) -> void:
@@ -258,11 +260,13 @@ func lift_info(id: int) -> Dictionary:
 		Hud.format_thousands(int(round(l.capacity()))), _minutes(l.ride_seconds()), l.seats(), "s" if l.seats() > 1 else "",
 		"perche" if l.kind == Lift.Kind.TBAR else ("siège" if l.kind == Lift.Kind.CHAIR else ("tapis" if l.kind == Lift.Kind.CARPET else "cabine")),
 		Hud.format_thousands(upkeep)]
-	if wait_provider.is_valid():
+	if wait_provider.is_valid() and not ops_provider.is_valid():   # sinon : ligne « File » de la fiche
 		var w: Variant = wait_provider.call(id)
 		if w is float or w is int:
 			now += " · file %d min" % int(round(float(w)))
 	var info: Dictionary = {"id": id, "name": l.name, "now": now}
+	if ops_provider.is_valid():
+		info["ops"] = ops_provider.call(id)
 	for track: String in LiftSheet.TRACKS:
 		var lv: int = l.upgrade_level(track)
 		var c: int = l.upgrade_cost(track)
@@ -274,6 +278,43 @@ func lift_info(id: int) -> Dictionary:
 
 ## Attente actuelle d'une remontée en minutes de jeu : func(lift_id: int) -> float (ResortSim). Invalide = non affichée.
 var wait_provider: Callable = Callable()
+## Exploitation d'une remontée (étape 11) : func(lift_id: int) -> Dictionary (ResortSim.lift_ops_info).
+var ops_provider: Callable = Callable()
+var _ops_timer: float = 0.0
+## Demande au HUD d'enfoncer le bouton d'un outil (garde la barre d'outils synchronisée).
+signal tool_requested(tool_id: String)
+
+
+## Consigne de vent « Lent » (vrai) ou « Normal » d'une remontée ; la fiche se met à jour.
+func set_lift_wind_slow(id: int, slow: bool) -> void:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		return
+	l.wind_slow = slow
+	if lift_sheet_id == id and lift_sheet != null:
+		lift_sheet.show_info(lift_info(id))
+	state_changed.emit()
+
+
+## « Nouvelle piste depuis le sommet » : outil Pistes, tracé automatique posé au départ de la gare amont.
+func start_piste_from_lift(id: int) -> void:
+	var l: Lift = ski_area.get_lift(id)
+	if l == null:
+		return
+	close_lift_sheet()
+	if tool != TOOL_PISTES:
+		tool_requested.emit(TOOL_PISTES)
+	if tool != TOOL_PISTES:
+		select_tool(TOOL_PISTES)   # aucun HUD branché (tests)
+	cancel()
+	var st: Dictionary = ski_area.start_at(Vector2(l.top.x, l.top.z))
+	if st.is_empty():
+		return
+	if rig != null:
+		# Cadre la remontée entière (gare amont en haut de l'écran, tracé qui descend vers le pied).
+		var mid: Vector3 = l.bottom.lerp(l.top, 0.4)
+		rig.focus_on(mid, clampf(l.length * 0.9, 260.0, 900.0))
+	_auto_start(st)
 
 
 static func _minutes(sec: float) -> String:
@@ -1327,6 +1368,11 @@ func _on_lift_added(l: Lift) -> void:
 func _process(delta: float) -> void:
 	if _route_job != null:
 		_advance_route()
+	if lift_sheet_id != 0 and lift_sheet != null and ops_provider.is_valid():
+		_ops_timer -= delta
+		if _ops_timer <= 0.0:
+			_ops_timer = 1.0   # file et vent en direct sur la fiche ouverte
+			lift_sheet.show_info(lift_info(lift_sheet_id))
 	if _refresh_due:
 		_refresh_timer -= delta
 		if _refresh_timer <= 0.0:

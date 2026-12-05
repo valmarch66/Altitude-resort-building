@@ -481,6 +481,7 @@ func _build(compact: bool) -> void:
 				Vector2(76.0, 60.0), 24.0 if compact else 30.0, "HudButton")
 		tb.button_group = tool_group
 		tb.toggled.connect(_on_tool_toggled.bind(d["id"] as String))
+		tb.set_meta("tool_id", d["id"] as String)
 		_tool_buttons.append(tb)
 		_tool_ids.append(String(d["id"]))
 		bh.add_child(tb)
@@ -732,6 +733,13 @@ func objectives_rect() -> Rect2:
 
 
 # --- Événements -----------------------------------------------------------------------------------
+
+## Enfonce le bouton d'un outil (émet tool_selected), ex. « Nouvelle piste depuis le sommet » (étape 11).
+func press_tool(id: String) -> void:
+	for b: HudButton in _tool_buttons:
+		if String(b.get_meta("tool_id", "")) == id and not b.button_pressed:
+			b.button_pressed = true
+
 
 ## Désélectionne l'outil actif sans émettre tool_selected (l'outil s'est fermé de lui-même).
 func clear_tool() -> void:
