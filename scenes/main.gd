@@ -670,7 +670,7 @@ func tutorial_zone() -> Dictionary:
 
 
 ## Hauteur (pt) sous le haut de la zone libre où poser le sommet du téléski à l'étape 5 (bulle + marge).
-const TUTO_BUBBLE_CLEAR_PT: float = 225.0
+const TUTO_BUBBLE_CLEAR_PT: float = 290.0   ## bulle de 5 lignes (~215 pt) + cercle de départ entier visible
 
 
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
@@ -699,7 +699,7 @@ func _on_tutorial_step(_index: int, id: String) -> void:
 			var vh: float = get_viewport().get_visible_rect().size.y
 			var top: float = hud.top_reserved_px()
 			var bottom: float = vh - hud.bottom_reserved_px() - 150.0 * upp
-			var frac: float = clampf((TUTO_BUBBLE_CLEAR_PT * upp) / maxf(bottom - top, 1.0), 0.3, 0.6)
+			var frac: float = clampf((TUTO_BUBBLE_CLEAR_PT * upp) / maxf(bottom - top, 1.0), 0.3, 0.68)
 			_frame_point(Vector2(l.top.x, l.top.z), clampf(span * 2.2, 420.0, 1000.0), frac)
 
 

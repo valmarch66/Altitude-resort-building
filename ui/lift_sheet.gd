@@ -140,7 +140,7 @@ func _fill() -> void:
 		var mx: int = int(d.get("max", 2))
 		var nt: String = String(d.get("next_title", ""))
 		(row["label"] as Label).text = "%s %d/%d · %s%s" % ["Vitesse" if track == "speed" else "Capacité", lv + 1, mx + 1,
-				String(d.get("title", "")), (" → " + nt) if nt != "" else ""]
+				String(d.get("title", "")), (" ›  " + nt) if nt != "" else ""]
 		var b: Button = row["button"]
 		var txt: Label = row["text"]
 		var cost: int = int(d.get("cost", -1))
