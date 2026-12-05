@@ -236,6 +236,137 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 	return tree_count
 
 
+const EDGE_MAX: int = 1500          ## plafond d'arbres de lisière ajoutés (budget de triangles)
+const EDGE_STEP: float = 6.5        ## pas le long d'un couloir (m)
+const EDGE_ROW: float = 6.0         ## écart entre rangées de lisière (m)
+const EDGE_CELL: float = 5.0        ## maille de la grille « interdit » (couloirs, zones)
+var edge_tree_count: int = 0
+
+
+## Étape 10 : lisières denses le long des couloirs skiables. Plante 2 à 3 rangées de sapins serrés de
+## part et d'autre de chaque tracé de `paths`, à partir de `inner` m de l'axe, avec quelques trouées
+## naturelles. Jamais à moins de `inner` - 2 m d'un tracé de `blockers` (pistes), à moins de 11 m d'une
+## ligne de `lines` (câbles, pylônes), à 32 m d'une gare, ni dans `no_rects` ; respecte la limite des
+## arbres et la pente. Renvoie le nombre d'arbres ajoutés.
+func plant_edges(hf: Heightfield, paths: Array[PackedVector3Array], inner: float,
+		blockers: Array[PackedVector3Array], lines: Array[PackedVector3Array], no_rects: Array[Rect2],
+		seed_value: int) -> int:
+	if edge_tree_count >= EDGE_MAX or paths.is_empty():
+		return 0
+	var banned: Dictionary = {}
+	for b: PackedVector3Array in blockers:
+		_ban_path(banned, b, inner - 2.0)
+	for l: PackedVector3Array in lines:
+		_ban_path(banned, l, 11.0)
+		if not l.is_empty():
+			_ban_disc(banned, Vector2(l[0].x, l[0].z), 32.0)
+			_ban_disc(banned, Vector2(l[l.size() - 1].x, l[l.size() - 1].z), 32.0)
+	var occupied: Dictionary = {}
+	for o: Vector3 in _origins:
+		occupied[Vector2i(floori(o.x / 4.0), floori(o.z / 4.0))] = true
+	var s: float = hf.world_size()
+	var rng: SimRng = SimRng.new(seed_value)
+	var xf: Array[Transform3D] = _xforms.duplicate()
+	var cu: Array[Color] = _customs.duplicate()
+	var added: int = 0
+	for path: PackedVector3Array in paths:
+		if path.size() < 2:
+			continue
+		var walked: float = 0.0
+		var total: float = 0.0
+		for i: int in range(1, path.size()):
+			total += Vector2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z).length()
+		var next_at: float = 28.0
+		for i: int in range(1, path.size()):
+			var a: Vector2 = Vector2(path[i - 1].x, path[i - 1].z)
+			var b: Vector2 = Vector2(path[i].x, path[i].z)
+			var seg: float = a.distance_to(b)
+			if seg < 0.01:
+				continue
+			var dir: Vector2 = (b - a) / seg
+			var nrm: Vector2 = Vector2(-dir.y, dir.x)
+			while next_at <= walked + seg and next_at < total - 28.0:
+				var c: Vector2 = a + dir * (next_at - walked)
+				for side: int in [-1, 1]:
+					for row: int in 3:
+						# Trouées naturelles et rangées extérieures plus clairsemées.
+						var gap: float = vnoise(next_at / 45.0, float(side * 3 + row) * 1.7, seed_value + 7)
+						if gap < 0.2 or rng.next_float() > [0.95, 0.8, 0.45][row]:
+							continue
+						var off: float = inner + row * EDGE_ROW + rng.range_float(-1.0, 2.2)
+						var q: Vector2 = c + nrm * (off * side) + dir * rng.range_float(-2.6, 2.6)
+						if q.x < 4.0 or q.y < 4.0 or q.x > s - 4.0 or q.y > s - 4.0:
+							continue
+						if banned.has(Vector2i(floori(q.x / EDGE_CELL), floori(q.y / EDGE_CELL))):
+							continue
+						var key: Vector2i = Vector2i(floori(q.x / 4.0), floori(q.y / 4.0))
+						if occupied.has(key) or _in_rects(no_rects, q):
+							continue
+						var y: float = hf.height_at(q.x, q.y)
+						var line_y: float = TREELINE + (vnoise(q.x / 90.0, q.y / 90.0, seed_value + 41) - 0.5) * 90.0
+						var alt_f: float = clampf((line_y - y) / 130.0, 0.0, 1.0)
+						if alt_f <= 0.05 or hf.slope_deg(q.x, q.y) > MAX_SLOPE + 4.0:
+							continue
+						occupied[key] = true
+						var size: float = lerpf(0.8, 1.35, float(row) / 2.0) * lerpf(0.65, 1.0, sqrt(alt_f)) * rng.range_float(0.8, 1.2)
+						var variant: int = rng.range_int(0, 2)
+						var sx: float = size * (0.76 if variant == 1 else (1.08 if variant == 2 else 1.0))
+						var sy: float = size * (1.16 if variant == 1 else (0.86 if variant == 2 else 1.0))
+						var gamma: float = [1.0, 1.14, 0.87][variant] * rng.range_float(0.96, 1.04)
+						var at: Vector3 = Vector3(q.x, y, q.y)
+						var slope_here: float = hf.slope_deg(q.x, q.y)
+						var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(sx, sy, sx))
+						xf.append(Transform3D(basis, at + Vector3(0.0, -0.25 - slope_here * 0.02 * size, 0.0)))
+						var gx: float = (hf.height_at(q.x + 3.0, q.y) - hf.height_at(q.x - 3.0, q.y)) / 6.0
+						var gz: float = (hf.height_at(q.x, q.y + 3.0) - hf.height_at(q.x, q.y - 3.0)) / 6.0
+						cu.append(Color(rng.next_float() * 0.8 + 0.1, gamma, gx, gz))
+						if row == 2:
+							edge_points.append(at)
+						added += 1
+						if edge_tree_count + added >= EDGE_MAX:
+							break
+				next_at += EDGE_STEP
+				if edge_tree_count + added >= EDGE_MAX:
+					break
+			walked += seg
+			if edge_tree_count + added >= EDGE_MAX:
+				break
+	if added > 0:
+		edge_tree_count += added
+		_build_chunks(xf, cu)
+		tree_count = _origins.size()
+	return added
+
+
+static func _ban_path(banned: Dictionary, path: PackedVector3Array, r: float) -> void:
+	for i: int in path.size():
+		var a: Vector2 = Vector2(path[i].x, path[i].z)
+		var b: Vector2 = a if i == path.size() - 1 else Vector2(path[i + 1].x, path[i + 1].z)
+		var n: int = maxi(1, ceili(a.distance_to(b) / (EDGE_CELL * 0.8)))
+		for k: int in n:
+			_ban_disc(banned, a.lerp(b, float(k) / float(n)), r)
+
+
+static func _ban_disc(banned: Dictionary, c: Vector2, r: float) -> void:
+	var rc: int = ceili(r / EDGE_CELL) + 1
+	var cx: int = floori(c.x / EDGE_CELL)
+	var cz: int = floori(c.y / EDGE_CELL)
+	for dz: int in range(-rc, rc + 1):
+		for dx: int in range(-rc, rc + 1):
+			# Cellule interdite dès que son point le plus proche du centre est dans le disque.
+			var px: float = clampf(c.x, (cx + dx) * EDGE_CELL, (cx + dx + 1) * EDGE_CELL)
+			var pz: float = clampf(c.y, (cz + dz) * EDGE_CELL, (cz + dz + 1) * EDGE_CELL)
+			if (px - c.x) * (px - c.x) + (pz - c.y) * (pz - c.y) < r * r:
+				banned[Vector2i(cx + dx, cz + dz)] = true
+
+
+static func _in_rects(rects: Array[Rect2], q: Vector2) -> bool:
+	for r: Rect2 in rects:
+		if r.has_point(q):
+			return true
+	return false
+
+
 static func _prob(d: float, f: float, thr: float) -> float:
 	var t: float = clampf((d - thr) / 0.12, 0.0, 1.0)
 	t = t * t * (3.0 - 2.0 * t)
