@@ -72,7 +72,7 @@ func _rebuild() -> void:
 	head.add_child(x)
 	_content.add_child(head)
 	if run == null:
-		_content.add_child(make_wrapped("Argent illimité, tout est débloqué et tout le domaine est ouvert. Aucun objectif : construisez librement.", "BodyLabel", w))
+		_content.add_child(make_wrapped("Argent illimité, tout débloqué, domaine entier ouvert. Pas d'objectif.", "BodyLabel", w))
 	else:
 		var f: Dictionary = _facts()
 		var left: int = run.days_left(int(f.get("day", 0)))
@@ -147,7 +147,7 @@ func _add_settings() -> void:
 
 func _build_end(w: float) -> void:
 	var won: bool = run.status == "won"
-	var t: Label = make_label("Scénario réussi !" if won else "Scénario raté", "SheetTitle", HORIZONTAL_ALIGNMENT_CENTER)
+	var t: Label = make_label("Scénario réussi" if won else "Scénario raté", "SheetTitle", HORIZONTAL_ALIGNMENT_CENTER)
 	t.add_theme_font_size_override("font_size", 26)
 	_content.add_child(t)
 	_content.add_child(make_label(run.title(), "SoftLabel", HORIZONTAL_ALIGNMENT_CENTER))
@@ -157,7 +157,7 @@ func _build_end(w: float) -> void:
 		mh.add_child(MedalIcon.new(i < run.medals, 40.0))
 	_content.add_child(mh)
 	if _new_record and won:
-		_content.add_child(make_label("Nouveau record !", "PositiveLabel", HORIZONTAL_ALIGNMENT_CENTER))
+		_content.add_child(make_label("Nouveau record", "PositiveLabel", HORIZONTAL_ALIGNMENT_CENTER))
 	for line: Dictionary in run.lines(_facts()):
 		_content.add_child(make_wrapped(("✓  " if bool(line["done"]) else "✗  ") + String(line["text"]) + " : " + String(line["value"]),
 			"BodyLabel", w, HORIZONTAL_ALIGNMENT_CENTER))

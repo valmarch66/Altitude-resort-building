@@ -331,6 +331,7 @@ for _ in range(5):
     parts.append(f'<ellipse cx="{f(ex)}" cy="{f(ey)}" rx="{f(R.uniform(1.5, 3.5))}" ry="{f(R.uniform(1, 2))}" fill="#3b2e22" fill-opacity="0.55"/>')
 
 # --- Tableau des départs (cadre laiton, fond ardoise) ------------------------------------------------
+board_from = len(parts)
 bx0, by0, bw0, bh0 = LAYOUT["board"]
 rect(bx0 + 3, by0 + 5, bw0, bh0, "#150d08", ' fill-opacity="0.5" rx="5"')
 lin("brass", [(0, "#e3c27e", 1), (0.5, "#b8904a", 1), (1, "#7d5e2c", 1)])
@@ -361,6 +362,8 @@ for k in range(60):
     r2 = cr - 2.5
     parts.append(f'<path d="M{f(ccx + math.sin(a) * r1)} {f(ccy - math.cos(a) * r1)} L{f(ccx + math.sin(a) * r2)} {f(ccy - math.cos(a) * r2)}" '
                  f'stroke="#1b1b1b" stroke-width="{3 if big_tick else 1}"/>')
+
+board_to = len(parts)
 
 # --- Soubassement en pierre ----------------------------------------------------------------------------
 STONE_TOP, STONE_BOT = WALL_BOTTOM, 944
@@ -479,6 +482,10 @@ svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-400 0 1800 1000" width
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(svg, encoding="utf-8")
 print(f"{OUT} : {len(svg) / 1024:.1f} Ko")
+# Variante de l'écran titre : sans tableau des départs ni horloge (le menu prend leur place).
+title_parts = parts[:board_from] + parts[board_to:]
+svg_title = svg.replace("".join(parts), "".join(title_parts))
+(OUT.parent / "waiting_room_title.svg").write_text(svg_title, encoding="utf-8")
 
 # --- Gabarit web : la même salle d'attente pendant le téléchargement du jeu ---------------------------
 root_dir = OUT.parent.parent.parent

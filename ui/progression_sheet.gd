@@ -456,10 +456,13 @@ static func build_theme(compact: bool) -> Theme:
 
 	var fs: int = 15
 	# Bouton secondaire : plaque crème, liseré bleu nuit.
-	var gn: StyleBoxFlat = AltitudeTheme._flat(Color("FBF7EE"), Color(ink, 0.55), 1, 6)
+	var gn: StyleBoxFlat = AltitudeTheme._glass(Color("F6F0E3"), AltitudeTheme.BRASS, 2, 6, 3.0)
 	var gh: StyleBoxFlat = AltitudeTheme._flat(Color.WHITE, ink, 1, 6)
 	var gp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.CREAM_DEEP, ink, 1, 6)
 	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(cream, 0.5), Color(ink, 0.2), 1, 6)
+	gn.border_color = AltitudeTheme.BRASS
+	gh.set_border_width_all(2)
+	gp.set_border_width_all(2)
 	for sb: StyleBoxFlat in [gn, gh, gp, gd]:
 		sb.content_margin_left = 14.0
 		sb.content_margin_right = 14.0

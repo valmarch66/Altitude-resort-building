@@ -13,6 +13,10 @@ func _initialize() -> void:
 	for i: int in 3:
 		await process_frame
 	match what:
+		"title":
+			var t: TitleScreen = TitleScreen.new()
+			t.set_career(true, "Saison 1 · 14 janvier · 3 étoiles")
+			root.add_child(t)
 		_:
 			var l: LoadingScreen = LoadingScreen.new()
 			root.add_child(l)
