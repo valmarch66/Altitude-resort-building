@@ -55,6 +55,9 @@ var errors: PackedStringArray = PackedStringArray()
 ## "speed_lv" et "cap_lv" (absentes d'une ancienne partie = 0).
 var speed_level: int = 0
 var capacity_level: int = 0
+## Consigne de vent (étape 11) : vrai = « Lent » (débit ÷ 2 par vent fort), faux = « Normal » (risque d'arrêt).
+## Sauvegarde : clé facultative "wind_slow" (absente = « Normal »).
+var wind_slow: bool = false
 
 const MAX_UPGRADE: int = 2
 ## Vitesse du câble par niveau (× la vitesse nominale) : montée plus courte.
@@ -344,6 +347,8 @@ func to_dict() -> Dictionary:
 		d["speed_lv"] = speed_level
 	if capacity_level > 0:
 		d["cap_lv"] = capacity_level
+	if wind_slow:
+		d["wind_slow"] = true
 	return d
 
 
@@ -359,4 +364,5 @@ static func from_dict(hf: Heightfield, d: Dictionary) -> Lift:
 	l.name = String(d.get("name", ""))
 	l.speed_level = clampi(int(d.get("speed_lv", 0)), 0, MAX_UPGRADE)
 	l.capacity_level = clampi(int(d.get("cap_lv", 0)), 0, MAX_UPGRADE)
+	l.wind_slow = bool(d.get("wind_slow", false))
 	return l
