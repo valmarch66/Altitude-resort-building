@@ -52,6 +52,8 @@ func _initialize() -> void:
 	elif scenario != "start":
 		if scenario == "lifts6" or scenario == "town6":
 			_build_step6(main, scenario)
+		elif scenario == "sites":
+			_build_site(main)
 		elif scenario == "raccord" or scenario == "liftup":
 			_build_raccord(main, scenario == "liftup")
 		elif scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus" or scenario == "zones" or scenario == "snow":
@@ -275,6 +277,51 @@ func _build_colors(main: Node, many: bool = false) -> void:
 	print("CONSTRUIT ", log, " argent ", b.money)
 
 
+## Étape 10 (sites, ALTITUDE_SITE=<id>) : une remontée par bande de difficulté du site (couloir suggéré)
+## et une piste de la couleur tracée automatiquement depuis son départ.
+func _build_site(main: Node) -> void:
+	(main.get("domain") as Domain).open_all()
+	var hf: Heightfield = main.get("heightfield")
+	var b: BuildController = main.get("build")
+	b.money = 3000000
+	(main.get("progression") as Progression)._unlocked["lift_chair"] = true
+	var sa: SkiArea = main.get("ski_area")
+	var log: Array[String] = []
+	for dif: int in 4:
+		if not hf.has_band(dif):
+			continue
+		var band: Vector2 = hf.band(dif)
+		var lane: int = hf.suggest_lane[dif]
+		var side: float = 70.0 if dif % 2 == 0 else -70.0
+		var lo: Vector2 = hf.fall_line(maxf(band.x - 40.0, 20.0), lane) + Vector2(side, 0.0)
+		var hi: Vector2 = hf.fall_line(band.y + 30.0, lane) + Vector2(side, 0.0)
+		b.select_tool("lifts")
+		b.set_lift_kind(Lift.Kind.TBAR if dif == 0 else Lift.Kind.CHAIR)
+		b.tap_ground(lo)
+		b.tap_ground(hi)
+		var lid: int = b.confirm()
+		log.append("remontée %s=%d %s" % [Piste.difficulty_name(dif), lid, b.last_error])
+		if lid <= 0:
+			b.cancel()
+			continue
+		var lift: Lift = sa.lifts[sa.lifts.size() - 1]
+		var id: int = 0
+		for sp: Vector2 in sa.start_points(lift):
+			b.select_tool("pistes")
+			b.set_piste_color(dif)
+			b.tap_ground(sp)
+			id = b.confirm()
+			if id > 0:
+				break
+			b.cancel()
+		var pi: Piste = sa.get_piste(id)
+		log.append("piste=%d %s" % [id, Piste.difficulty_name(pi.difficulty) if pi != null else "-"])
+	b.select_tool("")
+	if OS.get_environment("INTEG_WEATHER") == "sunny":   # vue lisible du relief (sans averse)
+		(main.get("sim") as ResortSim).events.weather_today = ResortEvents.Weather.SUNNY
+	print("SITE ", hf.site_id, " ", log)
+
+
 ## Étape 8 (raccord) : un télésiège, 6+ pistes tracées depuis son aire de départ, un embranchement ;
 ## liftup : en plus, télésiège amélioré (débrayable 6 places, moteur renforcé).
 func _build_raccord(main: Node, upgrade: bool) -> void:
@@ -441,6 +488,12 @@ func _frame_station(main: Node, scenario: String = "") -> void:
 		rig.target = Vector3(vc.x, hf.height_at(vc.x, vc.y), vc.y)
 		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 300.0
 		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 10.0
+		return
+	if scenario == "sites":
+		var cs: Vector2 = hf.fall_line(1000.0)
+		rig.target = Vector3(cs.x, hf.height_at(cs.x, cs.y), cs.y)
+		rig.distance = float(OS.get_environment("INTEG_DIST")) if OS.get_environment("INTEG_DIST") != "" else 2000.0
+		rig.yaw_deg = float(OS.get_environment("INTEG_YAW")) if OS.get_environment("INTEG_YAW") != "" else 8.0
 		return
 	if scenario == "colors" or scenario == "far" or scenario == "many" or scenario == "focus":
 		var c: Vector2 = hf.fall_line(780.0) + Vector2(150.0, 0.0)

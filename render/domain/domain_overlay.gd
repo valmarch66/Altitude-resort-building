@@ -101,7 +101,7 @@ func _build_ui() -> void:
 		v.add_theme_constant_override("separation", 0)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(v)
-		var t: Label = _label(Domain.sector_name(s), 15, AltitudeTheme.SLATE)
+		var t: Label = _label(domain.name_of(s), 15, AltitudeTheme.SLATE)
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(t)
 		var sub: Label = _label("", 12, AltitudeTheme.BRASS_DARK)
@@ -211,13 +211,13 @@ func open_confirm(s: int) -> void:
 	if _confirm == null:
 		return
 	_confirm_sector = s
-	_confirm_title.text = Domain.sector_name(s)
-	_confirm_body.text = "%s\nPrix : %s pièces · %d étoiles requises." % [String(Domain.SECTORS[s]["pitch"]),
-			Domain._thousands(Domain.sector_price(s)), Domain.sector_stars(s)]
+	_confirm_title.text = domain.name_of(s)
+	_confirm_body.text = "%s\nPrix : %s pièces · %d étoiles requises." % [domain.pitch_of(s),
+			Domain._thousands(domain.price_of(s)), domain.stars_of(s)]
 	var why: String = domain.buy_block_reason(s, _stars(), _money())
 	_confirm_reason.text = why
 	_confirm_reason.visible = why != ""
-	_confirm_buy.text = "Acheter · %s" % Domain._thousands(Domain.sector_price(s))
+	_confirm_buy.text = "Acheter · %s" % Domain._thousands(domain.price_of(s))
 	_confirm_buy.disabled = why != ""
 	_confirm.visible = true
 	_place_confirm()
@@ -271,9 +271,9 @@ func _process(_delta: float) -> void:
 		p.visible = show_signs and not open and _place_at(p, cam, w) and _clear_of_hud(p)
 		if p.visible:
 			var sub: Label = _sign_labels[s]
-			var need: int = Domain.sector_stars(int(s))
-			sub.text = ("Acheter · %s" % Domain._thousands(Domain.sector_price(int(s)))) if stars >= need else ("%d étoiles requises" % need)
-			sub.add_theme_color_override("font_color", AltitudeTheme.BRASS_DARK if stars >= need and money >= Domain.sector_price(int(s)) else AltitudeTheme.SLATE_SOFT)
+			var need: int = domain.stars_of(int(s))
+			sub.text = ("Acheter · %s" % Domain._thousands(domain.price_of(int(s)))) if stars >= need else ("%d étoiles requises" % need)
+			sub.add_theme_color_override("font_color", AltitudeTheme.BRASS_DARK if stars >= need and money >= domain.price_of(int(s)) else AltitudeTheme.SLATE_SOFT)
 	_summit.visible = _place_at(_summit, cam, _summit_pos + Vector3(0, 20, 0)) and _clear_of_hud(_summit)
 	_update_altitude_chip(cam, tool_id)
 
@@ -322,7 +322,7 @@ func _update_altitude_chip(_cam: Camera3D, tool_id: String) -> void:
 		if g is Vector3:
 			var gp: Vector3 = g
 			var s: int = domain.sector_at(Vector2(gp.x, gp.z))
-			txt = "Altitude %s · %s" % [Domain.altitude_text(Domain.display_altitude(heightfield, gp.y)), Domain.sector_name(s)]
+			txt = "Altitude %s · %s" % [Domain.altitude_text(Domain.display_altitude(heightfield, gp.y)), domain.name_of(s)]
 			if not domain.is_sector_open(s):
 				txt += " (à acheter)"
 	_alt_chip.visible = txt != ""

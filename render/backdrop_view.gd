@@ -23,8 +23,16 @@ var _norms: PackedVector3Array
 var _colors: PackedColorArray
 
 
+## Étape 10 : relief lointain propre au site (SiteCatalog "backdrop" ; 1 = site d'origine).
+var _h_k: float = 1.0
+var _back_k: float = 1.0
+
+
 func build(hf: Heightfield) -> void:
 	_seed = hf.seed_value * 7919 + 17
+	var bd: Dictionary = SiteCatalog.backdrop(hf.site_id)
+	_h_k = float(bd.get("height", 1.0))
+	_back_k = float(bd.get("back", 1.0))
 	_verts = PackedVector3Array()
 	_norms = PackedVector3Array()
 	_colors = PackedColorArray()
@@ -138,8 +146,8 @@ func _range_height(p: Vector2, dir: Vector2, r: float, s: float) -> float:
 	# Derrière (dir.y < 0) : haute chaîne ; côtés : chaînes moyennes ; devant : la vallée continue.
 	var back: float = clampf(-dir.y, 0.0, 1.0)
 	var front: float = clampf(dir.y, 0.0, 1.0)
-	var base: float = 520.0 + 520.0 * back - 260.0 * front
-	var amp: float = 900.0 + 500.0 * back
+	var base: float = 520.0 + 520.0 * back * _back_k - 260.0 * front
+	var amp: float = (900.0 + 500.0 * back * _back_k) * _h_k
 	var ridged: float = _ridged(p.x / 2100.0, p.y / 2100.0)
 	var broad: float = _noise(p.x / 2600.0, p.y / 2600.0, 5)
 	var h: float = base + amp * (ridged - 0.35) + 380.0 * (broad - 0.5)

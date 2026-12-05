@@ -42,6 +42,13 @@ var cannons: Dictionary = {}         ## piste_id (int) -> true
 ## s'ils diffèrent de 1 (une partie Carrière garde exactement le même format).
 var fall_factor: float = 1.0
 var melt_factor: float = 1.0
+## Étape 10 : climat du site (SiteCatalog "snow"), non sauvegardé (dérivé du site). Origine : constantes.
+var low_alt: float = LOW_ALT
+var high_alt: float = HIGH_ALT
+var start_low: float = START_LOW
+var start_high: float = START_HIGH
+var site_fall: float = 1.0
+var site_melt: float = 1.0
 
 
 func _init() -> void:
@@ -53,14 +60,28 @@ func reset_season() -> void:
 	low = []
 	high = []
 	for i: int in SECTOR_MELT.size():
-		low.append(START_LOW)
-		high.append(START_HIGH)
+		low.append(start_low)
+		high.append(start_high)
+
+
+## Climat d'un site du catalogue : altitudes de référence, neige de départ, chutes et fonte ;
+## repart d'un début de saison (à appeler avant le chargement d'une sauvegarde).
+func apply_site(id: String) -> void:
+	var site: Dictionary = SiteCatalog.get_site(id)
+	var c: Dictionary = site["snow"] as Dictionary
+	low_alt = float(c.get("low_alt", site["village_alt"]))
+	high_alt = float(c.get("high_alt", site["top_alt"]))
+	start_low = float(c["start_low"])
+	start_high = float(c["start_high"])
+	site_fall = float(c["fall"])
+	site_melt = float(c["melt"])
+	reset_season()
 
 
 ## Hauteur de neige naturelle (cm) dans le secteur `sector` à l'altitude affichée `alt` (m).
 func depth_at(sector: int, alt: float) -> float:
 	var s: int = clampi(sector, 0, low.size() - 1)
-	var t: float = clampf((alt - LOW_ALT) / (HIGH_ALT - LOW_ALT), 0.0, 1.0)
+	var t: float = clampf((alt - low_alt) / (high_alt - low_alt), 0.0, 1.0)
 	return lerpf(low[s], high[s], t)
 
 
@@ -83,8 +104,8 @@ func advance_day(today: int, tomorrow: int, month: int) -> void:
 	var melt: Vector2 = MELT.get(today, MELT_NEUTRAL) as Vector2
 	var fall: Vector2 = FALL.get(tomorrow, Vector2.ZERO) as Vector2
 	for s: int in low.size():
-		var k: float = MONTH_MELT[m] * SECTOR_MELT[s] * melt_factor
-		var f: float = MONTH_FALL[m] * fall_factor
+		var k: float = MONTH_MELT[m] * SECTOR_MELT[s] * melt_factor * site_melt
+		var f: float = MONTH_FALL[m] * fall_factor * site_fall
 		low[s] = _evolve(low[s], melt.x * k, fall.x * f)
 		high[s] = _evolve(high[s], melt.y * k, fall.y * f)
 
