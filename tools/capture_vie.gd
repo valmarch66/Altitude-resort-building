@@ -63,7 +63,7 @@ func _initialize() -> void:
 			if b != null:
 				b.level = 3
 				v.add_building(b)
-				c = Vector3(b.xz.x, hf.height_at(b.xz.x, b.xz.y), b.xz.y) + Vector3(0, 0, -60.0)
+				c = Vector3(b.xz.x, hf.height_at(b.xz.x, b.xz.y), b.xz.y) + Vector3(0, 0, 25.0)
 				dist = float(OS.get_environment("VIE_DIST")) if OS.get_environment("VIE_DIST") != "" else 230.0
 			print("BASE ", b.xz if b != null else "aucune place")
 	var guard: int = 0
@@ -100,6 +100,10 @@ func _initialize() -> void:
 	var sv: SnowmobileView = main.get("snowmobile_view")
 	print("VIE heure=%.2f meteo=%d dameuses=%d motoneiges=%d" % [atmo.hour, sim.events.weather_today,
 			gv.active_count(), sv.moving_count()])
+	var toast: Object = main.get("toast")
+	if toast != null:
+		toast.set("visible", false)   # bandeau « mise à jour » de la fixture v1 : hors sujet ici
+	await _frames(2)
 	await RenderingServer.frame_post_draw
 	root.get_viewport().get_texture().get_image().save_png(out)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSession.current_save_path()))

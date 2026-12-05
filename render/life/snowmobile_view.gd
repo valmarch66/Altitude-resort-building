@@ -153,27 +153,66 @@ func _build_base(b: Building) -> Dictionary:
 	lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lamps.transform = xf
 	root.add_child(lamps)
-	# Circuit : ellipse côté opposé au village (vers la montagne), départ devant le hangar.
+	# Circuit : boucle posée à côté de la base, dans la direction qui coupe le moins de pistes et de
+	# remontées (8 directions × 2 tailles essayées), de préférence côté opposé au village.
 	var vc: Vector2 = sim.village.buildable_rect().get_center()
 	var away: Vector2 = (b.xz - vc).normalized()
 	if away.length() < 0.5:
 		away = Vector2(0, -1)
-	var center: Vector2 = b.xz + away * (LOOP_B + 22.0)
-	var major: Vector2 = Vector2(-away.y, away.x)
-	var s: float = hf.world_size()
-	var loop: PackedVector3Array = PackedVector3Array()
-	var steps: int = 72
-	for i: int in steps + 1:
-		var a: float = TAU * float(i) / float(steps)
-		# Boucle irrégulière (deux bosses) : un vrai circuit plutôt qu'un anneau parfait.
-		var r: float = 1.0 + 0.12 * sin(a * 2.0 + 0.7) + 0.06 * sin(a * 3.0)
-		var p: Vector2 = center + (major * cos(a) * LOOP_A - away * sin(a) * LOOP_B) * r
-		p = p.clamp(Vector2(8, 8), Vector2(s - 8, s - 8))
-		loop.append(Vector3(p.x, LifeKit.ground(hf, p.x, p.y), p.y))
+	var obstacles: PackedVector2Array = _obstacle_points()
+	var best: PackedVector3Array = PackedVector3Array()
+	var best_score: float = INF
+	for size: float in [1.0, 0.7]:
+		for i: int in 8:
+			var dir: Vector2 = away.rotated(TAU * float(i) / 8.0)
+			var cand: PackedVector3Array = _loop(b.xz, dir, size)
+			var hits: int = 0
+			for p: Vector3 in cand:
+				for o: Vector2 in obstacles:
+					if absf(o.x - p.x) < 24.0 and absf(o.y - p.z) < 24.0 and o.distance_to(Vector2(p.x, p.z)) < 22.0:
+						hits += 1
+						break
+			var score: float = float(hits) * 10.0 + float(i if i <= 4 else 8 - i) + (1.0 - size) * 6.0
+			if score < best_score:
+				best_score = score
+				best = cand
+	var loop: PackedVector3Array = best
 	var cum: PackedFloat32Array = LifeKit.cumulative(loop)
 	root.add_child(_track_mesh(loop))
 	root.add_child(_poles(loop, cum))
 	return {"root": root, "loop": loop, "cum": cum, "level": lv}
+
+
+## Boucle irrégulière (un vrai circuit plutôt qu'un anneau) à côté de `base`, dans la direction `dir`.
+func _loop(base: Vector2, dir: Vector2, size: float) -> PackedVector3Array:
+	var hf: Heightfield = sim.ski_area.heightfield
+	var s: float = hf.world_size()
+	var center: Vector2 = base + dir * (LOOP_B * size + 22.0)
+	var major: Vector2 = Vector2(-dir.y, dir.x)
+	var loop: PackedVector3Array = PackedVector3Array()
+	var steps: int = 72
+	for i: int in steps + 1:
+		var a: float = TAU * float(i) / float(steps)
+		var r: float = (1.0 + 0.12 * sin(a * 2.0 + 0.7) + 0.06 * sin(a * 3.0)) * size
+		var p: Vector2 = center + (major * cos(a) * LOOP_A - dir * sin(a) * LOOP_B) * r
+		p = p.clamp(Vector2(8, 8), Vector2(s - 8, s - 8))
+		loop.append(Vector3(p.x, LifeKit.ground(hf, p.x, p.y), p.y))
+	return loop
+
+
+## Points (xz) des pistes et des lignes de remontée, tous les ~10 m, à éviter par le circuit.
+func _obstacle_points() -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for p: Piste in sim.ski_area.pistes:
+		for v: Vector3 in p.path:
+			out.append(Vector2(v.x, v.z))
+	for l: Lift in sim.ski_area.lifts:
+		var a: Vector2 = Vector2(l.bottom.x, l.bottom.z)
+		var c: Vector2 = Vector2(l.top.x, l.top.z)
+		var n: int = maxi(1, int(a.distance_to(c) / 10.0))
+		for i: int in n + 1:
+			out.append(a.lerp(c, float(i) / float(n)))
+	return out
 
 
 ## Trace tassée du circuit : ruban gris bleuté translucide, 5 m de large, posé sur les facettes.

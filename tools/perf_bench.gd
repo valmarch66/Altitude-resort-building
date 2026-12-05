@@ -41,6 +41,14 @@ func _initialize() -> void:
 		q.set("density_override", 3.0)
 		q.set("base_level", 1)
 		q.call("set_mode", {"high": 1, "economy": 2}.get(want, 0), false)
+	# BENCH_WEATHER=0|1|2 (grand beau, neige fraîche, mauvais temps) : météo imposée, chute de neige comprise.
+	if OS.get_environment("BENCH_WEATHER") != "":
+		var w: int = int(OS.get_environment("BENCH_WEATHER"))
+		(main.get("sim") as ResortSim).events.weather_today = w
+		var look: Vector2 = EventView.weather_look(w)
+		var atmo: Atmosphere = main.get("atmosphere")
+		atmo.set_weather(look.x, look.y)
+		atmo.settle_weather()
 	if save_src != "":
 		await _bench_loaded(want, q)
 		return
