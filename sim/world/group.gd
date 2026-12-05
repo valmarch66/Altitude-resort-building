@@ -126,7 +126,7 @@ func open_block_reason(id: String) -> String:
 	if origin_tier() < need:
 		return "%s doit atteindre %s." % [display_name(ORIGIN), tier_label(need)]
 	if treasury < int(s["price"]):
-		return "Trésorerie du groupe insuffisante : %s € à réunir." % _thousands(int(s["price"]) - treasury)
+		return "Trésorerie du groupe insuffisante : %s\u00A0€ à réunir." % _thousands(int(s["price"]) - treasury)
 	return ""
 
 

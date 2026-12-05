@@ -84,14 +84,15 @@ static func save_group(g: ResortGroup) -> bool:
 
 
 ## Relief du site joué : Heightfield.for_site (lot O) s'il existe, sinon le relief d'origine.
-static func make_heightfield(seed: int) -> Heightfield:
+static func make_heightfield(world_seed: int) -> Heightfield:
+	var sid: String = site_id if mode == CAREER else ResortGroup.ORIGIN
 	var hs: Script = Heightfield as Script
 	if hs.has_method("for_site"):
-		var v: Variant = hs.call("for_site", site_id)
+		var v: Variant = hs.call("for_site", sid)
 		if v is Heightfield:
 			return v as Heightfield
 	# TODO(étape 10, lot O) : repli tant que Heightfield.for_site n'est pas fusionné (tous les sites = origine).
-	return Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, seed)
+	return Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, world_seed)
 
 
 ## Efface l'emplacement d'un scénario ou du bac à sable (rejouer). Refuse la carrière : renvoie false.

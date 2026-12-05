@@ -1,0 +1,433 @@
+class_name GroupMap
+extends ProgressionSheet
+## « Carte du massif » (étape 10, lot N) : écran portrait plein écran du groupe de stations.
+## En haut, l'affiche du massif (ui/group_map/massif.svg, tools/gen_massif_map.py) avec une pastille par site :
+## station ouverte (rouge alpin, drapeau) ou site à ouvrir (ardoise, cadenas). En bas, une carte par site :
+## stations ouvertes (note, revenus, Jouer, Renommer), sites verrouillés (condition, prix, Ouvrir avec
+## confirmation). Trésorerie du groupe en tête ; virements avec la station en cours (depuis le jeu seulement).
+##
+## Ne lit ni n'écrit aucun fichier : main.gd fournit le groupe et enregistre sur group_changed.
+
+signal play_requested(site_id: String)
+signal group_changed
+## Virement : amount > 0 = station → groupe, < 0 = groupe → station (main.gd applique au solde de la station).
+signal transfer_requested(amount: int)
+
+const MAP_SVG: String = "res://ui/group_map/massif.svg"
+const VB: Vector2 = Vector2(1000, 1300)
+const WOOD: Color = Color("3b2618")
+const STEP: int = 10000
+
+var group: ResortGroup = ResortGroup.new()
+## Site joué en ce moment ("" depuis l'accueil : aucun virement possible).
+var current_site: String = ""
+## Solde de la station en cours (pour les virements).
+var station_money: int = 0
+
+var selected: String = ""
+var _confirm: String = ""      ## site dont l'ouverture attend confirmation
+var _renaming: String = ""     ## station en cours de renommage
+var _map: Control
+var _tex: Texture2D
+var _tex_key: Vector2i = Vector2i.ZERO
+var _map_rect: Rect2
+var _scale: float = 1.0
+var _offset: Vector2 = Vector2.ZERO
+var _pin_labels: Dictionary = {}
+var _head: VBoxContainer
+var _treasury: Label
+var _back: Button
+var _panel: PanelContainer
+var _list_scroll: ScrollContainer
+var _list: VBoxContainer
+
+
+func _ready() -> void:
+	layer = 62
+	close_on_outside = false
+	super._ready()
+	if is_inside_tree():
+		root.modulate.a = 0.0
+		create_tween().tween_property(root, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
+
+
+func _build_content(_c: bool) -> void:
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	var bg: ColorRect = ColorRect.new()
+	bg.color = WOOD
+	bg.name = "Wood"
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	_map = Control.new()
+	_map.name = "Map"
+	_map.mouse_filter = Control.MOUSE_FILTER_STOP
+	_map.clip_contents = true
+	_map.draw.connect(_draw_map)
+	_map.gui_input.connect(_on_map_input)
+	root.add_child(_map)
+	_pin_labels.clear()
+	for id: String in ResortGroup.ORDER:
+		var l: Label = make_label("", "StrongLabel", HORIZONTAL_ALIGNMENT_CENTER)
+		l.add_theme_color_override("font_color", AltitudeTheme.INK)
+		l.add_theme_constant_override("outline_size", 6)
+		l.add_theme_color_override("font_outline_color", Color(0.98, 0.97, 0.94, 0.92))
+		l.add_theme_font_size_override("font_size", 14)
+		_map.add_child(l)
+		_pin_labels[id] = l
+	# Plaque de titre : nom de l'écran et trésorerie du groupe.
+	_head = make_vbox(0)
+	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_head)
+	var plate: PanelContainer = PanelContainer.new()
+	plate.theme_type_variation = "CardPanel"
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_head.add_child(plate)
+	var pv: VBoxContainer = make_vbox(0)
+	plate.add_child(pv)
+	var t: Label = make_label("Carte du massif", "SheetTitle", HORIZONTAL_ALIGNMENT_CENTER)
+	t.add_theme_font_override("font", AltitudeTheme.display_font())
+	pv.add_child(t)
+	_treasury = make_label("", "SoftLabel", HORIZONTAL_ALIGNMENT_CENTER)
+	_treasury.name = "Treasury"
+	pv.add_child(_treasury)
+	_back = make_button("‹  Retour", "GhostButton", Vector2(0.0, TOUCH_MIN))
+	_back.name = "BackButton"
+	_back.add_theme_color_override("font_color", AltitudeTheme.INK)
+	_back.pressed.connect(close)
+	root.add_child(_back)
+	# Liste des sites sous l'affiche.
+	_panel = PanelContainer.new()
+	_panel.theme_type_variation = "SheetPanel"
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_panel)
+	_list_scroll = ScrollContainer.new()
+	_list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_panel.add_child(_list_scroll)
+	_list = make_vbox(10)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_scroll.add_child(_list)
+	refresh()
+
+
+func _place() -> void:
+	if _map == null:
+		return
+	var sr: Rect2 = safe_rect()
+	(root.get_node("Wood") as ColorRect).size = root.size
+	# Affiche : toute la largeur, environ la moitié haute de l'écran (jusqu'au bord haut, sous l'encoche).
+	var mh: float = clampf(sr.size.y * 0.52, 300.0, sr.size.x * 1.3)
+	_map_rect = Rect2(0.0, 0.0, root.size.x, sr.position.y + mh)
+	_map.position = _map_rect.position
+	_map.size = _map_rect.size
+	_scale = maxf(_map_rect.size.x / VB.x, _map_rect.size.y / VB.y)
+	_offset = (_map_rect.size - VB * _scale) * 0.5
+	var w: float = minf(sr.size.x - 24.0, 420.0)
+	_back.position = Vector2(sr.position.x + 8.0, sr.position.y + 8.0)
+	_back.size = _back.get_combined_minimum_size()
+	var hx: float = _back.position.x + _back.size.x + 8.0
+	var hw: float = minf(sr.end.x - 8.0 - hx, 300.0)
+	_head.position = Vector2(sr.end.x - 8.0 - hw, sr.position.y + 4.0)
+	_head.size = Vector2(hw, 0.0)
+	var top: float = _map_rect.end.y - 18.0
+	_panel.position = Vector2(sr.position.x + (sr.size.x - w - 8.0) * 0.5, top)
+	_panel.size = Vector2(w + 8.0, sr.end.y - top - 4.0)
+	var sb: StyleBox = _panel.get_theme_stylebox("panel")
+	var pad: float = sb.get_minimum_size().x if sb != null else 32.0
+	var lw: float = w + 8.0 - pad - SCROLLBAR_W - 6.0
+	if absf(lw - _list.custom_minimum_size.x) > 0.5:
+		_list.custom_minimum_size.x = lw
+		refresh()
+	for id: String in _pin_labels:
+		var l: Label = _pin_labels[id]
+		var p: Vector2 = pin_pt(id)
+		l.size = Vector2(180.0, 22.0)
+		l.position = Vector2(p.x - 90.0, p.y + 16.0)
+	_update_texture()
+	_map.queue_redraw()
+
+
+## Position d'une pastille (points, repère de l'affiche).
+func pin_pt(id: String) -> Vector2:
+	var f: Vector2 = (ResortGroup.SITES.get(id, {}) as Dictionary).get("map", Vector2(0.5, 0.5))
+	return _offset + f * VB * _scale
+
+
+func _update_texture() -> void:
+	var px: float = AltitudeTheme.units_per_pt(get_viewport()) * ui_scale if is_inside_tree() else 1.0
+	var full: Vector2 = VB * _scale * px
+	var cap: float = minf(1.0, 2000.0 / maxf(full.x, full.y))
+	var key: Vector2i = Vector2i(maxi(64, int(full.x * cap)), maxi(64, int(full.y * cap)))
+	if key == _tex_key and _tex != null:
+		return
+	_tex_key = key
+	_tex = WaitingRoomView._svg_texture(MAP_SVG, "", key)
+
+
+func _draw_map() -> void:
+	var c: Control = _map
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("e9e4d8"))
+	if _tex != null:
+		c.draw_texture_rect(_tex, Rect2(_offset, VB * _scale), false)
+	# Fondu bas de l'affiche vers le bois (la liste se pose dessus).
+	var h: float = 40.0
+	var y0: float = c.size.y - h
+	c.draw_polygon(PackedVector2Array([Vector2(0, y0), Vector2(c.size.x, y0), Vector2(c.size.x, c.size.y), Vector2(0, c.size.y)]),
+		PackedColorArray([Color(WOOD, 0.0), Color(WOOD, 0.0), Color(WOOD, 0.55), Color(WOOD, 0.55)]))
+	for id: String in ResortGroup.ORDER:
+		_draw_pin(c, id)
+
+
+func _draw_pin(c: Control, id: String) -> void:
+	var p: Vector2 = pin_pt(id)
+	var open: bool = group.is_open(id)
+	var sel: bool = id == selected
+	var r: float = 15.0 if sel else 13.0
+	c.draw_circle(p + Vector2(0, 2.5), r + 2.0, Color(0.1, 0.07, 0.04, 0.28))
+	c.draw_circle(p, r + 2.5, AltitudeTheme.BRASS if sel else AltitudeTheme.SNOW_WHITE)
+	c.draw_circle(p, r, AltitudeTheme.ALPINE_RED if open else AltitudeTheme.SLATE_SOFT)
+	if open:
+		# Drapeau : mât et fanion crème.
+		c.draw_line(p + Vector2(-4, 7), p + Vector2(-4, -8), AltitudeTheme.CREAM, 2.0)
+		c.draw_colored_polygon(PackedVector2Array([p + Vector2(-3, -8), p + Vector2(7, -4.5), p + Vector2(-3, -1)]), AltitudeTheme.CREAM)
+	else:
+		# Cadenas.
+		c.draw_arc(p + Vector2(0, -2), 4.2, PI, TAU, 10, AltitudeTheme.CREAM, 1.8)
+		c.draw_rect(Rect2(p + Vector2(-5.5, -2), Vector2(11, 8.5)), AltitudeTheme.CREAM)
+		c.draw_circle(p + Vector2(0, 2), 1.4, AltitudeTheme.SLATE_SOFT)
+
+
+func _on_map_input(event: InputEvent) -> void:
+	var pos: Vector2 = Vector2.INF
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		pos = (event as InputEventMouseButton).position
+	elif event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+		pos = (event as InputEventScreenTouch).position
+	if pos == Vector2.INF:
+		return
+	for id: String in ResortGroup.ORDER:
+		if pos.distance_to(pin_pt(id)) < 30.0:
+			select(id)
+			return
+
+
+## Met une station en avant (pastille dorée, carte amenée en vue).
+func select(id: String) -> void:
+	selected = id
+	refresh()
+	var card: Node = _list.get_node_or_null("Card_" + id)
+	if card != null:
+		_list_scroll.ensure_control_visible.call_deferred(card as Control)
+
+
+func close() -> void:
+	if not is_inside_tree():
+		queue_free()
+		return
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tw: Tween = create_tween()
+	tw.tween_property(root, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func() -> void:
+		closed.emit()
+		queue_free())
+
+
+# --- Liste ------------------------------------------------------------------------------------------
+
+func refresh() -> void:
+	if _list == null:
+		return
+	_treasury.text = "Trésorerie du groupe · %s\u00A0€" % Hud.format_thousands(group.treasury)
+	for id: String in _pin_labels:
+		(_pin_labels[id] as Label).text = group.display_name(id)
+	for ch: Node in _list.get_children():
+		_list.remove_child(ch)
+		ch.queue_free()
+	var w: float = _list.custom_minimum_size.x
+	var rank: Array[String] = group.ranking()
+	if group.open.size() > 1:
+		_list.add_child(_section("Classement du groupe · revenus cumulés %s\u00A0€" % Hud.format_thousands(group.total_revenue())))
+	for id: String in rank:
+		_list.add_child(_open_card(id, rank.find(id) + 1, w))
+	var locked: Array[String] = []
+	for id: String in ResortGroup.ORDER:
+		if not group.is_open(id):
+			locked.append(id)
+	if not locked.is_empty():
+		_list.add_child(_section("Sites à ouvrir"))
+		for id: String in locked:
+			_list.add_child(_locked_card(id, w))
+	if _map != null:
+		_map.queue_redraw()
+
+
+func _section(text: String) -> Label:
+	var l: Label = make_label(text.to_upper(), "SoftLabel")
+	l.add_theme_font_size_override("font_size", 12)
+	return l
+
+
+func _card(id: String) -> Array:
+	var card: PanelContainer = PanelContainer.new()
+	card.theme_type_variation = "CardPanel"
+	card.name = "Card_" + id
+	if id == selected:
+		var sb: StyleBox = root.theme.get_stylebox("panel", "CardPanel") if root.theme != null else null
+		if sb is StyleBoxFlat:
+			var hl: StyleBoxFlat = (sb as StyleBoxFlat).duplicate() as StyleBoxFlat
+			hl.border_color = AltitudeTheme.BRASS
+			hl.set_border_width_all(2)
+			card.add_theme_stylebox_override("panel", hl)
+	var v: VBoxContainer = make_vbox(6)
+	card.add_child(v)
+	return [card, v]
+
+
+func _alt_text(id: String) -> String:
+	var inf: Dictionary = ResortGroup.info(id)
+	return "Village %s m · sommet %s m" % [Hud.format_thousands(int(inf.get("village_alt", 0))),
+		Hud.format_thousands(int(inf.get("top_alt", 0)))]
+
+
+func _open_card(id: String, place: int, w: float) -> PanelContainer:
+	var cv: Array = _card(id)
+	var card: PanelContainer = cv[0]
+	var v: VBoxContainer = cv[1]
+	var top: HBoxContainer = make_hbox(8)
+	v.add_child(top)
+	if group.open.size() > 1:
+		var n: Label = make_label("%d" % place, "StrongLabel")
+		n.add_theme_color_override("font_color", AltitudeTheme.BRASS_DARK)
+		top.add_child(n)
+	if _renaming == id:
+		var le: LineEdit = LineEdit.new()
+		le.name = "NameEdit"
+		le.text = group.display_name(id)
+		le.max_length = ResortGroup.NAME_MAX
+		le.custom_minimum_size = Vector2(0, TOUCH_MIN)
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		le.select_all_on_focus = true
+		le.text_submitted.connect(func(t: String) -> void: _finish_rename(id, t))
+		top.add_child(le)
+		var ok: Button = make_button("OK", "PrimaryButton")
+		ok.pressed.connect(func() -> void: _finish_rename(id, le.text))
+		top.add_child(ok)
+		le.grab_focus.call_deferred()
+	else:
+		var t: Label = make_label(group.display_name(id), "StrongLabel")
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(t)
+		top.add_child(make_stars(group.station_tier(id), 15.0))
+	v.add_child(make_wrapped(_alt_text(id), "SoftLabel", w - 64.0))
+	var st: Dictionary = group.stats.get(id, {}) as Dictionary
+	var facts: String = "Revenus cumulés %s\u00A0€" % Hud.format_thousands(int(group.revenue.get(id, 0)))
+	if st.has("money"):
+		facts += " · trésorerie %s\u00A0€" % Hud.format_thousands(int(st["money"]))
+	v.add_child(make_wrapped(facts, "BodyLabel", w - 64.0))
+	var row: HBoxContainer = make_hbox(8)
+	v.add_child(row)
+	if id == current_site:
+		var here: Label = make_label("Station en cours", "SoftLabel")
+		here.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(here)
+	else:
+		var play: Button = make_button("Jouer", "PrimaryButton", Vector2(0.0, TOUCH_MIN))
+		play.name = "Play_" + id
+		play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		play.pressed.connect(func() -> void: play_requested.emit(id))
+		row.add_child(play)
+	if _renaming != id:
+		var rn: Button = make_button("Renommer", "Button", Vector2(0.0, TOUCH_MIN))
+		rn.name = "Rename_" + id
+		rn.pressed.connect(func() -> void:
+			_renaming = id
+			refresh())
+		row.add_child(rn)
+	if id == current_site:
+		v.add_child(_transfer_row())
+	return card
+
+
+func _transfer_row() -> VBoxContainer:
+	var row: VBoxContainer = make_vbox(6)
+	var dep: Button = make_button("Verser %s\u00A0€ au groupe" % Hud.format_thousands(STEP), "Button", Vector2(0.0, TOUCH_MIN))
+	dep.name = "Deposit"
+	dep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dep.disabled = station_money < STEP
+	dep.tooltip_text = "De la station vers le groupe"
+	dep.pressed.connect(func() -> void: transfer_requested.emit(STEP))
+	row.add_child(dep)
+	var wd: Button = make_button("Reprendre %s\u00A0€ au groupe" % Hud.format_thousands(STEP), "Button", Vector2(0.0, TOUCH_MIN))
+	wd.name = "Withdraw"
+	wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wd.disabled = group.treasury < STEP
+	wd.tooltip_text = "Du groupe vers la station"
+	wd.pressed.connect(func() -> void: transfer_requested.emit(-STEP))
+	row.add_child(wd)
+	return row
+
+
+func _finish_rename(id: String, text: String) -> void:
+	_renaming = ""
+	if group.rename(id, text):
+		group_changed.emit()
+	refresh()
+
+
+func _locked_card(id: String, w: float) -> PanelContainer:
+	var cv: Array = _card(id)
+	var card: PanelContainer = cv[0]
+	var v: VBoxContainer = cv[1]
+	var s: Dictionary = ResortGroup.SITES[id]
+	var top: HBoxContainer = make_hbox(8)
+	var t: Label = make_label(group.display_name(id), "StrongLabel")
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t)
+	top.add_child(make_label("%s\u00A0€" % Hud.format_thousands(int(s["price"])), "StrongLabel"))
+	v.add_child(top)
+	v.add_child(make_wrapped(String(ResortGroup.info(id).get("pitch", s.get("pitch", ""))), "BodyLabel", w - 64.0))
+	v.add_child(make_wrapped(_alt_text(id), "SoftLabel", w - 64.0))
+	var need: String = "Condition : %s à %s · prix payé par le groupe" % [group.display_name(ResortGroup.ORIGIN),
+		ResortGroup.tier_label(int(s["tier"]))]
+	v.add_child(make_wrapped(need, "SoftLabel", w - 64.0))
+	var why: String = group.open_block_reason(id)
+	if _confirm == id and why == "":
+		v.add_child(make_wrapped("Ouvrir %s pour %s\u00A0€ ? La somme est prélevée sur la trésorerie du groupe."
+			% [group.display_name(id), Hud.format_thousands(int(s["price"]))], "BodyLabel", w - 64.0))
+		var row: HBoxContainer = make_hbox(8)
+		var ok: Button = make_button("Confirmer", "PrimaryButton", Vector2(0.0, TOUCH_MIN))
+		ok.name = "ConfirmOpen_" + id
+		ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ok.pressed.connect(func() -> void: confirm_open(id))
+		row.add_child(ok)
+		var no: Button = make_button("Annuler", "Button", Vector2(0.0, TOUCH_MIN))
+		no.pressed.connect(func() -> void:
+			_confirm = ""
+			refresh())
+		row.add_child(no)
+		v.add_child(row)
+	else:
+		if why != "":
+			var l: Label = make_wrapped(why, "SoftLabel", w - 64.0)
+			l.add_theme_color_override("font_color", NEGATIVE)
+			v.add_child(l)
+		var op: Button = make_button("Ouvrir", "PrimaryButton", Vector2(0.0, TOUCH_MIN))
+		op.name = "Open_" + id
+		op.disabled = why != ""
+		op.pressed.connect(func() -> void:
+			_confirm = id
+			selected = id
+			refresh())
+		v.add_child(op)
+	return card
+
+
+## Ouverture confirmée : le groupe paie, la station apparaît (Jouer).
+func confirm_open(id: String) -> bool:
+	_confirm = ""
+	var ok: bool = group.open_site(id)
+	if ok:
+		selected = id
+		group_changed.emit()
+	refresh()
+	return ok

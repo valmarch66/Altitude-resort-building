@@ -84,6 +84,8 @@ var _fade_t: float = -1.0               ## temps écoulé depuis le début du jo
 var mode_run: ScenarioRun
 var mode_panel: ModePanel               ## feuille du scénario / bac à sable (null en carrière)
 var title_screen: TitleScreen           ## écran d'accueil (null une fois fermé)
+var group: ResortGroup                  ## étape 10 : groupe de stations (user://group.json)
+var group_map: GroupMap                 ## carte du massif ouverte (null sinon)
 var _title_time: float = 0.0
 var _title_pitch: float = 44.0
 
@@ -94,7 +96,8 @@ func _ready() -> void:
 	add_child(loading)
 	loading.set_progress(0.05, "Sculpture de la montagne…")
 	await _next_frame()
-	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
+	_choose_site()
+	heightfield = GameSession.make_heightfield(WORLD_SEED)
 	loading.set_progress(0.35, "Lumière du jour…")
 	await _next_frame()
 	atmosphere = Atmosphere.new()
@@ -435,6 +438,9 @@ func _setup_progression() -> void:
 	day_report.new_game_requested.connect(new_game)
 	objectives.new_game_requested.connect(new_game)
 	objectives.menu_requested.connect(go_to_menu.bind("home"))
+	objectives.group_requested.connect(func() -> void:
+		objectives.close()
+		open_group_map())
 	# Évaluation immédiate après chaque construction, amélioration ou démolition.
 	build.built.connect(func(_id: int) -> void: evaluate_progression())
 	build.building_built.connect(func(_id: int) -> void: evaluate_progression())
@@ -636,6 +642,8 @@ func _on_day_ended(report: Dictionary) -> void:
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
 		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier()})
 	_mode_day_ended(report)
+	if GameSession.is_career() and group != null:
+		group.record_day(GameSession.site_id, int(report.get("revenue_total", 0)))
 	save_now()
 
 
@@ -1012,7 +1020,11 @@ func save_now() -> bool:
 		return false
 	var data: Dictionary = save_data()
 	_autosave.mark(JSON.stringify(data, "", false, true))
-	return SaveGame.write(data, save_path)
+	var ok: bool = SaveGame.write(data, save_path)
+	if ok and GameSession.is_career() and group != null:
+		_note_group()
+		GameSession.save_group(group)
+	return ok
 
 
 ## Premier temps du chargement (avant la progression) : village, domaine, station. Les vues se recréent
@@ -1239,7 +1251,7 @@ func _setup_title() -> void:
 	title_screen.page = GameSession.title_page
 	GameSession.title_page = "home"
 	var has: bool = loaded_from_save or env == "on"
-	title_screen.set_career(has, "Votre station · %s · %s €" % [SeasonCalendar.date_label(sim.clock.day),
+	title_screen.set_career(has, "%s · %s · %s €" % [group.display_name(GameSession.site_id), SeasonCalendar.date_label(sim.clock.day),
 		Hud.format_thousands(sim.economy.money)] if has else "")
 	add_child(title_screen)
 	hud.visible = false
@@ -1258,8 +1270,19 @@ func _setup_title() -> void:
 	rig.focus_on(Vector3(c.x, heightfield.height_at(c.x, c.y), c.y), TITLE_DIST, 0.01)
 	_sync_atmosphere()
 	title_screen.continue_pressed.connect(_close_title)
+	title_screen.stations_pressed.connect(open_group_map)
 	title_screen.new_career_confirmed.connect(func() -> void:
-		if loaded_from_save:
+		if GameSession.site_id != ResortGroup.ORIGIN:
+			# « Nouvelle carrière » concerne la station d'origine : on ne touche pas au site affiché.
+			GameSession.site_id = ResortGroup.ORIGIN
+			save_path = GameSession.current_save_path()
+			group.last_played = ResortGroup.ORIGIN
+			GameSession.save_group(group)
+			if SaveGame.exists(save_path):
+				new_game()
+			else:
+				_reload_scene()
+		elif loaded_from_save:
 			new_game()   # efface la carrière : seulement après la confirmation explicite du joueur
 		else:
 			_close_title())
@@ -1267,6 +1290,101 @@ func _setup_title() -> void:
 		switch_mode(GameSession.SCENARIO, sid, restart))
 	title_screen.sandbox_selected.connect(func(restart: bool) -> void:
 		switch_mode(GameSession.SANDBOX, "", restart))
+
+
+# --- Étape 10 (lot N) : groupe de stations --------------------------------------------------------------
+
+## Site joué, choisi avant de sculpter le relief : au lancement, la dernière station jouée (Continuer la
+## reprend) ; ALTITUDE_SITE=<id> le force (captures, QA). Scénarios et bac à sable : relief d'origine.
+func _choose_site() -> void:
+	group = GameSession.load_group()
+	var env_site: String = OS.get_environment("ALTITUDE_SITE")
+	if env_site != "" and ResortGroup.is_site(env_site) and GameSession.show_title:
+		GameSession.site_id = env_site
+	elif GameSession.show_title and GameSession.mode == GameSession.CAREER and OS.get_environment("ALTITUDE_MODE") == "":
+		GameSession.site_id = group.last_played
+	if not group.is_open(GameSession.site_id) and env_site == "":
+		GameSession.site_id = ResortGroup.ORIGIN
+
+
+## Dernier état connu de la station jouée (note, trésorerie, jour) dans le groupe.
+func _note_group() -> void:
+	if group == null or not GameSession.is_career() or progression == null or sim == null:
+		return
+	var lr: Dictionary = _last_report
+	group.note_station(GameSession.site_id, progression.tier(), sim.economy.money, sim.clock.day,
+		int(lr.get("visitors", 0)), int(lr.get("satisfaction", 0)))
+
+
+## Carte du massif, depuis l'accueil ou depuis le jeu (feuille Objectifs).
+func open_group_map() -> void:
+	if group_map != null or group == null:
+		return
+	if loaded_from_save or title_screen == null:
+		_note_group()
+	group_map = GroupMap.new()
+	group_map.group = group
+	var in_game: bool = title_screen == null and GameSession.is_career()
+	group_map.current_site = GameSession.site_id if in_game else ""
+	group_map.station_money = sim.economy.money
+	add_child(group_map)
+	group_map.select(GameSession.site_id)
+	if in_game:
+		_map_speed = speed
+		set_speed(0)
+	group_map.closed.connect(func() -> void:
+		group_map = null
+		if title_screen == null:
+			set_speed(maxi(_map_speed, 1)))
+	group_map.group_changed.connect(func() -> void:
+		GameSession.save_group(group)
+		if title_screen != null:
+			title_screen.set_career(title_screen.has_career, "%s · %s · %s €" % [group.display_name(GameSession.site_id),
+				SeasonCalendar.date_label(sim.clock.day), Hud.format_thousands(sim.economy.money)]))
+	group_map.transfer_requested.connect(_group_transfer)
+	group_map.play_requested.connect(play_site)
+
+
+var _map_speed: int = 1
+
+
+## Virement entre la station en cours et le groupe (amount > 0 : vers le groupe).
+func _group_transfer(amount: int) -> void:
+	if group_map == null or title_screen != null:
+		return
+	var sid: String = GameSession.site_id
+	var done: int = 0
+	if amount > 0:
+		done = group.deposit(sid, amount, sim.economy.money)
+		if done > 0:
+			sim.economy.set_money(sim.economy.money - done)
+	else:
+		done = group.withdraw(sid, -amount)
+		if done > 0:
+			sim.economy.set_money(sim.economy.money + done)
+	if done <= 0:
+		game_audio.play("error")
+		return
+	game_audio.play("coins")
+	hud.set_money(sim.economy.money)
+	group_map.station_money = sim.economy.money
+	save_now()   # station et groupe ensemble : le virement n'existe jamais à moitié
+	group_map.refresh()
+
+
+## Joue une autre station du groupe : la partie en cours est enregistrée, puis la scène se recrée sur ce site.
+func play_site(sid: String) -> void:
+	if _restarting or group == null or not group.is_open(sid):
+		return
+	if title_screen == null:
+		save_now()
+	group.last_played = sid
+	GameSession.save_group(group)
+	_restarting = true
+	GameSession.mode = GameSession.CAREER
+	GameSession.site_id = sid
+	GameSession.show_title = false
+	_reload_scene()
 
 
 func _close_title() -> void:
