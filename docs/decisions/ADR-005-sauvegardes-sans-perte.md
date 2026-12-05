@@ -72,3 +72,9 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   avec la seule origine ; un site dont le fichier existe reste ouvert même si group.json est perdu.
 - Virement station ↔ groupe : la station et le groupe sont réécrits ensemble (`main._group_transfer` → `save_now`).
 - Test : `tests/test_group.gd::test_career_never_overwritten_by_group` (carrière identique octet pour octet).
+
+## Étape 11 (lot S, damage et groupe) : clés facultatives, sans changement de version
+- `resort.groom` (PisteGrooming) : qualité de neige par piste (absente = 80), pistes à damer ce soir, dameuses
+  (absent = 2), coût du damage de la nuit passée (absent = 0).
+- `group.earnings` (ResortGroup) : bénéfices des 5 derniers jours par station (absent = aucun, 0 €/min affiché).
+- Test : `tests/test_grooming.gd::test_old_fixtures_load_unchanged` (save_v1, save_v2, save_v1_advanced).

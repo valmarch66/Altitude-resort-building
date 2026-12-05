@@ -2,7 +2,8 @@ class_name GroomerView
 extends Node3D
 ## Dameuses de nuit (étape 9) : après la fermeture des remontées et jusqu'à la nuit noire, des dameuses
 ## phares allumés et gyrophare orange montent puis redescendent les pistes ouvertes, en suivant leur tracé.
-## Nombre lié au damage choisi (ResortStaff.grooming : léger = peu de machines, complet = davantage).
+## Étape 11 : elles suivent les pistes choisies au bilan (ResortSim.groom.plan), une machine par piste
+## au plus, dans la limite des dameuses du joueur.
 ## Le matin, les pistes damées paraissent fraîches (PisteView.set_freshness), puis se marquent dans la journée.
 ## Quatre MultiMesh (carrosserie, feux, gyrophares, halos au sol) : ≤ 4 appels de dessin, rien le jour.
 ## Mouvement en temps réel (images) : il continue pendant le bilan du soir, quand la simulation est en pause.
@@ -45,6 +46,23 @@ static func groomer_count(open_pistes: int, grooming: int) -> int:
 	if grooming >= ResortStaff.Grooming.FULL:
 		return clampi(ceili(float(open_pistes) / 2.0), 2, MAX_GROOMERS)
 	return clampi(ceili(float(open_pistes) / 4.0), 1, 3)
+
+
+## Machines affichées pour `planned` pistes à damer et `groomers` dameuses : une par piste au moins,
+## toutes les dameuses sortent (une piste peut en recevoir deux).
+static func plan_groomer_count(planned: int, groomers: int) -> int:
+	if planned <= 0:
+		return 0
+	return clampi(groomers, 1, MAX_GROOMERS)
+
+
+## Pistes du plan de damage de ce soir, encore ouvertes et tracées.
+func _planned_pistes() -> Array[Piste]:
+	var out: Array[Piste] = []
+	for p: Piste in _open_pistes():
+		if sim.groom.plan.has(p.id):
+			out.append(p)
+	return out
 
 
 ## Fraîcheur du damage affichée sur les pistes (0..1) à une minute du jour donnée.
@@ -98,11 +116,11 @@ func _open_pistes() -> Array[Piste]:
 
 ## (Re)distribue les machines quand les pistes ouvertes ou le damage changent.
 func _refresh_units() -> void:
-	var open: Array[Piste] = _open_pistes()
+	var open: Array[Piste] = _planned_pistes()
 	var ids: PackedStringArray = PackedStringArray()
 	for p: Piste in open:
 		ids.append("%d:%d" % [p.id, p.path.size()])
-	var key: String = "%d|%s" % [sim.staff.grooming, ",".join(ids)]
+	var key: String = "%d|%d|%s" % [sim.staff.grooming, sim.groom.groomers, ",".join(ids)]
 	if key == _key:
 		return
 	_key = key
@@ -115,7 +133,9 @@ func _refresh_units() -> void:
 			var v: Vector3 = p.path[i]
 			up.append(Vector3(v.x, LifeKit.ground(sim.ski_area.heightfield, v.x, v.z), v.z))
 		_paths[p.id] = [up, LifeKit.cumulative(up)]
-	var n: int = groomer_count(open.size(), sim.staff.grooming)
+	var n: int = plan_groomer_count(open.size(), sim.groom.groomers)
+	if open.is_empty():
+		n = 0
 	# Les pistes les plus longues d'abord ; machines réparties le long du tracé (pas toutes au pied).
 	open.sort_custom(func(a: Piste, b: Piste) -> bool: return a.length > b.length)
 	for i: int in n:

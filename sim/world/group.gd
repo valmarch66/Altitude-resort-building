@@ -45,6 +45,13 @@ var stats: Dictionary = {}
 var last_played: String = ORIGIN
 ## Virements cumulés (id → solde net versé au groupe), pour l'historique.
 var transfers: Dictionary = {}
+## Étape 11 : résultats (bénéfice net) des derniers jours de chaque station (id → Array[int], au plus
+## EARNINGS_DAYS), pour les gains par minute affichés sur la Carte du massif.
+var earnings: Dictionary = {}
+
+const EARNINGS_DAYS: int = 5
+## Minutes de jeu d'une journée complète (horloge de 24 h) : base des gains « par minute ».
+const DAY_MINUTES: float = 1440.0
 
 
 # --- Catalogue ----------------------------------------------------------------------------------------
@@ -172,6 +179,45 @@ func record_day(id: String, income: int) -> void:
 		revenue[id] = int(revenue.get(id, 0)) + income
 
 
+## Fin de journée d'une station : bénéfice net du jour, gardé sur les EARNINGS_DAYS derniers jours.
+func record_profit(id: String, profit: int) -> void:
+	if not is_open(id):
+		return
+	var arr: Array = (earnings.get(id, []) as Array).duplicate()
+	arr.append(profit)
+	while arr.size() > EARNINGS_DAYS:
+		arr.remove_at(0)
+	earnings[id] = arr
+
+
+## Gains moyens par minute de jeu (€/min) sur les derniers jours ; 0 sans journée enregistrée.
+func earnings_per_minute(id: String) -> float:
+	var arr: Array = earnings.get(id, []) as Array
+	if arr.is_empty():
+		return 0.0
+	var t: float = 0.0
+	for v: Variant in arr:
+		t += float(v)
+	return t / float(arr.size()) / DAY_MINUTES
+
+
+## Gains par minute du groupe : somme des stations ouvertes.
+func total_earnings_per_minute() -> float:
+	var t: float = 0.0
+	for id: String in open:
+		t += earnings_per_minute(id)
+	return t
+
+
+## Texte court « 12,4 €/min » (une décimale sous 100 €/min).
+static func per_minute_text(v: float) -> String:
+	var minus: String = "−" if v < 0.0 else ""
+	var a: float = absf(v)
+	if a >= 100.0:
+		return "%s%s\u00A0€/min" % [minus, _thousands(int(round(a)))]
+	return "%s%s\u00A0€/min" % [minus, ("%.1f" % a).replace(".", ",")]
+
+
 ## Dernier état connu d'une station (affiché sur la carte et utilisé pour les conditions d'ouverture).
 func note_station(id: String, tier: int, money: int, day: int, visitors: int = 0, satisfaction: int = 0) -> void:
 	if not is_open(id):
@@ -209,7 +255,7 @@ func total_revenue() -> int:
 func to_dict() -> Dictionary:
 	return {"names": names.duplicate(), "open": open.duplicate(), "treasury": treasury,
 		"revenue": revenue.duplicate(), "stats": stats.duplicate(true), "last_played": last_played,
-		"transfers": transfers.duplicate()}
+		"transfers": transfers.duplicate(), "earnings": earnings.duplicate(true)}
 
 
 ## Charge un groupe ; tout champ absent ou invalide reprend sa valeur par défaut (l'origine reste ouverte).
@@ -236,6 +282,14 @@ static func from_dict(d: Dictionary) -> ResortGroup:
 		for k: Variant in (s as Dictionary):
 			if g.open.has(String(k)) and (s as Dictionary)[k] is Dictionary:
 				g.stats[String(k)] = ((s as Dictionary)[k] as Dictionary).duplicate()
+	var e: Variant = d.get("earnings", {})   # facultatif (étape 11)
+	if e is Dictionary:
+		for k: Variant in (e as Dictionary):
+			if g.open.has(String(k)) and (e as Dictionary)[k] is Array:
+				var arr: Array = []
+				for v: Variant in ((e as Dictionary)[k] as Array).slice(-EARNINGS_DAYS):
+					arr.append(int(v))
+				g.earnings[String(k)] = arr
 	var lp: String = String(d.get("last_played", ORIGIN))
 	g.last_played = lp if g.open.has(lp) else ORIGIN
 	return g

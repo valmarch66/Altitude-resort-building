@@ -378,6 +378,8 @@ static func advice_for(complaint: String) -> String:
 		["pisteurs", "Embauche des pisteurs-secouristes : bloc Personnel, plus bas dans ce bilan."],
 		["accident", "Embauche des pisteurs-secouristes : bloc Personnel, plus bas dans ce bilan."],
 		["bosselées", "Passe le damage de nuit en « Complet » dans ce bilan."],
+		["mauvais état", "Choisis cette piste dans « Pistes à damer », plus bas dans ce bilan."],
+		["neige dégradée", "Ajoute des dameuses et dame d'abord les pistes les plus abîmées."],
 	]
 	for r: Array in rules:
 		if c.contains(String(r[0])):
@@ -595,13 +597,59 @@ func _add_station_blocks(w: float) -> void:
 			gh.add_child(b)
 		sv.add_child(gh)
 		var full_note: String = "complet : pistes parfaites" if g == ResortStaff.Grooming.FULL else "léger : bosses après la neige"
-		sv.add_child(make_wrapped("Demain : salaires %s · damage %s (%s)" % [Hud.format_thousands(int(staff.get("wages", 0))),
+		sv.add_child(make_wrapped("Prochain bilan : salaires %s · damage %s (%s)" % [Hud.format_thousands(int(staff.get("wages", 0))),
 			Hud.format_thousands(int(staff.get("grooming_cost", 0))), full_note], "SoftLabel", w - 24.0))
+		if staff.has("groom_pistes"):
+			_add_groom_block(sv, staff, w - 24.0)
 		v.add_child(card2)
 	if v.get_child_count() > 0:
 		_content.add_child(v)
 	else:
 		v.queue_free()
+
+
+## Étape 11 : dameuses et choix des pistes à damer cette nuit (les plus abîmées sont proposées d'abord).
+func _add_groom_block(sv: VBoxContainer, staff: Dictionary, w: float) -> void:
+	var cap: int = int(staff.get("groom_capacity", 0))
+	var per: int = PisteGrooming.PISTES_PER_GROOMER[clampi(int(staff.get("grooming", 0)), 0, 1)]
+	sv.add_child(_staff_row("Dameuses", "%d piste%s par machine et par nuit" % [per, "s" if per > 1 else ""],
+		"groomers", int(staff.get("groomers", 0)), cap == 0))
+	var rows: Array = staff.get("groom_pistes", [])
+	var planned: int = 0
+	for r: Variant in rows:
+		if bool((r as Dictionary).get("planned", false)):
+			planned += 1
+	var head: HBoxContainer = make_hbox(6)
+	var hl: Label = make_label("Pistes à damer cette nuit · %d sur %d" % [planned, cap], "StrongLabel")
+	hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(hl)
+	if bool(staff.get("groom_custom", false)):
+		var auto: Button = make_button("Choix auto", "GhostButton")
+		auto.name = "GroomAuto"
+		auto.pressed.connect(func() -> void: staff_change_requested.emit("groom_auto", 0))
+		head.add_child(auto)
+	sv.add_child(head)
+	for r: Variant in rows:
+		var d: Dictionary = r
+		var id: int = int(d.get("id", 0))
+		var q: int = int(d.get("quality", 0))
+		var on: bool = bool(d.get("planned", false))
+		var row: HBoxContainer = make_hbox(6)
+		row.name = "GroomRow%d" % id
+		var tv: VBoxContainer = make_vbox(-2)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_child(make_label("%s · %s" % [String(d.get("name", "")), Piste.difficulty_name(int(d.get("difficulty", 0)))], "BodyLabel"))
+		tv.add_child(make_label("Neige %d/100 · %s" % [q, PisteGrooming.label(float(q))],
+			"NegativeLabel" if float(q) < PisteGrooming.POOR else "SoftLabel"))
+		row.add_child(tv)
+		var b: Button = make_button("Damée" if on else "Damer", "BrassButton" if on else "GhostButton")
+		b.name = "GroomPiste%d" % id
+		b.disabled = not on and planned >= cap
+		b.pressed.connect(func() -> void: staff_change_requested.emit("groom_piste", id))
+		row.add_child(b)
+		sv.add_child(row)
+	if rows.is_empty():
+		sv.add_child(make_wrapped("Aucune piste ouverte à damer.", "SoftLabel", w))
 
 
 func _staff_row(title: String, sub: String, what: String, value: int, warn: bool) -> HBoxContainer:
@@ -622,7 +670,7 @@ func _staff_row(title: String, sub: String, what: String, value: int, warn: bool
 	row.add_child(l)
 	var plus: Button = make_button("+", "RoundButton")
 	plus.name = "%sPlus" % what
-	plus.disabled = value >= ResortStaff.MAX_STAFF
+	plus.disabled = value >= (PisteGrooming.MAX_GROOMERS if what == "groomers" else ResortStaff.MAX_STAFF)
 	plus.pressed.connect(func() -> void: staff_change_requested.emit(what, value + 1))
 	row.add_child(plus)
 	return row
