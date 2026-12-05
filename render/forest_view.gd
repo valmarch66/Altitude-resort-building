@@ -11,6 +11,8 @@ extends Node3D
 
 const MODEL_HEIGHT: float = 10.0
 const TREELINE: float = 540.0
+## Étape 10 (sites) : limite des arbres du site (hauteur du relief, m) ; TREELINE sur le site d'origine.
+var treeline: float = TREELINE
 const MAX_SLOPE: float = 33.0
 const GRID: float = 9.0             ## pas de la grille de candidats (m)
 const LOD_DISTANCE: float = 420.0   ## distance caméra → arbre au-delà de laquelle on simplifie
@@ -161,7 +163,7 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 			if slope > MAX_SLOPE:
 				continue
 			var y: float = hf.height_at(x, z)
-			var line: float = TREELINE + (vnoise(x / 90.0, z / 90.0, seed_value + 41) - 0.5) * 90.0
+			var line: float = treeline + (vnoise(x / 90.0, z / 90.0, seed_value + 41) - 0.5) * 90.0
 			var alt_f: float = clampf((line - y) / 130.0, 0.0, 1.0)
 			if alt_f <= 0.0:
 				continue
@@ -174,7 +176,7 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 			var d: float = vnoise(x / 260.0, z / 260.0, seed_value) * 0.55 \
 				+ vnoise(x / 80.0, z / 80.0, seed_value + 17) * 0.30 \
 				+ vnoise(x / 26.0, z / 26.0, seed_value + 29) * 0.15 \
-				+ clampf((TREELINE - y) / TREELINE, 0.0, 1.0) * 0.18
+				+ clampf((treeline - y) / treeline, 0.0, 1.0) * 0.18
 			dens.append(d)
 			fade.append(sqrt(alt_f) * slope_f * cf)
 			pos.append(Vector3(x, y, z))

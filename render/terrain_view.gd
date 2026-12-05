@@ -28,6 +28,11 @@ const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage
 ## lisibles (low-poly) mais la limite ombre / lumière ne dessine plus de marches de 12 m sur les versants.
 const NORMAL_SOFTEN: float = 0.7
 const CHUNKS: int = 6                              ## tuiles par côté (frustum culling)
+## Étape 10 (sites) : glace de glacier bleutée, crevasses, herbe sous neige fine (alpage).
+const ICE: Color = Color(0.62, 0.74, 0.84)
+const ICE_DEEP: Color = Color(0.36, 0.52, 0.66)
+const GRASS: Color = Color(0.47, 0.49, 0.36)
+const SERAC_MAX: int = 90
 
 
 func build(hf: Heightfield) -> void:
@@ -38,7 +43,10 @@ func build(hf: Heightfield) -> void:
 	for z: int in n:
 		for x: int in n:
 			slopes[hf.idx(x, z)] = hf.slope_deg(x * hf.cell, z * hf.cell)
-	var vcols: PackedColorArray = _vertex_colors(hf, ao, _smooth(hf, slopes, SLOPE_SMOOTH_R))
+	var smooth_slopes: PackedFloat32Array = _smooth(hf, slopes, SLOPE_SMOOTH_R)
+	var vcols: PackedColorArray = _vertex_colors(hf, ao, smooth_slopes)
+	if hf.site_id != SiteCatalog.ORIGIN:
+		_site_colors(hf, smooth_slopes, vcols)
 	_vnorms = _vertex_normals(hf)
 	var fine: PackedByteArray = _fine_blocks(hf)
 	var nb: int = (n - 1) / 2
@@ -112,6 +120,8 @@ func build(hf: Heightfield) -> void:
 		add_child(mi)
 	mesh = null
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if hf.glacier_height() > 0.0:
+		_build_seracs(hf, smooth_slopes, mat)
 
 
 var triangles: int = 0                 ## triangles du maillage construit
@@ -297,3 +307,97 @@ func _tri(hf: Heightfield, vcols: PackedColorArray, ia: Vector2i, ib: Vector2i, 
 		norms[k + j] = nrm.lerp(vn, NORMAL_SOFTEN).normalized()
 		cols[k + j] = vcols[hf.idx(ids[j].x, ids[j].y)]
 	return k + 3
+
+
+var serac_count: int = 0               ## séracs posés (site à glacier)
+
+
+## Teintes propres au site (jamais sur le site d'origine) : glacier bleuté et crevasses au-dessus de
+## Heightfield.glacier_height ; herbe qui perce une neige fine sur les replats bas (alpage, forêt dense).
+func _site_colors(hf: Heightfield, slopes: PackedFloat32Array, cols: PackedColorArray) -> void:
+	var gh: float = hf.glacier_height()
+	var grass: float = 1.0 if float(SiteCatalog.forest(hf.site_id)["density"]) > 1.2 else 0.0
+	var k: float = hf.scale()
+	for z: int in hf.size:
+		for x: int in hf.size:
+			var i: int = hf.idx(x, z)
+			var h: float = hf.heights[i]
+			var sl: float = slopes[i]
+			var wx: float = x * hf.cell
+			var wz: float = z * hf.cell
+			if gh > 0.0:
+				var g: float = smoothstep(gh - 30.0 * k, gh + 60.0 * k, h) * (1.0 - smoothstep(34.0, 46.0, sl))
+				if g > 0.0:
+					# Crevasses : bandes transverses (perpendiculaires à la pente), plus marquées dans les ruptures.
+					var band: float = absf(sin(wz / (26.0 * k) + patch_noise(wx * 2.0, wz) * 5.0))
+					var crev: float = smoothstep(0.93, 0.995, band) * smoothstep(14.0, 28.0, sl)
+					var ice: Color = ICE.lerp(ICE_DEEP, crev * 0.6 + patch_noise(wx * 1.7, wz * 1.7) * 0.2)
+					cols[i] = cols[i].lerp(ice, g * (0.42 + 0.25 * crev))
+			if grass > 0.0 and h < 260.0 * k:
+				var low: float = 1.0 - smoothstep(120.0 * k, 260.0 * k, h)
+				var thin: float = smoothstep(0.5, 0.85, patch_noise(wx * 0.8 + 400.0, wz * 0.8)) * smoothstep(3.0, 12.0, sl)
+				cols[i] = cols[i].lerp(GRASS, low * thin * 0.3 * grass)
+
+
+## Séracs : blocs de glace inclinés dans les ruptures de pente du glacier (un seul maillage).
+func _build_seracs(hf: Heightfield, slopes: PackedFloat32Array, mat: Material) -> void:
+	var gh: float = hf.glacier_height()
+	var k: float = hf.scale()
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng: SimRng = SimRng.new(hf.seed_value * 13 + 5)
+	serac_count = 0
+	for z: int in range(1, hf.size - 1, 2):
+		for x: int in range(1, hf.size - 1, 2):
+			if serac_count >= SERAC_MAX:
+				break
+			var i: int = hf.idx(x, z)
+			var h: float = hf.heights[i]
+			var sl: float = slopes[i]
+			if h < gh + 10.0 * k or h > gh + 420.0 * k or sl < 24.0 or sl > 40.0:
+				continue
+			if rng.next_float() > 0.35:
+				continue
+			var at: Vector3 = Vector3(x * hf.cell, h, z * hf.cell)
+			var cluster: int = rng.range_int(2, 4)
+			for c: int in cluster:
+				var off: Vector3 = Vector3(rng.range_float(-9.0, 9.0), 0.0, rng.range_float(-6.0, 6.0)) * k
+				var p: Vector3 = at + off
+				p.y = hf.height_at(p.x, p.z) - 2.0 * k
+				var w: float = rng.range_float(7.0, 14.0) * k
+				var hh: float = rng.range_float(8.0, 17.0) * k
+				var basis: Basis = Basis(Vector3.UP, rng.range_float(-0.4, 0.4)) * Basis(Vector3.RIGHT, rng.range_float(-0.25, 0.1))
+				_serac(st, p, basis, Vector3(w, hh, w * rng.range_float(0.5, 0.8)), rng.next_float())
+			serac_count += 1
+	if serac_count == 0:
+		return
+	st.generate_normals()
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "Seracs"
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+## Un sérac : prisme à sommet biseauté, faces bleutées, dessus enneigé.
+static func _serac(st: SurfaceTool, at: Vector3, b: Basis, sz: Vector3, tint: float) -> void:
+	var hx: float = sz.x * 0.5
+	var hz: float = sz.z * 0.5
+	var bot: Array[Vector3] = [Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz), Vector3(hx, 0, hz), Vector3(-hx, 0, hz)]
+	var top: Array[Vector3] = [Vector3(-hx * 0.8, sz.y * 0.85, -hz * 0.7), Vector3(hx * 0.7, sz.y, -hz * 0.6),
+		Vector3(hx * 0.8, sz.y * 0.7, hz * 0.8), Vector3(-hx * 0.7, sz.y * 0.6, hz * 0.7)]
+	var side: Color = ICE.lerp(ICE_DEEP, 0.35 + tint * 0.4)
+	for j: int in 4:
+		var a: Vector3 = at + b * bot[j]
+		var c: Vector3 = at + b * bot[(j + 1) % 4]
+		var d: Vector3 = at + b * top[(j + 1) % 4]
+		var e: Vector3 = at + b * top[j]
+		var col: Color = side.darkened(0.12 * float(j % 2))
+		for v: Vector3 in [a, d, c, a, e, d]:
+			st.set_color(col)
+			st.add_vertex(v)
+	var cap: Color = SNOW.lerp(ICE, 0.25)
+	for v2: Vector3 in [top[0], top[2], top[1], top[0], top[3], top[2]]:
+		st.set_color(cap)
+		st.add_vertex(at + b * v2)

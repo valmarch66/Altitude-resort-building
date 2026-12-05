@@ -28,6 +28,7 @@ const COLORS: Array[String] = ["green", "blue", "red", "black"]   ## index = Pis
 const SAVE_DEBOUNCE: float = 1.5        ## constructions en rafale : une seule écriture
 
 var heightfield: Heightfield
+var site_id: String = SiteCatalog.ORIGIN  ## site de la partie (SiteCatalog) ; ALTITUDE_SITE pour tester
 var rig: CameraRig
 var atmosphere: Atmosphere
 var hud: Hud
@@ -94,7 +95,13 @@ func _ready() -> void:
 	add_child(loading)
 	loading.set_progress(0.05, "Sculpture de la montagne…")
 	await _next_frame()
-	heightfield = Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, WORLD_SEED)
+	# Étape 10 : ALTITUDE_SITE=<id> (SiteCatalog) lance une partie neuve sur ce site (emplacement à part).
+	var env_site: String = OS.get_environment("ALTITUDE_SITE")
+	if SiteCatalog.has(env_site):
+		site_id = env_site
+		if site_id != SiteCatalog.ORIGIN:
+			GameSession.show_title = false   # test direct du site, sans passer par l'accueil
+	heightfield = Heightfield.for_site(site_id)
 	loading.set_progress(0.35, "Lumière du jour…")
 	await _next_frame()
 	atmosphere = Atmosphere.new()
@@ -119,7 +126,9 @@ func _ready() -> void:
 	clear.append_array(village.roads.clear_rects())   # route d'accès et rues : sans arbres ni rochers
 	forest = ForestView.new()
 	add_child(forest)
-	forest.build(heightfield, WORLD_SEED * 31, 5000, clear)  # carte 2,25 × plus grande : forêt plus étendue
+	var site_forest: Dictionary = SiteCatalog.forest(site_id)
+	forest.treeline = float(site_forest["treeline"]) * heightfield.scale()
+	forest.build(heightfield, WORLD_SEED * 31, int(5000 * float(site_forest["density"])), clear)  # carte 2,25 × plus grande : forêt plus étendue
 	rocks = RockField.new()
 	add_child(rocks)
 	rocks.build(heightfield, WORLD_SEED * 53, 240, clear, forest.edge_points)
@@ -197,6 +206,8 @@ func _ready() -> void:
 	if OS.get_environment("ALTITUDE_TITLE_PAGE") != "":
 		GameSession.title_page = OS.get_environment("ALTITUDE_TITLE_PAGE")
 	save_path = GameSession.current_save_path()
+	if site_id != SiteCatalog.ORIGIN:
+		save_path = "user://site_%s.json" % site_id   # jamais la carrière (user://save.json)
 	if OS.get_environment("ALTITUDE_SAVE") == "off":
 		save_path = ""
 	_load_world_from_save()
@@ -228,6 +239,8 @@ func _setup_resort() -> void:
 	ski_area = SkiArea.new(heightfield)
 	sim = ResortSim.new()
 	sim.setup(ski_area, village.totals, WORLD_SEED)
+	if site_id != SiteCatalog.ORIGIN:
+		sim.snow.apply_site(site_id)
 	sim.economy.set_money(START_MONEY)
 	skier_view = SkierView.new()
 	skier_view.name = "Skiers"
@@ -576,13 +589,13 @@ func _setup_domain() -> void:
 func buy_sector(s: int) -> bool:
 	var stars: int = progression.tier() if progression != null else 0
 	var why: String = domain.buy_block_reason(s, stars, sim.economy.money)
-	if why != "" or not sim.economy.spend(Domain.sector_price(s)):
+	if why != "" or not sim.economy.spend(domain.price_of(s)):
 		domain_overlay.open_confirm(s)
 		return false
 	domain.open_sector(s)
 	domain_overlay.close_confirm()
 	if toast != null:
-		toast.show_message("DOMAINE AGRANDI", "%s est ouvert : trace-y pistes et remontées." % Domain.sector_name(s))
+		toast.show_message("DOMAINE AGRANDI", "%s est ouvert : trace-y pistes et remontées." % domain.name_of(s))
 	build.refresh()
 	evaluate_progression()
 	request_save()

@@ -121,7 +121,7 @@ const SITES: Dictionary = {
 			"crest_z": 230.0,
 			"open_rects": [[1250.0, 390.0, 1630.0, 2490.0], [980.0, 1770.0, 1900.0, 2490.0]],
 		},
-		"forest": {"density": 1.45, "treeline": 860.0},
+		"forest": {"density": 1.3, "treeline": 860.0},
 		"snow": {"start_low": 45.0, "start_high": 115.0, "fall": 0.85, "melt": 1.35},
 		"clientele": {"beginner": 0.55, "intermediate": 0.35, "expert": 0.10, "families": 0.60},
 		"backdrop": {"height": 0.7, "back": 0.8},
