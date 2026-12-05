@@ -1,5 +1,11 @@
 # Statut — reprise de session
 
+**Étape 8 fusionnée le 5 déc. 2026 (~4 h Madrid). Démo v11 publiée, en attente du retour de Valentin.**
+
+Étape 8 (docs/STEP8_BRIEF.md) : hôtellerie (sim/resort/hospitality.gd, pastilles d'occupation, panneaux Hébergement/Marketing, panier moyen) ; raccordement par aire de départ de 55 m + embranchements, tracé auto étalé sur plusieurs images ; améliorations de remontées (ui/lift_sheet.gd, Lift.look()) ; design réaliste ; écran d'accueil (ui/title_screen.gd), 3 scénarios (sim/progression/scenarios.gd), bac à sable, emplacements de sauvegarde séparés (scenes/game_session.gd ; carrière = user://save.json inchangé). Tests : 186.
+Reste : tracé auto ~0,8 s au total par toucher (non mesuré sur iPhone), équilibrage scénarios/hôtellerie non joué, lumière d'accueil un peu grise, bugs mineurs du tutoriel (voir rapport QA).
+
+---
 **Étape 8, lot H (raccord, branche e8-raccord)** : plus de départs numérotés. Chaque gare amont a une aire de
 départ (cercle doré, 55 m, `SkiArea.START_AREA`) ; une piste part de n'importe où dedans ou d'une piste
 existante (embranchement, `Piste.branch_of`, pris en descente par les skieurs : `ResortSim._take_branch`).
