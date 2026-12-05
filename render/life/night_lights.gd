@@ -43,8 +43,8 @@ func set_window_glow(t: float) -> void:
 	var on: bool = _glow > 0.02
 	_ground.visible = on
 	_heads.visible = on
-	_ground_mat.albedo_color = Color(_glow * 0.75, _glow * 0.75, _glow * 0.75)
-	_head_mat.albedo_color = Color(_glow * 0.9, _glow * 0.9, _glow * 0.9)
+	_ground_mat.albedo_color = Color(_glow * 1.3, _glow * 1.3, _glow * 1.3)
+	_head_mat.albedo_color = Color(_glow * 1.6, _glow * 1.6, _glow * 1.6)
 
 
 func _process(delta: float) -> void:
@@ -79,9 +79,9 @@ func _rebuild() -> void:
 		var d: Vector2 = to_road.normalized() if to_road.length() > 0.1 else Vector2(0.0, -1.0)
 		var head: Vector2 = p + d * LAMP_REACH
 		var y: float = hf.height_at(head.x, head.y)
-		gm.set_instance_transform(n, Transform3D(Basis.IDENTITY.scaled(Vector3(11.0, 1.0, 11.0)), Vector3(head.x, y + 0.12, head.y)))
+		gm.set_instance_transform(n, Transform3D(Basis.IDENTITY.scaled(Vector3(14.0, 1.0, 14.0)), Vector3(head.x, y + 0.12, head.y)))
 		n += 1
-		hm.set_instance_transform(nh, Transform3D(Basis.IDENTITY.scaled(Vector3(1.6, 1.6, 1.6)), Vector3(head.x, hf.height_at(p.x, p.y) + LAMP_HEAD - 0.35, head.y)))
+		hm.set_instance_transform(nh, Transform3D(Basis.IDENTITY.scaled(Vector3(3.2, 3.2, 3.2)), Vector3(head.x, hf.height_at(p.x, p.y) + LAMP_HEAD - 0.35, head.y)))
 		nh += 1
 	# Lumière des portes et vitrines sur la neige.
 	for b: Building in sim.village.buildings:

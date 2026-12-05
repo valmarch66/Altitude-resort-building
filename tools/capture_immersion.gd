@@ -72,7 +72,7 @@ func _initialize() -> void:
 	rig.yaw_deg = 10.0
 	if scenario == "fireworks":
 		(main.find_child("Fireworks", true, false) as FireworksView).force = true
-		rig.focus_on(vc + Vector3(0, 0, 60), 520.0, 0.0)
+		rig.focus_on(vc + Vector3(0, 150, -40), 330.0, 0.0)
 	elif scenario == "walkers":
 		rig.focus_on(vc, 170.0, 0.0)
 	elif scenario == "night":

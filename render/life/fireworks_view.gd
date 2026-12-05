@@ -3,11 +3,11 @@ extends Node3D
 ## Feu d'artifice léger au-dessus du village (étape 11, lot R) les soirs d'événement : à la tombée du
 ## jour d'un événement, puis pendant le bilan du soir. Fusées (traînée montante) et gerbes sphériques
 ## en CPUParticles3D (compatibles avec le renderer Compatibility), quads additifs à dégradé radial.
-## Pool fixe de SLOTS fusées : au plus 2 × SLOTS appels de dessin, seulement pendant le spectacle.
+## Pool fixe de SLOTS fusées : au plus 2 × SLOTS appels de dessin (12), seulement pendant le spectacle.
 ## Rendu seul : lit l'horloge et les événements, n'écrit jamais la simulation ; rythme en temps réel
 ## (le spectacle continue quand le jeu est en pause derrière le bilan).
 
-const SLOTS: int = 4
+const SLOTS: int = 6
 const RISE_TIME: float = 1.1
 const PALETTE: Array[Color] = [Color(1.0, 0.82, 0.45), Color(1.0, 0.36, 0.32), Color(0.55, 0.78, 1.0),
 	Color(0.85, 0.95, 1.0), Color(1.0, 0.6, 0.85), Color(0.6, 1.0, 0.7)]
@@ -64,7 +64,7 @@ func _process(delta: float) -> void:
 	if on:
 		_next -= delta
 		if _next <= 0.0:
-			_next = _rng.randf_range(0.6, 1.4)
+			_next = _rng.randf_range(0.35, 0.9)
 			_launch()
 	for i: int in SLOTS:
 		var r: Dictionary = _rockets[i]
@@ -83,7 +83,7 @@ func _process(delta: float) -> void:
 			b.global_position = r["to"]
 			b.color = PALETTE[_rng.randi_range(0, PALETTE.size() - 1)]
 			b.restart()
-		if t > RISE_TIME + 3.0:
+		if t > RISE_TIME + 3.4:
 			r["t"] = -1.0
 
 
@@ -96,7 +96,7 @@ func _launch() -> void:
 		var hf: Heightfield = sim.ski_area.heightfield
 		var from: Vector3 = base + Vector3(_rng.randf_range(-30.0, 30.0), 0.0, _rng.randf_range(-20.0, 20.0))
 		from.y = hf.height_at(from.x, from.z) + 2.0
-		var to: Vector3 = from + Vector3(_rng.randf_range(-25.0, 25.0), _rng.randf_range(90.0, 140.0), _rng.randf_range(-15.0, 15.0))
+		var to: Vector3 = from + Vector3(_rng.randf_range(-25.0, 25.0), _rng.randf_range(130.0, 190.0), _rng.randf_range(-15.0, 15.0))
 		r["t"] = 0.0
 		r["from"] = from
 		r["to"] = to
@@ -107,21 +107,21 @@ func _launch() -> void:
 
 
 func _make_burst() -> CPUParticles3D:
-	var p: CPUParticles3D = _particles(90, 2.4)
+	var p: CPUParticles3D = _particles(140, 3.0)
 	p.one_shot = true
 	p.explosiveness = 0.95
 	p.emitting = false
 	p.direction = Vector3.UP
 	p.spread = 180.0
-	p.initial_velocity_min = 16.0
-	p.initial_velocity_max = 24.0
+	p.initial_velocity_min = 34.0
+	p.initial_velocity_max = 46.0
 	p.gravity = Vector3(0.0, -5.0, 0.0)
-	p.damping_min = 4.0
-	p.damping_max = 6.0
-	p.scale_amount_min = 2.4
-	p.scale_amount_max = 3.6
+	p.damping_min = 1.5
+	p.damping_max = 2.5
+	p.scale_amount_min = 6.0
+	p.scale_amount_max = 9.0
 	var g: Gradient = Gradient.new()
-	g.set_color(0, Color(1.6, 1.6, 1.6, 1.0))
+	g.set_color(0, Color(2.2, 2.2, 2.2, 1.0))
 	g.set_color(1, Color(0.5, 0.3, 0.2, 0.0))
 	g.add_point(0.6, Color(1.0, 1.0, 1.0, 0.75))
 	p.color_ramp = g
@@ -136,8 +136,8 @@ func _make_trail() -> CPUParticles3D:
 	p.initial_velocity_min = 2.0
 	p.initial_velocity_max = 4.0
 	p.gravity = Vector3.ZERO
-	p.scale_amount_min = 1.2
-	p.scale_amount_max = 1.8
+	p.scale_amount_min = 3.0
+	p.scale_amount_max = 4.5
 	p.color = Color(1.0, 0.85, 0.55)
 	var g: Gradient = Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -152,10 +152,10 @@ func _particles(amount: int, life: float) -> CPUParticles3D:
 	p.lifetime = life
 	p.local_coords = false
 	var q: QuadMesh = QuadMesh.new()
-	q.size = Vector2(1.0, 1.0)
+	q.size = Vector2(2.5, 2.5)
 	p.mesh = q
 	p.material_override = _mat
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.visibility_aabb = AABB(Vector3(-200.0, -200.0, -200.0), Vector3(400.0, 400.0, 400.0))
+	p.visibility_aabb = AABB(Vector3(-300.0, -300.0, -300.0), Vector3(600.0, 600.0, 600.0))
 	add_child(p)
 	return p

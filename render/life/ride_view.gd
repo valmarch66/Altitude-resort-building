@@ -14,7 +14,7 @@ signal ride_finished
 const FOV: float = 68.0
 const MAX_RIDE_S: float = 55.0        ## durée réelle maximale d'une montée (accélérée au besoin)
 const LOOK_YAW: float = 1.4           ## regard de côté, un peu vers l'aval (rad depuis l'avant)
-const LOOK_PITCH: float = -0.4        ## et vers le bas (rad)
+const LOOK_PITCH: float = -0.48        ## et vers le bas (rad)
 const SEATED_JACKETS: Array[Color] = [Color(0.16, 0.36, 0.62), Color(0.86, 0.62, 0.16), Color(0.22, 0.48, 0.36),
 	Color(0.48, 0.24, 0.52), Color(0.12, 0.14, 0.18)]
 
@@ -210,7 +210,7 @@ func _eye_local() -> Vector3:
 	match _lift.kind:
 		Lift.Kind.CHAIR:
 			var hw: float = (LiftView.SEAT_PITCH * 2.0 + 0.08) * _carrier_scale().x
-			return Vector3(hw + 0.3, -LiftView.SEAT_DROP + 1.7, 0.28)
+			return Vector3(hw + 0.75, -LiftView.SEAT_DROP + 2.1, 0.3)
 		Lift.Kind.GONDOLA:
 			return Vector3(0.35, -LiftView.GONDOLA_DROP - 0.12 - 2.0 + 1.2, 0.55)
 		_:
