@@ -13,7 +13,8 @@ signal closed
 const TOUCH_MIN: float = 44.0
 const POSITIVE: Color = Color("2E7D57")
 const NEGATIVE: Color = Color("B5483D")
-const BUBBLE_BG: Color = Color(0.106, 0.145, 0.176, 0.96)
+## Fond des cartes de moniteur (tutoriel) et des bandeaux : émail crème.
+const BUBBLE_BG: Color = Color(0.965, 0.945, 0.902, 0.98)
 const SHEET_MAX_W: float = 520.0
 const SCROLLBAR_W: float = 6.0
 
@@ -371,36 +372,52 @@ static func build_theme(compact: bool) -> Theme:
 	var t: Theme = AltitudeTheme.build(compact)
 	var semi: Font = t.get_font("font", "CaptionLabel")
 	var regular: Font = t.default_font
-	var sheet: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.977, 0.982, 1.0), AltitudeTheme.BRASS, 1, 22, 18.0)
+	# Titrage : Caladea, capitales espacées pour les surtitres.
+	var display: FontVariation = FontVariation.new()
+	display.base_font = AltitudeTheme.display_font()
+	display.spacing_glyph = 1
+	var display_caps: FontVariation = FontVariation.new()
+	display_caps.base_font = AltitudeTheme.display_font()
+	display_caps.spacing_glyph = 2
+	var cream: Color = AltitudeTheme.CREAM
+	var ink: Color = AltitudeTheme.INK
+	var red: Color = AltitudeTheme.ALPINE_RED
+	# Feuille : panneau crème, double liseré laiton (bordure + ombre portée chaude).
+	var sheet: StyleBoxFlat = AltitudeTheme._glass(cream, AltitudeTheme.BRASS, 2, 16, 18.0)
 	sheet.content_margin_left = 18.0
 	sheet.content_margin_right = 18.0
 	sheet.content_margin_top = 14.0
 	sheet.content_margin_bottom = 16.0
 	_variation(t, "SheetPanel", "PanelContainer")
 	t.set_stylebox("panel", "SheetPanel", sheet)
-	var card: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.78), Color(AltitudeTheme.BRASS, 0.55), 1, 14)
+	var card: StyleBoxFlat = AltitudeTheme._flat(Color("FBF8F1"), Color(AltitudeTheme.BRASS, 0.7), 1, 8)
 	card.content_margin_left = 14.0
 	card.content_margin_right = 14.0
 	card.content_margin_top = 12.0
 	card.content_margin_bottom = 12.0
 	_variation(t, "CardPanel", "PanelContainer")
 	t.set_stylebox("panel", "CardPanel", card)
-	var soft: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE, 0.045), Color(0, 0, 0, 0), 0, 12)
+	var soft: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.CREAM_DEEP, 0.55), Color(0, 0, 0, 0), 0, 6)
 	soft.content_margin_left = 12.0
 	soft.content_margin_right = 12.0
 	soft.content_margin_top = 8.0
 	soft.content_margin_bottom = 8.0
 	_variation(t, "SoftPanel", "PanelContainer")
 	t.set_stylebox("panel", "SoftPanel", soft)
-	var bubble: StyleBoxFlat = AltitudeTheme._glass(BUBBLE_BG, AltitudeTheme.BRASS, 1, 16, 12.0)
+	# Carte de moniteur (tutoriel) : émail crème, bandeau rouge en tête, liseré rouge.
+	var bubble: StyleBoxFlat = AltitudeTheme._glass(BUBBLE_BG, red, 2, 8, 12.0)
+	bubble.border_color = red
+	bubble.border_width_top = 6
 	bubble.content_margin_left = 14.0
-	bubble.content_margin_right = 14.0
-	bubble.content_margin_top = 11.0
-	bubble.content_margin_bottom = 11.0
+	bubble.content_margin_right = 12.0
+	bubble.content_margin_top = 10.0
+	bubble.content_margin_bottom = 10.0
 	_variation(t, "BubblePanel", "PanelContainer")
 	t.set_stylebox("panel", "BubblePanel", bubble)
-	var toast: StyleBoxFlat = AltitudeTheme._glass(BUBBLE_BG, AltitudeTheme.BRASS, 2, 18, 14.0)
-	toast.content_margin_left = 14.0
+	# Bandeau de récompense : plaque crème, liseré laiton épais.
+	var toast: StyleBoxFlat = AltitudeTheme._glass(BUBBLE_BG, AltitudeTheme.BRASS, 2, 10, 14.0)
+	toast.border_color = AltitudeTheme.BRASS
+	toast.content_margin_left = 12.0
 	toast.content_margin_right = 18.0
 	toast.content_margin_top = 9.0
 	toast.content_margin_bottom = 10.0
@@ -421,63 +438,73 @@ static func build_theme(compact: bool) -> Theme:
 	t.set_stylebox("grabber_highlight", "VScrollBar", grab)
 	t.set_stylebox("grabber_pressed", "VScrollBar", grab)
 
-	_label_type(t, "SheetTitle", semi, 20, AltitudeTheme.SLATE, 1)
-	_label_type(t, "BigLabel", semi, 17, AltitudeTheme.SLATE, 1)
+	_label_type(t, "SheetTitle", display, 22, ink, 0)
+	_label_type(t, "BigLabel", display, 18, ink, 0)
 	_label_type(t, "BodyLabel", regular, 14, AltitudeTheme.SLATE, 0)
 	_label_type(t, "SoftLabel", regular, 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StrongLabel", semi, 14, AltitudeTheme.SLATE, 1)
-	_label_type(t, "OverLabel", semi, 11, AltitudeTheme.BRASS_DARK, 1)
+	_label_type(t, "OverLabel", display_caps, 12, red, 0)
 	_label_type(t, "RewardLabel", semi, 15, AltitudeTheme.BRASS_DARK, 1)
 	_label_type(t, "PositiveLabel", semi, 15, POSITIVE, 1)
 	_label_type(t, "NegativeLabel", semi, 15, NEGATIVE, 1)
-	_label_type(t, "ProfitLabel", semi, 24, POSITIVE, 2)
-	_label_type(t, "BubbleLabel", regular, 15, AltitudeTheme.SNOW_WHITE, 0)
-	_label_type(t, "BubbleTitle", semi, 12, AltitudeTheme.BRASS_LIGHT, 1)
-	_label_type(t, "ToastTitle", semi, 12, AltitudeTheme.BRASS_LIGHT, 1)
-	_label_type(t, "ToastText", semi, 16, AltitudeTheme.SNOW_WHITE, 1)
-	_label_type(t, "ToastReward", semi, 20, AltitudeTheme.BRASS_LIGHT, 1)
+	_label_type(t, "ProfitLabel", display, 26, POSITIVE, 0)
+	_label_type(t, "BubbleLabel", regular, 15, AltitudeTheme.SLATE, 0)
+	_label_type(t, "BubbleTitle", display_caps, 13, red, 0)
+	_label_type(t, "ToastTitle", display_caps, 12, red, 0)
+	_label_type(t, "ToastText", display, 17, ink, 0)
+	_label_type(t, "ToastReward", display, 21, AltitudeTheme.BRASS_DARK, 0)
 
 	var fs: int = 15
-	var gn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.6), Color(AltitudeTheme.BRASS, 0.75), 1, 12)
-	var gh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.92), AltitudeTheme.BRASS, 1, 12)
-	var gp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS, 1, 12)
-	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.25), Color(AltitudeTheme.BRASS, 0.3), 1, 12)
+	# Bouton secondaire : plaque crème, liseré bleu nuit.
+	var gn: StyleBoxFlat = AltitudeTheme._glass(Color("F6F0E3"), AltitudeTheme.BRASS, 2, 6, 3.0)
+	var gh: StyleBoxFlat = AltitudeTheme._flat(Color.WHITE, ink, 1, 6)
+	var gp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.CREAM_DEEP, ink, 1, 6)
+	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(cream, 0.5), Color(ink, 0.2), 1, 6)
+	gn.border_color = AltitudeTheme.BRASS
+	gh.set_border_width_all(2)
+	gp.set_border_width_all(2)
 	for sb: StyleBoxFlat in [gn, gh, gp, gd]:
 		sb.content_margin_left = 14.0
 		sb.content_margin_right = 14.0
 	_variation(t, "GhostButton", "Button")
-	_button_styles(t, "GhostButton", gn, gh, gp, gd, semi, fs, AltitudeTheme.SLATE, Color(AltitudeTheme.SLATE, 0.35))
-	var pn: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 13, 4.0)
-	var ph: StyleBoxFlat = AltitudeTheme._glass(Color("2B3945"), AltitudeTheme.BRASS_LIGHT, 1, 13, 6.0)
-	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("141C22"), AltitudeTheme.BRASS, 1, 13)
-	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 13)
+	_button_styles(t, "GhostButton", gn, gh, gp, gd, semi, fs, ink, Color(AltitudeTheme.SLATE, 0.35))
+	# Bouton principal : plaque émaillée bleu nuit, liseré laiton, texte crème.
+	var pn: StyleBoxFlat = AltitudeTheme._glass(ink, AltitudeTheme.BRASS, 2, 7, 4.0)
+	var ph: StyleBoxFlat = AltitudeTheme._glass(Color("26445C"), AltitudeTheme.BRASS_LIGHT, 2, 7, 6.0)
+	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("142636"), AltitudeTheme.BRASS, 2, 7)
+	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 7)
 	for sb: StyleBoxFlat in [pn, ph, pp, pd]:
+		sb.border_color = AltitudeTheme.BRASS if sb != pd else Color(AltitudeTheme.BRASS, 0.25)
 		sb.content_margin_left = 18.0
 		sb.content_margin_right = 18.0
 	_variation(t, "PrimaryButton", "Button")
-	_button_styles(t, "PrimaryButton", pn, ph, pp, pd, semi, fs + 1, AltitudeTheme.BRASS_LIGHT, Color(AltitudeTheme.SNOW_WHITE, 0.9))
-	var rn: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE, 0.06), Color(AltitudeTheme.BRASS, 0.5), 1, 22)
-	var rh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.9), AltitudeTheme.BRASS, 1, 22)
+	_button_styles(t, "PrimaryButton", pn, ph, pp, pd, display, fs + 2, cream, Color(cream, 0.8))
+	t.set_constant("outline_size", "PrimaryButton", 0)
+	# Bouton générique (réglages, scénarios…) : même plaque crème que le secondaire.
+	_button_styles(t, "Button", gn, gh, gp, gd, semi, fs, ink, Color(AltitudeTheme.SLATE, 0.35))
+	var rn: StyleBoxFlat = AltitudeTheme._flat(Color(cream, 0.9), Color(AltitudeTheme.BRASS, 0.7), 1, 22)
+	var rh: StyleBoxFlat = AltitudeTheme._flat(Color.WHITE, AltitudeTheme.BRASS, 1, 22)
 	var rp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS, 1, 22)
 	_variation(t, "RoundButton", "Button")
 	_button_styles(t, "RoundButton", rn, rh, rp, rn, semi, 20, AltitudeTheme.SLATE, Color(AltitudeTheme.SLATE, 0.3))
-	# Bouton « Passer » du tutoriel : texte clair souligné de laiton, sur bulle sombre.
+	# Bouton « Passer » du tutoriel : texte discret, souligné laiton au toucher.
 	var sn: StyleBoxEmpty = StyleBoxEmpty.new()   # transparent : aucun appel de dessin
 	sn.set_content_margin_all(4.0)
-	var sh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.08), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
+	var sh: StyleBoxFlat = AltitudeTheme._flat(Color(ink, 0.06), Color(AltitudeTheme.BRASS, 0.6), 1, 6)
 	for sb: StyleBox in [sn, sh]:
 		sb.content_margin_left = 10.0
 		sb.content_margin_right = 10.0
 	_variation(t, "SkipButton", "Button")
-	_button_styles(t, "SkipButton", sn, sh, sh, sn, semi, 13, Color(AltitudeTheme.SNOW_WHITE, 0.72), Color(1, 1, 1, 0.3))
-	var bn: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.BRASS, AltitudeTheme.BRASS_LIGHT, 1, 10)
-	var bh: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.BRASS_LIGHT, AltitudeTheme.BRASS_LIGHT, 1, 10)
-	var bp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.BRASS_DARK, AltitudeTheme.BRASS_LIGHT, 1, 10)
+	_button_styles(t, "SkipButton", sn, sh, sh, sn, semi, 13, AltitudeTheme.SLATE_SOFT, Color(AltitudeTheme.SLATE, 0.3))
+	# Bouton d'action du tutoriel et des fiches : plaque rouge alpin, texte crème.
+	var bn: StyleBoxFlat = AltitudeTheme._flat(red, Color("7C1820"), 1, 6)
+	var bh: StyleBoxFlat = AltitudeTheme._flat(Color("BA3039"), Color("7C1820"), 1, 6)
+	var bp: StyleBoxFlat = AltitudeTheme._flat(Color("861B23"), Color("5E1218"), 1, 6)
 	for sb: StyleBoxFlat in [bn, bh, bp]:
-		sb.content_margin_left = 14.0
-		sb.content_margin_right = 14.0
+		sb.content_margin_left = 16.0
+		sb.content_margin_right = 16.0
 	_variation(t, "BrassButton", "Button")
-	_button_styles(t, "BrassButton", bn, bh, bp, bn, semi, 14, AltitudeTheme.SLATE, AltitudeTheme.SLATE)
+	_button_styles(t, "BrassButton", bn, bh, bp, bn, semi, 14, cream, cream)
 	AltitudeTheme.touch_fix(t)
 	return t
 

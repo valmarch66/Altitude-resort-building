@@ -1,6 +1,8 @@
 class_name AltitudeTheme
 extends RefCounted
-## Thème « premium alpine » construit par code : verre givré clair, liserés laiton fins, texte ardoise.
+## Thème « station alpine haut de gamme » construit par code : panneaux crème cassé à liseré laiton,
+## plaques émaillées (bleu nuit, crème) pour les boutons, titrage Caladea en capitales espacées, rouge alpin
+## réservé aux accents. Texte ardoise.
 ## Toutes les tailles sont en points (le HUD applique lui-même l'échelle écran → points).
 ##
 ## Variations de type disponibles :
@@ -14,14 +16,19 @@ const BRASS: Color = Color("C8A15A")
 const BRASS_DARK: Color = Color("9C7A3C")
 const BRASS_LIGHT: Color = Color("E9D3A1")
 const SNOW_WHITE: Color = Color("FBFAF7")
-const GLASS: Color = Color(0.965, 0.972, 0.982, 0.80)
-const GLASS_HOVER: Color = Color(0.99, 0.99, 0.995, 0.92)
-const GLASS_PRESSED: Color = Color(0.93, 0.89, 0.80, 0.95)
-const SELECTED: Color = Color(0.122, 0.165, 0.2, 0.92)
-const SHADOW: Color = Color(0.06, 0.10, 0.16, 0.16)
-const RADIUS: int = 14
+const CREAM: Color = Color("F4EEE2")
+const CREAM_DEEP: Color = Color("E8DEC9")
+const INK: Color = Color("1D3447")
+const ALPINE_RED: Color = Color("A8232C")
+const GLASS: Color = Color(0.957, 0.933, 0.886, 0.94)
+const GLASS_HOVER: Color = Color(0.975, 0.955, 0.915, 0.97)
+const GLASS_PRESSED: Color = Color(0.91, 0.87, 0.78, 0.97)
+const SELECTED: Color = Color(0.114, 0.204, 0.278, 0.95)
+const SHADOW: Color = Color(0.12, 0.08, 0.04, 0.18)
+const RADIUS: int = 9
 
 static var _msdf_font: FontFile
+static var _display_font: FontFile
 
 
 ## compact = écran de téléphone (portrait < 600 pt de large, ou paysage < 480 pt de haut) : typographie resserrée.
@@ -242,6 +249,19 @@ static func base_font() -> Font:
 		# ne se découpe plus en plusieurs appels de dessin (2 à 4 par étiquette avant).
 		_msdf_font.msdf_size = 72
 	return _msdf_font
+
+
+## Police de titrage (Caladea Bold, OFL) : enseignes, titres de fiches, en-têtes en capitales espacées.
+static func display_font() -> Font:
+	if _display_font == null:
+		var src: FontFile = load("res://ui/theme/fonts/Caladea-Bold.ttf") as FontFile
+		if src == null:
+			return base_font()
+		_display_font = src.duplicate() as FontFile
+		_display_font.multichannel_signed_distance_field = true
+		_display_font.msdf_pixel_range = 16
+		_display_font.msdf_size = 48
+	return _display_font
 
 
 ## Graisse simulée : contour MSDF de la couleur du texte (net, sans les artefacts de l'embolden en MSDF).

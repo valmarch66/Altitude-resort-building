@@ -109,7 +109,9 @@ func _build() -> void:
 	root.theme = t
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 1.0), AltitudeTheme.BRASS, 1, 18, 12.0)
+	# Fiche : plaque crème à liseré laiton, titre en Caladea, niveau en capitales rouges.
+	var sb: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.CREAM, AltitudeTheme.BRASS, 2, 12, 12.0)
+	sb.border_color = AltitudeTheme.BRASS
 	sb.set_content_margin_all(12.0)
 	_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(_panel)
@@ -131,9 +133,22 @@ func _build() -> void:
 	head.add_child(names)
 	_name = Label.new()
 	_name.theme_type_variation = "ValueLabel"
+	var title_font: FontVariation = FontVariation.new()
+	title_font.base_font = AltitudeTheme.display_font()
+	_name.add_theme_font_override("font", title_font)
+	_name.add_theme_font_size_override("font_size", 21)
+	_name.add_theme_color_override("font_color", AltitudeTheme.INK)
+	_name.add_theme_constant_override("outline_size", 0)
 	names.add_child(_name)
 	_level = Label.new()
 	_level.theme_type_variation = "ToolLabel"
+	var caps: FontVariation = FontVariation.new()
+	caps.base_font = AltitudeTheme.display_font()
+	caps.spacing_glyph = 2
+	_level.add_theme_font_override("font", caps)
+	_level.add_theme_font_size_override("font_size", 12)
+	_level.add_theme_color_override("font_color", AltitudeTheme.ALPINE_RED)
+	_level.add_theme_constant_override("outline_size", 0)
 	names.add_child(_level)
 	_close = Button.new()
 	var cc: CenterContainer = CenterContainer.new()
@@ -158,9 +173,10 @@ func _build() -> void:
 	_upgrade = Button.new()
 	_upgrade.focus_mode = Control.FOCUS_NONE
 	_upgrade.custom_minimum_size = Vector2(0.0, 48.0)
-	var pn: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 12, 4.0)
-	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("141C22"), AltitudeTheme.BRASS, 1, 12)
-	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 12)
+	# Plaque émaillée bleu nuit à liseré laiton.
+	var pn: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.INK, AltitudeTheme.BRASS, 2, 7)
+	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("142636"), AltitudeTheme.BRASS, 2, 7)
+	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.55), Color(AltitudeTheme.BRASS, 0.35), 1, 7)
 	_upgrade.add_theme_stylebox_override("normal", pn)
 	_upgrade.add_theme_stylebox_override("hover", pn)
 	_upgrade.add_theme_stylebox_override("pressed", pp)
@@ -176,7 +192,7 @@ func _build() -> void:
 	_upgrade_label.theme_type_variation = "ToolLabel"
 	_upgrade_label.add_theme_font_size_override("font_size", 15)
 	for k: String in ["font_color", "font_outline_color"]:
-		_upgrade_label.add_theme_color_override(k, AltitudeTheme.BRASS_LIGHT)
+		_upgrade_label.add_theme_color_override(k, AltitudeTheme.CREAM)
 	uh.add_child(_upgrade_label)
 	col.add_child(_upgrade)
 	_manage = Button.new()
@@ -202,7 +218,7 @@ func _fill() -> void:
 	_name.text = String(_info.get("name", ""))
 	var lv: int = int(_info.get("level", 1))
 	var mx: int = int(_info.get("max_level", 1))
-	_level.text = "Niveau %d sur %d" % [lv, mx]
+	_level.text = "NIVEAU %d / %d" % [lv, mx]
 	var w: float = _text_room()
 	# Quartier et rôle en une ligne (pastille de la couleur du quartier), occupation d'un parking.
 	var zline: String = String(_info.get("role", VillageZones.role_line(type_id)))
@@ -222,7 +238,7 @@ func _fill() -> void:
 	var cost: int = int(_info.get("upgrade_cost", -1))
 	var nf: Font = _next.get_theme_font("font")
 	if cost < 0:
-		_next.text = "Niveau maximum atteint : bravo !"
+		_next.text = "Niveau maximum."
 		_upgrade.visible = false
 	else:
 		_next.text = AltitudeTheme.wrap_text("Niveau %d : %s\nEffet : %s" % [lv + 1, String(_info.get("next_title", "")), String(_info.get("next", ""))],
@@ -231,7 +247,7 @@ func _fill() -> void:
 		var lock: String = String(_info.get("locked", ""))
 		var ok: bool = bool(_info.get("can_afford", false)) and lock == ""
 		_upgrade.disabled = not ok
-		var lc: Color = AltitudeTheme.BRASS_LIGHT if ok else AltitudeTheme.SNOW_WHITE
+		var lc: Color = AltitudeTheme.CREAM if ok else Color(AltitudeTheme.CREAM, 0.85)
 		_upgrade_label.add_theme_color_override("font_color", lc)
 		_upgrade_label.add_theme_color_override("font_outline_color", lc)
 		if lock != "":
