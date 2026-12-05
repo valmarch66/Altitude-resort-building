@@ -461,9 +461,9 @@ func _setup_progression() -> void:
 		toast.set_held(false, "tutorial")
 		evaluate_progression())
 	if GameSession.is_career():
-		# Carrière déjà jouée (plusieurs jours, pistes reliées) mais sans tutorial.cfg (stockage du
-		# navigateur partiellement perdu, partie importée) : pas de « on commence par une remontée ».
-		var veteran: bool = loaded_from_save and days_completed >= 2 and not sim.linked_pistes().is_empty()
+		# Carrière rechargée qui a déjà une remontée et une piste reliée (tutoriel quitté avant « Compris »,
+		# tutorial.cfg perdu, partie importée) : pas de « on commence par une remontée ».
+		var veteran: bool = loaded_from_save and not sim.linked_pistes().is_empty()
 		if not veteran or OS.get_environment("ALTITUDE_TUTORIAL") == "force":
 			tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
 	else:

@@ -8,7 +8,8 @@
 //   curl 'localhost:PORT/logs'                    console du navigateur depuis le dernier appel
 //   curl 'localhost:PORT/eval?js=...'             évalue du JS dans la page
 //   curl 'localhost:PORT/seed?f=tests/fixtures/save_v1_advanced.json'  pose une carrière (copie localStorage
-//                                                  de user://save.json) puis recharge la page
+//                                                  de user://save.json) puis recharge la page. NB : la page qui se ferme
+//                                                  sauvegarde la partie en cours par-dessus : poser sur une page neuve
 //   curl 'localhost:PORT/reload'                  recharge la page (la partie web reste dans le navigateur)
 //   curl 'localhost:PORT/title?b=continue'        écran d'accueil : continue | new | scenarios | sandbox |
 //                                                  settings | erase (confirmer l'effacement) | keep | back
@@ -49,7 +50,10 @@ const [url, port, w, h] = process.argv.slice(2);
           await touch('touchEnd', 0, 0); break;
         }
         case '/seed': {
-          const text = fs.readFileSync(q.f, 'utf8');
+          // Date d'écriture mise à maintenant : la copie posée gagne sur une partie plus ancienne d'IndexedDB.
+          const doc = JSON.parse(fs.readFileSync(q.f, 'utf8'));
+          doc.saved_ms = Date.now(); doc.saved_at = Math.floor(doc.saved_ms / 1000);
+          const text = JSON.stringify(doc);
           await page.evaluate(([k, v]) => localStorage.setItem(k, v), ['altitude:' + (q.key || '/userfs/godot/app_userdata/Altitude - Resort Builder/save.json'), text]);
           await page.reload(); break;
         }
