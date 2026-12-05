@@ -17,6 +17,7 @@ signal upgrade_pressed(lift_id: int, track: String)
 signal close_pressed
 signal wind_mode_pressed(lift_id: int, slow: bool)
 signal new_piste_pressed(lift_id: int)
+signal ride_pressed(lift_id: int)   ## étape 11 : « Monter » (caméra embarquée)
 
 const TRACKS: Array[String] = ["speed", "capacity"]
 
@@ -33,10 +34,14 @@ var _wind: Label
 var _wind_buttons: Array[Button] = []   ## [Lent, Normal]
 var _comfort: Label
 var _new_piste: Button
+var _ride: Button
+## Étape 11 : func(lift_id) -> bool, vrai si « Monter » est proposé (remontées aériennes).
+var ride_filter: Callable = Callable()
 
 
 func _ready() -> void:
 	layer = 12
+	add_to_group("altitude_lift_sheet")
 	root = Control.new()
 	root.name = "LiftSheetRoot"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -191,7 +196,24 @@ func _build_ops(col: VBoxContainer, pn: StyleBoxFlat, pp: StyleBoxFlat) -> void:
 	_new_piste.add_theme_color_override("font_hover_color", AltitudeTheme.CREAM)
 	_new_piste.add_theme_color_override("font_pressed_color", AltitudeTheme.CREAM)
 	_new_piste.pressed.connect(func() -> void: new_piste_pressed.emit(lift_id))
-	col.add_child(_new_piste)
+	_new_piste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Étape 11 : « Monter » (caméra embarquée) à côté de « Nouvelle piste », même style.
+	var actions: HBoxContainer = HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(actions)
+	actions.add_child(_new_piste)
+	_ride = Button.new()
+	_ride.text = "Monter"
+	_ride.focus_mode = Control.FOCUS_NONE
+	_ride.custom_minimum_size = Vector2(104.0, 46.0)
+	_ride.visible = false
+	for st: String in ["normal", "hover", "pressed"]:
+		_ride.add_theme_stylebox_override(st, _new_piste.get_theme_stylebox(st))
+	for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_ride.add_theme_color_override(fc, AltitudeTheme.CREAM)
+	_ride.pressed.connect(func() -> void: ride_pressed.emit(lift_id))
+	actions.add_child(_ride)
 
 
 ## Remplit les lignes de l'étape 11 (masquées si info["ops"] est absent).
@@ -229,7 +251,7 @@ func ops_texts() -> Dictionary:
 	return {"queue": _queue.text, "wind": _wind.text, "comfort": _comfort.text, "slow": _wind_buttons[0].button_pressed}
 
 
-## Appuie sur un bouton de la fiche (tests) : "slow", "normal" ou "new_piste".
+## Appuie sur un bouton de la fiche (tests) : "slow", "normal", "new_piste" ou "ride".
 func press(what: String) -> void:
 	match what:
 		"slow":
@@ -238,6 +260,8 @@ func press(what: String) -> void:
 			_wind_buttons[1].pressed.emit()
 		"new_piste":
 			_new_piste.pressed.emit()
+		"ride":
+			_ride.pressed.emit()
 
 
 func _fill() -> void:
@@ -245,6 +269,7 @@ func _fill() -> void:
 		return
 	_name.text = String(_info.get("name", ""))
 	_now.text = String(_info.get("now", ""))
+	_ride.visible = ride_filter.is_valid() and bool(ride_filter.call(lift_id))
 	for track: String in TRACKS:
 		var d: Dictionary = _info.get(track, {})
 		var row: Dictionary = _rows[track]

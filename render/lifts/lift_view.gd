@@ -855,6 +855,40 @@ func up_line_places() -> int:
 	return maxi(1, int(round(float(carrier_count) * (_s_up1 - _s_up0) / _loop_len)) * _seats)
 
 
+## --- Caméra embarquée (étape 11) : lecture seule de la ligne montante, pour RideView. ---------------
+
+## Abscisses (m de boucle) du début et de la fin de la montée.
+func ride_span() -> Vector2:
+	return Vector2(_s_up0, _s_up1)
+
+
+## Avance des agrès (m de boucle) et écart entre deux agrès.
+func ride_phase() -> float:
+	return _phase
+
+
+func ride_spacing() -> float:
+	return _spacing
+
+
+## Repère d'un agrès à l'abscisse `s` : origine sur le câble, x = droite de la marche, y = haut, -z = avant.
+func ride_frame(s: float) -> Transform3D:
+	if _cum.size() < 2:
+		return Transform3D.IDENTITY
+	var last: int = _cum.size() - 1
+	var k: int = clampi(_cum.bsearch(s), 1, last)
+	var s0: float = _cum[k - 1]
+	var p: Vector3 = _loop[k - 1].lerp(_loop[k], clampf((s - s0) / maxf(_cum[k] - s0, 1e-4), 0.0, 1.0))
+	var fwd: Vector3 = _tangent[k]
+	return Transform3D(Basis(fwd.cross(Vector3.UP), Vector3.UP, -fwd), p)
+
+
+## Masque les agrès animés (téléphérique : la cabine du joueur les remplace pendant la montée).
+func set_carriers_visible(on: bool) -> void:
+	if _carrier_mmi != null:
+		_carrier_mmi.visible = on
+
+
 ## Places occupées sur un siège 4 places (bits 0..3), réparties de façon plausible.
 static func _seat_mask(occ: int, variant: int) -> int:
 	match occ:
