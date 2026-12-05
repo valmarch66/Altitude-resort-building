@@ -11,6 +11,8 @@ signal continue_pressed
 signal new_career_confirmed
 signal scenario_selected(id: String, restart: bool)
 signal sandbox_selected(restart: bool)
+## Étape 10 : « Mes stations » (carte du massif).
+signal stations_pressed
 
 var quality: QualitySettings
 var audio: GameAudio
@@ -139,6 +141,10 @@ func _build_home() -> void:
 		_page_box.add_child(cont)
 		if career_summary != "":
 			_page_box.add_child(_on_light(career_summary))
+	var ms: Button = _big_button("Mes stations", "Button")
+	ms.name = "StationsButton"
+	ms.pressed.connect(func() -> void: stations_pressed.emit())
+	_page_box.add_child(ms)
 	var nc: Button = _big_button("Nouvelle carrière", "Button" if has_career else "PrimaryButton")
 	nc.name = "NewCareerButton"
 	nc.pressed.connect(func() -> void:

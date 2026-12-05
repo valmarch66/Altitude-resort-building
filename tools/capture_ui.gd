@@ -17,6 +17,21 @@ func _initialize() -> void:
 			var t: TitleScreen = TitleScreen.new()
 			t.set_career(true, "Saison 1 · 14 janvier · 3 étoiles")
 			root.add_child(t)
+		"group":
+			# Carte du massif (étape 10) : origine 4 étoiles, Village d'alpage ouvert, deux sites à ouvrir.
+			var g: ResortGroup = ResortGroup.new()
+			g.note_station(ResortGroup.ORIGIN, 4, 186400, 52)
+			g.deposit(ResortGroup.ORIGIN, 160000, 200000)
+			g.open_site("alpage")
+			g.note_station("alpage", 1, 61200, 18)
+			g.record_day(ResortGroup.ORIGIN, 412300)
+			g.record_day("alpage", 38900)
+			var m: GroupMap = GroupMap.new()
+			m.group = g
+			m.current_site = ResortGroup.ORIGIN
+			m.station_money = 186400
+			root.add_child(m)
+			m.select(ResortGroup.ORIGIN)
 		_:
 			var l: LoadingScreen = LoadingScreen.new()
 			root.add_child(l)
