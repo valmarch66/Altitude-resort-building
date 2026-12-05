@@ -2,8 +2,9 @@ class_name Domain
 extends RefCounted
 ## Secteurs du domaine skiable, à acheter pour l'étendre (façon SimCity). Simulation pure.
 ## Le versant est découpé en quatre secteurs nommés, d'après le relief (Heightfield) :
-##   · « Front de neige » (ouvert au départ) : fond de vallée, tablier débutant et bas du secteur central
-##     jusqu'au replat de mi-pente (verte, bleue, gare de mi-pente) ;
+##   · « Front de neige » (ouvert au départ) : fond de vallée, tablier débutant sur toute la largeur du
+##     versant (vertes des trois couloirs) et secteur central jusqu'au bas de la rouge (verte, bleue,
+##     replat de mi-pente, premier mur rouge) — étape 9 : domaine de départ élargi ;
 ##   · « Versant Soleil » : secteur gauche (longue bleue, rouge en haut) ;
 ##   · « Combe Noire » : secteur droit (rouge près du village, mur noir) ;
 ##   · « Les Crêtes » : haut du secteur central (rouge, noire, sous le mur sommital).
@@ -18,18 +19,20 @@ enum Sector { FRONT, SOLEIL, COMBE, CRETES }
 const SECTORS: Array[Dictionary] = [
 	{"id": "front", "name": "Front de neige", "price": 0, "stars": 0,
 		"pitch": "Tablier débutant et bas de la combe centrale."},
-	{"id": "soleil", "name": "Versant Soleil", "price": 30000, "stars": 2,
+	{"id": "soleil", "name": "Versant Soleil", "price": 26000, "stars": 2,
 		"pitch": "Longues bleues ensoleillées, rouge sous les crêtes."},
-	{"id": "combe", "name": "Combe Noire", "price": 45000, "stars": 3,
+	{"id": "combe", "name": "Combe Noire", "price": 40000, "stars": 3,
 		"pitch": "Rouge près du village et mur noir pour les experts."},
-	{"id": "cretes", "name": "Les Crêtes", "price": 70000, "stars": 4,
-		"pitch": "Le haut du domaine : rouges et noires sous les sommets."},
+	{"id": "cretes", "name": "Les Crêtes", "price": 62000, "stars": 4,
+		"pitch": "Le haut du domaine : fin de la rouge, noires sous les sommets."},
 ]
 
 ## Limites, en mètres de conception (d = distance horizontale au-dessus du pied du versant).
-const APRON_D: float = 480.0           ## haut du tablier débutant (front de neige sur toute sa largeur)
-const APRON_X: Vector2 = Vector2(1000.0, 1890.0)   ## largeur du front de neige sur le tablier
-const MID_D: float = 1240.0            ## haut du front de neige dans le secteur central (replat de mi-pente)
+## Étape 9 : front de neige élargi (avant : 480 m, 1 000-1 890 m, 1 240 m). Une partie existante garde ses
+## secteurs achetés (identifiants sauvegardés) et gagne simplement la zone élargie : pas de migration.
+const APRON_D: float = 560.0           ## haut du tablier débutant (front de neige sur toute sa largeur)
+const APRON_X: Vector2 = Vector2(740.0, 2140.0)    ## largeur du front de neige sur le tablier (3 couloirs)
+const MID_D: float = 1470.0            ## haut du front de neige dans le secteur central (bas de la rouge)
 ## Enveloppe où le terrain verrouillé est voilé (au-delà : cadre de montagne, jamais voilé).
 const VEIL_X: Vector2 = Vector2(430.0, 2450.0)
 const VEIL_TOP_D: float = 2250.0

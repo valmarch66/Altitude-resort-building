@@ -101,3 +101,55 @@ func test_display_altitudes() -> void:
 	var small: Heightfield = Heightfield.new(61, 12.0, 7)
 	var top_s: int = Domain.display_altitude(small, small.summit_position().y)
 	runner.check(absi(top_s - top) < 120, "échelle conservée sur petite carte (%d / %d)" % [top_s, top])
+
+
+## Étape 9 : front de neige élargi. Il contient tout l'ancien front de neige (480 m, 1 000-1 890 m,
+## 1 240 m), les vertes des trois couloirs et le bas de la rouge du centre ; les autres secteurs restent à acheter.
+func test_front_enlarged_superset() -> void:
+	var hf: Heightfield = _h()
+	var dom: Domain = Domain.new(hf)
+	var k: float = hf.scale()
+	var lost: int = 0
+	var gained: int = 0
+	for gz: int in range(0, 2880, 40):
+		for gx: int in range(0, 2880, 40):
+			var p: Vector2 = Vector2(gx, gz)
+			var d: float = Heightfield.FOOT_Z - p.y
+			var old_front: bool = d < 0.0 or (d < 480.0 and p.x >= 1000.0 and p.x <= 1890.0) \
+					or (d >= 480.0 and p.x >= Domain.spur_x(0, d) and p.x <= Domain.spur_x(1, d) and d < 1240.0)
+			var now_front: bool = dom.sector_at(p * k) == Domain.Sector.FRONT
+			if old_front and not now_front:
+				lost += 1
+			if now_front and not old_front:
+				gained += 1
+	runner.check(lost == 0 and gained > 150, "front de neige élargi : %d points gagnés, %d perdus" % [gained, lost])
+	runner.check(dom.sector_at(hf.fall_line(300.0, Heightfield.Lane.LEFT)) == Domain.Sector.FRONT, "verte de gauche : front de neige")
+	runner.check(dom.sector_at(hf.fall_line(300.0, Heightfield.Lane.RIGHT)) == Domain.Sector.FRONT, "verte de droite : front de neige")
+	runner.check(dom.sector_at(hf.fall_line(1380.0)) == Domain.Sector.FRONT, "bas de la rouge du centre : front de neige")
+	runner.check(Domain.sector_price(Domain.Sector.SOLEIL) < Domain.sector_price(Domain.Sector.COMBE)
+			and Domain.sector_price(Domain.Sector.COMBE) < Domain.sector_price(Domain.Sector.CRETES), "prix croissants des secteurs")
+
+
+## Vraie partie avancée (fixture v1) : rien n'est perdu et la zone élargie est ouverte d'office.
+func test_advanced_save_gains_enlarged_front() -> void:
+	var d: Dictionary = SaveGame.read("res://tests/fixtures/save_v1_advanced.json")
+	var hf: Heightfield = _h()
+	var area: SkiArea = SkiArea.new(hf)
+	var village: Village = Village.new(hf)
+	var sim: ResortSim = ResortSim.new()
+	sim.setup(area, village.totals, 7)
+	SaveGame.restore_world(d, area, village, sim)
+	var dom: Domain = Domain.new(hf)
+	dom.load_dict(d.get("domain", {}) if d.get("domain", {}) is Dictionary else {}, area)
+	var bad: int = 0
+	for p: Piste in area.pistes:
+		var n: int = p.errors.size()
+		dom.check_piste(p)
+		bad += p.errors.size() - n
+	for l: Lift in area.lifts:
+		var m: int = l.errors.size()
+		dom.check_lift(l)
+		bad += l.errors.size() - m
+	runner.check(area.pistes.size() > 3 and bad == 0, "partie avancée : %d pistes, %d remontées, %d hors domaine" % [area.pistes.size(), area.lifts.size(), bad])
+	runner.check(dom.is_open(hf.fall_line(1380.0)) and dom.is_open(hf.fall_line(300.0, Heightfield.Lane.LEFT)),
+			"partie avancée : zone élargie ouverte")
