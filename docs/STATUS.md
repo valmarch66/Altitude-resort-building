@@ -1,5 +1,11 @@
 # Statut — reprise de session
 
+**Étape 11 fusionnée le 5 déc. 2026 (~23 h 45 Madrid). Démo v14 publiée (artifact version 15), en attente du retour de Valentin.**
+
+Étape 11 (docs/STEP11_BRIEF.md, mécaniques inspirées d'un concurrent sans copier son style) : files d'attente et abandons, vent par type de remontée (Lent/Normal, fermeture), confort toilettes/restauration, « Nouvelle piste depuis le sommet » (sim/resort/lift_ops.gd, render/lifts/queue_view.gd, ui/lift_sheet.gd) ; « Monter » caméra embarquée (render/life/ride_view.gd), piétons (pedestrian_view.gd), halos de nuit (night_lights.gd), feux d'artifice (fireworks_view.gd) ; qualité de neige et damage du soir (sim/resort/piste_grooming.gd, bilan du soir), gains €/min sur la Carte du massif. Salle d'attente : cabines derrière les croisillons (ui/waiting_room/window_front.svg, importer keep), jauge de téléchargement réelle et diagnostic de chargement (pack_web.py). Tests : 222.
+Reste : cadrage de la montée à affiner (télésiège bas), intérieur télécabine non vérifié, outil Pistes à 156–277 appels de dessin (budget 144 à revoir, mesure perf_bench economy = 237), confort sans effet sur la satisfaction, qualité de piste pas visible en 3D, équilibrage non joué.
+
+---
 **Étape 10 fusionnée le 5 déc. 2026 (~19 h Madrid). Démo v13 publiée, en attente du retour de Valentin.**
 
 Étape 10 (docs/STEP10_BRIEF.md) : groupe de stations (sim/world/group.gd, écran « Carte du massif » ui/group_map.gd, bouton « Mes stations » ; carrière d'origine = « Val d'Altitude » dans user://save.json inchangé, autres sites user://site_<id>.json, groupe user://group.json) ; 3 nouveaux sites (sim/world/site_catalog.gd : haute_altitude 1 850–3 301 m avec glacier, alpage 1 100 m familial, grand_domaine deux vallées + col ; Heightfield.for_site, Domain.for_site, SnowCover.apply_site ; non-régression bit à bit de l'origine, tests/fixtures/heights_origin.json) ; barre de construction et HUD au thème crème/laiton ; lisières de forêt le long des pistes (ForestView.plant_edges) ; stries bleutées atténuées (snow_surface.gd). QA web v12 : aucun bloquant (rapport /mnt/project-files/altitude/etape10/rapport_qa_v12.md). Tests : 202. Perf station avancée ~249 k triangles / 107 appels.
