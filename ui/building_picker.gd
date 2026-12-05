@@ -36,7 +36,7 @@ var _hint: ScrollHint
 class ScrollHint extends Control:
 	var more_right: bool = false
 	var more_left: bool = false
-	var bg: Color = Color(0.975, 0.978, 0.985, 0.95)   ## fond de BuildPanel
+	var bg: Color = Color(AltitudeTheme.CREAM, 0.95)   ## fond de BuildPanel (plaque crème)
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,8 +76,10 @@ class Badge extends Control:
 		var s: float = minf(size.x, size.y)
 		var c: Vector2 = size * 0.5
 		var r: float = s * 0.5
-		draw_circle(c, r, Color(0.26, 0.17, 0.11), true, -1.0, true)
-		draw_circle(c, r * 0.9, BuildingCatalog.color_of(type_id), true, -1.0, true)
+		# Médaillon émaillé : anneau laiton, émail de la catégorie assourdi (moins « appli générique »).
+		draw_circle(c, r, AltitudeTheme.BRASS_DARK, true, -1.0, true)
+		draw_circle(c, r * 0.9, AltitudeTheme.BRASS_LIGHT, true, -1.0, true)
+		draw_circle(c, r * 0.8, BuildingCatalog.color_of(type_id).lerp(AltitudeTheme.SLATE, 0.28), true, -1.0, true)
 		var g: float = r * 0.58
 		for poly: PackedVector2Array in BuildingGlyphs.polys(BuildingCatalog.glyph_of(type_id)):
 			var pts: PackedVector2Array = PackedVector2Array()
@@ -361,8 +363,8 @@ func _theme() -> Theme:
 
 
 func _style_tab(b: Button) -> void:
-	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.5), Color(AltitudeTheme.BRASS, 0.45), 1, 10)
-	var sel: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SLATE, AltitudeTheme.SLATE, 1, 10)
+	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.CREAM, 0.7), Color(AltitudeTheme.BRASS, 0.45), 1, 10)
+	var sel: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 10)
 	for sb: StyleBoxFlat in [normal, sel]:
 		sb.content_margin_left = 2.0
 		sb.content_margin_right = 2.0
@@ -374,12 +376,12 @@ func _style_tab(b: Button) -> void:
 	for st: String in ["font_color", "font_hover_color", "font_focus_color"]:
 		b.add_theme_color_override(st, AltitudeTheme.SLATE)
 	for st2: String in ["font_pressed_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(st2, AltitudeTheme.SNOW_WHITE)
+		b.add_theme_color_override(st2, AltitudeTheme.BRASS_LIGHT)
 
 
 func _style_card(b: Button) -> void:
-	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.72), Color(AltitudeTheme.BRASS, 0.55), 1, 12)
-	var hover: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.92), AltitudeTheme.BRASS, 1, 12)
+	var normal: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SNOW_WHITE, 0.8), Color(AltitudeTheme.BRASS, 0.6), 1, 12)
+	var hover: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SNOW_WHITE, AltitudeTheme.BRASS, 1, 12)
 	var sel: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS_DARK, 2, 12)
 	for st: String in ["normal", "disabled"]:
 		b.add_theme_stylebox_override(st, normal)

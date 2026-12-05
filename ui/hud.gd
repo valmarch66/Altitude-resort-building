@@ -443,14 +443,18 @@ func _build(compact: bool) -> void:
 	hh.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_hint_panel.add_child(hh)
 	var hf: HudIcon = HudIcon.new(HudIcon.Kind.FLAG, 16.0 if compact else 18.0)
-	hf.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	hf.size_flags_vertical = Control.SIZE_SHRINK_CENTER   # repliée : fanion et titre centrés dans la plaque
 	hh.add_child(hf)
 	var hv: VBoxContainer = VBoxContainer.new()
+	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hv.add_theme_constant_override("separation", 2)
 	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hh.add_child(hv)
 	_hint_label = Label.new()
 	_hint_label.theme_type_variation = "ToolLabel"
+	# Titre de l'objectif en Caladea (police de titrage du thème), comme les enseignes.
+	_hint_label.add_theme_font_override("font", AltitudeTheme.display_font())
+	_hint_label.add_theme_font_size_override("font_size", root.theme.get_font_size("font_size", "ToolLabel") + 2)
 	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hv.add_child(_hint_label)
 	_hint_desc = Label.new()

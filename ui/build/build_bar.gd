@@ -216,7 +216,7 @@ func show_state(state: Dictionary) -> void:
 	_stats.visible = _chip.visible or _len_box.visible or _cost_label.visible
 	var can_build: bool = bool(state.get("can_build", false))
 	_build_button.disabled = not can_build
-	var bc: Color = AltitudeTheme.BRASS_LIGHT if can_build else Color(AltitudeTheme.SNOW_WHITE, 0.92)
+	var bc: Color = AltitudeTheme.BRASS_LIGHT if can_build else Color(AltitudeTheme.SLATE, 0.42)
 	_build_icon.color = bc
 	var bl: Label = _build_label
 	bl.add_theme_color_override("font_color", bc)
@@ -539,7 +539,7 @@ func _build(compact: bool) -> void:
 
 func _extend_theme(t: Theme, compact: bool) -> void:
 	var semi: Font = t.get_font("font", "CaptionLabel")
-	var panel: StyleBoxFlat = AltitudeTheme._glass(Color(0.975, 0.978, 0.985, 0.9), AltitudeTheme.BRASS, 1, 18, 10.0 if compact else 14.0)
+	var panel: StyleBoxFlat = AltitudeTheme._glass(Color(AltitudeTheme.CREAM, 0.95), AltitudeTheme.BRASS, 1, 18, 10.0 if compact else 14.0)
 	panel.content_margin_left = 8.0 if compact else 12.0
 	panel.content_margin_right = 6.0 if compact else 10.0
 	panel.content_margin_top = 4.0 if compact else 7.0
@@ -548,11 +548,12 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	t.set_stylebox("panel", "BuildPanel", panel)
 
 	_variation(t, "KindPill", "PanelContainer")
-	var kp: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE, 0.07), Color(0, 0, 0, 0), 0, 12)
+	var kp: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.CREAM_DEEP, 0.85), Color(AltitudeTheme.BRASS, 0.35), 1, 12)
 	kp.set_content_margin_all(3.0)
 	t.set_stylebox("panel", "KindPill", kp)
 
-	_label_type(t, "BuildTitle", semi, (15 if _narrow else 13) if compact else 17, AltitudeTheme.SLATE, 1)
+	# Titres de la barre : Caladea (police d'affichage du thème), encre alpine.
+	_label_type(t, "BuildTitle", AltitudeTheme.display_font(), (17 if _narrow else 15) if compact else 19, AltitudeTheme.INK, 0)
 	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
 	_label_type(t, "GoalLabel", semi, 13 if compact else 14, AltitudeTheme.SLATE, 1)
@@ -578,10 +579,10 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	var fs: int = 12 if compact else 14
 	# Bouton secondaire : verre clair, liseré laiton.
 	_variation(t, "GhostButton", "Button")
-	var gn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.55), Color(AltitudeTheme.BRASS, 0.7), 1, 12)
-	var gh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.9), AltitudeTheme.BRASS, 1, 12)
+	var gn: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SNOW_WHITE, 0.75), Color(AltitudeTheme.BRASS, 0.7), 1, 12)
+	var gh: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SNOW_WHITE, AltitudeTheme.BRASS, 1, 12)
 	var gp: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.GLASS_PRESSED, AltitudeTheme.BRASS, 1, 12)
-	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.25), Color(AltitudeTheme.BRASS, 0.3), 1, 12)
+	var gd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.CREAM_DEEP, 0.5), Color(AltitudeTheme.BRASS, 0.3), 1, 12)
 	for sb: StyleBoxFlat in [gn, gh, gp, gd]:
 		sb.content_margin_left = 10.0 if compact else 14.0
 		sb.content_margin_right = 12.0 if compact else 16.0
@@ -591,15 +592,15 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	var pn: StyleBoxFlat = AltitudeTheme._glass(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 12, 4.0)
 	var ph: StyleBoxFlat = AltitudeTheme._glass(Color("2B3945"), AltitudeTheme.BRASS_LIGHT, 1, 12, 6.0)
 	var pp: StyleBoxFlat = AltitudeTheme._flat(Color("141C22"), AltitudeTheme.BRASS, 1, 12)
-	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SLATE_SOFT, 0.42), Color(AltitudeTheme.BRASS, 0.25), 1, 12)
+	var pd: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.CREAM_DEEP, 0.9), Color(AltitudeTheme.BRASS, 0.4), 1, 12)
 	for sb: StyleBoxFlat in [pn, ph, pp, pd]:
 		sb.content_margin_left = 10.0 if compact else 18.0
 		sb.content_margin_right = 12.0 if compact else 20.0
-	_button_styles(t, "PrimaryButton", pn, ph, pp, pd, semi, fs + 1, AltitudeTheme.BRASS_LIGHT, Color(AltitudeTheme.SNOW_WHITE, 0.9))
+	_button_styles(t, "PrimaryButton", pn, ph, pp, pd, semi, fs + 1, AltitudeTheme.BRASS_LIGHT, Color(AltitudeTheme.SLATE, 0.42))
 	# Segment Téléski / Télésiège.
 	_variation(t, "KindButton", "Button")
 	var kn: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.0), Color(0, 0, 0, 0), 0, 10)
-	var kh: StyleBoxFlat = AltitudeTheme._flat(Color(1, 1, 1, 0.7), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
+	var kh: StyleBoxFlat = AltitudeTheme._flat(Color(AltitudeTheme.SNOW_WHITE, 0.8), Color(AltitudeTheme.BRASS, 0.6), 1, 10)
 	var ks: StyleBoxFlat = AltitudeTheme._flat(AltitudeTheme.SELECTED, AltitudeTheme.BRASS, 1, 10)
 	for sb: StyleBoxFlat in [kn, kh, ks]:
 		sb.content_margin_left = 4.0 if compact else 12.0
@@ -786,7 +787,7 @@ func _show_message(text: String, tone: Tone) -> void:
 			_msg_icon.color = Color("1D5A3C")
 			_set_msg_color(AltitudeTheme.SNOW_WHITE)
 		_:
-			sb.bg_color = Color(0.975, 0.978, 0.985, 0.92)
+			sb.bg_color = Color(AltitudeTheme.CREAM, 0.95)
 			sb.border_color = Color(AltitudeTheme.BRASS, 0.85)
 			# Aimant seulement pour un point accroché à une gare ; sinon une simple info.
 			_msg_icon.kind = BuildIcon.Kind.MAGNET if text.contains("ccroch") else BuildIcon.Kind.HINT
