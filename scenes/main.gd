@@ -650,6 +650,7 @@ func _on_day_ended(report: Dictionary) -> void:
 	_mode_day_ended(report)
 	if GameSession.is_career() and group != null:
 		group.record_day(GameSession.site_id, int(report.get("revenue_total", 0)))
+		group.record_profit(GameSession.site_id, int(report.get("profit", 0)))
 	save_now()
 
 

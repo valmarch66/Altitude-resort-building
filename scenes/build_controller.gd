@@ -1167,8 +1167,8 @@ func status() -> Dictionary:
 			st["title"] = "Canons à neige sur la piste %s : Construire" % tp.name
 			st["cost"] = SnowCover.cannon_cost(tp)
 			if snow_provider != null:
-				info = "Neige en bas de la piste : %d cm%s." % [int(snow_provider.piste_snow_cm(tp)),
-					" (fermée)" if snow_provider.is_piste_closed(tp.id) else ""]
+				info = "Neige en bas de la piste : %d cm%s · qualité %d/100." % [int(snow_provider.piste_snow_cm(tp)),
+					" (fermée)" if snow_provider.is_piste_closed(tp.id) else "", int(round(snow_provider.piste_quality(tp.id)))]
 				if snow_provider.snow.has_cannons(tp.id):
 					err = "Cette piste a déjà ses canons à neige."
 	elif tool == TOOL_PISTES and zone_kind >= 0:

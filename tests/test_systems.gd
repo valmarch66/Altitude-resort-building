@@ -118,7 +118,7 @@ func test_staff_costs_and_effects() -> void:
 			break
 	var ex: Dictionary = report.get("expenses", {})
 	runner.check(int(ex.get("staff", 0)) == 2 * ResortStaff.PATROLLER_WAGE + 3 * ResortStaff.INSTRUCTOR_WAGE, "salaires prélevés (%d)" % int(ex.get("staff", 0)))
-	runner.check(int(ex.get("pistes", 0)) >= ResortStaff.GROOMING_COST[1], "damage complet payé")
+	runner.check(int(ex.get("pistes", 0)) == sim.groom.wages() + sim.groom.last_cost, "dameuses et damage payés (%d)" % int(ex.get("pistes", 0)))
 	runner.check(String(report.get("date", "")) == "15 déc.", "bilan daté")
 	var sn: Dictionary = report.get("snow", {})
 	runner.check(int(sn.get("high", 0)) > int(sn.get("low", 0)) and int(sn.get("low", 0)) >= SnowCover.CLOSE_CM, "neige annoncée au bilan (%s)" % str(sn))
