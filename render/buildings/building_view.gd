@@ -129,6 +129,11 @@ void fragment() {
 		ROUGHNESS = 0.15;
 		SPECULAR = 0.7;
 		EMISSION = COLOR.rgb * (0.04 + glow * 2.6 * on);
+		if (lit_at < 0.02) {
+			// Vitrine : intérieur chaud visible en plein jour (étalages éclairés).
+			ALBEDO = mix(ALBEDO, COLOR.rgb * vec3(0.75, 0.6, 0.45), 0.55);
+			EMISSION += COLOR.rgb * 0.35;
+		}
 	}
 }
 """

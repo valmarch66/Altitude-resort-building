@@ -269,9 +269,11 @@ static func window(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, uc: float, v0
 
 ## Vitre émissive : chaque vitre reçoit un seuil d'allumage (UV.x) et une nuance chaude propres,
 ## pour que le soir les fenêtres s'allument une à une et pas toutes au même ton (vie intérieure).
-static func glass(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, u0: float, v0: float, u1: float, v1: float, off: float) -> void:
+static func glass(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, u0: float, v0: float, u1: float, v1: float, off: float, shop: bool = false) -> void:
 	var key: int = int(absf((k.xform * (o + r * u0)).dot(Vector3(3.17, 7.31, 5.03))) * 10.0) + int(v0 * 13.0)
 	var lit: float = h01(key, 19) * 0.95   # 0 = s'allume dès le crépuscule … 0,95 = reste souvent éteinte
+	if shop:
+		lit = 0.005   # vitrine : éclairée de jour comme de nuit (BuildingView : seuil < 0,02)
 	var col: Color = GLASS.lerp(Color(1.0, 0.62, 0.34), h01(key, 23) * 0.6).lerp(Color(1.0, 0.88, 0.70), h01(key, 29) * 0.35)
 	var base: Vector3 = o + n * off
 	var a: Vector3 = base + r * u0 + Vector3.UP * v0
@@ -285,7 +287,7 @@ static func glass(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, u0: float, v0:
 ## Grande baie vitrée (meneaux tous les ~1,3 m).
 static func bay(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, u0: float, u1: float, v0: float, v1: float) -> void:
 	k.wall_rect(o, r, n, u0 - 0.15, v0 - 0.15, u1 + 0.15, v1 + 0.15, 0.04, WOOD_DARK)
-	glass(k, o, r, n, u0, v0, u1, v1, 0.07)
+	glass(k, o, r, n, u0, v0, u1, v1, 0.07, v0 < 3.0)   # baie de rez-de-chaussée = vitrine éclairée
 	var count: int = maxi(1, int(round((u1 - u0) / 1.3)))
 	for i: int in range(1, count):
 		var u: float = lerpf(u0, u1, float(i) / count)

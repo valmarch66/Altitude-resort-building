@@ -119,7 +119,7 @@ func _ready() -> void:
 	clear.append_array(village.roads.clear_rects())   # route d'accès et rues : sans arbres ni rochers
 	forest = ForestView.new()
 	add_child(forest)
-	forest.build(heightfield, WORLD_SEED * 31, 4200, clear)  # carte 2,25 × plus grande : forêt plus étendue
+	forest.build(heightfield, WORLD_SEED * 31, 5000, clear)  # carte 2,25 × plus grande : forêt plus étendue
 	rocks = RockField.new()
 	add_child(rocks)
 	rocks.build(heightfield, WORLD_SEED * 53, 240, clear, forest.edge_points)
@@ -136,6 +136,17 @@ func _ready() -> void:
 	add_child(valley)
 	var valley_keep: Array[Rect2] = [zone.grow(12.0)]
 	valley_keep.append_array(heightfield.open_rects())
+	# Étape 9 : décor urbain (congères, mobilier, guirlandes, fontaine, chapelle), hors zone constructible.
+	var town_decor: TownDecor = TownDecor.new()
+	town_decor.name = "TownDecor"
+	add_child(town_decor)
+	town_decor.build(heightfield, village.roads, zone)
+	if town_decor.chapel_xz != Vector2.INF:
+		var cp: Vector3 = Vector3(town_decor.chapel_xz.x, 0.0, town_decor.chapel_xz.y)
+		var spot: PackedVector3Array = PackedVector3Array([cp, cp + Vector3(0.1, 0.0, 0.1)])
+		forest.clear_corridor(spot, 22.0 * heightfield.scale())
+		rocks.clear_corridor(spot, 22.0 * heightfield.scale())
+		valley_keep.append(Rect2(town_decor.chapel_xz, Vector2.ZERO).grow(24.0 * heightfield.scale()))
 	valley.build(heightfield, valley_keep, village.roads.distance_to_road, backdrop.mesh, WORLD_SEED * 113)
 	atmosphere.window_glow_changed.connect(valley.set_window_glow)
 	village.add_starter_layout()

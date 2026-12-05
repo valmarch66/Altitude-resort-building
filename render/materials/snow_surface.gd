@@ -77,6 +77,16 @@ void fragment() {
 	float g = vnoise(q / vec2(9.0, 5.0)) * 0.55 + vnoise(q / 31.0 + 7.3) * 0.45;
 	float g_k = grain * (1.0 - smoothstep(900.0, 2200.0, dist));
 	col *= 1.0 + (g - 0.5) * 0.10 * snow * g_k;
+	// Barres rocheuses (étape 9) : strates horizontales et vires enneigées sur la roche ; la neige n'est
+	// pas touchée (aucune strie sur les pistes).
+	float rk = 1.0 - snow;
+	if (rk > 0.01) {
+		float sw = vnoise(q / 140.0) * 6.0;
+		float strata = vnoise(vec2((q.x + q.y) / 55.0, (w_pos.y + sw) / 2.6)) * 0.65 + vnoise(q / 7.0) * 0.35;
+		col *= mix(1.0, 0.72 + strata * 0.5, rk * (1.0 - smoothstep(1400.0, 2600.0, dist) * 0.6));
+		float ledge = smoothstep(0.42, 0.62, n.y) * smoothstep(0.45, 0.7, vnoise(vec2(q.x / 9.0, w_pos.y / 1.6)));
+		col = mix(col, vec3(0.80, 0.81, 0.84), ledge * rk * 0.8);
+	}
 	// Ombres de nuages légers, très douces, qui glissent lentement (de jour seulement).
 	vec2 cq = (q + TIME * vec2(5.0, 1.8)) / 330.0;
 	float cl = smoothstep(0.58, 0.86, vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3);

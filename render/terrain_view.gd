@@ -16,11 +16,12 @@ extends MeshInstance3D
 ## déjà leurs propres sommets.
 
 const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
-const SNOW_COOL: Color = Color(0.66, 0.71, 0.82)   ## neige dans les creux, bleutée
+const SNOW_COOL: Color = Color(0.68, 0.715, 0.79)  ## neige dans les creux, bleutée (adoucie, étape 9 : pas de stries)
 const SNOW_DUST: Color = Color(0.71, 0.72, 0.76)   ## neige soufflée sur roche
-const ROCK: Color = Color(0.43, 0.43, 0.46)        ## roche (gris froid : le soleil doré la réchauffe)
-const ROCK_DARK: Color = Color(0.32, 0.32, 0.35)
-const ROCK_START: float = 46.0                     ## pente (°) où la roche commence à percer (neige soufflée)
+const ROCK: Color = Color(0.45, 0.42, 0.39)        ## roche calcaire gris-brun (étape 9 : moins bleue, lit comme de la roche)
+const ROCK_DARK: Color = Color(0.29, 0.27, 0.27)
+const SCREE: Color = Color(0.62, 0.60, 0.58)       ## éboulis saupoudrés de neige au pied des barres
+const ROCK_START: float = 41.0                     ## pente (°) où la roche commence à percer (neige soufflée)
 const ROCK_FULL: float = 64.0                      ## pente (°) au-delà de laquelle tout est roche
 const SLOPE_SMOOTH_R: int = 2                      ## rayon (mailles) du lissage de la pente par sommet
 ## Part de la normale lissée du sommet mêlée à la normale plate de la facette : les facettes restent
@@ -173,6 +174,9 @@ static func ground_color(slope: float, occl: float, jitter: float, patch: float 
 	var snow: Color = SNOW.lerp(SNOW_COOL, clampf(slope / 40.0 * 0.18 + jitter * 0.10, 0.0, 1.0))
 	var rock: Color = ROCK.lerp(ROCK_DARK, clampf(jitter * 0.35 + occl * 0.4, 0.0, 1.0))
 	var col: Color = snow.lerp(SNOW_DUST, smoothstep(0.0, 0.4, r)).lerp(rock, smoothstep(0.25, 1.0, r))
+	# Éboulis : plaques grises sur les pentes soutenues, sous les barres (bruit de plaque, jamais au replat).
+	var scree: float = smoothstep(29.0, 38.0, slope) * (1.0 - smoothstep(44.0, 52.0, slope)) * smoothstep(0.58, 0.78, patch)
+	col = col.lerp(SCREE, scree * 0.45 * (1.0 - r))
 	# Les pentes fortes reçoivent moins de ciel : légèrement plus soutenues (lisible même à contre-jour).
 	col = col.darkened(0.06 * smoothstep(15.0, 50.0, slope))
 	# Occlusion : creux et pieds de pente plus sombres et plus bleus.

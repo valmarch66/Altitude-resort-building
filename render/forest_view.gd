@@ -203,7 +203,10 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 			continue
 		var at: Vector3 = pos[i]
 		var interior: float = clampf((dens[i] - thr) / 0.25, 0.0, 1.0)
-		var size: float = lerpf(1.0, 1.85, interior) * lerpf(0.65, 1.0, fade[i]) * rng.range_float(0.8, 1.2)
+		# Étape 9 : tailles plus variées (jeunes sapins en lisière, vieux sujets au cœur des massifs).
+		var size: float = lerpf(0.95, 1.95, interior) * lerpf(0.6, 1.0, fade[i]) * rng.range_float(0.62, 1.3)
+		if rng.next_float() < 0.12:
+			size *= 0.55
 		var variant: int = rng.range_int(0, 2)
 		var sx: float = size
 		var sy: float = size
