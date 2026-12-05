@@ -57,7 +57,7 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   toute piste qui partait d'un ancien départ numéroté reste desservie.
 - Test : `tests/test_raccord.gd::test_old_save_keeps_links` (fixture v7 avancée : aucune piste ne perd sa remontée).
 ## Étape 8 (scénarios, lot J) : emplacements séparés, carrière intacte
-- La carrière reste dans `user://save.json` (clé web `altitude:/userfs/save.json` inchangée) ; aucun champ
+- La carrière reste dans `user://save.json` (clé web `altitude:/userfs/godot/app_userdata/Altitude - Resort Builder/save.json` inchangée) ; aucun champ
   ajouté à son format. Scénarios : `user://scenario_<id>.json` ; bac à sable : `user://sandbox.json` ;
   médailles : `user://scenario_medals.cfg`. Chemins et effacements passent par `GameSession`
   (`erase_mode_save` refuse la carrière). Seule « Nouvelle carrière » + confirmation efface la carrière.

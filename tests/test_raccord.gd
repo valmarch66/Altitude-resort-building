@@ -122,6 +122,21 @@ func test_branch_from_piste() -> void:
 	runner.check(b2 != null and b2.branch_of == mother.id, "embranchement retrouvé au chargement")
 
 
+## Tracé étalé sur plusieurs images (PisteRouteJob.step) : même résultat que d'un seul tenant.
+func test_route_job_in_steps() -> void:
+	var area: SkiArea = SkiArea.new(_h())
+	var l: Lift = _big_chair(area)
+	_fill_station(area, l, 4)
+	var st: Dictionary = area.start_at(Vector2(l.top.x, l.top.z) + Vector2(0.0, 40.0))
+	var whole: Dictionary = area.auto_piste(st, Piste.Difficulty.BLUE)
+	var job: PisteRouteJob = area.auto_piste_job(st, Piste.Difficulty.BLUE)
+	var steps: int = 0
+	while not job.step(3):
+		steps += 1
+	runner.check(steps > 1, "recherche découpée en plusieurs pas (%d)" % steps)
+	runner.check(str(job.result()) == str(whole), "même tracé qu'en un seul calcul")
+
+
 func test_auto_finish_rules() -> void:
 	var area: SkiArea = SkiArea.new(_h())
 	var l: Lift = _big_chair(area)

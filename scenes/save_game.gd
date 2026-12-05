@@ -401,7 +401,7 @@ static func _web_ready() -> bool:
 	return true
 
 
-## Clé IDBFS d'un chemin user:// (ex. "/userfs/save.json").
+## Clé IDBFS d'un chemin user:// (ex. "/userfs/godot/app_userdata/Altitude - Resort Builder/save.json").
 static func web_key(path: String) -> String:
 	return ProjectSettings.globalize_path(path)
 

@@ -132,6 +132,13 @@ var piste_color: int = Piste.Difficulty.GREEN
 ## Tracé automatique en cours : {"from": Vector2 (départ), "to": Vector2 (arrivée)} ; {} = tracé à la main.
 var auto_route: Dictionary = {}
 var route_error: String = ""                               ## pourquoi le tracé automatique a échoué
+## Temps de calcul du tracé automatique par image (ms) ; 0 = d'un seul tenant (tests). Le jeu met 30.
+var route_budget_ms: float = 0.0
+var _route_job: PisteRouteJob = null
+var _route_kind: String = ""
+var _route_start: Dictionary = {}
+var _route_from: Vector2 = Vector2.ZERO
+var _route_to: Vector2 = Vector2.ZERO
 
 var _preview: Node3D
 var _views: Dictionary = {}           ## id → vue construite
@@ -423,32 +430,70 @@ func _tap_piste(xz: Vector2) -> void:
 ## arrivée au pied de remontée le plus proche en aval, ou jonction avec une piste. En cas d'échec, le
 ## départ reste posé et la barre dit pourquoi et où aller.
 func _auto_start(st: Dictionary) -> void:
-	var r: Dictionary = ski_area.auto_piste(st, piste_color)
-	if r.has("points"):
-		var pts: PackedVector2Array = r["points"] as PackedVector2Array
-		auto_route = {"from": r["from"] as Vector2, "to": pts[pts.size() - 1], "start": st}
-		route_error = ""
-		waypoints = pts
-	else:
-		route_error = String(r.get("error", ""))
-		auto_route = {"from": st["xz"] as Vector2, "to": st["xz"] as Vector2, "start": st}
-		waypoints = PackedVector2Array([st["xz"] as Vector2])
-	_rebuild_draft()
+	_route_kind = "start"
+	_route_start = st
+	route_error = ""
+	auto_route = {"from": st["xz"] as Vector2, "to": st["xz"] as Vector2, "start": st}
+	waypoints = PackedVector2Array([st["xz"] as Vector2])
+	_launch_route(ski_area.auto_piste_job(st, piste_color))
 
 
 ## Tracé automatique de `from` vers une arrivée choisie au doigt (`to`), dans la couleur choisie.
 func _auto_route(from: Vector2, to: Vector2) -> void:
 	var st: Dictionary = auto_route.get("start", {})
 	var parent_id: int = (st.get("parent") as Piste).id if st.get("parent") is Piste else 0
-	var r: Dictionary = ski_area.route_piste(from, to, piste_color, parent_id)
-	if r.has("points"):
-		auto_route["from"] = from
-		auto_route["to"] = to
+	_route_kind = "route"
+	_route_from = from
+	_route_to = to
+	_launch_route(ski_area.route_piste_job(from, to, piste_color, parent_id))
+
+
+## Recherche de tracé non bloquante (PisteRouteJob) : une tranche tout de suite (les cas simples finissent
+## là), puis ROUTE_BUDGET_MS par image dans _process ; la barre affiche « Tracé… » en attendant.
+func _launch_route(job: PisteRouteJob) -> void:
+	_route_job = job
+	_advance_route()
+	if _route_job != null:
+		_rebuild_draft()
+
+
+## Fait avancer la recherche en cours pendant au plus route_budget_ms (0 = jusqu'au bout).
+func _advance_route() -> void:
+	if _route_job == null:
+		return
+	var t0: int = Time.get_ticks_usec()
+	while not _route_job.done:
+		_route_job.step(1)
+		if route_budget_ms > 0.0 and float(Time.get_ticks_usec() - t0) >= route_budget_ms * 1000.0:
+			break
+	if _route_job.done:
+		var r: Dictionary = _route_job.result()
+		_route_job = null
+		_apply_route(r)
+
+
+func _apply_route(r: Dictionary) -> void:
+	if _route_kind == "start":
+		if r.has("points"):
+			var pts: PackedVector2Array = r["points"] as PackedVector2Array
+			auto_route = {"from": r["from"] as Vector2, "to": pts[pts.size() - 1], "start": _route_start}
+			route_error = ""
+			waypoints = pts
+		else:
+			route_error = String(r.get("error", ""))
+	elif r.has("points"):
+		auto_route["from"] = _route_from
+		auto_route["to"] = _route_to
 		route_error = ""
 		waypoints = r["points"] as PackedVector2Array
 	else:
 		route_error = String(r.get("error", ""))
 	_rebuild_draft()
+
+
+## Un tracé automatique est-il en cours de calcul ?
+func is_routing() -> bool:
+	return _route_job != null
 
 
 ## Choix de la couleur (barre) : un tracé automatique en cours est refait dans la nouvelle couleur.
@@ -477,6 +522,7 @@ func set_piste_color(d: int) -> void:
 
 ## Retire le dernier point (piste) ou l'arrivée puis le départ (remontée).
 func undo_point() -> void:
+	_route_job = null
 	if tool == TOOL_PISTES and not waypoints.is_empty():
 		waypoints.remove_at(waypoints.size() - 1)
 		auto_route = {}   # on ajuste à la main
@@ -491,6 +537,7 @@ func undo_point() -> void:
 
 ## Abandonne le brouillon (supprime l'aperçu) ; l'outil reste actif.
 func cancel() -> void:
+	_route_job = null
 	waypoints = PackedVector2Array()
 	lift_bottom = null
 	lift_top = null
@@ -510,6 +557,7 @@ func cancel() -> void:
 ## Début d'un glisser depuis la dernière épingle (outil Pistes, au moins un point posé), ou, tracé
 ## vide, depuis `start` (point d'accès d'une gare) qui devient le premier point.
 func drag_begin(start: Variant = null) -> bool:
+	_route_job = null
 	if tool != TOOL_PISTES:
 		return false
 	if waypoints.is_empty():
@@ -949,7 +997,7 @@ func current_cost() -> int:
 
 ## Vrai si le brouillon est valide et payable.
 func can_build() -> bool:
-	return _draft_valid() and current_cost() <= money
+	return _route_job == null and _draft_valid() and current_cost() <= money
 
 
 ## Construit le brouillon : renvoie l'id créé, ou 0 (last_error explique pourquoi).
@@ -1147,6 +1195,9 @@ func status() -> Dictionary:
 			else:
 				st["title"] = "Piste %s : touche le cercle de départ d'une gare du haut" % cname
 				info = "Le tracé se fait seul jusqu'au pied d'une remontée. Ou glisse le doigt depuis le cercle (ou depuis une piste) vers le bas."
+		elif _route_job != null:
+			st["title"] = "Tracé… (piste %s)" % cname
+			st["busy"] = true
 		elif n == 1:
 			st["title"] = "Glisse le doigt depuis l'épingle, ou touche plus bas"
 			err = route_error
@@ -1274,6 +1325,8 @@ func _on_lift_added(l: Lift) -> void:
 # --- Interne --------------------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _route_job != null:
+		_advance_route()
 	if _refresh_due:
 		_refresh_timer -= delta
 		if _refresh_timer <= 0.0:

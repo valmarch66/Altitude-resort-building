@@ -304,48 +304,12 @@ func finish_targets(from: Vector2, limit: int = 4) -> Array[Vector2]:
 ## rien, essaie d'autres points de la même aire (les plus proches d'abord).
 ## Renvoie {"points", "join_id", "from"} ou {"error": String, "suggest"?: int}.
 func auto_piste(start: Dictionary, difficulty: int) -> Dictionary:
-	var froms: Array[Vector2] = [start["xz"] as Vector2]
-	var l: Lift = start.get("lift") as Lift
-	if l != null:
-		var t: Vector2 = Vector2(l.top.x, l.top.z)
-		var alt: Array[Vector2] = []
-		for r: float in [30.0, 46.0]:
-			for k: int in 12:
-				alt.append(t + Vector2.from_angle(TAU * float(k) / 12.0 + (0.0 if r < 40.0 else PI / 12.0)) * r)
-		var s0: Vector2 = froms[0]
-		alt.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(s0) < b.distance_squared_to(s0))
-		# Points de l'aire qui descendent : les plus proches du toucher d'abord (au plus 8).
-		for a: Vector2 in alt:
-			if froms.size() >= AUTO_FROMS:
-				break
-			if heightfield.height_at(a.x, a.y) < l.top.y - 2.0:
-				froms.append(a)
-	var parent_id: int = (start.get("parent") as Piste).id if start.get("parent") is Piste else 0
-	var first: Dictionary = {}
-	var tries: int = 0
-	for f: Vector2 in froms:
-		if tries >= AUTO_TRIES:
-			break
-		var ends: Array[Vector2] = finish_targets(f, 2)
-		var need_join: bool = ends.is_empty()
-		if need_join:
-			# Aucun pied de remontée en aval : seule une jonction avec une piste existante convient.
-			ends.append(f + _downhill(f) * 400.0)
-		for e: Vector2 in ends:
-			tries += 1
-			var r: Dictionary = route_piste(f, e, difficulty, parent_id)
-			if r.has("points") and (not need_join or int(r.get("join_id", 0)) != 0):
-				r["from"] = f
-				return r
-			if first.is_empty() and r.has("error") and not need_join:
-				first = r
-			if r.has("suggest"):
-				return r   # la pente interdit cette couleur ici : inutile d'essayer les points voisins
-		if parent_id != 0:
-			break
-	if first.is_empty():
-		return {"error": "Aucun pied de remontée ni piste à rejoindre en aval d'ici : pose une remontée plus bas, ou pars d'une autre gare."}
-	return first
+	return PisteRouteJob.auto(self, start, difficulty).run()
+
+
+## Même recherche, découpée en petits pas (l'interface la fait avancer image par image).
+func auto_piste_job(start: Dictionary, difficulty: int) -> PisteRouteJob:
+	return PisteRouteJob.auto(self, start, difficulty)
 
 
 ## Direction de plus grande pente (xz) au point donné.
@@ -493,62 +457,12 @@ const ROUTE_SWING: Array[float] = [0.0, 30.0, 50.0, 75.0, 100.0, 130.0, 170.0, 2
 ## direction (jonction) et finit avec elle.
 ## Renvoie {"points": PackedVector2Array, "join_id": int (0 = sans jonction)} ou {"error": String}.
 func route_piste(from: Vector2, to: Vector2, difficulty: int, parent_id: int = 0) -> Dictionary:
-	var d: int = clampi(difficulty, 0, 3)
-	var lo: int = 99
-	var hi: int = -1
-	var span: Vector2 = to - from
-	if span.length() < Piste.MIN_LENGTH * 0.5:
-		return {"error": "Arrivée trop proche du départ : finis la piste plus bas."}
-	var router: PisteRouter = PisteRouter.new(self)
-	router.branch_parent = parent_id
-	var perp: Vector2 = Vector2(-span.y, span.x).normalized()
-	var best: Dictionary = {}
-	var right_color: int = 0
-	var blocked_by: String = ""
-	for sh: Vector2 in _route_shapes(ROUTE_LEGS, ROUTE_SWING):
-		for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
-			var pts: PackedVector2Array = _zigzag(from, to, perp * side, int(sh.x), sh.y)
-			var p: Piste = Piste.create(heightfield, pts)
-			if not p.is_valid():
-				continue
-			lo = mini(lo, p.difficulty)
-			hi = maxi(hi, p.difficulty)
-			if p.difficulty != d:
-				continue
-			check_piste(p)   # emprise (gares, bâtiments) : seulement pour la bonne couleur
-			if not p.is_valid():
-				continue
-			right_color += 1
-			var a: Dictionary = router.analyze(p.path)
-			if String(a["error"]) != "":
-				if blocked_by == "":
-					blocked_by = String(a["error"])
-				continue
-			var score: float = _route_score(p, a, sh.y)
-			if best.is_empty() or score < float(best["score"]):
-				best = {"points": pts, "join_id": int(a["join_id"]), "score": score, "near": int(a["near"])}
-		# Le premier tracé propre sans voisinage parallèle suffit : les formes suivantes sont plus longues.
-		if not best.is_empty() and int(best["near"]) == 0 and int(best["join_id"]) == 0 and sh.x >= 2.0:
-			break
-	# Jonction : aucun tracé propre, ou le meilleur double une piste sur plus de 80 m.
-	if router.piste_count() > 0 and (best.is_empty() or int(best["near"]) >= 8):
-		var j: Dictionary = _route_join(router, from, to, d)
-		if not j.is_empty() and (best.is_empty() or float(j["score"]) < float(best["score"]) + 400.0):
-			best = j
-	if not best.is_empty():
-		return {"points": best["points"], "join_id": int(best["join_id"])}
-	var name: String = Piste.difficulty_name(d).to_lower()
-	if right_color > 0:
-		var why: String = blocked_by.substr(0, 1).to_lower() + blocked_by.substr(1)
-		return {"error": "Pas de tracé %s d'ici sans gêner une autre piste (%s). Choisis un autre départ, une autre couleur, ou démolis la piste qui gêne." % [name, why.trim_suffix(".")]}
-	if hi < 0:
-		return {"error": "Aucun tracé possible d'ici : choisis un autre départ ou finis plus bas."}
-	# Message au joueur : pourquoi (seuil de pente) et quelle couleur est possible d'ici (« suggest »).
-	if lo > d:
-		return {"suggest": lo, "error": "Pas de %s possible ici : la pente dépasse %d %%, même en lacets. Essaie une %s, ou pars d'une remontée plus basse." % [
-				name, int(Piste.LIMITS_PCT[d]), Piste.difficulty_name(lo).to_lower()]}
-	return {"suggest": hi, "error": "Pas de %s possible ici : la pente reste sous %d %%. Essaie une %s, ou pose une remontée plus haut, dans la partie raide." % [
-			name, int(Piste.LIMITS_PCT[d - 1]), Piste.difficulty_name(hi).to_lower()]}
+	return PisteRouteJob.route(self, from, to, difficulty, parent_id).run()
+
+
+## Même recherche, découpée en petits pas (PisteRouteJob.step).
+func route_piste_job(from: Vector2, to: Vector2, difficulty: int, parent_id: int = 0) -> PisteRouteJob:
+	return PisteRouteJob.route(self, from, to, difficulty, parent_id)
 
 
 ## Formes essayées (branches, écart latéral), ligne directe d'abord.
@@ -580,41 +494,6 @@ func under_lift_samples(p: Piste) -> int:
 			if xz.distance_to(b) > 60.0 and xz.distance_to(t) > 60.0 and _pt_seg(xz, b, t) < 28.0:
 				n += 1
 	return n
-
-
-## Meilleure jonction : la piste descend (ligne directe ou petits lacets) jusqu'à une piste existante de
-## même direction, puis suit sa fin jusqu'à son arrivée. {} si aucune n'est valide.
-func _route_join(router: PisteRouter, from: Vector2, to: Vector2, d: int) -> Dictionary:
-	var best: Dictionary = {}
-	var shapes: Array[Vector2] = _route_shapes([2, 3, 4], [30.0, 50.0, 75.0])
-	for jc: Dictionary in router.join_candidates(heightfield, from, to):
-		var jxz: Vector2 = jc["xz"]
-		var span: Vector2 = jxz - from
-		var perp: Vector2 = Vector2(-span.y, span.x).normalized()
-		for sh: Vector2 in shapes:
-			var found: bool = false
-			for side: float in ([1.0] if sh.y == 0.0 else [1.0, -1.0]):
-				var own: PackedVector2Array = _zigzag(from, jxz, perp * side, int(sh.x), sh.y)
-				var pts: PackedVector2Array = own.duplicate()
-				pts.append_array(jc["tail"] as PackedVector2Array)
-				var p: Piste = Piste.create(heightfield, pts)
-				if not p.is_valid() or p.difficulty != d:
-					continue
-				check_piste(p)
-				if not p.is_valid():
-					continue
-				var a: Dictionary = router.analyze(p.path)
-				if String(a["error"]) != "" or int(a["join_id"]) == 0:
-					continue
-				var shared: int = int(a["shared_from"])
-				var score: float = float(shared) * Piste.SAMPLE_STEP + float(p.path.size() - shared) * 2.0 \
-						+ sh.y * 1.5 + float(under_lift_samples(p)) * 30.0 + float(a["crossings"]) * 300.0 + float(a["near"]) * 25.0
-				if best.is_empty() or score < float(best["score"]):
-					best = {"points": pts, "join_id": int(a["join_id"]), "score": score, "near": 0}
-				found = true
-			if found:
-				break   # forme la plus simple qui marche pour cette jonction
-	return best
 
 
 ## Points d'un tracé en lacets : `legs` branches qui alternent de part et d'autre de la ligne directe

@@ -241,6 +241,7 @@ func _setup_audio() -> void:
 	build.built.connect(func(_id: int) -> void: game_audio.play("build"))
 	build.building_built.connect(func(_id: int) -> void: game_audio.play("build"))
 	build.building_upgraded.connect(func(_id: int, _l: int) -> void: game_audio.play("coins"))
+	build.lift_upgraded.connect(func(_id: int, _t: String, _l: int) -> void: game_audio.play("coins"))
 	progression.objective_completed.connect(func(_o: Dictionary, _r: int) -> void: game_audio.play("objective"))
 	domain.sector_opened.connect(func(_s: int) -> void: game_audio.play("purchase"))
 	sim.day_ended.connect(func(_r: Dictionary) -> void: game_audio.play("coins"))
@@ -283,6 +284,8 @@ func _setup_building() -> void:
 	add_child(build)
 	build.setup(heightfield, ski_area, rig, self, build_bar)
 	build.set_economy(sim.economy)
+	# Tracé automatique étalé sur les images (web mono-thread : pas de gel de plusieurs secondes).
+	build.route_budget_ms = 30.0
 	build.setup_village(village, village_view)
 	build.set_sheet(sheet)
 	# Fiche des remontées et améliorations (étape 8, lot H).
@@ -430,6 +433,8 @@ func _setup_progression() -> void:
 	build.building_built.connect(func(_id: int) -> void: request_save())
 	build.building_upgraded.connect(func(_id: int, _l: int) -> void: request_save())
 	build.demolished.connect(func(_k: String, _id: int, _r: int) -> void: request_save())
+	# Amélioration de remontée (vitesse, capacité) : argent dépensé, écrite tout de suite.
+	build.lift_upgraded.connect(func(_id: int, _t: String, _l: int) -> void: save_now())
 	# Tutoriel : événements et cibles.
 	hud.tool_selected.connect(func(id: String) -> void: tutorial.notify("tool_selected:" + id))
 	hud.speed_selected.connect(func(i: int) -> void: tutorial.notify("speed:%d" % i))
@@ -456,7 +461,11 @@ func _setup_progression() -> void:
 		toast.set_held(false, "tutorial")
 		evaluate_progression())
 	if GameSession.is_career():
-		tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
+		# Carrière déjà jouée (plusieurs jours, pistes reliées) mais sans tutorial.cfg (stockage du
+		# navigateur partiellement perdu, partie importée) : pas de « on commence par une remontée ».
+		var veteran: bool = loaded_from_save and days_completed >= 2 and not sim.linked_pistes().is_empty()
+		if not veteran or OS.get_environment("ALTITUDE_TUTORIAL") == "force":
+			tutorial.start(OS.get_environment("ALTITUDE_TUTORIAL") == "force")
 	else:
 		# Scénario / bac à sable : tout est débloqué d'emblée, pas de tutoriel ni d'objectifs de carrière.
 		tutorial.save_path = ""
