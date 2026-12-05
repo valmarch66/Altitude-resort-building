@@ -1,5 +1,11 @@
 # Statut — reprise de session
 
+**Étape 9 fusionnée le 5 déc. 2026 (~16 h Madrid). Démo v12 publiée, en attente du retour de Valentin.**
+
+Étape 9 (docs/STEP9_BRIEF.md) : écran d'attente salle de gare (tools/gen_waiting_room.py → ui/waiting_room/, web/altitude_shell.html), thème UI ui/theme/altitude_theme.gd (Caladea OFL), textes sobres ; village premium (shader bois/pierre, town_decor.gd, chapelle), Front de neige élargi (domain.gd), relief rocheux, 5 000 sapins ; météo visible (Atmosphere.set_weather), dameuses de nuit, base motoneige, moniteurs, hélico. Nuit complète vers 19 h 15. Tests : 192. Perf vue station ~352 k triangles / 144 appels.
+Reste : barre de construction pas encore au thème, lisières de forêt le long des pistes, stries sur le haut de la montagne, QA indépendante de la v12, étape 10 (autres stations).
+
+---
 **Étape 8 fusionnée le 5 déc. 2026 (~4 h Madrid). Démo v11 publiée, en attente du retour de Valentin.**
 
 Étape 8 (docs/STEP8_BRIEF.md) : hôtellerie (sim/resort/hospitality.gd, pastilles d'occupation, panneaux Hébergement/Marketing, panier moyen) ; raccordement par aire de départ de 55 m + embranchements, tracé auto étalé sur plusieurs images ; améliorations de remontées (ui/lift_sheet.gd, Lift.look()) ; design réaliste ; écran d'accueil (ui/title_screen.gd), 3 scénarios (sim/progression/scenarios.gd), bac à sable, emplacements de sauvegarde séparés (scenes/game_session.gd ; carrière = user://save.json inchangé). Tests : 186.
