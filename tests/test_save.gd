@@ -289,4 +289,5 @@ func test_v7_advanced_save_migrates_without_loss() -> void:
 	for p2: Piste in area.pistes:
 		for q: Vector3 in p2.path:
 			open_ok = open_ok and dom.is_open(Vector2(q.x, q.z))
-	runner.check(open_ok and dom.owned_count() >= 1, "secteurs des pistes gardées ouverts (%d achetés)" % dom.owned_count())
+	# Étape 9 : le front de neige élargi couvre désormais ces pistes ; seul compte qu'elles restent ouvertes.
+	runner.check(open_ok, "secteurs des pistes gardées ouverts (%d achetés)" % dom.owned_count())

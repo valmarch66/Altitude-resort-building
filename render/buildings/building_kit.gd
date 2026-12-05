@@ -83,7 +83,7 @@ static func plinth(k: MeshKit, w: float, d: float, y_top: float, foundation: flo
 			var u: float = 0.0 if row % 2 == 0 else -0.55
 			while u < length - 0.01:
 				key += 1
-				var u1: float = minf(u + (2.0 if under else 1.0) + h01(key, 7) * 0.9, length)
+				var u1: float = minf(u + (2.2 if under else 1.3) + h01(key, 7) * 1.0, length)   # pierres plus grandes (le shader dessine le grain)
 				if length - u1 < 0.4:
 					u1 = length
 				var col: Color = MeshKit.jitter(STONE, key, 0.09)
@@ -196,7 +196,7 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 		k.quad(b0 + dn, b1 + dn, b1, b0, WOOD_NEW * 0.8, KIND_WOOD, Vector3.FORWARD)
 		k.quad(b3 + dn, b2 + dn, b2, b3, WOOD_NEW * 0.8, KIND_WOOD, Vector3.BACK)
 		# Chéneau en cuivre patiné sous l'égout (demi-caisson) + stalactites de glace.
-		if d >= 3.0:
+		if d >= 6.0 and w >= 6.0:   # grands toits seulement (budget de triangles)
 			var gx: float = s * (xe - 0.12)
 			var g0: Vector3 = Vector3(gx, ye - 0.16, -zg + 0.15)
 			var g1: Vector3 = Vector3(gx, ye - 0.16, zg - 0.15)
@@ -204,8 +204,7 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 			var gh: Vector3 = Vector3(0.0, 0.16, 0.0)
 			var cu: Color = Color(0.42, 0.33, 0.24)
 			k.quad(g0 + gw, g1 + gw, g1 + gw + gh, g0 + gw + gh, cu, KIND_METAL, Vector3(s, 0.0, 0.0))
-			k.quad(g0 - gw * 0.3, g1 - gw * 0.3, g1 + gw, g0 + gw, cu * 0.7, KIND_METAL, Vector3.DOWN)
-			var ice_n: int = int(d / 1.6)
+			var ice_n: int = int(d / 2.6)
 			for ii: int in ice_n:
 				var iz: float = -zg + 0.5 + (2.0 * zg - 1.0) * (float(ii) + h01(ii, int(d * 7.0)) * 0.6) / float(maxi(ice_n, 1))
 				var il: float = 0.25 + h01(ii, int(w * 13.0)) * 0.55
@@ -213,6 +212,8 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 				k.tri(ip + Vector3(0.0, 0.0, -0.07), ip + Vector3(0.0, 0.0, 0.07), ip + Vector3(s * 0.02, -il, 0.0), Color(0.86, 0.93, 0.98), MeshKit.KIND_SNOW, Vector3(s, 0.0, 0.0))
 		# Coussin de neige : bord débordant, renflement, dessus en retrait.
 		var layers: Array[Vector2] = [Vector2(0.14, -0.04), Vector2(0.16, SNOW_T * 0.55), Vector2(0.02, SNOW_T * 0.92), Vector2(-0.3, SNOW_T * 1.1)]
+		if w < 6.0:   # lucarnes, auvents : coussin simple
+			layers = [Vector2(0.1, 0.0), Vector2(0.06, SNOW_T * 0.68), Vector2(0.02, SNOW_T * 0.92), Vector2(-0.22, SNOW_T)]
 		var loops: Array[PackedVector3Array] = []
 		for l: Vector2 in layers:
 			var ex: float = xe + l.x

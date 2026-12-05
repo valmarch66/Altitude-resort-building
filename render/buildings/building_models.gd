@@ -68,10 +68,14 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 	var wood_y: float = base_h + stucco_floors * BuildingKit.STOREY
 	if stucco_floors > 0:
 		var sc: Color = opts.get("stucco", BuildingKit.STUCCO)
-		for wl: Array in BuildingKit.walls(lw, ld):
-			k.wall_rect(wl[0], wl[1], wl[2], 0.0, base_h, wl[3], wood_y, 0.0, MeshKit.jitter(sc, seed_value, 0.02), BuildingKit.KIND_STUCCO)
+		var stone: bool = sc.is_equal_approx(BuildingKit.STONE)   # rez-de-chaussée en pierre : pas de colombages
+		var back_i: int = 1 if ridge_x else 2   # mur arrière : crépi nu (budget de triangles)
+		var swl: Array[Array] = BuildingKit.walls(lw, ld)
+		for wi0: int in 4:
+			var wl: Array = swl[wi0]
+			k.wall_rect(wl[0], wl[1], wl[2], 0.0, base_h, wl[3], wood_y, 0.0, MeshKit.jitter(sc, seed_value, 0.02), BuildingKit.KIND_STONE if stone else BuildingKit.KIND_STUCCO)
 			k.wall_rect(wl[0], wl[1], wl[2], -0.1, wood_y - 0.22, float(wl[3]) + 0.1, wood_y, 0.08, BuildingKit.WOOD_DARK, BuildingKit.KIND_WOOD)
-			if float(wl[3]) >= 3.0:
+			if float(wl[3]) >= 3.0 and wi0 != back_i and not stone:
 				_half_timber(k, wl, base_h, stucco_floors)
 	if wood_y < eave - 0.01:
 		BuildingKit.log_walls(k, lw, ld, wood_y, eave, wood, seed_value)
@@ -118,14 +122,14 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 			"eave": eave, "ridge_top": ridge_top, "lw": lw, "ld": ld, "rise": rise, "smoke": smoke}
 
 
-## Colombages sur les étages crépis : poteaux tous les ~2,6 m, sablières à chaque étage et contrefiches
+## Colombages sur les étages crépis : poteaux tous les ~3,4 m, sablières à chaque étage et contrefiches
 ## obliques dans les travées d'angle (bois brun sur enduit clair, typique des grands chalets-hôtels).
 static func _half_timber(k: MeshKit, wl: Array, base_h: float, floors: int) -> void:
 	var o: Vector3 = wl[0]
 	var r: Vector3 = wl[1]
 	var n: Vector3 = wl[2]
 	var length: float = wl[3]
-	var bays: int = maxi(1, int(round(length / 2.6)))
+	var bays: int = maxi(1, int(round(length / 3.4)))
 	var step: float = length / float(bays)
 	var tw: float = 0.11
 	var off: float = 0.035
@@ -136,8 +140,8 @@ static func _half_timber(k: MeshKit, wl: Array, base_h: float, floors: int) -> v
 		for i: int in bays + 1:
 			var u: float = clampf(i * step, tw, length - tw)
 			k.wall_rect(o, r, n, u - tw, y0 + 0.2, u + tw, y1, off, BuildingKit.TIMBER, BuildingKit.KIND_WOOD)
-		# Contrefiches dans les travées d'angle (en V vers le coin).
-		for side: int in [0, 1]:
+		# Contrefiches dans les travées d'angle (en V vers le coin), au premier étage crépi seulement.
+		for side: int in ([0, 1] if f == 0 else []):
 			var ua: float = tw if side == 0 else length - tw
 			var ub: float = ua + (step * 0.55 if side == 0 else -step * 0.55)
 			var base: Vector3 = o + n * (off + 0.005)
