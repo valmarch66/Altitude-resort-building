@@ -36,7 +36,7 @@ void fragment() {
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = kind < 0.5 ? 0.82 : 0.95;
 	SPECULAR = 0.25;
-	if (kind > 2.5) {
+	if (kind > 2.5 && kind < 3.5) {
 		ALBEDO = COLOR.rgb * 0.6;
 		ROUGHNESS = 0.3;
 		EMISSION = glow_color * glow * 2.0;

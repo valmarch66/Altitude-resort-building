@@ -24,38 +24,110 @@ const BUILD_TIME: float = 0.8
 const UPGRADE_TIME: float = 0.6
 const DAY_GLOW: float = 0.0
 
+## Matériaux procéduraux légers (étape 9, « moins plastique ») : genre du sommet (UV.y) + position monde.
+## 7 = bois (veinage horizontal, planches inégales, bois vieilli gris-argent par plaques), 8 = pierre
+## (grain, lichens, coulures), 9 = crépi (grain fin, salissures en pied), 10 = lauze/tavaillon (rangs),
+## 2 = neige (douce, bleutée dans les replis). Les autres genres reçoivent une variation de teinte douce.
 const SHADER_CODE: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float glow = 0.0;
 varying float kind;
 varying float lit_at;
+varying vec3 w_pos;
+varying vec3 w_nrm;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 void vertex() {
 	kind = UV.y;
 	lit_at = UV.x;
+	w_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	w_nrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	vec3 col = COLOR.rgb;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.25;
-	if (kind > 5.5) {
+	int k = int(kind + 0.5);
+	vec3 n = normalize(w_nrm);
+	// Coordonnées de façade : u le long du mur (horizontal), v vertical ; sur un toit : plan xz.
+	vec3 t = normalize(vec3(-n.z, 0.0, n.x) + vec3(1e-4, 0.0, 0.0));
+	vec2 fc = abs(n.y) < 0.7 ? vec2(dot(w_pos, t), w_pos.y) : w_pos.xz;
+	float fade = 1.0 - smoothstep(140.0, 420.0, length(w_pos - CAMERA_POSITION_WORLD));
+	if (k == 7) {
+		// Bois : veines étirées le long des madriers, planches plus ou moins foncées, plaques grisées.
+		float grain = vnoise(vec2(fc.x * 0.55, fc.y * 18.0)) * 0.6 + vnoise(vec2(fc.x * 2.1, fc.y * 41.0)) * 0.4;
+		float board = hash12(vec2(floor(fc.x / 2.7), floor(fc.y / 0.5)));
+		float aged = smoothstep(0.45, 0.85, vnoise(fc * vec2(0.18, 0.35) + 3.7));
+		col *= mix(1.0, 0.82 + grain * 0.32, fade) * (0.92 + board * 0.14);
+		float l = dot(col, vec3(0.33));
+		// Mélèze patiné : moins orangé (désaturé, plus brun), plaques gris-argent au soleil.
+		col = mix(col, vec3(l) * vec3(1.08, 0.96, 0.84), 0.28);
+		col = mix(col, vec3(l) * vec3(1.02, 0.99, 0.95) + 0.04, aged * 0.4);
+		ROUGHNESS = 0.82;
+	} else if (k == 8) {
+		// Pierre appareillée : grain, lichens ocre, coulures sombres sous les corniches.
+		float g = vnoise(fc * 3.3) * 0.5 + vnoise(fc * 9.0) * 0.5;
+		float lichen = smoothstep(0.62, 0.82, vnoise(fc * 0.9 + 11.0));
+		float streak = smoothstep(0.55, 0.9, vnoise(vec2(fc.x * 1.6, fc.y * 0.25)));
+		col *= mix(1.0, 0.84 + g * 0.3, fade);
+		col = mix(col, col * vec3(1.12, 1.05, 0.78), lichen * 0.35 * fade);
+		col *= 1.0 - streak * 0.12;
+		ROUGHNESS = 0.95;
+	} else if (k == 9) {
+		// Crépi : grain fin et salissure douce en bas des murs.
+		float g = vnoise(fc * 6.0) * 0.5 + vnoise(fc * 1.3) * 0.5;
+		col *= mix(1.0, 0.95 + g * 0.08, fade);
+		ROUGHNESS = 0.97;
+	} else if (k == 10) {
+		// Lauze / tavaillon : rangs décalés, teinte irrégulière d'une pièce à l'autre.
+		vec2 c = fc / vec2(0.55, 0.32);
+		float row = floor(c.y);
+		float piece = hash12(vec2(floor(c.x + row * 0.5), row));
+		col *= 0.82 + piece * 0.3;
+		col *= 0.9 + 0.1 * smoothstep(0.0, 0.25, fract(c.y));
+		ROUGHNESS = 0.9;
+	} else if (k == 2) {
+		// Neige douce : grain léger, bleutée sur les flancs, un peu satinée.
+		float g = vnoise(w_pos.xz * 1.7) * 0.5 + vnoise(w_pos.xz * 0.4) * 0.5;
+		col *= 0.97 + g * 0.05;
+		col = mix(col, col * vec3(0.9, 0.95, 1.05), clamp(1.0 - n.y, 0.0, 1.0) * 0.5);
+		ROUGHNESS = 0.7;
+		SPECULAR = 0.35;
+	} else if (k == 0) {
+		col *= 1.0 + (vnoise(fc * 1.1) - 0.5) * 0.08 * fade;
+	}
+	ALBEDO = col;
+	if (kind > 5.5 && kind < 6.5) {
 		// Ampoule, lanterne, étoile : couleur chaude le jour, vive le soir.
 		EMISSION = COLOR.rgb * (0.2 + glow * 2.4);
-	} else if (kind > 4.5) {
+	} else if (kind > 4.5 && kind < 5.5) {
 		// Enseigne : couleur pleine, légèrement éclairée le soir.
 		EMISSION = COLOR.rgb * glow * 0.45;
-	} else if (kind > 3.5) {
+	} else if (kind > 3.5 && kind < 4.5) {
 		METALLIC = 0.3;
 		ROUGHNESS = 0.5;
-	} else if (kind > 2.5) {
-		// Verre : bleu sombre le jour, chaud et lumineux la nuit.
+	} else if (kind > 2.5 && kind < 3.5) {
+		// Verre : bleu sombre le jour (reflet du ciel en haut de vitre), chaud et lumineux la nuit.
 		// UV.x = seuil d'allumage propre à la vitre : allumage échelonné, ~1 vitre sur 6 reste éteinte.
 		float on = smoothstep(lit_at * 0.75, lit_at * 0.75 + 0.18, glow) * (lit_at > 0.8 ? 0.12 : 1.0);
-		ALBEDO = mix(vec3(0.12, 0.17, 0.26), COLOR.rgb * 0.55, clamp(glow * on, 0.0, 1.0));
-		ROUGHNESS = 0.2;
-		SPECULAR = 0.6;
+		float sky = fract(w_pos.y * 0.37 + dot(w_pos.xz, vec2(0.11, 0.07)));
+		ALBEDO = mix(vec3(0.12, 0.17, 0.26) + vec3(0.05, 0.07, 0.09) * sky, COLOR.rgb * 0.55, clamp(glow * on, 0.0, 1.0));
+		ROUGHNESS = 0.15;
+		SPECULAR = 0.7;
 		EMISSION = COLOR.rgb * (0.04 + glow * 2.6 * on);
 	}
 }

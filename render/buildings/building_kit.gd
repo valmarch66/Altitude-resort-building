@@ -35,6 +35,13 @@ const JACKETS: Array[Color] = [
 const KIND_METAL: float = 4.0
 const KIND_SIGN: float = 5.0
 const KIND_BULB: float = 6.0   ## ampoule / lanterne : jaune chaud le jour, lumineuse le soir
+## Matériaux procéduraux (BuildingView.SHADER_CODE, étape 9) : veinage, appareillage, crépi, lauzes.
+const KIND_WOOD: float = 7.0
+const KIND_STONE: float = 8.0
+const KIND_STUCCO: float = 9.0
+const KIND_SLATE: float = 10.0
+const TIMBER: Color = Color(0.30, 0.19, 0.12)          ## colombages et rives (bois brun foncé)
+const WOOD_AGED: Color = Color(0.50, 0.36, 0.25)       ## mélèze vieilli (chalets-hôtels premium)
 const PITCH_DEG: float = 35.0
 const STOREY: float = 3.0
 const SNOW_T: float = 0.5
@@ -82,12 +89,12 @@ static func plinth(k: MeshKit, w: float, d: float, y_top: float, foundation: flo
 				var col: Color = MeshKit.jitter(STONE, key, 0.09)
 				if h01(key, 3) < 0.18:
 					col = col.lerp(STONE_DARK, 0.4)
-				k.wall_rect(o, r, n, maxf(u, 0.0), y, u1, y1, 0.0, col)
+				k.wall_rect(o, r, n, maxf(u, 0.0), y, u1, y1, 0.0, col, KIND_STONE)
 				u = u1
 			y = y1
 			row += 1
 		# Corniche (rebord sombre en saillie).
-		k.wall_rect(o, r, n, -0.12, y_top - 0.12, length + 0.12, y_top, 0.1, STONE_DARK)
+		k.wall_rect(o, r, n, -0.12, y_top - 0.12, length + 0.12, y_top, 0.1, STONE_DARK, KIND_STONE)
 	k.quad(Vector3(-w * 0.5 - 0.22, y_top, -d * 0.5 - 0.22), Vector3(w * 0.5 + 0.22, y_top, -d * 0.5 - 0.22),
 			Vector3(w * 0.5 + 0.22, y_top, d * 0.5 + 0.22), Vector3(-w * 0.5 - 0.22, y_top, d * 0.5 + 0.22), STONE_DARK, MeshKit.KIND_PLAIN, Vector3.UP)
 
@@ -106,7 +113,7 @@ static func log_walls(k: MeshKit, w: float, d: float, y0: float, y1: float, wood
 			var yt: float = minf(y + BAND, y1)
 			var col: Color = MeshKit.jitter(wood, row * 13 + wi + seed_value, 0.04) * (1.0 if row % 2 == 0 else 0.84)
 			col.a = 1.0
-			k.wall_rect(o, r, n, 0.0, y, length, yt, 0.0, col)
+			k.wall_rect(o, r, n, 0.0, y, length, yt, 0.0, col, KIND_WOOD)
 			y = yt
 			row += 1
 	if not corner_logs:
@@ -126,9 +133,9 @@ static func log_walls(k: MeshKit, w: float, d: float, y0: float, y1: float, wood
 				var iz: Vector3 = Vector3(0, 0, -c.y * 0.48)
 				var dn: Vector3 = Vector3(0, -hb, 0)
 				var upv: Vector3 = Vector3(0, hb, 0)
-				k.quad(p + dn, p + iz + dn, p + iz + upv, p + upv, dark, MeshKit.KIND_PLAIN, Vector3(c.x, 0, 0))
-				k.quad(p + dn, p + ix + dn, p + ix + upv, p + upv, dark * 0.92, MeshKit.KIND_PLAIN, Vector3(0, 0, c.y))
-				k.quad(p + upv, p + ix + upv, p + ix + iz + upv, p + iz + upv, dark, MeshKit.KIND_PLAIN, Vector3.UP)
+				k.quad(p + dn, p + iz + dn, p + iz + upv, p + upv, dark, KIND_WOOD, Vector3(c.x, 0, 0))
+				k.quad(p + dn, p + ix + dn, p + ix + upv, p + upv, dark * 0.92, KIND_WOOD, Vector3(0, 0, c.y))
+				k.quad(p + upv, p + ix + upv, p + ix + iz + upv, p + iz + upv, dark, KIND_WOOD, Vector3.UP)
 		y2 += BAND
 		i += 1
 
@@ -152,10 +159,10 @@ static func gable_fill(k: MeshKit, w: float, d: float, eave: float, rise: float,
 			var hw0: float = hx * (1.0 - t0)
 			var hw1: float = hx * (1.0 - t1)
 			if hw1 < 0.02:
-				k.tri(o + r * (hx - hw0) + Vector3.UP * y, o + r * (hx + hw0) + Vector3.UP * y, o + r * hx + Vector3.UP * y1, col, MeshKit.KIND_PLAIN, n)
+				k.tri(o + r * (hx - hw0) + Vector3.UP * y, o + r * (hx + hw0) + Vector3.UP * y, o + r * hx + Vector3.UP * y1, col, KIND_WOOD, n)
 			else:
 				k.quad(o + r * (hx - hw0) + Vector3.UP * y, o + r * (hx + hw0) + Vector3.UP * y,
-						o + r * (hx + hw1) + Vector3.UP * y1, o + r * (hx - hw1) + Vector3.UP * y1, col, MeshKit.KIND_PLAIN, n)
+						o + r * (hx + hw1) + Vector3.UP * y1, o + r * (hx - hw1) + Vector3.UP * y1, col, KIND_WOOD, n)
 			y = y1
 			row += 1
 
@@ -180,12 +187,32 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 		var b2: Vector3 = Vector3(s * xe, ye, zg)
 		var b3: Vector3 = Vector3(0.0, ridge, zg)
 		var up: Vector3 = Vector3(0.0, thick, 0.0)
-		k.quad(b0, b1, b2, b3, ROOF_WOOD * 0.75, MeshKit.KIND_PLAIN, Vector3(s * tp, -1.0, 0.0))
-		k.quad(b1, b2, b2 + up, b1 + up, WOOD_DARK, MeshKit.KIND_PLAIN, Vector3(s, 0.0, 0.0))
-		k.quad(b0, b1, b1 + up, b0 + up, WOOD_DARK, MeshKit.KIND_PLAIN, Vector3.FORWARD)
-		k.quad(b3, b2, b2 + up, b3 + up, WOOD_DARK, MeshKit.KIND_PLAIN, Vector3.BACK)
+		k.quad(b0, b1, b2, b3, ROOF_WOOD * 0.75, KIND_WOOD, Vector3(s * tp, -1.0, 0.0))
+		# Toit épais : rive d'égout en deux planches (claire sur sombre) et planches de rive des pignons.
+		k.quad(b1, b2, b2 + up, b1 + up, WOOD_DARK, KIND_WOOD, Vector3(s, 0.0, 0.0))
+		k.quad(b0, b1, b1 + up, b0 + up, TIMBER, KIND_WOOD, Vector3.FORWARD)
+		k.quad(b3, b2, b2 + up, b3 + up, TIMBER, KIND_WOOD, Vector3.BACK)
+		var dn: Vector3 = Vector3(0.0, -0.22, 0.0)
+		k.quad(b0 + dn, b1 + dn, b1, b0, WOOD_NEW * 0.8, KIND_WOOD, Vector3.FORWARD)
+		k.quad(b3 + dn, b2 + dn, b2, b3, WOOD_NEW * 0.8, KIND_WOOD, Vector3.BACK)
+		# Chéneau en cuivre patiné sous l'égout (demi-caisson) + stalactites de glace.
+		if d >= 3.0:
+			var gx: float = s * (xe - 0.12)
+			var g0: Vector3 = Vector3(gx, ye - 0.16, -zg + 0.15)
+			var g1: Vector3 = Vector3(gx, ye - 0.16, zg - 0.15)
+			var gw: Vector3 = Vector3(s * 0.16, 0.0, 0.0)
+			var gh: Vector3 = Vector3(0.0, 0.16, 0.0)
+			var cu: Color = Color(0.42, 0.33, 0.24)
+			k.quad(g0 + gw, g1 + gw, g1 + gw + gh, g0 + gw + gh, cu, KIND_METAL, Vector3(s, 0.0, 0.0))
+			k.quad(g0 - gw * 0.3, g1 - gw * 0.3, g1 + gw, g0 + gw, cu * 0.7, KIND_METAL, Vector3.DOWN)
+			var ice_n: int = int(d / 1.6)
+			for ii: int in ice_n:
+				var iz: float = -zg + 0.5 + (2.0 * zg - 1.0) * (float(ii) + h01(ii, int(d * 7.0)) * 0.6) / float(maxi(ice_n, 1))
+				var il: float = 0.25 + h01(ii, int(w * 13.0)) * 0.55
+				var ip: Vector3 = Vector3(gx + s * 0.1, ye - 0.16, iz)
+				k.tri(ip + Vector3(0.0, 0.0, -0.07), ip + Vector3(0.0, 0.0, 0.07), ip + Vector3(s * 0.02, -il, 0.0), Color(0.86, 0.93, 0.98), MeshKit.KIND_SNOW, Vector3(s, 0.0, 0.0))
 		# Coussin de neige : bord débordant, renflement, dessus en retrait.
-		var layers: Array[Vector2] = [Vector2(0.1, 0.0), Vector2(0.06, SNOW_T * 0.68), Vector2(-0.22, SNOW_T)]
+		var layers: Array[Vector2] = [Vector2(0.14, -0.04), Vector2(0.16, SNOW_T * 0.55), Vector2(0.02, SNOW_T * 0.92), Vector2(-0.3, SNOW_T * 1.1)]
 		var loops: Array[PackedVector3Array] = []
 		for l: Vector2 in layers:
 			var ex: float = xe + l.x
@@ -199,8 +226,8 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 			var lo: PackedVector3Array = loops[li]
 			var hi: PackedVector3Array = loops[li + 1]
 			for e: int in 3:
-				k.quad(lo[e], lo[e + 1], hi[e + 1], hi[e], SNOW * (0.96 if li == 0 else 1.0), MeshKit.KIND_SNOW, outs[e])
-		var top: PackedVector3Array = loops[2]
+				k.quad(lo[e], lo[e + 1], hi[e + 1], hi[e], SNOW * ([0.93, 0.97, 1.0][li] as float), MeshKit.KIND_SNOW, outs[e])
+		var top: PackedVector3Array = loops[3]
 		k.quad(top[0], top[1], top[2], top[3], SNOW, MeshKit.KIND_SNOW, Vector3(s * tp, 1.0, 0.0))
 	# Pannes (faîtière et intermédiaires) qui portent le débord du pignon : abouts visibles sous la rive.
 	if w >= 4.0 and zg - d * 0.5 > 0.35:
@@ -219,7 +246,7 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 				k.quad(c + e - hx - hy, c + e + hx - hy, c + e + hx + hy, c + e - hx + hy, pc, MeshKit.KIND_PLAIN, Vector3(0.0, 0.0, sz))
 				for sx: float in [-1.0, 1.0]:
 					k.quad(c - e + hx * sx - hy, c + e + hx * sx - hy, c + e + hx * sx + hy, c - e + hx * sx + hy, pc.darkened(0.15), MeshKit.KIND_PLAIN, Vector3(sx, 0.0, 0.0))
-	return ridge + thick + SNOW_T
+	return ridge + thick + SNOW_T * 1.1
 
 
 ## Fenêtre : cadre sombre, vitre (genre lumière), croisillons, appui enneigé, volets facultatifs.

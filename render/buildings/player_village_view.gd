@@ -263,11 +263,13 @@ func rebuild_batch() -> void:
 		cols.append_array(a[Mesh.ARRAY_COLOR] as PackedColorArray)
 		uvs.append_array(a[Mesh.ARRAY_TEX_UV] as PackedVector2Array)
 		v.batched = true
-		# Pavé d'ombre : emprise du bâtiment, 85 % de sa hauteur (les toits en pente portent moins loin).
+		# Pavé d'ombre : cœur du bâtiment (60 % de l'emprise, 55 % de la hauteur). Étape 9 : l'ancien pavé
+		# (emprise entière, 85 %) englobait parvis et bas des toits, qui se retrouvaient dans son ombre
+		# (toits et parvis bleus de près) ; le pavé réduit reste sous les toits et hors des parvis.
 		var box: AABB = m.get_aabb()
 		proxy.xform = xf
-		proxy.box(box.get_center() - Vector3(0.0, box.size.y * 0.075, 0.0),
-				Vector3(box.size.x * 0.5, box.size.y * 0.425, box.size.z * 0.5), Color.WHITE)
+		proxy.box(Vector3(box.get_center().x, box.position.y + box.size.y * 0.275, box.get_center().z),
+				Vector3(box.size.x * 0.3, box.size.y * 0.275, box.size.z * 0.3), Color.WHITE)
 	_shadow_proxy.mesh = proxy.commit() if not verts.is_empty() else null
 	if verts.is_empty():
 		_batch.mesh = null
