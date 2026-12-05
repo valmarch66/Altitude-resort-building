@@ -9,6 +9,7 @@ Un intercepteur fetch injecté dans index.html décode et décompresse dans le n
 Usage : python3 tools/pack_web.py build/web
 """
 import base64
+import json
 import gzip
 import pathlib
 import sys
@@ -18,10 +19,33 @@ SHIM = """<script>
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
+    // Téléchargement suivi octet par octet (tailles connues à l'empaquetage) pour la jauge de la salle d'attente.
+    const SIZES = %%SIZES%%;
+    const got = {};
+    const report = (label) => {
+      let a = 0, t = 0;
+      for (const k in SIZES) { t += SIZES[k]; a += Math.min(got[k] || 0, SIZES[k]); }
+      if (window.altitudeDownload) window.altitudeDownload(t ? a / t : 0, label);
+    };
+    const readText = (r, key) => {
+      if (!r.body || !r.body.getReader) return r.text();
+      window.altitudeDownloadActive = true;
+      const reader = r.body.getReader();
+      const chunks = [];
+      const pump = () => reader.read().then(({ done, value }) => {
+        if (done) return;
+        chunks.push(value);
+        got[key] = (got[key] || 0) + value.length;
+        report('Montée des cabines');
+        return pump();
+      });
+      return pump().then(() => new Blob(chunks).text());
+    };
     const decode = (txtUrl) => nativeFetch(txtUrl, init).then((r) => {
-      if (!r.ok) throw new Error('chargement impossible : ' + txtUrl);
-      return r.text();
+      if (!r.ok) throw new Error('chargement impossible : ' + txtUrl + ' (' + r.status + ')');
+      return readText(r, txtUrl.replace(/^.*\\//, '').replace(/\\?.*$/, ''));
     }).then((b64) => {
+      if (window.altitudeDownload && Object.keys(SIZES).every((k) => (got[k] || 0) >= SIZES[k])) report('Préparation des cabines');
       const bin = atob(b64.trim());
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -55,11 +79,13 @@ def main(out_dir: str) -> None:
     pck.unlink()
     html = d / "index.html"
     text = html.read_text(encoding="utf-8")
+    sizes = {"index.wasm.gz.b64.txt": gz.stat().st_size, "index.pck.b64.txt": (d / "index.pck.b64.txt").stat().st_size}
+    shim = SHIM.replace("%%SIZES%%", json.dumps(sizes))
     marker = '<script src="index.js"></script>'
-    if SHIM not in text:
+    if "altitudeDownload" not in text or "const SIZES" not in text:
         if marker not in text:
             sys.exit("marqueur index.js introuvable dans index.html")
-        text = text.replace(marker, SHIM + marker)
+        text = text.replace(marker, shim + marker)
     html.write_text(text, encoding="utf-8")
     print(f"wasm compressé : {gz.stat().st_size / 1e6:.1f} Mo")
 

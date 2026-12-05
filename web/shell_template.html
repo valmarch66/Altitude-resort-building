@@ -28,12 +28,6 @@ $GODOT_HEAD_INCLUDE
 <svg id="room" xmlns="http://www.w3.org/2000/svg" viewBox="-400 0 1800 1000" preserveAspectRatio="xMidYMid slice">
 %%ROOM%%
 <g id="dyn">
-  <g clip-path="url(#glassClip)">
-    <g id="snowFar"></g>
-    <g id="cabUp">%%CABIN%%</g>
-    <g id="cabDown">%%CABIN%%</g>
-    <g id="snowNear"></g>
-  </g>
   <text class="sign" x="500" y="134" text-anchor="middle" font-size="46" letter-spacing="7" fill="#1d3447">ALTITUDE</text>
   <text class="sign" x="500" y="154" text-anchor="middle" font-size="10.5" letter-spacing="3.2" fill="#a8232c">GARE DE DÉPART · 1 450 M</text>
   <text class="flap" x="324" y="663" font-size="12" letter-spacing="2" fill="#d9b56a">DÉPARTS</text>
@@ -114,13 +108,42 @@ const engine = new Engine(GODOT_CONFIG);
     r = Math.max(0, Math.min(1, r));
     $('gauge').setAttribute('width', (r * 260).toFixed(1));
     $('boardPct').textContent = Math.round(r * 100) + ' %';
-    if (label) $('boardStep').textContent = label;
+    if (label) { $('boardStep').textContent = label; if (label !== stepName) lastMove = Date.now(); stepName = label; }
+    const pct = Math.round(r * 100);
+    if (pct !== lastPct) { lastPct = pct; lastMove = Date.now(); }
   }
   window.altitudeProgress = setGauge;
   const status = $('status');
+  // Diagnostic : erreurs visibles, chargement lent signalé, page relancée en boucle détectée.
+  let stepName = 'Montée des cabines', lastMove = Date.now(), lastPct = -1;
+  const showNote = (txt, retry) => {
+    const n = $('notice');
+    n.textContent = txt;
+    if (retry) {
+      const b = document.createElement('button');
+      b.textContent = 'Réessayer';
+      b.style.cssText = 'display:block;margin:10px auto 0;padding:8px 22px;font:600 15px -apple-system,sans-serif;color:#f3ecdc;background:#1d3447;border:0;border-radius:6px';
+      b.onclick = () => location.reload();
+      n.appendChild(b);
+    }
+    n.style.display = 'block';
+  };
+  let boots = 0;
+  try { boots = Number(sessionStorage.getItem('altitudeBoots') || 0) + 1; sessionStorage.setItem('altitudeBoots', String(boots)); } catch (e) { /* stockage indisponible */ }
+  if (boots >= 3) showNote('Le jeu a redémarré pendant le chargement (' + (boots - 1) + ' fois). Le téléphone manque peut-être de mémoire : ferme les autres onglets puis réessaie.', true);
+  addEventListener('error', (e) => { if (!done) showNote('Erreur pendant le chargement (' + stepName + ') : ' + (e.message || e), true); });
+  addEventListener('unhandledrejection', (e) => { if (!done) showNote('Erreur pendant le chargement (' + stepName + ') : ' + ((e.reason && e.reason.message) || e.reason), true); });
+  const watchdog = setInterval(() => {
+    if (done) { clearInterval(watchdog); return; }
+    if (Date.now() - lastMove > 45000) {
+      showNote('Le chargement est bloqué à l\'étape « ' + stepName + ' » (' + Math.max(0, lastPct) + ' %). Vérifie la connexion puis réessaie.', true);
+      clearInterval(watchdog);
+    }
+  }, 5000);
   function hide() {
     if (done) return;
     done = true;
+    try { sessionStorage.removeItem('altitudeBoots'); } catch (e) { /* rien */ }
     status.classList.add('gone');
     setTimeout(() => status.remove(), 650);
   }
@@ -128,9 +151,7 @@ const engine = new Engine(GODOT_CONFIG);
   window.altitudeHandoff = hide;
   function fail(err) {
     console.error(err);
-    const n = $('notice');
-    n.textContent = 'Le jeu ne peut pas démarrer sur ce navigateur. ' + (err && err.message ? err.message : String(err || ''));
-    n.style.display = 'block';
+    showNote('Le jeu ne peut pas démarrer (' + stepName + '). ' + (err && err.message ? err.message : String(err || '')), true);
   }
   const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
   if (missing.length !== 0) {
@@ -138,12 +159,14 @@ const engine = new Engine(GODOT_CONFIG);
     return;
   }
   setGauge(0, 'Montée des cabines');
+  // Téléchargement suivi par l'intercepteur de tools/pack_web.py (window.altitudeDownload).
+  window.altitudeDownload = (r, label) => setGauge(0.55 * r, label || 'Montée des cabines');
   engine.startGame({
     onProgress: (current, total) => {
-      if (current > 0 && total > 0) setGauge(0.5 * current / total, 'Montée des cabines');
+      if (current > 0 && total > 0 && !window.altitudeDownloadActive) setGauge(0.55 * current / total, 'Montée des cabines');
     },
   }).then(() => {
-    setGauge(0.5, 'Ouverture des caisses');
+    setGauge(0.6, 'Ouverture des caisses');
     setTimeout(hide, 12000);  // filet de sécurité si le relais n'arrive pas
   }, fail);
 }());

@@ -272,6 +272,7 @@ rad("frost", [(0, "#ffffff", 0.0), (0.72, "#ffffff", 0.0), (1, "#eef4fa", 0.55)]
 rect(gx, gy, gw, gh, "url(#frost)")
 parts = saved
 
+frame_from = len(parts)
 # --- Fenêtre : menuiserie ---------------------------------------------------------------------------
 lin("frameWood", [(0, "#8a5d3b", 1), (0.5, "#7a5034", 1), (1, "#5c3a25", 1)])
 fx, fy, fw, fh = gx - 18, gy - 18, gw + 36, gh + 36
@@ -467,6 +468,7 @@ for k in range(5):
 # lanterne murale
 rect(900, 360, 30, 46, "#2b2620", ' rx="4"')
 rad("lantern", [(0, "#ffd894", 0.9), (1, "#ffd894", 0.0)], 915, 384, 70)
+frame_to = len(parts)
 parts.append('<circle cx="915" cy="384" r="70" fill="url(#lantern)"/>')
 
 rad("warm2", [(0, "#ffc27a", 0.22), (1, "#ffb060", 0.0)], 500, 900, 420)
@@ -489,10 +491,19 @@ svg_title = svg.replace("".join(parts), "".join(title_parts))
 
 # --- Gabarit web : la même salle d'attente pendant le téléchargement du jeu ---------------------------
 root_dir = OUT.parent.parent.parent
-inner = svg[svg.index(">") + 1:svg.rindex("</svg>")]
+# Les télécabines et la neige passent DERRIÈRE la menuiserie : la couche dynamique s'insère avant le cadre.
+DYN_MARK = "<!--%%WINDOW_DYN%%-->"
+web_parts = parts[:frame_from] + [DYN_MARK] + parts[frame_from:]
+inner = f'<defs>{"".join(defs)}</defs>{"".join(web_parts)}'
+# Godot : la menuiserie seule (cadre, croisillons, reflets), dessinée par-dessus les télécabines.
+front_svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-400 0 1800 1000" width="1800" height="1000">'
+             f'<defs>{"".join(defs)}</defs>{"".join(parts[frame_from:frame_to])}</svg>\n')
+(OUT.parent / "window_front.svg").write_text(front_svg, encoding="utf-8")
 cabin = (OUT.parent / "cabin.svg").read_text(encoding="utf-8")
 cabin_inner = cabin[cabin.index(">") + 1:cabin.rindex("</svg>")]
 tpl = (root_dir / "web" / "shell_template.html").read_text(encoding="utf-8")
-shell = tpl.replace("%%ROOM%%", inner).replace("%%CABIN%%", cabin_inner)
+dyn = ('<g clip-path="url(#glassClip)"><g id="snowFar"></g><g id="cabUp">%%CABIN%%</g>'
+       '<g id="cabDown">%%CABIN%%</g><g id="snowNear"></g></g>')
+shell = tpl.replace("%%ROOM%%", inner.replace(DYN_MARK, dyn)).replace("%%CABIN%%", cabin_inner)
 (root_dir / "web" / "altitude_shell.html").write_text(shell, encoding="utf-8")
 print(f"web/altitude_shell.html : {len(shell) / 1024:.1f} Ko")

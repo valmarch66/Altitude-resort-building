@@ -9,9 +9,13 @@ extends Control
 const ROOM_SVG: String = "res://ui/waiting_room/waiting_room.svg"
 const ROOM_TITLE_SVG: String = "res://ui/waiting_room/waiting_room_title.svg"
 const CABIN_SVG: String = "res://ui/waiting_room/cabin.svg"
+## Menuiserie seule (cadre, croisillons, reflets) : posée par-dessus les télécabines.
+const FRONT_SVG: String = "res://ui/waiting_room/window_front.svg"
 const VIEWBOX: Rect2 = Rect2(-400, 0, 1800, 1000)
 ## Repères du décor (unités du SVG), recopiés de tools/gen_waiting_room.py (LAYOUT).
 const GLASS: Rect2 = Rect2(314, 214, 372, 380)
+## Cadre de fenêtre avec son ombre portée (unités SVG).
+const FRAME: Rect2 = Rect2(288, 188, 424, 432)
 const BOARD: Rect2 = Rect2(312, 640, 288, 104)
 const CLOCK: Vector3 = Vector3(652, 692, 44)
 const CABLE_A: Vector2 = Vector2(250, 318)
@@ -27,6 +31,8 @@ const FLAP_GREEN: Color = Color("9fcf9a")
 var show_board: bool = true
 var _bg: Control
 var _glass: Control
+var _front: Control
+var _front_tex: Texture2D
 var _room_tex: Texture2D
 var _tex_key: String = ""
 var _cabin_tex: Texture2D
@@ -52,6 +58,10 @@ func _ready() -> void:
 	_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glass.draw.connect(_draw_outside)
 	add_child(_glass)
+	_front = Control.new()
+	_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_front.draw.connect(_draw_front)
+	add_child(_front)
 	var display: Font = AltitudeTheme.display_font()
 	var flap: Font = AltitudeTheme.base_font()
 	_add_label("title", "ALTITUDE", display, 46.0, INK, Vector2(500, 134), HORIZONTAL_ALIGNMENT_CENTER, 7)
@@ -156,6 +166,13 @@ func _fit() -> void:
 	if tex_key != _tex_key:
 		_tex_key = tex_key
 		_room_tex = _svg_texture(ROOM_SVG if show_board else ROOM_TITLE_SVG, "%s %s %s %s" % [crop.position.x, crop.position.y, crop.size.x, crop.size.y], svg_px)
+		var fpx: Vector2 = FRAME.size * _scale * (float(svg_px.x) / maxf(sz.x, 1.0))
+		_front_tex = _svg_texture(FRONT_SVG, "%s %s %s %s" % [FRAME.position.x, FRAME.position.y, FRAME.size.x, FRAME.size.y],
+			Vector2i(maxi(16, int(fpx.x)), maxi(16, int(fpx.y))))
+	var fr: Rect2 = _to_pt(FRAME)
+	_front.position = fr.position
+	_front.size = fr.size
+	_front.queue_redraw()
 	for key: String in _labels:
 		var l: Label = _labels[key]
 		l.visible = show_board or not (key in ["departures", "time", "line", "ontime", "step", "pct"])
@@ -239,6 +256,11 @@ func _hand(c: Control, center: Vector2, angle: float, length: float, tail: float
 
 func _cable_at(t: float, off: float) -> Vector2:
 	return CABLE_A + (CABLE_B - CABLE_A) * t + Vector2(0.0, off + 10.0 * sin(PI * t))
+
+
+func _draw_front() -> void:
+	if _front_tex != null:
+		_front.draw_texture_rect(_front_tex, Rect2(Vector2.ZERO, _front.size), false)
 
 
 ## Dehors (repère du vitrage) : neige lointaine, télécabines, flocons proches.
