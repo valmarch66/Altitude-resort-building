@@ -354,6 +354,7 @@ func _setup_events() -> void:
 	ev_view.name = "Events"
 	add_child(ev_view)
 	ev_view.setup(sim, atmosphere)
+	_setup_life_views()
 	event_banner = EventBanner.new()
 	add_child(event_banner)
 	event_banner.setup(sim, hud)
@@ -804,7 +805,7 @@ func visual_hour() -> float:
 	if not c.is_night():
 		return c.hour()
 	var p: float = night_progress()
-	return lerpf(GameClock.DAY_END / 60.0, 18.5, smoothstep(0.0, 0.4, p))
+	return lerpf(GameClock.DAY_END / 60.0, 18.5, smoothstep(0.0, 0.12, p))   # nuit tombée vers 19 h 15 (étape 9)
 
 
 ## Avancement de la nuit (0 à la fin de journée, 1 au matin suivant).
@@ -817,6 +818,7 @@ func night_progress() -> float:
 
 
 func _sync_atmosphere() -> void:
+	atmosphere.weather_muted = title_screen != null   # écran d'accueil : pas de météo
 	var vh: float = visual_hour()
 	if not is_equal_approx(vh, atmosphere.hour):
 		atmosphere.set_hour(vh)
@@ -1283,3 +1285,24 @@ const TITLE_YAW: float = -18.0
 func _update_title_camera(delta: float) -> void:
 	_title_time += delta
 	rig.yaw_deg = TITLE_YAW + sin(_title_time * 0.12) * 14.0
+
+
+## Étape 9 (vie de station) : dameuses du soir, base motoneige, petits détails vivants (render/life).
+var groomer_view: GroomerView
+var snowmobile_view: SnowmobileView
+var life_extras: LifeExtras
+
+
+func _setup_life_views() -> void:
+	groomer_view = GroomerView.new()
+	groomer_view.name = "Groomers"
+	add_child(groomer_view)
+	groomer_view.setup(sim, atmosphere)
+	snowmobile_view = SnowmobileView.new()
+	snowmobile_view.name = "Snowmobiles"
+	add_child(snowmobile_view)
+	snowmobile_view.setup(sim, atmosphere)
+	life_extras = LifeExtras.new()
+	life_extras.name = "LifeExtras"
+	add_child(life_extras)
+	life_extras.setup(sim, atmosphere)

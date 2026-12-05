@@ -23,6 +23,22 @@ Règle permanente : progression conservée (ADR-005).
 - Dameuses : après la fermeture (17 h 30), des dameuses avec phares montent et descendent les pistes ; trace damée fraîche le matin.
 - Motoneige : activité à construire (base + circuit hors piste), revenus le soir, motoneiges visibles.
 - Autres détails vivants : files au départ, moniteurs avec groupes d'enfants, hélicoptère de secours rare.
+- **Fait (branche e9-vie)** :
+  - Météo visible : `Atmosphere.set_weather(neige, couvert)` (transitions ~4 s, `settle_weather()` pour les captures),
+    réglée par `EventView.weather_look()` : grand beau = ciel dégagé ; neige fraîche = vraie chute (3 couches CPUParticles3D
+    devant l'objectif, flocons de tailles variées, dérive au vent, sans ombre portée), ciel bas gris, brume juste derrière la
+    station, lumière diffuse ; mauvais temps = tempête ; sans météo = couvert, neige légère. Muette sur l'écran d'accueil.
+  - Dameuses (`render/life/groomer_view.gd`) : de 17 h 15 au début de la nuit (et pendant le bilan), montent puis
+    redescendent les pistes ouvertes ; 1-3 machines en damage léger, 2-8 en complet ; phares, rampe, gyrophares, halo au sol ;
+    4 MultiMesh, rien le jour. Velours frais le matin : `PisteView.set_freshness()` (uniform « fresh » du ruban).
+  - Base motoneige (`BuildingCatalog.SNOWMOBILE`, Loisirs, site « foot » : hors village à ≤ 240 m de son bord ;
+    12 000 €, entretien 90-230 €/j, recettes de loisirs ; débloquée avec « Skieurs ravis », palier 3, recalculé pour les
+    anciennes parties). Rendu `render/life/snowmobile_view.gd` : hangar, circuit balisé qui évite pistes et remontées,
+    motoneiges en journée, convoi aux phares le soir.
+  - `render/life/life_extras.gd` : moniteur + file d'enfants sur les vertes (moniteurs utiles), hélicoptère de secours
+    (jour d'accident, sinon ~1 jour sur 4, vers 11 h).
+  - Nuit visuelle plus rapide (main.visual_hour : nuit tombée vers 19 h 15). Captures : `tools/capture_vie.gd`
+    (snow, groom, sled, sled_night) ; banc : `BENCH_WEATHER=2` (neige forte : +4 appels, +1,5 % primitives).
 
 ## Ensuite (étape 10)
 Autres stations / carte du monde, et préparation de l'appli iPhone (TestFlight) quand Valentin le décidera.

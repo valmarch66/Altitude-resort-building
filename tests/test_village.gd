@@ -253,6 +253,9 @@ func test_building_views_budget() -> void:
 			view.build(_h(), b)
 			runner.check(view.building_id == b.id and view.level == lv, "%s niv %d : identifiants repris" % [t, lv])
 			var tris: int = view.triangle_count()
+			if t == BuildingCatalog.SNOWMOBILE:
+				# Base motoneige : le hangar est dessiné par SnowmobileView (render/life), pas par BuildingView.
+				tris += (SnowmobileView.base_mesh(lv).get_faces().size() / 3)
 			runner.check(tris > 100 and tris < 3000, "%s niv %d : %d triangles (< 3 000, bible)" % [t, lv, tris])
 			var mi: MeshInstance3D = view.get_node("Body")
 			view.set_preview(false)

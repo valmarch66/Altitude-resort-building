@@ -18,7 +18,15 @@ const EVENT_COLORS: Dictionary = {
 	ResortEvents.Kind.FAMILY: Color("2E9E6A"),
 	ResortEvents.Kind.NIGHT: Color("7A4FC2"),
 }
-const DEFAULT_SNOWFALL: float = 1.0
+## Météo affichée par type de temps : (chute de neige, ciel couvert), 0..1. Grand beau : ciel dégagé ;
+## neige fraîche : vraie chute de neige sous un ciel bas ; mauvais temps : tempête ; sans météo
+## (premier jour, ancienne partie) : temps couvert à neige légère.
+const WEATHER_LOOK: Dictionary = {
+	ResortEvents.Weather.SUNNY: Vector2(0.0, 0.0),
+	ResortEvents.Weather.FRESH_SNOW: Vector2(0.85, 0.75),
+	ResortEvents.Weather.BAD: Vector2(1.0, 1.0),
+}
+const DEFAULT_LOOK: Vector2 = Vector2(0.3, 0.4)
 
 var sim: ResortSim
 var atmosphere: Atmosphere
@@ -46,8 +54,8 @@ func refresh() -> void:
 		return
 	_key = key
 	if atmosphere != null:
-		var s: float = sim.events.snowfall()
-		atmosphere.set_snowfall(DEFAULT_SNOWFALL if s < 0.0 else s)
+		var look: Vector2 = weather_look(sim.events.weather_today)
+		atmosphere.set_weather(look.x, look.y)
 	if _decor != null:
 		_decor.queue_free()
 		_decor = null
@@ -113,6 +121,10 @@ func _box(size: Vector3, center: Vector3, dir: Vector3, mat: Material) -> MeshIn
 	# Axe local z = direction de la pente : la largeur (x) est en travers.
 	mi.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), center)
 	return mi
+
+
+static func weather_look(weather: int) -> Vector2:
+	return WEATHER_LOOK.get(weather, DEFAULT_LOOK) as Vector2
 
 
 func _mat(c: Color) -> StandardMaterial3D:
