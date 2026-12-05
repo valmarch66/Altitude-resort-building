@@ -13,6 +13,8 @@ extends ProgressionSheet
 signal new_game_requested
 ## Lot J : « Menu principal » (écran d'accueil : scénarios, bac à sable, réglages).
 signal menu_requested
+## Étape 10 : carte du massif (groupe de stations).
+signal group_requested
 
 const NEW_GAME_CONFIRM_MS: int = 4000
 
@@ -187,6 +189,11 @@ func _add_new_game_button() -> void:
 		row.add_child(_sfx_button)
 		_content.add_child(row)
 		_update_audio()
+	var grp: Button = make_button("Groupe · Mes stations", "Button", Vector2(0.0, TOUCH_MIN))
+	grp.name = "GroupButton"
+	grp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grp.pressed.connect(func() -> void: group_requested.emit())
+	_content.add_child(grp)
 	var menu: Button = make_button("Menu principal", "Button", Vector2(0.0, TOUCH_MIN))
 	menu.name = "MenuButton"
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
