@@ -28,6 +28,8 @@ static var title_page: String = "home"
 static var base_dir: String = "user://"
 ## Fichier des médailles obtenues (meilleur résultat par scénario).
 static var medals_file: String = "user://scenario_medals.cfg"
+## Étape 10 (lot N) : site joué en mode Carrière ("origin" = la carrière d'origine, user://save.json).
+static var site_id: String = ResortGroup.ORIGIN
 
 
 static func career_path() -> String:
@@ -46,7 +48,51 @@ static func save_path_for(m: String, sid: String = "") -> String:
 
 
 static func current_save_path() -> String:
+	if mode == CAREER:
+		return site_path(site_id)
 	return save_path_for(mode, scenario_id)
+
+
+# --- Groupe de stations (étape 10, lot N) -------------------------------------------------------------
+# La station d'origine reste user://save.json (career_path) ; chaque autre site a son fichier
+# (user://site_<id>.json, clé web distincte) ; le groupe vit dans user://group.json (facultatif).
+
+## Emplacement de la station d'un site (l'origine = la carrière, inchangée).
+static func site_path(sid: String) -> String:
+	if sid == "" or sid == ResortGroup.ORIGIN:
+		return career_path()
+	return base_dir.path_join("site_%s.json" % sid.validate_filename())
+
+
+static func group_path() -> String:
+	return base_dir.path_join("group.json")
+
+
+## Groupe enregistré ; absent ou illisible = un groupe avec la seule station d'origine.
+static func load_group() -> ResortGroup:
+	var d: Dictionary = SaveGame.read(group_path())
+	var g: ResortGroup = ResortGroup.from_dict(d.get("group", {}) as Dictionary if d.get("group", {}) is Dictionary else {})
+	# Un site dont le fichier existe compte comme ouvert (groupe perdu : jamais de station orpheline).
+	for sid: String in ResortGroup.ORDER:
+		if sid != ResortGroup.ORIGIN and not g.is_open(sid) and SaveGame.exists(site_path(sid)):
+			g.open.append(sid)
+	return g
+
+
+static func save_group(g: ResortGroup) -> bool:
+	return SaveGame.write({"group": g.to_dict()}, group_path())
+
+
+## Relief du site joué : Heightfield.for_site (lot O) s'il existe, sinon le relief d'origine.
+static func make_heightfield(world_seed: int) -> Heightfield:
+	var sid: String = site_id if mode == CAREER else ResortGroup.ORIGIN
+	var hs: Script = Heightfield as Script
+	if hs.has_method("for_site"):
+		var v: Variant = hs.call("for_site", sid)
+		if v is Heightfield:
+			return v as Heightfield
+	# TODO(étape 10, lot O) : repli tant que Heightfield.for_site n'est pas fusionné (tous les sites = origine).
+	return Heightfield.new(Heightfield.DEFAULT_SIZE, Heightfield.DEFAULT_CELL, world_seed)
 
 
 ## Efface l'emplacement d'un scénario ou du bac à sable (rejouer). Refuse la carrière : renvoie false.
