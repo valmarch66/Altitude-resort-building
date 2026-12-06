@@ -50,6 +50,55 @@ func add_piste(p: Piste) -> int:
 	return p.id
 
 
+## Pourquoi la piste `id` ne peut pas être modifiée (prolongée, retracée), ou "" si elle le peut.
+func edit_blocked(id: int) -> String:
+	var p: Piste = get_piste(id)
+	if p == null:
+		return "Piste introuvable."
+	for q: Piste in pistes:
+		if q.join_id == id:
+			return "La piste %s la rejoint : modifier son arrivée la couperait." % q.name
+	for z: SpecialZone in zones:
+		if z.piste_id == id:
+			return "Une zone équipée est posée dessus : démolis-la d'abord."
+	return ""
+
+
+## Contrôle propre à une modification de la piste `id` par le tracé `p` : les pistes qui en partent
+## (embranchements) doivent rester accrochées au nouveau tracé.
+func check_edit(id: int, p: Piste) -> void:
+	for q: Piste in branches_of(id):
+		var s: Vector2 = Vector2(q.start().x, q.start().z)
+		var k: int = nearest_sample(p, s)
+		if p.path.is_empty() or Vector2(p.path[k].x, p.path[k].z).distance_to(s) > 4.0:
+			p.errors.append("La piste %s part de celle-ci : garde le tracé près de son départ." % q.name)
+			return
+
+
+## Remplace le tracé de la piste `id` par celui de `p` (même id, même nom). La piste quitte puis
+## rejoint le domaine (signaux piste_removed puis piste_added) : vues, skieurs et forêt suivent.
+## Faux si la modification est refusée (`p.errors` explique pourquoi).
+func replace_piste(id: int, p: Piste) -> bool:
+	var old: Piste = get_piste(id)
+	if old == null or edit_blocked(id) != "":
+		return false
+	p.id = id
+	p.name = old.name
+	p.rebuild(heightfield)
+	check_new_piste(p)
+	check_edit(id, p)
+	if not p.is_valid():
+		return false
+	pistes[pistes.find(old)] = p
+	annotate_join(p)
+	for q: Piste in pistes:
+		if q.branch_of == id:
+			annotate_branch(q)
+	piste_removed.emit(id)
+	piste_added.emit(p)
+	return true
+
+
 ## Améliore une remontée (track "speed" ou "capacity") sans payer : l'appelant débite. Faux si impossible.
 func upgrade_lift(id: int, track: String) -> bool:
 	var l: Lift = get_lift(id)

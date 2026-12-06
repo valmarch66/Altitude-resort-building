@@ -9,7 +9,7 @@ enum Difficulty { GREEN, BLUE, RED, BLACK }
 const SAMPLE_STEP: float = 10.0       ## pas de rééchantillonnage (m)
 const SLOPE_WINDOW: float = 30.0      ## pente mesurée sur 30 m (lisse les bosses de maille)
 const WIDTH: float = 28.0             ## largeur damée par défaut (m) : pistes des anciennes sauvegardes
-const MIN_WIDTH: float = 14.0         ## passage étroit
+const MIN_WIDTH: float = 18.0         ## passage étroit (les skieurs gardent leur couloir)
 const MAX_WIDTH: float = 48.0         ## boulevard
 const WIDTH_STEP: float = 4.0         ## un appui sur « élargir » ou « rétrécir »
 ## Largeur proposée selon la couleur voulue : verte large et rassurante, noire étroite.

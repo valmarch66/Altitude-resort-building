@@ -150,7 +150,8 @@ var _halfs: PackedFloat32Array = PackedFloat32Array()     ## demi-largeur (m) à
 var _steep: PackedFloat32Array = PackedFloat32Array()     ## pente locale (/100) à chaque point affiché
 var _bad: PackedByteArray = PackedByteArray()             ## 1 = point d'un tronçon fautif (aperçu)
 var _rowcol: PackedColorArray = PackedColorArray()        ## couleur de la pente réelle du tronçon (aperçu)
-var _labels: Array[Label3D] = []                          ## pente de chaque tronçon (aperçu seulement)
+var _labels: Array[Label3D] = []
+var _label_root: Node3D                          ## pente de chaque tronçon (aperçu seulement)
 const BANK_H: float = 0.9                                 ## dévers maximal (m) du bord extérieur d'un virage
 ## Bosses, traces et neige dure selon la difficulté : une noire ne ressemble jamais à une verte.
 const MOGULS: Array[float] = [0.0, 0.0, 0.45, 1.0]
@@ -199,6 +200,9 @@ func _init() -> void:
 	_props = MeshInstance3D.new()
 	_props.name = "Signs"
 	add_child(_props)
+	_label_root = Node3D.new()
+	_label_root.name = "SlopeLabels"   # étiquettes de pente de l'aperçu (créées une fois, réutilisées)
+	add_child(_label_root)
 
 
 func build(hf: Heightfield, piste: Piste) -> void:
@@ -370,7 +374,7 @@ func _update_labels() -> void:
 		lb.outline_render_priority = 9
 		lb.outline_modulate = Color(0.98, 0.97, 0.94)
 		lb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(lb)
+		_label_root.add_child(lb)
 		_labels.append(lb)
 	for i: int in _labels.size():
 		var lb: Label3D = _labels[i]
@@ -502,7 +506,7 @@ func _build_ribbon() -> void:
 		for j: int in cols:
 			var u: float = ACROSS[j]
 			var q: Vector2 = c + side * (u * half)
-			var raise: float = maxf(0.0, u * outer) * bank
+			var raise: float = clampf(u * outer, 0.0, 1.0) * bank
 			verts[k] = Vector3(q.x, facet_height(_hf, q.x, q.y) + LIFT + raise, q.y)
 			uvs[k] = Vector2(u, along)
 			uv2s[k] = Vector2(half, -maxf(steep, 0.01) if bad else steep)
