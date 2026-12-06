@@ -898,8 +898,8 @@ func _update_fade(delta: float) -> void:
 func _on_built(id: int) -> void:
 	var p: Piste = ski_area.get_piste(id)
 	if p != null:
-		forest.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
-		rocks.clear_corridor(p.path, Piste.WIDTH * 0.5 + 4.0)
+		forest.clear_corridor(p.path, p.max_half_width() + 4.0)
+		rocks.clear_corridor(p.path, p.max_half_width() + 4.0)
 		_plant_piste_edges([p.path])
 		return
 	var l: Lift = ski_area.get_lift(id)
@@ -917,14 +917,22 @@ func _plant_piste_edges(paths: Array[PackedVector3Array]) -> void:
 	if forest == null or village == null:
 		return
 	var blockers: Array[PackedVector3Array] = []
+	var blocker_halfs: Array[PackedFloat32Array] = []
+	var halfs: Array[PackedFloat32Array] = []
+	for path: PackedVector3Array in paths:
+		halfs.append(PackedFloat32Array([Piste.WIDTH * 0.5]))
 	for pp: Piste in ski_area.pistes:
 		blockers.append(pp.path)
+		blocker_halfs.append(pp.half_widths)
+		var at: int = paths.find(pp.path)
+		if at >= 0:
+			halfs[at] = pp.half_widths   # étape 12 : lisière à la largeur locale (passages étroits)
 	var lines: Array[PackedVector3Array] = []
 	for l: Lift in ski_area.lifts:
 		lines.append(PackedVector3Array([l.bottom, l.top]))
 	var no_rects: Array[Rect2] = [village.buildable_rect().grow(12.0)]
 	no_rects.append_array(village.roads.clear_rects())
-	forest.plant_edges(heightfield, paths, Piste.WIDTH * 0.5 + 7.0, blockers, lines, no_rects, WORLD_SEED * 37)
+	forest.plant_edges(heightfield, paths, 7.0, blockers, lines, no_rects, WORLD_SEED * 37, halfs, blocker_halfs)
 
 
 ## Laisse le moteur dessiner une image (affiche l'écran de chargement) avant l'étape suivante.

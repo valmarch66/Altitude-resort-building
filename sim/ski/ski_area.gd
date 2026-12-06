@@ -554,6 +554,8 @@ func check_new_piste(p: Piste) -> void:
 	var a: Dictionary = router.analyze(p.path)
 	if String(a["error"]) != "":
 		p.errors.append(String(a["error"]))
+	for r: Variant in a.get("bad", []):
+		p.mark(int((r as Array)[0]), int((r as Array)[1]), Piste.FLAG_CONFLICT)
 	if p.difficulty != Piste.Difficulty.GREEN:
 		var src: Lift = start_area_lift(s)
 		if src == null:
@@ -637,24 +639,30 @@ func _add_piste_ends(p: Piste, ls: Array[int], ps: Array[int]) -> void:
 ## d'erreur à l'objet ; à appeler après Piste.create / Lift.create (add_* le fait aussi).
 func check_piste(p: Piste) -> void:
 	var village: Rect2 = heightfield.village_rect()
-	for q: Vector3 in p.path:
+	for qi: int in p.path.size():
+		var q: Vector3 = p.path[qi]
 		if village.has_point(Vector2(q.x, q.z)):
-			p.errors.append("La piste traverse le village.")
-			break
+			if p.errors.is_empty() or not p.errors[p.errors.size() - 1].begins_with("La piste traverse"):
+				p.errors.append("La piste traverse le village.")
+			p.mark(qi, qi, Piste.FLAG_CONFLICT)
 	for l: Lift in lifts:
 		for st: Vector3 in [l.bottom, l.top]:
 			var sxz: Vector2 = Vector2(st.x, st.z)
-			for q: Vector3 in p.path:
+			for qi: int in p.path.size():
+				var q: Vector3 = p.path[qi]
 				if Vector2(q.x, q.z).distance_to(sxz) < STATION_CLEAR:
 					p.errors.append("La piste passe sur une gare du %s : raccorde-la à côté." % l.name)
+					p.mark(qi - 1, qi + 1, Piste.FLAG_CONFLICT)
 					break
 			if not p.errors.is_empty() and p.errors[p.errors.size() - 1].begins_with("La piste passe sur"):
 				break
 	for ob: Dictionary in _obstacles():
-		var r: Rect2 = (ob["rect"] as Rect2).grow(Piste.WIDTH * 0.5 + BUILDING_CLEAR)
-		for q: Vector3 in p.path:
-			if r.has_point(Vector2(q.x, q.z)):
+		var r: Rect2 = (ob["rect"] as Rect2).grow(BUILDING_CLEAR)
+		for qi: int in p.path.size():
+			var q: Vector3 = p.path[qi]
+			if r.grow(p.half_width_at(qi)).has_point(Vector2(q.x, q.z)):
 				p.errors.append("La piste passe sur %s : contourne le bâtiment." % str(ob.get("label", "un bâtiment")))
+				p.mark(qi - 1, qi + 1, Piste.FLAG_CONFLICT)
 				break
 		if not p.errors.is_empty() and p.errors[p.errors.size() - 1].contains("contourne le bâtiment"):
 			break
@@ -702,7 +710,7 @@ func blockers() -> Array[Dictionary]:
 		var pts: PackedVector2Array = PackedVector2Array()
 		for q: Vector3 in p.path:
 			pts.append(Vector2(q.x, q.z))
-		out.append({"points": pts, "width": Piste.WIDTH, "label": "la piste %s" % p.name})
+		out.append({"points": pts, "width": p.max_half_width() * 2.0, "label": "la piste %s" % p.name})
 	for l: Lift in lifts:
 		var b: Vector2 = Vector2(l.bottom.x, l.bottom.z)
 		var t: Vector2 = Vector2(l.top.x, l.top.z)

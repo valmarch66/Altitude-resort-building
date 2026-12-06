@@ -250,14 +250,20 @@ var edge_tree_count: int = 0
 ## naturelles. Jamais à moins de `inner` - 2 m d'un tracé de `blockers` (pistes), à moins de 11 m d'une
 ## ligne de `lines` (câbles, pylônes), à 32 m d'une gare, ni dans `no_rects` ; respecte la limite des
 ## arbres et la pente. Renvoie le nombre d'arbres ajoutés.
+## Étape 12 (largeur variable) : si `halfs` est donné (demi-largeur par échantillon de chaque tracé),
+## `inner` devient une marge ajoutée à la demi-largeur locale : la lisière serre les passages étroits.
+## `blocker_halfs` : demi-largeur par échantillon de chaque tracé de `blockers` (même convention).
 func plant_edges(hf: Heightfield, paths: Array[PackedVector3Array], inner: float,
 		blockers: Array[PackedVector3Array], lines: Array[PackedVector3Array], no_rects: Array[Rect2],
-		seed_value: int) -> int:
+		seed_value: int, halfs: Array[PackedFloat32Array] = [], blocker_halfs: Array[PackedFloat32Array] = []) -> int:
 	if edge_tree_count >= EDGE_MAX or paths.is_empty():
 		return 0
 	var banned: Dictionary = {}
-	for b: PackedVector3Array in blockers:
-		_ban_path(banned, b, inner - 2.0)
+	for bi: int in blockers.size():
+		if bi < blocker_halfs.size() and not blocker_halfs[bi].is_empty():
+			_ban_path_var(banned, blockers[bi], blocker_halfs[bi], inner - 2.0)
+		else:
+			_ban_path(banned, blockers[bi], inner - 2.0)
 	for l: PackedVector3Array in lines:
 		_ban_path(banned, l, 11.0)
 		if not l.is_empty():
@@ -271,7 +277,9 @@ func plant_edges(hf: Heightfield, paths: Array[PackedVector3Array], inner: float
 	var xf: Array[Transform3D] = _xforms.duplicate()
 	var cu: Array[Color] = _customs.duplicate()
 	var added: int = 0
-	for path: PackedVector3Array in paths:
+	for path_i: int in paths.size():
+		var path: PackedVector3Array = paths[path_i]
+		var ph: PackedFloat32Array = halfs[path_i] if path_i < halfs.size() else PackedFloat32Array()
 		if path.size() < 2:
 			continue
 		var walked: float = 0.0
@@ -295,7 +303,10 @@ func plant_edges(hf: Heightfield, paths: Array[PackedVector3Array], inner: float
 						var gap: float = vnoise(next_at / 45.0, float(side * 3 + row) * 1.7, seed_value + 7)
 						if gap < 0.2 or rng.next_float() > [0.95, 0.8, 0.45][row]:
 							continue
-						var off: float = inner + row * EDGE_ROW + rng.range_float(-1.0, 2.2)
+						# Lisière naturelle : la limite ondule lentement (±2,5 m), jamais tirée au cordeau.
+						var meander: float = (vnoise(next_at / 70.0, float(side) * 5.3, seed_value + 13) - 0.5) * 5.0 if not ph.is_empty() else 0.0
+						var local: float = inner + (ph[mini(i, ph.size() - 1)] if not ph.is_empty() else 0.0)
+						var off: float = local + meander + row * EDGE_ROW + rng.range_float(-1.0, 2.2)
 						var q: Vector2 = c + nrm * (off * side) + dir * rng.range_float(-2.6, 2.6)
 						if q.x < 4.0 or q.y < 4.0 or q.x > s - 4.0 or q.y > s - 4.0:
 							continue
@@ -347,6 +358,19 @@ static func _ban_path(banned: Dictionary, path: PackedVector3Array, r: float) ->
 		var n: int = maxi(1, ceili(a.distance_to(b) / (EDGE_CELL * 0.8)))
 		for k: int in n:
 			_ban_disc(banned, a.lerp(b, float(k) / float(n)), r)
+
+
+## Comme _ban_path, rayon = demi-largeur locale (`hs`, par échantillon) + `margin`.
+static func _ban_path_var(banned: Dictionary, path: PackedVector3Array, hs: PackedFloat32Array, margin: float) -> void:
+	for i: int in path.size():
+		var a: Vector2 = Vector2(path[i].x, path[i].z)
+		var b: Vector2 = a if i == path.size() - 1 else Vector2(path[i + 1].x, path[i + 1].z)
+		var n: int = maxi(1, ceili(a.distance_to(b) / (EDGE_CELL * 0.8)))
+		var r0: float = hs[mini(i, hs.size() - 1)] + margin
+		var r1: float = hs[mini(i + 1, hs.size() - 1)] + margin
+		for k: int in n:
+			var t: float = float(k) / float(n)
+			_ban_disc(banned, a.lerp(b, t), lerpf(r0, r1, t))
 
 
 static func _ban_disc(banned: Dictionary, c: Vector2, r: float) -> void:

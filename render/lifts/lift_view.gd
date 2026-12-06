@@ -579,13 +579,15 @@ func _build_static(lift: Lift, h: float) -> void:
 	var bal: Array = _part("balancier_%d" % _kind)
 	for i: int in lift.pylons.size():
 		var foot: Vector3 = lift.pylons[i]
-		acc.add(mast, Transform3D(b_bottom, foot))
+		# Hauteur propre à chaque pylône (garde au sol constante) : fût étiré, balancier au sommet.
+		var ph: float = lift.pylon_heights[i] if i < lift.pylon_heights.size() else h
+		acc.add(mast, Transform3D(b_bottom * Basis.from_scale(Vector3(1.0, ph / h, 1.0)), foot))
 		# Balanciers inclinés selon la pente moyenne du câble au passage du pylône.
 		var prev: Vector3 = lift.cable[i]
 		var next: Vector3 = lift.cable[i + 2]
 		var run: float = Vector2(next.x - prev.x, next.z - prev.z).length()
 		var pitch: float = atan2(next.y - prev.y, maxf(run, 0.01))
-		acc.add(bal, Transform3D(b_bottom * Basis(Vector3.RIGHT, pitch), foot + Vector3.UP * h))
+		acc.add(bal, Transform3D(b_bottom * Basis(Vector3.RIGHT, pitch), foot + Vector3.UP * ph))
 	static_triangles = acc.v.size() / 3
 	_static_mi.mesh = acc.to_mesh(_solid_material())
 

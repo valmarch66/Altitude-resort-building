@@ -44,12 +44,20 @@ uniform float half_width = 14.0;
 uniform float dim = 0.0;       // 1 = estompée (une autre chaîne est mise en avant)
 uniform float glow = 0.0;      // 1 = mise en avant (liseré plus large et plus franc)
 uniform float fresh = 0.0;     // 1 = damage frais du matin (velours net, sans traces), 0 = piste skiée
+uniform float moguls = 0.0;    // bosses dans les passages raides : 1 noire, 0,4 rouge, 0 sinon
+uniform float tracks = 0.0;    // densité de traces de ski (0 verte … 1 noire)
+uniform float icy = 0.0;       // neige dure et bleutée des noires
+uniform float invalid_all = 0.0;  // aperçu : tracé impossible sans tronçon fautif précis (tout en rouge)
 
 varying float v_dist;
+varying float v_half;    // demi-largeur (m) de la section
+varying float v_steep;   // pente locale (/100) ; négative = tronçon fautif (aperçu)
 
 void vertex() {
 	// Repère vue : on rapproche le ruban de la caméra le long du rayon de vue (pur décalage de
 	// profondeur, la position à l'écran ne change pas) : plus de scintillement avec le relief.
+	v_half = UV2.x;
+	v_steep = UV2.y;
 	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	float d = length(vv.xyz);
 	v_dist = d;
@@ -61,7 +69,7 @@ void vertex() {
 void fragment() {
 	float u = UV.x;
 	float a = abs(u);
-	float m = u * half_width;            // mètres en travers de la piste
+	float m = u * v_half;                // mètres en travers de la piste
 	float along = UV.y;                  // mètres le long du tracé
 	float fw = max(fwidth(m), 1e-4);
 	// Rayures de dameuse (velours côtelé, ~0,8 m) et raccords entre passages (~4,7 m), dans le sens
@@ -70,15 +78,33 @@ void fragment() {
 	float fine_k = 1.0 - smoothstep(0.12, 0.35, fw);
 	float seam = 1.0 - smoothstep(0.0, max(0.18, fw * 1.2), abs(fract(m / 4.7 + 0.5) - 0.5) * 4.7);
 	float seam_k = 1.0 - smoothstep(0.6, 1.6, fw);
-	vec3 col = groomed * (1.0 + 0.025 * fresh - (0.06 + 0.06 * fresh) * fine * fine_k - (0.07 + 0.03 * fresh) * seam * seam_k);
-	// Traces de carving : quelques courbes douces qui serpentent dans la pente (≈ 3 %, de près).
-	float tr = 0.0;
-	for (int i = 0; i < 3; i++) {
-		float fi = float(i);
-		float c = (fi - 1.0) * 0.45 * half_width + sin(along / (11.0 + fi * 3.0) + fi * 2.1) * 2.6;
-		tr += 1.0 - smoothstep(0.0, max(0.16, fw), abs(m - c));
+	float steep = abs(v_steep);
+	// Bosses : champ de bosses en quinconce (≈ 4 × 5,5 m) dans les passages raides, jamais damé.
+	float mog = moguls * smoothstep(0.32, 0.55, steep) * (1.0 - smoothstep(0.7, 1.7, fw));
+	float groom_k = 1.0 - mog * 0.85;
+	vec3 base = mix(groomed, groomed * vec3(0.93, 0.955, 1.0), icy);
+	vec3 col = base * (1.0 + 0.025 * fresh - (0.06 + 0.06 * fresh) * fine * fine_k * groom_k
+			- (0.07 + 0.03 * fresh) * seam * seam_k * groom_k);
+	if (mog > 0.001) {
+		float row = floor(along / 5.5);
+		vec2 cell = vec2(m / 4.0 + 0.5 * mod(row, 2.0), along / 5.5);
+		vec2 f = fract(cell) - 0.5;
+		float hb = cos(f.x * 3.1416) * cos(f.y * 3.1416);
+		hb *= hb;
+		float dhy = -sin(f.y * 6.2832) * 0.5;   // flanc amont éclairé, flanc aval dans l'ombre bleutée
+		vec3 lit = mix(vec3(0.80, 0.86, 0.97), vec3(1.05), hb) * (1.0 + 0.16 * dhy);
+		col = mix(col, col * lit, mog);
 	}
-	col *= 1.0 - (0.05 + 0.04 * (1.0 - fresh)) * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw)) * (1.0 - 0.9 * fresh);
+	// Traces de ski : courbes qui serpentent dans la pente ; plus nombreuses et plus serrées sur les
+	// pistes difficiles (de près seulement).
+	float tr = 0.0;
+	for (int i = 0; i < 5; i++) {
+		float fi = float(i);
+		float on = i < 3 ? 1.0 : step(fi - 2.5, tracks * 2.0);
+		float c = (fi - 2.0) * 0.3 * v_half + sin(along / (11.0 + fi * 3.0 - tracks * 4.0) + fi * 2.1) * (2.6 + tracks * 1.2);
+		tr += on * (1.0 - smoothstep(0.0, max(0.16, fw), abs(m - c)));
+	}
+	col *= 1.0 - (0.05 + 0.04 * (1.0 - fresh) + 0.03 * tracks) * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw)) * (1.0 - 0.9 * fresh);
 	// Bord irrégulier (neige repoussée par la dameuse) : la limite ondule, jamais tirée à la règle.
 	float wob = sin(along / 7.3) * 0.018 + sin(along / 2.9 + 1.3) * 0.010;
 	float e = a + wob;
@@ -89,14 +115,19 @@ void fragment() {
 	col = mix(col, col * vec3(0.86, 0.9, 0.98), flank * 0.7);
 	// Liseré de difficulté au pied intérieur du bourrelet : fin et net de près, plus présent au loin.
 	// Liseré fin : ~0,22 m de près, jamais plus d'environ 1,5 px au loin (bords plus fins qu'avant).
-	float bw = (max(0.22, v_dist * 0.0011) * (1.0 + glow * 1.6)) / half_width;
+	float bw = (max(0.3, v_dist * 0.0014) * (1.0 + glow * 1.6)) / v_half;
 	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.92 - bw * 0.5)));
 	float edge_k = mix(0.55, 0.85, smoothstep(150.0, 900.0, v_dist));
 	edge_k = mix(edge_k, 1.0, glow);
 	col = mix(col, tint, edge * edge_k * (1.0 - preview) * (1.0 - dim * 0.8));
 	float alpha = (1.0 - smoothstep(0.985, 1.03, e)) * COLOR.a * (1.0 - dim * 0.55);
 	if (preview > 0.5) {
-		col = mix(groomed, preview_color.rgb, 0.85);
+		// Aperçu : chaque tronçon prend la couleur de sa pente réelle ; un tronçon impossible (trop
+		// raide, remontée, croisement) est rouge et hachuré (la couleur est doublée d'un motif).
+		col = mix(groomed, COLOR.rgb, 0.8);
+		float bad = max(step(v_steep, -0.0001), invalid_all);
+		float hatch = step(0.5, fract((m + along) / 5.0));
+		col = mix(col, mix(vec3(0.93, 0.18, 0.16), vec3(1.0, 0.78, 0.74), hatch * (1.0 - invalid_all)), bad);
 		alpha *= preview_color.a;
 	}
 	ALBEDO = col;
@@ -115,6 +146,16 @@ var _preview: bool = false
 var _preview_valid: bool = true
 var _props_dirty: bool = true
 var _center: PackedVector2Array = PackedVector2Array()   ## tracé lissé (xz) affiché
+var _halfs: PackedFloat32Array = PackedFloat32Array()     ## demi-largeur (m) à chaque point affiché
+var _steep: PackedFloat32Array = PackedFloat32Array()     ## pente locale (/100) à chaque point affiché
+var _bad: PackedByteArray = PackedByteArray()             ## 1 = point d'un tronçon fautif (aperçu)
+var _rowcol: PackedColorArray = PackedColorArray()        ## couleur de la pente réelle du tronçon (aperçu)
+var _labels: Array[Label3D] = []                          ## pente de chaque tronçon (aperçu seulement)
+const BANK_H: float = 0.9                                 ## dévers maximal (m) du bord extérieur d'un virage
+## Bosses, traces et neige dure selon la difficulté : une noire ne ressemble jamais à une verte.
+const MOGULS: Array[float] = [0.0, 0.0, 0.45, 1.0]
+const TRACKS: Array[float] = [0.0, 0.3, 0.65, 1.0]
+const ICY: Array[float] = [0.0, 0.0, 0.25, 0.6]
 
 var _ribbon: MeshInstance3D
 var _markers: MultiMeshInstance3D
@@ -145,7 +186,6 @@ func _init() -> void:
 	_ribbon_mat = ShaderMaterial.new()
 	_ribbon_mat.shader = _ribbon_shader
 	_ribbon_mat.set_shader_parameter("groomed", GROOMED)
-	_ribbon_mat.set_shader_parameter("half_width", Piste.WIDTH * 0.5)
 	_ribbon_mat.set_shader_parameter("fresh", freshness)
 	_fresh_mats.append(weakref(_ribbon_mat))
 	_ribbon.material_override = _ribbon_mat
@@ -167,10 +207,15 @@ func build(hf: Heightfield, piste: Piste) -> void:
 	_piste = piste
 	_difficulty = clampi(piste.difficulty, 0, DIFFICULTY_COLORS.size() - 1)
 	_ribbon_mat.set_shader_parameter("tint", DIFFICULTY_COLORS[_difficulty])
+	_ribbon_mat.set_shader_parameter("moguls", MOGULS[_difficulty])
+	_ribbon_mat.set_shader_parameter("tracks", TRACKS[_difficulty])
+	_ribbon_mat.set_shader_parameter("icy", ICY[_difficulty])
 	# Jonction : la queue commune avec la piste rejointe n'est pas redessinée (raccord propre, sans
 	# double ruban) ; le ruban s'arrête un peu après le point de jonction, fondu dans la piste rejointe.
 	_joined = piste.join_id != 0 and piste.shared_from > 0 and piste.shared_from < piste.path.size() - 1
-	_center = display_path(piste.path.slice(0, mini(piste.shared_from + 3, piste.path.size())) if _joined else piste.path)
+	var disp: Array = _display(piste.path.slice(0, mini(piste.shared_from + 3, piste.path.size())) if _joined else piste.path)
+	_center = disp[0]
+	_sample_rows(piste, disp[1])
 	_build_ribbon()
 	_props_dirty = true
 	if not _preview:
@@ -181,11 +226,20 @@ func build(hf: Heightfield, piste: Piste) -> void:
 func set_preview(valid: bool) -> void:
 	_preview = true
 	_preview_valid = valid
+	var any_bad: bool = false
+	for b: int in _bad:
+		if b != 0:
+			any_bad = true
+			break
+	_ribbon_mat.set_shader_parameter("invalid_all", 1.0 if not valid and not any_bad else 0.0)
+	_update_labels()
 	_apply_mode()
 
 
 func commit() -> void:
 	_preview = false
+	for l: Label3D in _labels:
+		l.visible = false
 	if _props_dirty and _piste != null:
 		_build_props()
 	_apply_mode()
@@ -225,13 +279,21 @@ static func set_freshness(v: float) -> void:
 
 
 static func display_path(path: PackedVector3Array) -> PackedVector2Array:
+	return _display(path)[0]
+
+
+## Comme display_path ; renvoie [points, position (fractionnaire) de chaque point affiché dans `path`].
+static func _display(path: PackedVector3Array) -> Array:
+	var src: PackedFloat32Array = PackedFloat32Array()
 	var n: int = path.size()
 	var pts: PackedVector2Array = PackedVector2Array()
 	pts.resize(n)
 	for i: int in n:
 		pts[i] = Vector2(path[i].x, path[i].z)
 	if n < 3:
-		return pts
+		for i: int in n:
+			src.append(float(i))
+		return [pts, src]
 	for it: int in 4:
 		var nxt: PackedVector2Array = pts.duplicate()
 		for i: int in range(1, n - 1):
@@ -250,12 +312,84 @@ static func display_path(path: PackedVector3Array) -> PackedVector2Array:
 		var sub: int = maxi(1, int(ceil(p1.distance_to(p2) / ROW_STEP)))
 		for k: int in sub:
 			var t: float = float(k) / float(sub)
+			src.append(float(i) + t)
 			var t2: float = t * t
 			var t3: float = t2 * t
 			out.append(0.5 * ((2.0 * p1) + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
 					+ (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3))
 	out.append(pts[n - 1])
-	return out
+	src.append(float(n - 1))
+	return [out, src]
+
+
+## Largeur, pente, défauts et couleur réelle de chaque point affiché (lus sur les échantillons de la piste).
+func _sample_rows(piste: Piste, src: PackedFloat32Array) -> void:
+	var rows: int = _center.size()
+	var n: int = piste.path.size()
+	_halfs.resize(rows)
+	_steep.resize(rows)
+	_bad.resize(rows)
+	_rowcol.resize(rows)
+	var sec_diff: PackedInt32Array = PackedInt32Array()
+	sec_diff.resize(n)
+	sec_diff.fill(_difficulty)
+	if n >= 2 and piste.sample_slope.size() == n:
+		for sec: Dictionary in piste.sections():
+			for i: int in range(int(sec["from"]), int(sec["to"]) + 1):
+				sec_diff[i] = Piste.difficulty_for(float(sec["max"]))
+	for r: int in rows:
+		var f: float = src[r] if r < src.size() else 0.0
+		var i0: int = clampi(int(f), 0, maxi(n - 1, 0))
+		var i1: int = mini(i0 + 1, maxi(n - 1, 0))
+		var t: float = f - float(i0)
+		_halfs[r] = lerpf(piste.half_width_at(i0), piste.half_width_at(i1), t)
+		var sl: float = 0.0
+		if piste.sample_slope.size() == n and n > 0:
+			sl = lerpf(piste.sample_slope[i0], piste.sample_slope[i1], t)
+		_steep[r] = clampf(sl / 100.0, 0.0, 2.0)
+		var near: int = i0 if t < 0.5 else i1
+		_bad[r] = 1 if piste.flags.size() == n and n > 0 and piste.flags[near] != 0 else 0
+		_rowcol[r] = DIFFICULTY_COLORS[clampi(sec_diff[near] if n > 0 else _difficulty, 0, 3)]
+
+
+## Pente de chaque tronçon (aperçu) : « 32 % » dans la couleur de sa pente réelle, « max 48 % » si un
+## passage est nettement plus raide ; « ✕ » rouge sur un tronçon impossible.
+func _update_labels() -> void:
+	var secs: Array[Dictionary] = []
+	if _preview and _piste != null and _piste.path.size() >= 2 and _piste.sample_slope.size() == _piste.path.size():
+		secs = _piste.sections()
+	while _labels.size() < secs.size():
+		var lb: Label3D = Label3D.new()
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.no_depth_test = true
+		lb.fixed_size = true
+		lb.pixel_size = 0.0009
+		lb.font_size = 44
+		lb.outline_size = 14
+		lb.render_priority = 10
+		lb.outline_render_priority = 9
+		lb.outline_modulate = Color(0.98, 0.97, 0.94)
+		lb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(lb)
+		_labels.append(lb)
+	for i: int in _labels.size():
+		var lb: Label3D = _labels[i]
+		lb.visible = i < secs.size()
+		if not lb.visible:
+			continue
+		var sec: Dictionary = secs[i]
+		var mean: int = int(round(float(sec["mean"])))
+		var mx: int = int(round(float(sec["max"])))
+		var ok: bool = bool(sec["ok"])
+		var txt: String = "%d %%" % mean
+		if mx >= mean + 8:
+			txt += " · max %d %%" % mx
+		if not ok:
+			txt = "× " + txt
+		lb.text = txt
+		lb.modulate = INVALID_COLOR if not ok else DIFFICULTY_COLORS[Piste.difficulty_for(float(sec["max"]))].darkened(0.1)
+		var mid: Vector3 = sec["mid"]
+		lb.position = Vector3(mid.x, facet_height(_hf, mid.x, mid.z) + 7.0, mid.z)
 
 
 ## Altitude exacte de la surface affichée par TerrainView (mêmes facettes, même choix de diagonale),
@@ -327,14 +461,15 @@ func _build_ribbon() -> void:
 		_ribbon.mesh = null
 		return
 	var cols: int = ACROSS.size()
-	var half: float = Piste.WIDTH * 0.5
 	var verts: PackedVector3Array = PackedVector3Array()
 	var norms: PackedVector3Array = PackedVector3Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
+	var uv2s: PackedVector2Array = PackedVector2Array()
 	var colors: PackedColorArray = PackedColorArray()
 	verts.resize(rows * cols)
 	norms.resize(rows * cols)
 	uvs.resize(rows * cols)
+	uv2s.resize(rows * cols)
 	colors.resize(rows * cols)
 	# Longueur cumulée (fondu des extrémités sur ~5 m).
 	var total: float = 0.0
@@ -349,12 +484,28 @@ func _build_ribbon() -> void:
 		var dir: Vector2 = _dir_at(i)
 		var side: Vector2 = Vector2(-dir.y, dir.x)
 		var fade: float = clampf(minf(along, total - along) / 5.0 + 0.25, 0.0, 1.0)
-		var col: Color = Color(1.0, 1.0, 1.0, fade)
+		var col: Color = _rowcol[i] if i < _rowcol.size() else Color.WHITE
+		col.a = fade
+		var half: float = _halfs[i] if i < _halfs.size() else Piste.WIDTH * 0.5
+		# Dévers : dans un virage, le bord extérieur est relevé (jusqu'à BANK_H), comme une piste damée
+		# en appui ; la courbure se mesure sur ±15 m du tracé lissé.
+		var d0: Vector2 = _center[i] - _center[maxi(i - 3, 0)]
+		var d1: Vector2 = _center[mini(i + 3, rows - 1)] - _center[i]
+		var turn: float = 0.0
+		if d0.length() > 1.0 and d1.length() > 1.0:
+			turn = d0.normalized().angle_to(d1.normalized()) / ((d0.length() + d1.length()) * 0.5)   # rad/m
+		var bank: float = clampf(absf(turn) / 0.02, 0.0, 1.0) * BANK_H * minf(fade * 2.0, 1.0)
+		# Côté extérieur : à l'opposé du centre du virage (d1 - d0 pointe vers l'intérieur).
+		var outer: float = -signf(side.dot(d1.normalized() - d0.normalized()))
+		var steep: float = _steep[i] if i < _steep.size() else 0.0
+		var bad: bool = i < _bad.size() and _bad[i] != 0
 		for j: int in cols:
 			var u: float = ACROSS[j]
 			var q: Vector2 = c + side * (u * half)
-			verts[k] = Vector3(q.x, facet_height(_hf, q.x, q.y) + LIFT, q.y)
+			var raise: float = maxf(0.0, u * outer) * bank
+			verts[k] = Vector3(q.x, facet_height(_hf, q.x, q.y) + LIFT + raise, q.y)
 			uvs[k] = Vector2(u, along)
+			uv2s[k] = Vector2(half, -maxf(steep, 0.01) if bad else steep)
 			colors[k] = col
 			k += 1
 	# Normales lisses depuis la grille du ruban (la neige damée paraît lisse, le relief reste facetté).
@@ -395,6 +546,7 @@ func _build_ribbon() -> void:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var am: ArrayMesh = ArrayMesh.new()
@@ -429,7 +581,6 @@ func _build_markers() -> void:
 	var xf: Array[Transform3D] = []
 	var rows: int = _center.size()
 	if rows >= 2:
-		var half: float = Piste.WIDTH * 0.5 * ACROSS[ACROSS.size() - 2] + MARKER_OUT
 		var along: float = 0.0
 		var next_at: float = MARKER_STEP * 0.5
 		for i: int in range(1, rows):
@@ -437,6 +588,7 @@ func _build_markers() -> void:
 			while next_at <= along + seg and seg > 0.0:
 				var t: float = (next_at - along) / seg
 				var c: Vector2 = _center[i - 1].lerp(_center[i], t)
+				var half: float = (_halfs[i] if i < _halfs.size() else Piste.WIDTH * 0.5) * ACROSS[ACROSS.size() - 2] + MARKER_OUT
 				var dir: Vector2 = _dir_at(i)
 				var side: Vector2 = Vector2(-dir.y, dir.x)
 				var yaw: float = atan2(dir.x, dir.y)
@@ -524,7 +676,7 @@ func _add_start_sign(k: MeshKit) -> void:
 	var side: Vector2 = Vector2(-dir.y, dir.x)
 	# Côté du panneau : celui qui regarde le plus vers l'aval de la carte (vers la caméra habituelle).
 	var sgn: float = 1.0 if side.y >= 0.0 else -1.0
-	var q: Vector2 = c + side * sgn * (Piste.WIDTH * 0.5 + 2.5) + dir * 4.0
+	var q: Vector2 = c + side * sgn * ((_halfs[0] if not _halfs.is_empty() else Piste.WIDTH * 0.5) + 2.5) + dir * 4.0
 	var base: Vector3 = Vector3(q.x, facet_height(_hf, q.x, q.y) - 0.4, q.y)
 	var wood: Color = Color(0.36, 0.25, 0.18)
 	var white: Color = Color(0.97, 0.96, 0.93)
@@ -558,7 +710,7 @@ func _add_finish_arch(k: MeshKit) -> void:
 	var dir: Vector2 = _dir_at(last)
 	var side: Vector2 = Vector2(-dir.y, dir.x)
 	c -= dir * 6.0
-	var half: float = Piste.WIDTH * 0.5 * 0.92
+	var half: float = (_halfs[last] if last < _halfs.size() else Piste.WIDTH * 0.5) * 0.92
 	var col: Color = DIFFICULTY_COLORS[_difficulty]
 	var white: Color = Color(0.97, 0.96, 0.93)
 	var pole: Color = Color(0.3, 0.3, 0.33)
