@@ -3,6 +3,8 @@ extends SceneTree
 ## Usage : xvfb-run -a -s "-screen 0 1600x1800x24" godot --path . --script res://tools/capture_ville.gd -- out.png SCENARIO
 ## SCENARIO : entry (entrée du village, matin), town (vue du village), full (parkings saturés : file),
 ##            zones (outil Village : quartiers et fantôme), evening (départs du soir).
+##            Étape 12 : districts (calque des quartiers de la ville et indications), city (panneau Ville),
+##            walkers (passants de fin de journée, au ras des rues).
 ## Imprime « PERF … » et l'état du trafic.
 
 func _initialize() -> void:
@@ -55,7 +57,18 @@ func _initialize() -> void:
 			var s: Building = village.find_spot(str(w[0]), c + (w[1] as Vector2) * hf.scale(), 0)
 			if s != null:
 				village.add_building(s)
-	var hour: float = {"entry": 9.6, "town": 10.5, "full": 11.8, "zones": 10.5, "evening": 16.3}.get(scenario, 10.0)
+	if scenario in ["districts", "city", "walkers"]:
+		for w2: Array in [[BuildingCatalog.APRES_SKI, Vector2(-120.0, -60.0)], [BuildingCatalog.LUXURY_HOTEL, Vector2(-150.0, 40.0)],
+				[BuildingCatalog.RESIDENCE, Vector2(-200.0, 70.0)], [BuildingCatalog.CHALET, Vector2(-130.0, 90.0)],
+				[BuildingCatalog.SCHOOL, Vector2(90.0, -100.0)], [BuildingCatalog.FIRST_AID, Vector2(130.0, -90.0)],
+				[BuildingCatalog.PLAZA, Vector2(0.0, 0.0)], [BuildingCatalog.SHUTTLE, Vector2(120.0, 150.0)],
+				[BuildingCatalog.SPORT_SHOP, Vector2(100.0, -50.0)], [BuildingCatalog.AQUATIC, Vector2(150.0, 40.0)]]:
+			var s2: Building = village.find_spot(str(w2[0]), c + (w2[1] as Vector2) * hf.scale(), 0)
+			if s2 != null:
+				village.add_building(s2)
+		sim.staff.set_instructors(4)
+	var hour: float = {"entry": 9.6, "town": 10.5, "full": 11.8, "zones": 10.5, "evening": 16.3, "districts": 10.5,
+		"city": 10.5, "walkers": 16.4}.get(scenario, 10.0)
 	if OS.get_environment("VILLE_HOUR") != "":
 		hour = float(OS.get_environment("VILLE_HOUR"))
 	main.call("fast_forward_to", hour - 0.5)
@@ -65,13 +78,16 @@ func _initialize() -> void:
 	var focus: Vector2 = c + Vector2(10.0, 105.0)
 	var dist: float = 170.0
 	match scenario:
-		"town", "zones":
+		"town", "zones", "districts", "city":
 			focus = c + Vector2(0.0, 60.0)
 			dist = 430.0
 			rig.yaw_deg = 0.0
 		"full":
 			focus = c + Vector2(-10.0, 150.0)
 			dist = 160.0
+		"walkers":
+			focus = c + Vector2(-20.0, -40.0)
+			dist = 95.0
 	rig.target = Vector3(focus.x, hf.height_at(focus.x, focus.y), focus.y)
 	if OS.get_environment("VILLE_DIST") != "":
 		dist = float(OS.get_environment("VILLE_DIST"))
@@ -88,7 +104,19 @@ func _initialize() -> void:
 	while sim.clock.minutes < hour * 60.0 and Time.get_ticks_msec() - t0 < 90000:
 		await process_frame
 	main.call("set_speed", 0)
-	for i: int in 20:
+	if scenario == "districts":
+		(main.get("districts") as DistrictOverlay).force_on = true
+	elif scenario == "city":
+		(main.get("city_panel") as CityPanel).open_panel()
+	var ci: Dictionary = sim.city_info()
+	if not ci.is_empty():
+		print("VILLE palier=%s population=%d emplois=%d personnel=%.2f besoins=%s quartiers=%s" % [ci["tier_name"],
+			int(ci["population"]), int(ci["total_jobs"]), float(ci["staffing"]), str((ci["unmet"] as Array).map(func(u: Dictionary) -> String: return u["need"])),
+			str((ci["districts"] as Dictionary)["counts"])])
+	var pv: PedestrianView = main.find_child("Pedestrians", true, false) as PedestrianView
+	if pv != null:
+		print("PASSANTS visibles=%d profils=%s" % [pv.visible_walkers, str(pv.profile_counts)])
+	for i: int in 40:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var tv: TrafficView = (main.get("village_view") as PlayerVillageView).traffic_view

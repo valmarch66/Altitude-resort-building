@@ -18,6 +18,7 @@ signal perf_toggled(visible: bool)
 signal objectives_pressed               ## bouton « Objectifs » ou pastille d'objectif touchés
 signal layout_changed                   ## la mise en page a changé (zones réservées à relire)
 signal visitors_pressed                 ## étape 8 : compteur de visiteurs touché (panneau Hébergement)
+signal city_pressed                     ## étape 12 : bouton Ville (panneau Ville)
 
 const TOOLS: Array[Dictionary] = [
 	{"id": "pistes", "label": "Pistes", "icon": HudIcon.Kind.PISTE},
@@ -65,6 +66,7 @@ var _star_label: Label
 var _speed_panel: PanelContainer
 var _speed_buttons: Array[HudButton] = []
 var _visitors_panel: PanelContainer
+var _city_button: Button                ## étape 12 : icône Ville, à côté des visiteurs
 var _visitors_label: Label
 var _objectives_button: Button
 var _objectives_label: Label
@@ -404,6 +406,21 @@ func _build(compact: bool) -> void:
 	_visitors_panel.tooltip_text = "Hébergement et marketing"
 	_visitors_panel.gui_input.connect(_on_visitors_input)
 
+	# Ville (étape 12) : icône seule, infobulle ; ouvre le panneau Ville.
+	_city_button = Button.new()
+	_city_button.name = "CityButton"
+	_city_button.focus_mode = Control.FOCUS_NONE
+	_city_button.tooltip_text = "Ville"
+	_city_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_city_button.custom_minimum_size = Vector2(TOUCH_MIN, bar_h)
+	_city_button.pressed.connect(func() -> void: city_pressed.emit())
+	var cc: CenterContainer = CenterContainer.new()
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_city_button.add_child(cc)
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cc.add_child(HudIcon.new(HudIcon.Kind.VILLAGE, 20.0 if compact else 24.0))
+	root.add_child(_city_button)
+
 	# Objectifs : fanion + mot (la couleur n'est jamais seule).
 	_objectives_button = Button.new()
 	_objectives_button.focus_mode = Control.FOCUS_NONE
@@ -591,10 +608,10 @@ func _place() -> void:
 	# Écran très étroit (iPhone SE, mini) : « Objectifs » passe en icône seule (infobulle conservée).
 	_objectives_label.visible = true
 	_objectives_button.custom_minimum_size.x = _objectives_full_w
-	for c: Control in [_money_panel, _time_panel, _stars_panel, _speed_panel, _visitors_panel,
+	for c: Control in [_money_panel, _time_panel, _stars_panel, _speed_panel, _visitors_panel, _city_button,
 			_objectives_button, _build_panel, perf_overlay]:
 		c.size = c.get_combined_minimum_size()
-	if _row_width([_objectives_button, _visitors_panel, _speed_panel] as Array[Control], gap) > avail:
+	if _row_width([_objectives_button, _visitors_panel, _city_button, _speed_panel] as Array[Control], gap) > avail:
 		_objectives_label.visible = false
 		_objectives_button.custom_minimum_size.x = TOUCH_MIN + 4.0
 		_objectives_button.size = _objectives_button.get_combined_minimum_size()
@@ -602,15 +619,19 @@ func _place() -> void:
 	# Haut : une ligne si tout tient, sinon deux.
 	var left1: Array[Control] = [_money_panel]
 	var right1: Array[Control] = [_stars_panel]
-	var left2: Array[Control] = [_objectives_button, _visitors_panel]
+	var left2: Array[Control] = [_objectives_button, _visitors_panel, _city_button]
 	var right2: Array[Control] = [_speed_panel]
 	var one_row_w: float = _row_width(left1 + left2, gap) + _row_width(right1 + right2, gap) \
 			+ _time_panel.size.x + 2.0 * gap
 	_two_rows = one_row_w > avail
+	# Écran étroit : si la deuxième ligne déborde, le bouton Ville descend à droite de la pastille d'objectif.
+	var city_low: bool = _two_rows and _row_width(left2 + right2, gap) > avail
+	if city_low:
+		left2.erase(_city_button)
 	var y: float = T
 	if not _two_rows:
 		var h1: float = _row_height([_money_panel, _visitors_panel, _objectives_button, _time_panel, _stars_panel, _speed_panel])
-		_place_row([_money_panel, _visitors_panel, _objectives_button], [_stars_panel, _speed_panel], _time_panel, L, W - R, y, h1, gap)
+		_place_row([_money_panel, _visitors_panel, _city_button, _objectives_button], [_stars_panel, _speed_panel], _time_panel, L, W - R, y, h1, gap)
 		y += h1
 	else:
 		var h1b: float = _row_height([_money_panel, _time_panel, _stars_panel])
@@ -624,6 +645,8 @@ func _place() -> void:
 		var hsb: StyleBox = _hint_panel.get_theme_stylebox("panel")
 		var icon_w: float = 16.0 + 6.0
 		var max_text: float = avail - hsb.content_margin_left - hsb.content_margin_right - icon_w
+		if city_low:
+			max_text -= _city_button.size.x + gap
 		var font: Font = _hint_label.get_theme_font("font")
 		var fs: int = _hint_label.get_theme_font_size("font_size")
 		_hint_label.text = AltitudeTheme.wrap_text(_hint_line(), font, fs, max_text)
@@ -640,7 +663,12 @@ func _place() -> void:
 		_hint_panel.size = _hint_panel.get_combined_minimum_size()
 		_hint_panel.size.y = maxf(_hint_panel.size.y, TOUCH_MIN)
 		_hint_panel.position = Vector2(L, y + 6.0)
-		y = _hint_panel.position.y + _hint_panel.size.y
+		if city_low:
+			_city_button.position = Vector2(W - R - _city_button.size.x, y + 6.0)
+		y = maxf(_hint_panel.position.y + _hint_panel.size.y, y + 6.0 + _city_button.size.y if city_low else 0.0)
+	elif city_low:
+		_city_button.position = Vector2(W - R - _city_button.size.x, y + 6.0)
+		y += 6.0 + _city_button.size.y
 	_top_bottom_pt = y + 6.0
 	_scrim.position = Vector2.ZERO
 	_scrim.size = Vector2(W, y + 36.0)
@@ -695,7 +723,7 @@ func panel_rects() -> Dictionary:
 	var out: Dictionary = {}
 	var named: Dictionary = {
 		"money": _money_panel, "time": _time_panel, "stars": _stars_panel, "speed": _speed_panel,
-		"visitors": _visitors_panel, "objectives": _objectives_button, "hint": _hint_panel, "tools": _build_panel,
+		"visitors": _visitors_panel, "city": _city_button, "objectives": _objectives_button, "hint": _hint_panel, "tools": _build_panel,
 	}
 	for k: String in named:
 		var c: Control = named[k]
