@@ -88,3 +88,10 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - Modifier une piste (prolonger, déplacer une épingle, élargir) garde son id et son nom ; seul le surplus
   de prix est payé. Refusé si une autre piste la rejoint ou si une zone équipée est posée dessus.
 - Test : `tests/test_piste_editor.gd::test_old_fixtures_keep_widths_default` (save_v1, save_v1_advanced).
+## Étape 12 (ville vivante) : clé facultative, sans changement de version
+- `resort.city` (CitySim : population qui grandit de nuit en nuit, plus haut palier atteint, touristes et
+  visiteurs de la veille). Quartiers, emplois, besoins et trafic sont recalculés à partir du village : rien
+  d'autre à sauvegarder.
+- Absente (ancienne partie) : population déduite de ce qui existe (logements, emplois des bâtiments et du
+  domaine, lits), palier recalculé sans annonce rétroactive. Nouveau poste de recette `taxes` (0 sur un ancien bilan).
+- Test : `tests/test_city.gd::test_old_saves_get_a_population` (les trois fixtures : argent intact, habitants et emplois déduits).

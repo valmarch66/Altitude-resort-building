@@ -44,6 +44,8 @@ var domain_overlay: DomainOverlay
 var build_bar: BuildBar
 var sheet: BuildingSheet
 var hotel_panel: HotelPanel             ## étape 8 : Hébergement et Marketing
+var city_panel: CityPanel               ## étape 12 : panneau Ville
+var districts: DistrictOverlay          ## étape 12 : calque des quartiers et indications de la ville
 var occupancy: OccupancyOverlay         ## étape 8 : pastilles d'occupation au-dessus des hébergements
 var floating: FloatingText
 var forest: ForestView
@@ -212,6 +214,7 @@ func _ready() -> void:
 	_setup_events()
 	_setup_audio()
 	_setup_hotel()
+	_setup_city()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -1508,3 +1511,17 @@ func _setup_immersion() -> void:
 	fw.name = "Fireworks"
 	add_child(fw)
 	fw.setup(sim)
+
+
+## Étape 12 (ville, ajout isolé) : panneau Ville (bouton du HUD) et calque des quartiers sur la carte.
+func _setup_city() -> void:
+	districts = DistrictOverlay.new()
+	districts.name = "Districts"
+	districts.zones = village_view.zones_view
+	add_child(districts)
+	districts.setup(sim)
+	city_panel = CityPanel.new()
+	city_panel.sim = sim
+	add_child(city_panel)
+	city_panel.map_toggled.connect(func(on: bool) -> void: districts.force_on = on)
+	hud.city_pressed.connect(city_panel.open_panel)
