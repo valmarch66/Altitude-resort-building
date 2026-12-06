@@ -55,6 +55,7 @@ var _manage: Button
 var _custom_toggle: Button
 var _custom_box: VBoxContainer
 var _custom_scroll: ScrollContainer
+var _custom_footer: VBoxContainer   ## essai en cours et bouton Appliquer (hors du défilement)
 var _custom_open: bool = false
 var _pending: Array = []        ## [clé, valeur] essayée, pas encore payée
 
@@ -241,6 +242,9 @@ func _build() -> void:
 	_custom_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_custom_box.add_theme_constant_override("separation", 4)
 	_custom_scroll.add_child(_custom_box)
+	_custom_footer = VBoxContainer.new()
+	_custom_footer.add_theme_constant_override("separation", 4)
+	col.add_child(_custom_footer)
 	if not _info.is_empty():
 		_fill()
 
@@ -303,13 +307,15 @@ func _fill() -> void:
 func _fill_custom(type_id: String, w: float) -> void:
 	if _custom_box == null:
 		return
-	for c: Node in _custom_box.get_children():
-		_custom_box.remove_child(c)
-		c.queue_free()
+	for box: Node in [_custom_box, _custom_footer]:
+		for c: Node in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
 	var opts: Array[String] = BuildingStyle.options_for(type_id)
 	_custom_toggle.visible = not opts.is_empty()
 	_custom_box.visible = _custom_open and not opts.is_empty()
 	_custom_scroll.visible = _custom_box.visible
+	_custom_footer.visible = _custom_box.visible
 	# Section ouverte : la fiche se resserre (le niveau suivant reste accessible une fois refermée).
 	_next.visible = not _custom_box.visible
 	if _custom_box.visible:
@@ -325,22 +331,33 @@ func _fill_custom(type_id: String, w: float) -> void:
 		l.text = String(OPTION_LABELS.get(key, key))
 		l.theme_type_variation = "CaptionLabel"
 		l.custom_minimum_size.x = 84.0
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(l)
+		var chs: Array = _choices(type_id, key, custom)
+		for ch0: Array in chs:
+			if bool(ch0[3]) and (ch0[2] as Color).a > 0.0:
+				l.text += "\n" + String(ch0[1])   # teinte actuelle en toutes lettres (couleur doublée d'un mot)
 		var flow: HFlowContainer = HFlowContainer.new()
 		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		flow.add_theme_constant_override("h_separation", 4)
 		flow.add_theme_constant_override("v_separation", 4)
 		row.add_child(flow)
-		for ch: Array in _choices(type_id, key, custom):
+		for ch: Array in chs:
 			var b: Button = Button.new()
 			b.name = "Opt_%s_%s" % [key, str(ch[0])]
 			b.focus_mode = Control.FOCUS_NONE
 			b.custom_minimum_size = Vector2(44.0, 44.0)
 			var current: bool = bool(ch[3])
 			var trying: bool = not _pending.is_empty() and String(_pending[0]) == key and str(_pending[1]) == str(ch[0])
-			_style_chip(b, current or trying, ch[2] as Color)
-			b.text = String(ch[1])
-			b.tooltip_text = String(ch[1])
+			var swatch: Color = ch[2] as Color
+			_style_chip(b, current or trying, swatch)
+			# Teintes : pastille de couleur seule (le nom s'affiche à gauche et à l'essai) ; sinon le mot.
+			var word: String = String(ch[1])
+			b.text = "" if swatch.a > 0.0 else (word.split(" ")[0] if word.length() > 12 else word)
+			if key == BuildingStyle.SHUTTER and swatch.a <= 0.0:
+				b.text = "—"
+			b.tooltip_text = word
 			if not current:
 				var value: Variant = ch[0]
 				b.pressed.connect(func() -> void:
@@ -352,8 +369,8 @@ func _fill_custom(type_id: String, w: float) -> void:
 	if _pending.is_empty():
 		var hint: Label = Label.new()
 		hint.theme_type_variation = "CaptionLabel"
-		hint.text = AltitudeTheme.wrap_text("Chaque choix se voit sur le bâtiment et change ses chiffres.", hint.get_theme_font("font"), hint.get_theme_font_size("font_size"), w)
-		_custom_box.add_child(hint)
+		hint.text = AltitudeTheme.wrap_text("Touchez un choix : son prix et son effet s'affichent ici.", hint.get_theme_font("font"), hint.get_theme_font_size("font_size"), w)
+		_custom_footer.add_child(hint)
 		return
 	var key2: String = String(_pending[0])
 	var cost: int = BuildingStyle.change_cost(type_id, custom, key2, _pending[1])
@@ -376,8 +393,12 @@ func _fill_custom(type_id: String, w: float) -> void:
 		diff.append("entretien %+d/jour" % du)
 	var info: Label = Label.new()
 	info.theme_type_variation = "ToolLabel"
-	info.text = AltitudeTheme.wrap_text("Effet : " + (" · ".join(diff) if not diff.is_empty() else "visuel seulement"), info.get_theme_font("font"), info.get_theme_font_size("font_size"), w)
-	_custom_box.add_child(info)
+	var pname: String = ""
+	for ch2: Array in _choices(type_id, key2, custom):
+		if str(ch2[0]) == str(_pending[1]):
+			pname = String(ch2[1])
+	info.text = AltitudeTheme.wrap_text("%s : %s" % [pname, " · ".join(diff) if not diff.is_empty() else "effet visuel"], info.get_theme_font("font"), info.get_theme_font_size("font_size"), w)
+	_custom_footer.add_child(info)
 	var apply: Button = Button.new()
 	apply.name = "ApplyCustom"
 	apply.focus_mode = Control.FOCUS_NONE
@@ -392,7 +413,7 @@ func _fill_custom(type_id: String, w: float) -> void:
 		var p: Array = _pending
 		_pending = []
 		customize_pressed.emit(building_id, String(p[0]), p[1]))
-	_custom_box.add_child(apply)
+	_custom_footer.add_child(apply)
 
 
 ## Choix d'une option : [valeur, libellé, couleur de pastille (alpha 0 = aucune), actuel ?].
@@ -429,8 +450,10 @@ static func _choices(type_id: String, key: String, custom: Dictionary) -> Array:
 func _style_chip(b: Button, on: bool, swatch: Color = Color(0, 0, 0, 0)) -> void:
 	var bg: Color = AltitudeTheme.INK if on else Color(AltitudeTheme.CREAM, 0.6)
 	var n: StyleBoxFlat = AltitudeTheme._flat(bg, AltitudeTheme.BRASS if on else Color(AltitudeTheme.SLATE_SOFT, 0.4), 2 if on else 1, 7)
-	n.content_margin_left = 22.0 if swatch.a > 0.0 else 8.0
+	n.content_margin_left = 8.0
 	n.content_margin_right = 8.0
+	n.content_margin_top = 4.0
+	n.content_margin_bottom = 4.0
 	for st: String in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(st, n)
 	var fc: Color = AltitudeTheme.CREAM if on else AltitudeTheme.INK
@@ -442,8 +465,11 @@ func _style_chip(b: Button, on: bool, swatch: Color = Color(0, 0, 0, 0)) -> void
 		var sw: ColorRect = ColorRect.new()
 		sw.color = swatch
 		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sw.position = Vector2(6.0, 14.0)
-		sw.size = Vector2(12.0, 16.0)
+		sw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sw.offset_left = 7.0
+		sw.offset_top = 7.0
+		sw.offset_right = -7.0
+		sw.offset_bottom = -7.0
 		b.add_child(sw)
 
 
@@ -478,7 +504,7 @@ func _place() -> void:
 	if _hud != null and is_instance_valid(_hud) and root.scale.y > 0.0:
 		bottom = root.size.y - _hud.bottom_reserved_px() / root.scale.y
 	if _custom_scroll != null and _custom_scroll.visible:
-		_custom_scroll.custom_minimum_size.y = minf(_custom_box.get_combined_minimum_size().y, root.size.y * 0.42)
+		_custom_scroll.custom_minimum_size.y = minf(_custom_box.get_combined_minimum_size().y, root.size.y * 0.30)
 	_panel.size = Vector2(w, 0.0)
 	_panel.size = Vector2(w, _panel.get_combined_minimum_size().y)
 	_panel.position = Vector2((root.size.x - w) * 0.5, bottom - 6.0 - _panel.size.y)
