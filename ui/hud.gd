@@ -624,6 +624,10 @@ func _place() -> void:
 	var one_row_w: float = _row_width(left1 + left2, gap) + _row_width(right1 + right2, gap) \
 			+ _time_panel.size.x + 2.0 * gap
 	_two_rows = one_row_w > avail
+	# Écran étroit : si la deuxième ligne déborde, le bouton Ville descend à droite de la pastille d'objectif.
+	var city_low: bool = _two_rows and _row_width(left2 + right2, gap) > avail
+	if city_low:
+		left2.erase(_city_button)
 	var y: float = T
 	if not _two_rows:
 		var h1: float = _row_height([_money_panel, _visitors_panel, _objectives_button, _time_panel, _stars_panel, _speed_panel])
@@ -641,6 +645,8 @@ func _place() -> void:
 		var hsb: StyleBox = _hint_panel.get_theme_stylebox("panel")
 		var icon_w: float = 16.0 + 6.0
 		var max_text: float = avail - hsb.content_margin_left - hsb.content_margin_right - icon_w
+		if city_low:
+			max_text -= _city_button.size.x + gap
 		var font: Font = _hint_label.get_theme_font("font")
 		var fs: int = _hint_label.get_theme_font_size("font_size")
 		_hint_label.text = AltitudeTheme.wrap_text(_hint_line(), font, fs, max_text)
@@ -657,7 +663,12 @@ func _place() -> void:
 		_hint_panel.size = _hint_panel.get_combined_minimum_size()
 		_hint_panel.size.y = maxf(_hint_panel.size.y, TOUCH_MIN)
 		_hint_panel.position = Vector2(L, y + 6.0)
-		y = _hint_panel.position.y + _hint_panel.size.y
+		if city_low:
+			_city_button.position = Vector2(W - R - _city_button.size.x, y + 6.0)
+		y = maxf(_hint_panel.position.y + _hint_panel.size.y, y + 6.0 + _city_button.size.y if city_low else 0.0)
+	elif city_low:
+		_city_button.position = Vector2(W - R - _city_button.size.x, y + 6.0)
+		y += 6.0 + _city_button.size.y
 	_top_bottom_pt = y + 6.0
 	_scrim.position = Vector2.ZERO
 	_scrim.size = Vector2(W, y + 36.0)
