@@ -86,6 +86,9 @@ var staff: ResortStaff                 ## personnel et damage de nuit (étape 6)
 var season: SeasonCalendar             ## dates, vacances, bilan de saison (étape 6)
 var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
 var groom: PisteGrooming = PisteGrooming.new()   ## qualité de neige et damage du soir (étape 11)
+var city: CitySim = CitySim.new()      ## ville vivante : population, emplois, besoins, quartiers (étape 12)
+var _city_snap: Dictionary = {}
+var _city_key: String = ""
 ## Village du joueur (facultatif) : branché, il active l'occupation par hébergement, le prix des repas
 ## selon les restaurants et la dépense selon la satisfaction. Sans village : modèle agrégé d'avant.
 var village: Village = null
@@ -724,6 +727,9 @@ func _on_day_ended(d: int) -> void:
 	var ev_income: int = events.event_income(visitors)
 	if ev_income > 0:
 		economy.earn("events", ev_income, village_point())
+	var cs: Dictionary = city_info()
+	if int(cs.get("tax", 0)) > 0:
+		economy.earn("taxes", int(cs["tax"]), village_point())   # taxe de séjour et impôts locaux (étape 12)
 	var costs: Dictionary = Economy.daily_costs(ski_area, int(_totals["upkeep_per_day"]))
 	# Étape 11 : le damage n'est plus un forfait par piste ; on paie les dameuses et les pistes damées
 	# la nuit dernière (zones spéciales toujours comprises).
@@ -741,6 +747,9 @@ func _on_day_ended(d: int) -> void:
 	if not night.is_empty():
 		report["lodging"] = night
 	report["basket"] = basket(report)
+	if not cs.is_empty():
+		report["city"] = city.end_day(cs, float(visitors), float(guests))
+		_city_key = ""
 	var mk: Dictionary = hotel.marketing_info()
 	report["marketing"] = {"demand_pct": mk["demand_pct"], "lodging_pct": mk["lodging_pct"]}
 	hotel.end_day()
@@ -845,6 +854,11 @@ func _refresh_totals() -> void:
 	for k: String in DEFAULT_TOTALS:
 		var val: Variant = got.get(k, DEFAULT_TOTALS[k])
 		_totals[k] = float(val) if (val is float or val is int) else float(DEFAULT_TOTALS[k])
+	# Étape 12 : sans personnel (saisonniers mal logés), restaurants, location, école et loisirs tournent au ralenti.
+	var cf: float = float(city_info().get("capacity_factor", 1.0))
+	if cf < 1.0:
+		for k2: String in ["food_capacity", "rental_capacity", "school_capacity", "leisure_capacity", "leisure_revenue"]:
+			_totals[k2] = floorf(float(_totals[k2]) * cf)
 	_refresh_meal_price()
 
 
@@ -884,6 +898,8 @@ func _raw_demand() -> float:
 		if _from_lift.has(l.id):
 			d += LIFT_DEMAND
 	d += maxf(0.0, float(_totals["attractiveness"]))
+	var cs: Dictionary = city_info()
+	d += float(cs.get("attract", 0.0))   # ambiance des quartiers (étape 12)
 	d += ski_area.zone_demand()   # zones spéciales (snowpark, stade)
 	d += events.reputation_demand()   # renommée gagnée par les événements
 	d += ResortStaff.INSTRUCTOR_DEMAND * float(staff.useful_instructors(has_school()))   # cours de ski
@@ -892,6 +908,7 @@ func _raw_demand() -> float:
 	d *= events.demand_factor()   # météo et événement du jour
 	d *= hotel.demand_factor()    # publicité et offres (étape 8)
 	d *= SeasonCalendar.demand_factor(clock.day)   # vacances scolaires
+	d *= float(cs.get("demand_factor", 1.0))       # palier de la ville, bouchons (étape 12)
 	return d
 
 
@@ -987,6 +1004,8 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		out.append({"text": "Parking plein : des visiteurs ont fait demi-tour", "points": -3})
 	if float(_today["turned_ticket"]) > 0.0:
 		out.append({"text": "Billetterie saturée : des visiteurs ont fait demi-tour", "points": -3})
+	for r: Variant in city_info().get("reasons", []):   # ville : besoins, logement, bruit, trafic (étape 12)
+		out.append(r as Dictionary)
 	return out
 
 
@@ -1179,6 +1198,7 @@ func to_dict() -> Dictionary:
 		"events": events.to_dict(),
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
 		"hotel": hotel.to_dict(), "groom": groom.to_dict(), "lift_ops": ops.to_dict(),
+		"city": city.to_dict(),
 	}
 
 
@@ -1220,6 +1240,8 @@ func load_dict(d: Dictionary) -> void:
 	hotel.load_dict(d.get("hotel", {}) as Dictionary if d.get("hotel", {}) is Dictionary else {})   # facultatif (étape 8)
 	groom.load_dict(d.get("groom", {}) as Dictionary if d.get("groom", {}) is Dictionary else {})   # facultatif (étape 11)
 	ops.load_dict(d.get("lift_ops", {}) as Dictionary if d.get("lift_ops", {}) is Dictionary else {})   # facultatif (étape 11)
+	city.load_dict(d.get("city", {}) as Dictionary if d.get("city", {}) is Dictionary else {})   # facultatif (étape 12)
+	_city_key = ""
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
 	for k: String in _today:
@@ -1593,3 +1615,36 @@ func _hotel_reasons() -> Array[Dictionary]:
 	if ratio > 1.25:
 		out.append({"text": "Nuits d'hôtel trop chères", "points": -mini(10, 2 + int((ratio - 1.25) * 20.0))})
 	return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Ville (étape 12, voir CitySim)
+# ---------------------------------------------------------------------------------------------
+
+## Instantané de la ville (CitySim.compute), recalculé seulement quand quelque chose change.
+## Vide sans village ni domaine.
+func city_info() -> Dictionary:
+	if village == null or ski_area == null:
+		return {}
+	var parts: PackedStringArray = PackedStringArray()
+	for b: Building in village.buildings:
+		parts.append("%d%s%d" % [b.id, b.type_id, b.level])
+	var visitors: float = city.last_visitors if city.last_visitors >= 0.0 else (_demand if _demand > 0.0 else 50.0 * float(ski_area.lifts.size()))
+	var key: String = "%s|%d|%d|%d|%d|%d|%d|%d|%d" % [",".join(parts), ski_area.lifts.size(), ski_area.pistes.size(),
+		staff.instructors, staff.patrollers, events.weather_today, int(visitors), int(city.last_guests),
+		int(round(float(city.pop.get("residents", -1.0)) * 10.0 + float(city.pop.get("seasonal", -1.0))))]
+	if key == _city_key:
+		return _city_snap
+	_city_key = key
+	var t: Dictionary = village.totals()
+	var p: float = float(t["parking"]) * 2.5
+	var beds: float = float(t["beds"])
+	var car: float = 1.0 if p <= 0.0 else clampf(p / (p + beds + float(t["shuttle"])), 0.25, 1.0)
+	var guests: float = city.last_guests if city.last_guests >= 0.0 else float(mini(int(beds), int(round(visitors * LODGING_SHARE))))
+	_city_snap = city.compute({
+		"hf": ski_area.heightfield, "buildings": village.buildings, "lifts": ski_area.lifts.size(),
+		"pistes": ski_area.pistes.size(), "instructors": staff.instructors, "patrollers": staff.patrollers,
+		"visitors": visitors, "guests": guests, "car_share": car,
+		"snowy": events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD,
+	})
+	return _city_snap

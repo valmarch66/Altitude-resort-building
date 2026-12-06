@@ -5,6 +5,9 @@ extends Node3D
 ## la marche (jambes et bras) est animée dans le shader à partir des données d'instance.
 ## Le nombre de passants suit l'heure : départ vers les pistes le matin, calme à midi, pic de
 ## l'après-ski, quelques promeneurs le soir, presque personne en pleine nuit.
+## Étape 12 : le mélange des passants suit la population de la ville (CitySim) : habitants, saisonniers,
+## familles (avec enfants), couples, clientèle aisée, et en tenue de travail moniteurs, techniciens,
+## secours et agents municipaux. Leur nombre suit la population.
 ## Rendu seul : lit la simulation (horloge, village), ne l'écrit jamais.
 
 const MAX_WALKERS: int = 140
@@ -17,6 +20,18 @@ const KIND_ARM_R: float = 7.0
 const JACKETS: Array[Color] = [Color("C8323C"), Color("2F5F9E"), Color("E0A430"), Color("2E7D5B"),
 	Color("6A4C93"), Color("1F2A36"), Color("E8E4DA"), Color("D9733B")]
 const LODGINGS: Array[String] = ["hotel", "chalet"]
+const CHILD_SCALE: float = 0.72
+## Vestes par profil (teintes de la bible ; les tenues de travail sont unies et reconnaissables).
+const PALETTES: Dictionary = {
+	"residents": [Color("7A5C44"), Color("5B6B4E"), Color("8A8F96"), Color("3E4A5C")],
+	"seasonal": [Color("4A5A66"), Color("2B3036"), Color("5E4B3C")],
+	"families": [Color("E0A430"), Color("C8323C"), Color("2E7D5B"), Color("D9733B"), Color("6A4C93")],
+	"couples": [Color("2F5F9E"), Color("E8E4DA"), Color("1F2A36"), Color("8C2F39")],
+	"wealthy": [Color("1F2A36"), Color("E8E4DA"), Color("B08D57"), Color("F4EEE2")],
+	"instructor": [Color("C8323C")], "technician": [Color("E07A28")], "rescue": [Color("D9433B")],
+	"municipal": [Color("B8C43A")],
+}
+const WORK_PROFILES: Array[String] = ["instructor", "technician", "rescue", "municipal"]
 
 const SHADER: String = """
 shader_type spatial;
@@ -54,6 +69,9 @@ var _walkers: Array[Dictionary] = []     ## route, phase, speed, lat, color, swi
 var _key: String = "?"
 var _time: float = 0.0
 var _check: float = 0.0
+var _mix_key: String = "?"
+var _size_k: float = 0.5
+var profile_counts: Dictionary = {}      ## profil -> passants (tests, captures)
 
 
 func setup(p_sim: ResortSim) -> void:
@@ -81,7 +99,8 @@ func setup(p_sim: ResortSim) -> void:
 	for i: int in MAX_WALKERS:
 		_walkers.append({"route": i, "phase": rng.randf() * 2000.0, "speed": rng.randf_range(1.05, 1.5),
 			"lat": rng.randf_range(2.2, 3.4) * (1.0 if rng.randf() < 0.5 else -1.0),
-			"color": JACKETS[rng.randi_range(0, JACKETS.size() - 1)], "swing": rng.randf()})
+			"color": JACKETS[rng.randi_range(0, JACKETS.size() - 1)], "swing": rng.randf(), "scale": 1.0,
+			"profile": "couples", "pick": rng.randf()})
 
 
 ## Part des passants visibles selon l'heure de jeu (minutes depuis minuit) et la nuit.
@@ -113,13 +132,13 @@ func _process(delta: float) -> void:
 	if _check <= 0.0:
 		_check = 1.0
 		_refresh_routes()
+		_refresh_mix()
 	if _routes.is_empty():
 		_mmi.visible = false
 		visible_walkers = 0
 		return
 	var c: GameClock = sim.clock
-	var size_k: float = clampf(float(sim.village.buildings.size()) / 14.0, 0.3, 1.0)
-	var n: int = mini(MAX_WALKERS, int(round(float(MAX_WALKERS) * crowd_factor(c.minutes, c.is_night()) * size_k)))
+	var n: int = mini(MAX_WALKERS, int(round(float(MAX_WALKERS) * crowd_factor(c.minutes, c.is_night()) * _size_k)))
 	var mm: MultiMesh = _mmi.multimesh
 	for i: int in n:
 		var w: Dictionary = _walkers[i]
@@ -140,12 +159,72 @@ func _process(delta: float) -> void:
 		var lat: float = absf(float(w["lat"])) if s > 6.0 and s < total - 6.0 else absf(float(w["lat"])) * clampf(minf(s, total - s) / 6.0, 0.0, 1.0)
 		var p: Vector3 = smp[0] + side * lat
 		p.y = _hf.height_at(p.x, p.z) + 0.05
-		mm.set_instance_transform(i, LifeKit.pose(p, dir, SCALE))
+		mm.set_instance_transform(i, LifeKit.pose(p, dir, SCALE * float(w["scale"])))
 		var col: Color = w["color"]
 		mm.set_instance_custom_data(i, Color(col.r, col.g, col.b, float(w["swing"])))
 	mm.visible_instance_count = n
 	visible_walkers = n
 	_mmi.visible = n > 0
+
+
+## Profils des passants d'après la population de la ville (recalculé quand le mélange change).
+func _refresh_mix() -> void:
+	var ci: Dictionary = sim.city_info()
+	if ci.is_empty():
+		_size_k = clampf(float(sim.village.buildings.size()) / 14.0, 0.3, 1.0)
+		return
+	var weights: Dictionary = mix_weights(ci)
+	var parts: PackedStringArray = PackedStringArray()
+	for k: String in weights:
+		parts.append("%s%d" % [k, int(float(weights[k]) * 100.0)])
+	var key: String = ",".join(parts)
+	_size_k = clampf(float(ci["population"]) / 500.0, 0.3, 1.0)
+	if key == _mix_key:
+		return
+	_mix_key = key
+	assign_profiles(_walkers, weights)
+	profile_counts.clear()
+	for w: Dictionary in _walkers:
+		profile_counts[w["profile"]] = int(profile_counts.get(w["profile"], 0)) + 1
+
+
+## Poids de chaque profil parmi les passants : touristes surtout dehors, habitants et saisonniers un peu
+## moins, travailleurs en tenue selon les postes pourvus.
+static func mix_weights(ci: Dictionary) -> Dictionary:
+	var t: Dictionary = ci["tourists"]
+	var workers: Dictionary = ci["workers"]
+	var out: Dictionary = {
+		"families": float(t["families"]) + 0.15 * float(ci["visitors"]), "couples": float(t["couples"]) + 0.1 * float(ci["visitors"]),
+		"wealthy": float(t["wealthy"]), "residents": 0.5 * float(ci["residents"]), "seasonal": 0.4 * float(ci["seasonal"]),
+	}
+	for k: String in WORK_PROFILES:
+		out[k] = 0.6 * float(workers.get(k, 0))
+	var total: float = 0.0
+	for k2: String in out:
+		total += float(out[k2])
+	for k3: String in out:
+		out[k3] = float(out[k3]) / maxf(total, 1.0)
+	return out
+
+
+## Donne un profil, une veste et une taille (enfants des familles) à chaque passant, de façon stable.
+static func assign_profiles(walkers: Array[Dictionary], weights: Dictionary) -> void:
+	var keys: Array = weights.keys()
+	keys.sort()
+	for i: int in walkers.size():
+		var w: Dictionary = walkers[i]
+		var u: float = float(w["pick"])
+		var prof: String = str(keys[keys.size() - 1])
+		var acc: float = 0.0
+		for k: Variant in keys:
+			acc += float(weights[k])
+			if u < acc:
+				prof = str(k)
+				break
+		var pal: Array = PALETTES.get(prof, JACKETS)
+		w["profile"] = prof
+		w["color"] = pal[(i * 7 + 3) % pal.size()]
+		w["scale"] = CHILD_SCALE if prof == "families" and i % 3 == 0 else 1.0
 
 
 ## Recalcule les itinéraires quand le village change (bâtiments ajoutés, retirés ou déplacés).
