@@ -10,6 +10,9 @@ var type_id: String = ""
 var level: int = 1
 var xz: Vector2 = Vector2.ZERO
 var rotation: int = 0
+## Étape 12 : personnalisation (style, façade, toit, étages, étoiles d'hôtel… voir BuildingStyle).
+## Vide pour une sauvegarde ancienne : effets et rendu identiques.
+var custom: Dictionary = {}
 ## Messages d'erreur (français) remplis par Village.check_building ; vide = constructible.
 var errors: Array[String] = []
 
@@ -93,19 +96,23 @@ func invested() -> int:
 	var total: int = 0
 	for i: int in mini(level, c.size()):
 		total += int(c[i])
-	return total
+	return total + int(custom.get(BuildingStyle.PAID, 0))
 
 
 func upkeep() -> int:
-	return BuildingCatalog.upkeep(type_id, level)
+	return BuildingStyle.upkeep(type_id, level, custom, BuildingCatalog.upkeep(type_id, level))
 
 
+## Effets du niveau, corrigés par la personnalisation (BuildingStyle) et les étoiles d'un hôtel.
 func effects() -> Dictionary:
-	return BuildingCatalog.effects(type_id, level)
+	return BuildingStyle.apply(type_id, level, custom, BuildingCatalog.effects(type_id, level))
 
 
 func to_dict() -> Dictionary:
-	return {"id": id, "type": type_id, "level": level, "x": xz.x, "z": xz.y, "rot": rotation}
+	var d: Dictionary = {"id": id, "type": type_id, "level": level, "x": xz.x, "z": xz.y, "rot": rotation}
+	if not custom.is_empty():
+		d["cust"] = custom.duplicate(true)
+	return d
 
 
 static func from_dict(d: Dictionary) -> Building:
@@ -115,4 +122,5 @@ static func from_dict(d: Dictionary) -> Building:
 	b.rotation = normalize_rotation(int(d.get("rot", 0)))
 	b.level = clampi(int(d.get("level", 1)), 1, maxi(1, BuildingCatalog.max_level(b.type_id)))
 	b.xz = Vector2(float(d.get("x", 0.0)), float(d.get("z", 0.0)))
+	b.custom = BuildingStyle.sanitize(d.get("cust", {}))   # facultatif (étape 12)
 	return b

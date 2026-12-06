@@ -211,6 +211,7 @@ func setup_village(v: Village, view: PlayerVillageView = null) -> void:
 func set_sheet(s: BuildingSheet) -> void:
 	sheet = s
 	s.upgrade_pressed.connect(func(id: int) -> void: upgrade_building(id))
+	s.customize_pressed.connect(func(id: int, key: String, value: Variant) -> void: customize_building(id, key, value))
 	s.close_pressed.connect(close_sheet)
 
 
@@ -799,6 +800,7 @@ func building_info(id: int) -> Dictionary:
 		"next": BuildingSheet.effects_summary(b.type_id, b.level + 1) if cost >= 0 else "",
 		"upgrade_cost": cost, "can_afford": cost >= 0 and cost <= money, "missing": maxi(cost - money, 0),
 		"locked": locked("building_level_%d" % (b.level + 1)) if cost >= 0 else "",
+		"custom": b.custom.duplicate(true), "money": money,
 	}
 	info.merge(extra)
 	return info
@@ -876,6 +878,30 @@ func upgrade_building(id: int) -> int:
 	if bar != null and bar.is_open():
 		bar.flash_success("%s niveau %d : −%s" % [nb.display_name(), nb.level, Hud.format_thousands(cost)])
 	building_upgraded.emit(id, nb.level)
+	if sheet_id == id and sheet != null:
+		sheet.show_info(building_info(id))
+	return cost
+
+
+## Étape 12 : personnalise un bâtiment (BuildingStyle) : débite le coût, applique, redessine.
+## Renvoie le coût, ou -1 (last_error explique pourquoi).
+func customize_building(id: int, key: String, value: Variant) -> int:
+	var b: Building = village.get_building(id) if village != null else null
+	if b == null:
+		return -1
+	var cost: int = BuildingStyle.change_cost(b.type_id, b.custom, key, value)
+	if cost < 0:
+		last_error = "Choix impossible pour ce bâtiment."
+		return -1
+	if cost > money:
+		last_error = "Pas assez d'argent : il manque %s." % Hud.format_thousands(cost - money)
+		return -1
+	if cost > 0 and not _spend(cost):
+		return -1
+	BuildingStyle.set_option(b, key, value)
+	last_error = ""
+	village.building_upgraded.emit(b)   # la vue se redessine, la scène sauvegarde
+	building_upgraded.emit(id, b.level)
 	if sheet_id == id and sheet != null:
 		sheet.show_info(building_info(id))
 	return cost

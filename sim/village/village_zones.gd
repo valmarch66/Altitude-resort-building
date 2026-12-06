@@ -68,7 +68,7 @@ const ROLES: Dictionary = {
 
 
 static func zone_for_type(type_id: String) -> String:
-	return str(TYPE_ZONE.get(type_id, ANY))
+	return str(TYPE_ZONE.get(type_id, BuildingCatalog.zone_hint(type_id)))   # étape 12 : quartier du catalogue
 
 
 static func zone_name(zone: String) -> String:
@@ -110,7 +110,7 @@ static func target_for(hf: Heightfield, type_id: String, fallback: Vector2) -> V
 ## « Quartier Habitation : loge les vacanciers à la semaine. »
 static func role_line(type_id: String) -> String:
 	var z: String = zone_for_type(type_id)
-	var role: String = str(ROLES.get(type_id, "embellit le village"))
+	var role: String = str(ROLES.get(type_id, BuildingCatalog.role_hint(type_id)))
 	if BuildingCatalog.site_of(type_id) == BuildingCatalog.SITE_FOOT:
 		return "Hors du village, au pied des pistes : %s." % role
 	if z == ANY:
