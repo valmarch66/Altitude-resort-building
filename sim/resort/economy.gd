@@ -20,7 +20,7 @@ const NIGHT_PRICE: int = 30           ## nuit d'hébergement, par lit occupé
 const LIFT_UPKEEP: Dictionary = {Lift.Kind.TBAR: 200, Lift.Kind.CHAIR: 500, Lift.Kind.CARPET: 60,
 	Lift.Kind.GONDOLA: 1200, Lift.Kind.CABLE_CAR: 1800}
 const PISTE_GROOMING: int = 100
-const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure", "events"]   ## events : sponsors et recettes d'un événement (ResortEvents)
+const INCOME_KEYS: Array[String] = ["tickets", "rental", "food", "lodging", "leisure", "events", "taxes"]   ## events : sponsors et recettes d'un événement (ResortEvents) ; taxes : taxe de séjour et impôts locaux (CitySim, étape 12)
 const EXPENSE_KEYS: Array[String] = ["lifts", "pistes", "village", "snow", "staff", "hotel", "marketing"]   ## snow, staff : étape 6 ; hotel (services), marketing : étape 8
 
 var money: int = 0

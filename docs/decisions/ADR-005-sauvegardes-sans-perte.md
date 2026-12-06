@@ -78,3 +78,11 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   (absent = 2), coût du damage de la nuit passée (absent = 0).
 - `group.earnings` (ResortGroup) : bénéfices des 5 derniers jours par station (absent = aucun, 0 €/min affiché).
 - Test : `tests/test_grooming.gd::test_old_fixtures_load_unchanged` (save_v1, save_v2, save_v1_advanced).
+
+## Étape 12 (ville vivante) : clé facultative, sans changement de version
+- `resort.city` (CitySim : population qui grandit de nuit en nuit, plus haut palier atteint, touristes et
+  visiteurs de la veille). Quartiers, emplois, besoins et trafic sont recalculés à partir du village : rien
+  d'autre à sauvegarder.
+- Absente (ancienne partie) : population déduite de ce qui existe (logements, emplois des bâtiments et du
+  domaine, lits), palier recalculé sans annonce rétroactive. Nouveau poste de recette `taxes` (0 sur un ancien bilan).
+- Test : `tests/test_city.gd::test_old_saves_get_a_population` (les trois fixtures : argent intact, habitants et emplois déduits).

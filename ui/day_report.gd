@@ -31,7 +31,7 @@ signal hotel_panel_requested(tab: String)
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs et boutiques"], ["events", "Événement"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs et boutiques"], ["events", "Événement"], ["taxes", "Taxes locales"]]
 const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"], ["hotel", "Services hôteliers"], ["marketing", "Publicité"]]
 
 var report: Dictionary = {}
