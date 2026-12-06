@@ -51,15 +51,18 @@ static func prestige(k: MeshKit, level: int, size: Vector2, seed_value: int, inf
 	k.box(Vector3(0, 0.03, fz - 0.9), Vector3(1.0, 0.03, 1.1), BuildingKit.RED)
 	for sx: float in [-1.6, 1.6]:
 		_brass_lantern(k, Vector3(sx, 0, fz - 0.2))
-	for sx2: float in [-hx, hx]:
-		TourismModels.fir(k, Vector3(sx2, 0, fz - 0.4), 2.6, 2, seed_value + int(sx2))
+	if BuildingModels.ctx.is_empty():   # personnalisé : la parure des équipements remplace les sapins
+		for sx2: float in [-hx, hx]:
+			TourismModels.fir(k, Vector3(sx2, 0, fz - 0.4), 2.6, 2, seed_value + int(sx2))
 	if level < 5:
 		return
 	var pin: Vector3 = info.get("pin", Vector3(0, 10, 0))
-	info["pin"] = crown(k, pin + Vector3(0, 0.3, 0), 1.0)
+	if not bool(info.get("crowned", false)):
+		info["pin"] = crown(k, pin + Vector3(0, 0.3, 0), 1.0)
+		info["crowned"] = true
 	for sx3: float in [-hx + 1.6, hx - 1.6]:
 		BuildingKit.flag(k, Vector3(sx3, 0, fz - 0.3), 8.5, GOLD)
-	BuildingKit.string_lights(k, Vector3(-hx, 3.0, fz), Vector3(hx, 3.0, fz), 0.35, 12)
+	BuildingKit.string_lights(k, Vector3(-hx, 3.0, fz), Vector3(hx, 3.0, fz), 0.35, 12 if BuildingModels.ctx.is_empty() else 6)
 
 
 ## Lanterne de laiton sur pied (plus basse et plus chaude qu'un lampadaire).
@@ -268,14 +271,20 @@ static func _luxury_hotel(k: MeshKit, lv: int, foundation: float, seed_value: in
 	# Cour d'honneur : pavés, fontaine gelée ronde au centre, sapins.
 	k.box(Vector3(3.4, 0.02, 4.6), Vector3(7.6, 0.02, 6.4), BuildingKit.TRODDEN * 0.95)
 	var fc: Vector3 = Vector3(3.6, 0, 4.4)
-	var ring: PackedVector3Array = TourismModels.superellipse(fc + Vector3(0, 0.5, 0), 2.0, 2.0, 8, 1.0)
-	TourismModels.ring_wall(k, ring, fc + Vector3(0, 0.5, 0), 0.0, 0.6, 0.25, BuildingKit.STONE, BuildingKit.STONE_DARK)
-	TourismModels.blob(k, fc + Vector3(0, 0.45, 0), 1.9, 1.9, BuildingKit.ICE, MeshKit.KIND_PLAIN, 8)
+	if BuildingModels.ctx.is_empty():
+		var ring: PackedVector3Array = TourismModels.superellipse(fc + Vector3(0, 0.5, 0), 2.0, 2.0, 8, 1.0)
+		TourismModels.ring_wall(k, ring, fc + Vector3(0, 0.5, 0), 0.0, 0.6, 0.25, BuildingKit.STONE, BuildingKit.STONE_DARK)
+		TourismModels.blob(k, fc + Vector3(0, 0.45, 0), 1.9, 1.9, BuildingKit.ICE, MeshKit.KIND_PLAIN, 8)
+	else:   # personnalisé : bassin simple (budget des équipements)
+		k.box(fc + Vector3(0, 0.3, 0), Vector3(1.9, 0.3, 1.9), BuildingKit.STONE, MeshKit.KIND_PLAIN, true, BuildingKit.STONE_DARK)
+		k.box(fc + Vector3(0, 0.62, 0), Vector3(1.7, 0.02, 1.7), BuildingKit.ICE)
 	k.box(fc + Vector3(0, 1.1, 0), Vector3(0.3, 0.7, 0.3), BuildingKit.STONE)
-	TourismModels.fir(k, Vector3(10.0, 0, 9.6), 3.4, 1, seed_value)
-	TourismModels.fir(k, Vector3(-2.4, 0, 10.4), 3.0, 1, seed_value + 1)
+	TourismModels.fir(k, Vector3(10.0, 0, 9.6), 3.4, 0 if not BuildingModels.ctx.is_empty() else 1, seed_value)
+	if BuildingModels.ctx.is_empty():   # personnalisé : un sapin de moins (budget des équipements)
+		TourismModels.fir(k, Vector3(-2.4, 0, 10.4), 3.0, 1, seed_value + 1)
 	BuildingKit.lamp(k, Vector3(0.0, 0, 10.6))
-	BuildingKit.lamp(k, Vector3(7.2, 0, 10.6))
+	if BuildingModels.ctx.is_empty():
+		BuildingKit.lamp(k, Vector3(7.2, 0, 10.6))
 	if lv >= 2:
 		# Tourelle d'angle (toit en pavillon) et spa privé fumant.
 		var tc: Vector3 = Vector3(9.6, 0, -6.2)
@@ -294,6 +303,7 @@ static func _luxury_hotel(k: MeshKit, lv: int, foundation: float, seed_value: in
 		for sx: float in [-3.4, 11.0]:
 			BuildingKit.flag(k, Vector3(sx, 0, 11.2), 9.5, GOLD)
 		info["pin"] = crown(k, (info["pin"] as Vector3) + Vector3(0, 0.3, 0), 1.0)
+		info["crowned"] = true
 
 
 # --- Centre aquatique : halle vitrée, bassins chauffés, toboggans ----------------------------------

@@ -5,6 +5,9 @@ extends ProgressionSheet
 ##   nuit réglable – / +, recette, services petit-déjeuner et navette) ;
 ## - Marketing : campagnes de publicité (région, national, international) et offres (forfait + hébergement,
 ##   famille, semaine).
+## Étape 12 : pour un hôtel, la carte ajoute le standing (étoiles, palace), la clientèle, la réputation,
+## le personnel et les frais d'exploitation, les équipements (restaurant, spa, piscine, voiturier, ski aux
+## pieds) et l'agrandissement (Hospitality.set_stars / set_amenity / extend, payés sur sim.economy).
 ## Agit directement sur `sim` (ResortSim : set_lodging_price, set_lodging_service, launch_campaign, set_offer)
 ## puis émet `changed` (la scène sauvegarde).
 
@@ -161,7 +164,9 @@ func _lodging_card(r: Dictionary, w: float) -> PanelContainer:
 	var top: HBoxContainer = make_hbox(6)
 	var nl: Label = make_label(String(r["name"]), "StrongLabel")
 	top.add_child(nl)
-	if int(r["stars"]) > 0:
+	if int(r["stars"]) >= Hospitality.PALACE:
+		top.add_child(make_label("PALACE", "OverLabel"))
+	elif int(r["stars"]) > 0:
 		var st: HBoxContainer = make_stars(int(r["stars"]), 12.0)
 		st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top.add_child(st)
@@ -219,7 +224,78 @@ func _lodging_card(r: Dictionary, w: float) -> PanelContainer:
 			_after_change())
 		sv.add_child(b)
 	v.add_child(sv)
+	if bool(r.get("hotel", false)):
+		_hotel_block(v, r, w)
 	return card
+
+
+## Standing, clientèle, réputation, personnel, équipements et agrandissement d'un hôtel.
+func _hotel_block(v: VBoxContainer, r: Dictionary, w: float) -> void:
+	var id: int = int(r["id"])
+	var b: Building = sim.village.get_building(id) if sim.village != null else null
+	if b == null:
+		return
+	var stars: int = Hospitality.star_of(b)
+	v.add_child(make_wrapped("%s · réputation %d/100\nPersonnel : %d · exploitation %s/jour" % [String(r["clientele"]), int(r["rep"]),
+		int(r["staff"]), Hud.format_thousands(int(r["operating"]))], "SoftLabel", w - 24.0))
+	# Standing : – / +, coût de la rénovation ou raison du refus.
+	var row: HBoxContainer = make_hbox(6)
+	var col: VBoxContainer = make_vbox(-2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(make_label("Standing : %s" % Hospitality.STAR_NAMES[stars], "StrongLabel"))
+	var up: int = stars + 1
+	var hint: String = "Le maximum."
+	if up <= Hospitality.PALACE:
+		var why: String = sim.hotel.stars_block(b, up)
+		var cost: int = Hospitality.stars_cost(b, up)
+		hint = "%s : %s" % [Hospitality.STAR_NAMES[up], why if why != "" else Hud.format_thousands(cost)]
+	col.add_child(make_wrapped(hint, "SoftLabel", maxf(110.0, w - 160.0)))
+	row.add_child(col)
+	var minus: Button = make_button("–", "RoundButton")
+	minus.name = "StarsMinus_%d" % id
+	minus.disabled = stars <= 1
+	minus.pressed.connect(func() -> void: _hotel_action(b, sim.hotel.set_stars(b, stars - 1, sim.economy)))
+	row.add_child(minus)
+	var plus: Button = make_button("+", "RoundButton")
+	plus.name = "StarsPlus_%d" % id
+	plus.disabled = up > Hospitality.PALACE or sim.hotel.stars_block(b, up) != "" or Hospitality.stars_cost(b, up) > sim.economy.money
+	plus.pressed.connect(func() -> void: _hotel_action(b, sim.hotel.set_stars(b, up, sim.economy)))
+	row.add_child(plus)
+	v.add_child(row)
+	# Équipements : pastilles (✓ construit ; + prix).
+	var flow: HFlowContainer = HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 6)
+	for key: String in Hospitality.AMENITY_ORDER:
+		var on: bool = Hospitality.has_amenity(b, key)
+		var am: Dictionary = Hospitality.AMENITIES[key]
+		var cost2: int = Hospitality.amenity_cost(b, key)
+		var label: String = ("✓ " + String(am["name"])) if on else "+ %s %s" % [String(am["name"]), Hud.format_thousands(cost2)]
+		var btn: Button = make_button(label, "BrassButton" if on else "GhostButton")
+		btn.name = "Amenity_%s_%d" % [key, id]
+		btn.tooltip_text = String(am["explain"])
+		btn.disabled = not on and cost2 > sim.economy.money
+		btn.pressed.connect(func() -> void: _hotel_action(b, sim.hotel.set_amenity(b, key, not on, sim.economy)))
+		flow.add_child(btn)
+	v.add_child(flow)
+	# Agrandissement : un étage de chambres.
+	var f: int = BuildingStyle.floors(b.custom)
+	var ext_cost: int = BuildingStyle.change_cost(b.type_id, b.custom, BuildingStyle.FLOORS, f + 1)
+	if ext_cost >= 0:
+		var ext: Button = make_button("Agrandir : +%d %% de chambres · %s" % [int(BuildingStyle.FLOOR_BEDS * 100.0), Hud.format_thousands(ext_cost)], "GhostButton")
+		ext.name = "Extend_%d" % id
+		ext.disabled = ext_cost > sim.economy.money
+		ext.pressed.connect(func() -> void: _hotel_action(b, sim.hotel.extend(b, sim.economy)))
+		v.add_child(ext)
+	else:
+		v.add_child(make_label("Agrandissements : %d (maximum)" % f, "SoftLabel"))
+
+
+## Après une action d'hôtel : redessine le bâtiment, sauvegarde, reconstruit le panneau.
+func _hotel_action(b: Building, error: String) -> void:
+	if error == "" and sim.village != null:
+		sim.village.building_upgraded.emit(b)
+	_after_change()
 
 
 func _set_price(id: int, pct: int) -> void:
