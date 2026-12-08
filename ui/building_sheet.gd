@@ -10,11 +10,21 @@ extends CanvasLayer
 ##   [ Améliorer   (pièce) 24 000 ]       (grisé + « il manque … » si l'argent manque)
 ## La fiche ne décide rien : elle affiche le Dictionary de BuildController.building_info(id) et émet
 ## upgrade_pressed / close_pressed.
+## Étape 12 : bouton « Personnaliser » (replié par défaut) : une ligne de pastilles par option
+## (BuildingStyle : style, façade, teinte, volets, toit, étages, balcons, terrasse, standing). Toucher une
+## pastille l'essaie (coût et effet affichés), « Appliquer » la paie : signal customize_pressed.
 
 signal upgrade_pressed(building_id: int)
 signal close_pressed
 ## Étape 8 : « Gérer » sur un hébergement (prix de la nuit, services) → panneau Hébergement.
 signal manage_lodging_pressed(building_id: int)
+## Étape 12 : personnalisation confirmée (clé BuildingStyle, valeur).
+signal customize_pressed(building_id: int, key: String, value: Variant)
+
+const OPTION_LABELS: Dictionary = {
+	"style": "Style", "facade": "Façade", "fcolor": "Teinte", "shutter": "Volets", "roof": "Toit",
+	"floors": "Étages en plus", "balcony": "Balcons", "terrace": "Terrasse", "standing": "Standing",
+}
 
 const EFFECT_WORDS: Array[Array] = [
 	["beds", "%d lits"], ["parking", "%d places"], ["ticket_capacity", "%d forfaits/jour"],
@@ -42,6 +52,12 @@ var _compact: bool = true
 ## Étape 8 (lot hôtel) : Callable(id) -> String, ligne d'occupation d'un hébergement ("" sinon).
 var lodging_line: Callable = Callable()
 var _manage: Button
+var _custom_toggle: Button
+var _custom_box: VBoxContainer
+var _custom_scroll: ScrollContainer
+var _custom_footer: VBoxContainer   ## essai en cours et bouton Appliquer (hors du défilement)
+var _custom_open: bool = false
+var _pending: Array = []        ## [clé, valeur] essayée, pas encore payée
 
 
 func _ready() -> void:
@@ -65,6 +81,9 @@ func _bind_hud() -> void:
 ## Clés : id, type_id, name, level, max_level, now (texte), next_title, next (texte), upgrade_cost
 ## (-1 = niveau max), can_afford, missing (argent manquant).
 func show_info(info: Dictionary) -> void:
+	if int(info.get("id", 0)) != building_id:
+		_custom_open = false
+		_pending = []
 	_info = info
 	building_id = int(info.get("id", 0))
 	_fill()
@@ -204,6 +223,28 @@ func _build() -> void:
 	_manage.visible = false
 	_manage.pressed.connect(func() -> void: manage_lodging_pressed.emit(building_id))
 	col.add_child(_manage)
+	_custom_toggle = Button.new()
+	_custom_toggle.name = "CustomizeToggle"
+	_custom_toggle.focus_mode = Control.FOCUS_NONE
+	_custom_toggle.custom_minimum_size = Vector2(0.0, 44.0)
+	_style_chip(_custom_toggle, false)
+	_custom_toggle.pressed.connect(func() -> void:
+		_custom_open = not _custom_open
+		_pending = []
+		_fill()
+		_place.call_deferred())
+	col.add_child(_custom_toggle)
+	_custom_scroll = ScrollContainer.new()
+	_custom_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(_custom_scroll)
+	_custom_box = VBoxContainer.new()
+	_custom_box.name = "CustomizeBox"
+	_custom_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_box.add_theme_constant_override("separation", 4)
+	_custom_scroll.add_child(_custom_box)
+	_custom_footer = VBoxContainer.new()
+	_custom_footer.add_theme_constant_override("separation", 4)
+	col.add_child(_custom_footer)
 	if not _info.is_empty():
 		_fill()
 
@@ -229,6 +270,7 @@ func _fill() -> void:
 		zline += "\n" + lodging
 	if _manage != null:
 		_manage.visible = lodging != ""
+		_manage.text = "Gérer l'hôtel : étoiles, équipements, prix" if BuildingCatalog.is_hotel(type_id) else "Gérer : prix de la nuit, services"
 	var zf: Font = _zone.get_theme_font("font")
 	_zone.text = AltitudeTheme.wrap_text("● " + zline, zf, _zone.get_theme_font_size("font_size"), w)
 	var zc: Color = VillageZones.zone_color(VillageZones.zone_for_type(type_id)).darkened(0.35)
@@ -258,6 +300,177 @@ func _fill() -> void:
 			_upgrade_label.text = "Améliorer : %s (il manque %s)" % [Hud.format_thousands(cost), Hud.format_thousands(int(_info.get("missing", 0)))]
 		_upgrade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_upgrade.custom_minimum_size.y = maxf(48.0, _upgrade_label.get_minimum_size().y + 14.0)
+	_fill_custom(type_id, w)
+
+
+## Section « Personnaliser » : repliée, une ligne de pastilles par option, puis l'essai en cours.
+func _fill_custom(type_id: String, w: float) -> void:
+	if _custom_box == null:
+		return
+	for box: Node in [_custom_box, _custom_footer]:
+		for c: Node in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
+	var opts: Array[String] = BuildingStyle.options_for(type_id)
+	_custom_toggle.visible = not opts.is_empty()
+	_custom_box.visible = _custom_open and not opts.is_empty()
+	_custom_scroll.visible = _custom_box.visible
+	_custom_footer.visible = _custom_box.visible
+	# Section ouverte : la fiche se resserre (le niveau suivant reste accessible une fois refermée).
+	_next.visible = not _custom_box.visible
+	if _custom_box.visible:
+		_upgrade.visible = false
+	_custom_toggle.text = ("Personnaliser  ▴" if _custom_open else "Personnaliser : style, façade, toit…  ▾")
+	if not _custom_box.visible:
+		return
+	var custom: Dictionary = _info.get("custom", {})
+	for key: String in opts:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var l: Label = Label.new()
+		l.text = String(OPTION_LABELS.get(key, key))
+		l.theme_type_variation = "CaptionLabel"
+		l.custom_minimum_size.x = 84.0
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(l)
+		var chs: Array = _choices(type_id, key, custom)
+		for ch0: Array in chs:
+			if bool(ch0[3]) and (ch0[2] as Color).a > 0.0:
+				l.text += "\n" + String(ch0[1])   # teinte actuelle en toutes lettres (couleur doublée d'un mot)
+		var flow: HFlowContainer = HFlowContainer.new()
+		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		flow.add_theme_constant_override("h_separation", 4)
+		flow.add_theme_constant_override("v_separation", 4)
+		row.add_child(flow)
+		for ch: Array in chs:
+			var b: Button = Button.new()
+			b.name = "Opt_%s_%s" % [key, str(ch[0])]
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(44.0, 44.0)
+			var current: bool = bool(ch[3])
+			var trying: bool = not _pending.is_empty() and String(_pending[0]) == key and str(_pending[1]) == str(ch[0])
+			var swatch: Color = ch[2] as Color
+			_style_chip(b, current or trying, swatch)
+			# Teintes : pastille de couleur seule (le nom s'affiche à gauche et à l'essai) ; sinon le mot.
+			var word: String = String(ch[1])
+			b.text = "" if swatch.a > 0.0 else (word.split(" ")[0] if word.length() > 12 else word)
+			if key == BuildingStyle.SHUTTER and swatch.a <= 0.0:
+				b.text = "—"
+			b.tooltip_text = word
+			if not current:
+				var value: Variant = ch[0]
+				b.pressed.connect(func() -> void:
+					_pending = [key, value]
+					_fill()
+					_place.call_deferred())
+			flow.add_child(b)
+		_custom_box.add_child(row)
+	if _pending.is_empty():
+		var hint: Label = Label.new()
+		hint.theme_type_variation = "CaptionLabel"
+		hint.text = AltitudeTheme.wrap_text("Touchez un choix : son prix et son effet s'affichent ici.", hint.get_theme_font("font"), hint.get_theme_font_size("font_size"), w)
+		_custom_footer.add_child(hint)
+		return
+	var key2: String = String(_pending[0])
+	var cost: int = BuildingStyle.change_cost(type_id, custom, key2, _pending[1])
+	var trial: Building = Building.new()
+	trial.type_id = type_id
+	trial.level = int(_info.get("level", 1))
+	trial.custom = custom.duplicate(true)
+	var before: Dictionary = trial.effects()
+	var up0: int = trial.upkeep()
+	BuildingStyle.set_option(trial, key2, _pending[1])
+	var after: Dictionary = trial.effects()
+	var diff: PackedStringArray = PackedStringArray()
+	for pair: Array in [["night_price", "nuit %+d"], ["revenue_per_visitor", "recette/client %+d"], ["beds", "lits %+d"],
+			["attractiveness", "attrait %+d"], ["satisfaction", "satisfaction %+d"]]:
+		var dv: int = int(after[pair[0]]) - int(before[pair[0]])
+		if dv != 0:
+			diff.append(String(pair[1]) % dv)
+	var du: int = trial.upkeep() - up0
+	if du != 0:
+		diff.append("entretien %+d/jour" % du)
+	var info: Label = Label.new()
+	info.theme_type_variation = "ToolLabel"
+	var pname: String = ""
+	for ch2: Array in _choices(type_id, key2, custom):
+		if str(ch2[0]) == str(_pending[1]):
+			pname = String(ch2[1])
+	info.text = AltitudeTheme.wrap_text("%s : %s" % [pname, " · ".join(diff) if not diff.is_empty() else "effet visuel"], info.get_theme_font("font"), info.get_theme_font_size("font_size"), w)
+	_custom_footer.add_child(info)
+	var apply: Button = Button.new()
+	apply.name = "ApplyCustom"
+	apply.focus_mode = Control.FOCUS_NONE
+	apply.custom_minimum_size = Vector2(0.0, 48.0)
+	var money: int = int(_info.get("money", 1 << 30))
+	apply.disabled = cost > money
+	apply.text = ("Appliquer : %s" % Hud.format_thousands(cost)) if cost > 0 else "Appliquer (gratuit)"
+	if cost > money:
+		apply.text += " (il manque %s)" % Hud.format_thousands(cost - money)
+	_style_chip(apply, true)
+	apply.pressed.connect(func() -> void:
+		var p: Array = _pending
+		_pending = []
+		customize_pressed.emit(building_id, String(p[0]), p[1]))
+	_custom_footer.add_child(apply)
+
+
+## Choix d'une option : [valeur, libellé, couleur de pastille (alpha 0 = aucune), actuel ?].
+static func _choices(type_id: String, key: String, custom: Dictionary) -> Array:
+	var out: Array = []
+	match key:
+		BuildingStyle.STYLE, BuildingStyle.FACADE, BuildingStyle.ROOF, BuildingStyle.STANDING:
+			var cur: int = BuildingStyle.choice_index(custom, key)
+			var list: Array = BuildingStyle.CHOICES[key]
+			for i: int in list.size():
+				out.append([String(list[i]["id"]), String(list[i]["name"]), Color(0, 0, 0, 0), i == cur])
+		BuildingStyle.FACADE_COLOR:
+			var tones: Array = BuildingStyle.tones_for(custom)
+			var cur2: int = int(custom.get(key, -1))
+			for i: int in tones.size():
+				out.append([i, String(tones[i][0]), tones[i][1], i == cur2])
+		BuildingStyle.SHUTTER:
+			var cur3: int = int(custom.get(key, 0))
+			for i: int in BuildingStyle.SHUTTER_TONES.size():
+				var t: Array = BuildingStyle.SHUTTER_TONES[i]
+				out.append([i, String(t[0]), t[1], i == cur3])
+		BuildingStyle.FLOORS:
+			var cur4: int = BuildingStyle.floors(custom)
+			for i: int in BuildingStyle.max_floors(type_id) + 1:
+				out.append([i, "+%d" % i if i > 0 else "Aucun", Color(0, 0, 0, 0), i == cur4])
+		BuildingStyle.BALCONY, BuildingStyle.TERRACE:
+			var on: bool = BuildingStyle.has_flag(custom, key)
+			out.append([false, "Non", Color(0, 0, 0, 0), not on])
+			out.append([true, "Oui", Color(0, 0, 0, 0), on])
+	return out
+
+
+## Pastille : plaque crème (ou bleu nuit si choisie), liseré laiton, carré de couleur à gauche si teinte.
+func _style_chip(b: Button, on: bool, swatch: Color = Color(0, 0, 0, 0)) -> void:
+	var bg: Color = AltitudeTheme.INK if on else Color(AltitudeTheme.CREAM, 0.6)
+	var n: StyleBoxFlat = AltitudeTheme._flat(bg, AltitudeTheme.BRASS if on else Color(AltitudeTheme.SLATE_SOFT, 0.4), 2 if on else 1, 7)
+	n.content_margin_left = 8.0
+	n.content_margin_right = 8.0
+	n.content_margin_top = 4.0
+	n.content_margin_bottom = 4.0
+	for st: String in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, n)
+	var fc: Color = AltitudeTheme.CREAM if on else AltitudeTheme.INK
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(c, fc)
+	b.add_theme_color_override("font_disabled_color", Color(fc, 0.6))
+	b.add_theme_font_size_override("font_size", 13)
+	if swatch.a > 0.0:
+		var sw: ColorRect = ColorRect.new()
+		sw.color = swatch
+		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sw.offset_left = 7.0
+		sw.offset_top = 7.0
+		sw.offset_right = -7.0
+		sw.offset_bottom = -7.0
+		b.add_child(sw)
 
 
 func _text_room() -> float:
@@ -290,6 +503,8 @@ func _place() -> void:
 	var bottom: float = root.size.y - ins.w - 90.0
 	if _hud != null and is_instance_valid(_hud) and root.scale.y > 0.0:
 		bottom = root.size.y - _hud.bottom_reserved_px() / root.scale.y
+	if _custom_scroll != null and _custom_scroll.visible:
+		_custom_scroll.custom_minimum_size.y = minf(_custom_box.get_combined_minimum_size().y, root.size.y * 0.30)
 	_panel.size = Vector2(w, 0.0)
 	_panel.size = Vector2(w, _panel.get_combined_minimum_size().y)
 	_panel.position = Vector2((root.size.x - w) * 0.5, bottom - 6.0 - _panel.size.y)

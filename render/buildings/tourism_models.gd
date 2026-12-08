@@ -208,7 +208,8 @@ static func _hotel(k: MeshKit, lv: int, foundation: float, seed_value: int, col:
 	var first_wood: int = 1 if lv < 3 else 2
 	for f: int in range(first_wood, floors if lv < 3 else floors - 1):
 		BuildingKit.balcony(k, front, 0.8, length - 0.8, base_h + f * BuildingKit.STOREY - 0.05, 1.25, BuildingKit.WOOD_NEW * 0.92)
-	if lv >= 3:
+	# Lucarnes du niveau 3 ; un hôtel agrandi (étage de chambres en plus) n'en a plus besoin.
+	if lv >= 3 and int(BuildingModels.ctx.get("floors_left", 0)) == 0:
 		var lw: float = b["lw"]
 		var tp: float = tan(deg_to_rad(BuildingKit.PITCH_DEG))
 		var x: float = -lw * 0.5 + 1.3

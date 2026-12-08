@@ -12,7 +12,9 @@ extends RefCounted
 const ALL: Array[String] = ["ticket", "skis", "food", "bed", "parking", "star",
 	"house", "skate", "spa", "bag", "sled", "bauble", "tree", "lamp", "arch",
 	# Étape 6 : chaussure de ski, chope, sommet, couronne, vague, car, croix de secours.
-	"boot", "mug", "peak", "crown", "wave", "bus", "cross"]
+	"boot", "mug", "peak", "crown", "wave", "bus", "cross",
+	# Étape 12 : pain, haltère, mairie, écusson, chasse-neige, caisse.
+	"bread", "dumbbell", "hall", "shield", "plough", "crate"]
 
 
 static func index_of(glyph: String) -> int:
@@ -97,6 +99,25 @@ static func polys(glyph: String) -> Array[PackedVector2Array]:
 			return [_rect(-0.9, -0.5, 0.9, 0.7), _arc_poly(Vector2(-0.5, -0.55), 0.2, 8), _arc_poly(Vector2(0.5, -0.55), 0.2, 8)]
 		"cross":
 			return [_rect(-0.25, -0.85, 0.25, 0.85), _rect(-0.85, -0.25, 0.85, 0.25)]
+		"bread":
+			return [_rot(PackedVector2Array([Vector2(-0.9, -0.18), Vector2(-0.6, -0.36), Vector2(0.6, -0.36), Vector2(0.9, -0.18),
+					Vector2(0.9, 0.18), Vector2(0.6, 0.36), Vector2(-0.6, 0.36), Vector2(-0.9, 0.18)]), Vector2.ZERO)]
+		"dumbbell":
+			return [_rect(-0.5, -0.08, 0.5, 0.08), _rect(-0.85, -0.45, -0.5, 0.45), _rect(0.5, -0.45, 0.85, 0.45)]
+		"hall":
+			return [PackedVector2Array([Vector2(-0.95, 0.35), Vector2(0.95, 0.35), Vector2(0.0, 0.9)]),
+					_rect(-0.95, -0.85, 0.95, -0.68), _rect(-0.75, -0.68, -0.5, 0.3), _rect(-0.12, -0.68, 0.12, 0.3),
+					_rect(0.5, -0.68, 0.75, 0.3)]
+		"shield":
+			return [PackedVector2Array([Vector2(-0.75, 0.85), Vector2(0.75, 0.85), Vector2(0.75, 0.0), Vector2(0.0, -0.9),
+					Vector2(-0.75, 0.0)])]
+		"plough":
+			return [_rect(-0.45, -0.3, 0.75, 0.35), _rect(0.1, 0.35, 0.65, 0.75),
+					PackedVector2Array([Vector2(-0.95, -0.55), Vector2(-0.55, -0.55), Vector2(-0.55, 0.45), Vector2(-0.95, 0.2)]),
+					_arc_poly(Vector2(-0.15, -0.55), 0.2, 8), _arc_poly(Vector2(0.5, -0.55), 0.2, 8)]
+		"crate":
+			return [_rect(-0.85, -0.85, 0.85, -0.65), _rect(-0.85, 0.65, 0.85, 0.85), _rect(-0.85, -0.65, -0.65, 0.65),
+					_rect(0.65, -0.65, 0.85, 0.65), _rot(_rect(-0.9, -0.09, 0.9, 0.09), Vector2.ZERO)]
 	return []
 
 

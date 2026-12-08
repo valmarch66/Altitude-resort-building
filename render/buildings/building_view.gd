@@ -162,6 +162,7 @@ var triangles: int = 0
 
 var _hf: Heightfield = null
 var _building: Building = null
+var _custom_hash: int = 0   ## empreinte de la personnalisation affichée (étape 12)
 var _seed: int = 1
 var _foundation: float = 0.5
 var _mi: MeshInstance3D
@@ -230,7 +231,7 @@ func commit() -> void:
 
 
 func set_level(n: int) -> void:
-	if n == level and _mesh != null:
+	if n == level and _mesh != null and _custom_hash == _current_custom().hash():
 		return
 	level = n
 	_rebuild_mesh()
@@ -263,8 +264,19 @@ func batch_mesh() -> ArrayMesh:
 	return _mesh
 
 
+## Personnalisation du bâtiment (Building.custom), sans la somme payée (invisible).
+func _current_custom() -> Dictionary:
+	if _building == null:
+		return {}
+	var c: Dictionary = _building.custom.duplicate()
+	c.erase(BuildingStyle.PAID)
+	return c
+
+
 func _rebuild_mesh() -> void:
-	var info: Dictionary = BuildingModels.generate(type_id, level, _foundation, _seed)
+	var cust: Dictionary = _current_custom()
+	_custom_hash = cust.hash()
+	var info: Dictionary = BuildingModels.generate(type_id, level, _foundation, _seed, cust)
 	var mesh: ArrayMesh = info["mesh"]
 	if mesh.get_surface_count() > 0:
 		mesh.surface_set_material(0, shared_material())

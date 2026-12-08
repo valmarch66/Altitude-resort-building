@@ -79,6 +79,15 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - `group.earnings` (ResortGroup) : bénéfices des 5 derniers jours par station (absent = aucun, 0 €/min affiché).
 - Test : `tests/test_grooming.gd::test_old_fixtures_load_unchanged` (save_v1, save_v2, save_v1_advanced).
 
+## Étape 12 (pistes : largeur par tronçon) : clé facultative, sans changement de version
+- Piste : `widths` (largeur en m de chaque tronçon entre deux points de passage, bornée 18–48 m), écrite
+  seulement si la piste a été tracée ou modifiée avec l'éditeur de l'étape 12.
+- Absente (ancienne partie) : 28 m partout (`Piste.WIDTH`), même tracé, même prix, même difficulté
+  (toujours calculée sur le passage le plus raide, seuils inchangés). Les pylônes et leur hauteur se
+  recalculent au chargement (rien n'est sauvegardé).
+- Modifier une piste (prolonger, déplacer une épingle, élargir) garde son id et son nom ; seul le surplus
+  de prix est payé. Refusé si une autre piste la rejoint ou si une zone équipée est posée dessus.
+- Test : `tests/test_piste_editor.gd::test_old_fixtures_keep_widths_default` (save_v1, save_v1_advanced).
 ## Étape 12 (ville vivante) : clé facultative, sans changement de version
 - `resort.city` (CitySim : population qui grandit de nuit en nuit, plus haut palier atteint, touristes et
   visiteurs de la veille). Quartiers, emplois, besoins et trafic sont recalculés à partir du village : rien

@@ -15,7 +15,45 @@ extends RefCounted
 ##   "smoke": PackedVector3Array (sorties de cheminée, pour une future fumée animée),
 ##   "fx": Array[Dictionary] (animations : patineurs, lugeurs, vapeur ; voir BuildingFx) }
 ## L'Hôtel, le Chalet, les loisirs et le décor sont assemblés par TourismModels.
-static func generate(type_id: String, level: int, foundation: float, seed_value: int) -> Dictionary:
+## Étape 12 : personnalisation du joueur (Building.custom, voir BuildingStyle) pendant generate(), lue par
+## body() (style, façade, volets, étages, balcons) et BuildingKit.roof (couverture). Vide hors de generate.
+static var ctx: Dictionary = {}
+
+
+## `custom` : Building.custom (vide = modèle d'origine, identique aux versions précédentes).
+static func generate(type_id: String, level: int, foundation: float, seed_value: int, custom: Dictionary = {}) -> Dictionary:
+	ctx = _make_ctx(type_id, custom)
+	BuildingKit.set_roof(str(BuildingStyle.choice(custom, BuildingStyle.ROOF).get("id", "")) if ctx.has("roof") else "")
+	var info: Dictionary = _generate(type_id, level, foundation, seed_value, custom)
+	ctx = {}
+	BuildingKit.set_roof("")
+	return info
+
+
+static func _make_ctx(type_id: String, custom: Dictionary) -> Dictionary:
+	var c: Dictionary = {}
+	var opts: Array[String] = BuildingStyle.options_for(type_id)
+	if custom.is_empty() or opts.is_empty():
+		return c
+	c["style"] = str(BuildingStyle.choice(custom, BuildingStyle.STYLE).get("id", "traditional"))
+	c["facade"] = BuildingStyle.facade_id(custom)
+	c["fcolor"] = BuildingStyle.facade_color(custom)
+	c["shutter"] = BuildingStyle.shutter_color(custom)
+	c["standing"] = str(BuildingStyle.choice(custom, BuildingStyle.STANDING).get("id", "comfort")) if BuildingStyle.STANDING in opts else "comfort"
+	if custom.has(BuildingStyle.ROOF):
+		c["roof"] = true
+	c["floors_left"] = mini(BuildingStyle.floors(custom), BuildingStyle.max_floors(type_id)) if BuildingStyle.FLOORS in opts else 0
+	c["balcony"] = BuildingStyle.BALCONY in opts and BuildingStyle.has_flag(custom, BuildingStyle.BALCONY)
+	c["terrace"] = BuildingStyle.TERRACE in opts and BuildingStyle.has_flag(custom, BuildingStyle.TERRACE)
+	c["main_done"] = false
+	c["max_total"] = 6 if BuildingCatalog.is_hotel(type_id) else 4
+	# Hôtel équipé ou bâtiment agrandi : fenêtres allégées partout (budget des détails ajoutés).
+	c["lite"] = BuildingCatalog.is_hotel(type_id) and (custom.has(BuildingStyle.STARS) or custom.has(BuildingStyle.AMENITIES)) \
+			or int(c["floors_left"]) > 0
+	return c
+
+
+static func _generate(type_id: String, level: int, foundation: float, seed_value: int, custom: Dictionary) -> Dictionary:
 	var k: MeshKit = MeshKit.new()
 	var info: Dictionary = {"pin": Vector3(0, 10, 0), "smoke": PackedVector3Array(), "fx": []}
 	var col: Color = BuildingCatalog.color_of(type_id)
@@ -36,10 +74,23 @@ static func generate(type_id: String, level: int, foundation: float, seed_value:
 		BuildingCatalog.SCHOOL:
 			_school(k, lv, foundation, seed_value, col, glyph, info)
 		_:
-			if not ResortModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info):
+			if not CatalogModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info) \
+					and not ResortModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info):
 				TourismModels.build(k, type_id, lv, foundation, seed_value, col, glyph, info)
-	# Niveaux 4 et 5 : même modèle que le niveau 3, enrichi de la parure de prestige.
+	# Niveaux 4 et 5 : même modèle que le niveau 3, enrichi de la parure de prestige ; le standing Prestige,
+	# et un hôtel de 4 étoiles ou plus, la reçoivent aussi (palace et 5 étoiles : couronne dorée).
 	ResortModels.prestige(k, level, size, seed_value, info)
+	# Parure légère du standing choisi (sans doublon avec celle des niveaux 4 et 5).
+	var tier: int = 1 if str(ctx.get("standing", "")) == "prestige" else 0
+	if BuildingCatalog.is_hotel(type_id):
+		var stars: int = clampi(int(custom.get(BuildingStyle.STARS, BuildingCatalog.default_stars(type_id, level))), 1, 6)
+		if custom.has(BuildingStyle.STARS):
+			tier = maxi(tier, stars - 3)
+		CatalogModels.hotel_dressing(k, type_id, stars, custom, size, seed_value, info)
+	if tier > 0 and level < 4:
+		CatalogModels.standing_parure(k, tier, size, info)
+	if bool(ctx.get("terrace", false)):
+		CatalogModels.terrace(k, size, foundation, col)
 	info["tris"] = k.tri_count
 	info["mesh"] = k.commit()
 	return info
@@ -61,6 +112,53 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 	var wood: Color = opts.get("wood", BuildingKit.WOOD)
 	var shutter: Color = opts.get("shutter", Color(0, 0, 0, 0))
 	var spacing: float = float(opts.get("spacing", 3.2))
+	var win_w: float = 1.1
+	var win_h: float = 1.35
+	var lintel: bool = true
+	var extra_balcony: bool = false
+	if not ctx.is_empty():
+		# Personnalisation (étape 12) : le premier corps du modèle reçoit les étages en plus.
+		if not bool(ctx["main_done"]):
+			ctx["main_done"] = true
+			# Bible : chalets et petits bâtiments 4 étages au plus, hôtels 6 (grand hôtel).
+			var add: int = mini(int(ctx["floors_left"]), maxi(0, int(ctx["max_total"]) - floors))
+			if add > 0:
+				# Même nombre de fenêtres au total (budget de triangles) : un peu plus espacées.
+				spacing *= float(floors + add) / float(floors)
+				floors += add
+			extra_balcony = bool(ctx["balcony"]) and not opts.has("french_from")
+		var style: String = str(ctx["style"])
+		var fc: Color = ctx["fcolor"]
+		if style == "contemporary":
+			wood = Color(0.60, 0.53, 0.44)
+			win_w = 1.7
+			win_h = 1.9
+			spacing *= 0.9
+			lintel = false
+		elif style == "savoyard" and int(opts.get("stucco_floors", 0)) == 0:
+			opts = opts.duplicate()
+			opts["stucco_floors"] = 1
+			opts["stucco"] = BuildingKit.STONE
+		match str(ctx["facade"]):
+			"wood":
+				if fc.a > 0.0:
+					wood = fc
+			"stone":
+				opts = opts.duplicate()
+				opts["stucco_floors"] = maxi(1, int(opts.get("stucco_floors", 0)))
+				opts["stucco"] = fc if fc.a > 0.0 else BuildingKit.STONE
+				opts["stone_walls"] = true
+			"render":
+				opts = opts.duplicate()
+				opts["stucco_floors"] = maxi(int(opts.get("stucco_floors", 0)), maxi(1, floors - 1))
+				opts["stucco"] = fc if fc.a > 0.0 else BuildingKit.STUCCO
+				opts["stone_walls"] = false
+		var sc: Color = ctx["shutter"]
+		if sc.a > 0.0:
+			shutter = sc
+		if str(ctx["standing"]) == "budget":
+			shutter = Color(0, 0, 0, 0)
+			wood = wood.darkened(0.12)
 	BuildingKit.plinth(k, lw, ld, base_h, foundation + center.y, seed_value)
 	var eave: float = base_h + floors * BuildingKit.STOREY
 	# Étages crépis (hôtel) : murs enduits crème sous les madriers, bandeau de bois à la jonction.
@@ -68,7 +166,7 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 	var wood_y: float = base_h + stucco_floors * BuildingKit.STOREY
 	if stucco_floors > 0:
 		var sc: Color = opts.get("stucco", BuildingKit.STUCCO)
-		var stone: bool = sc.is_equal_approx(BuildingKit.STONE)   # rez-de-chaussée en pierre : pas de colombages
+		var stone: bool = bool(opts.get("stone_walls", sc.is_equal_approx(BuildingKit.STONE)))   # pierre : pas de colombages
 		var back_i: int = 1 if ridge_x else 2   # mur arrière : crépi nu (budget de triangles)
 		var swl: Array[Array] = BuildingKit.walls(lw, ld)
 		for wi0: int in 4:
@@ -86,6 +184,7 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 	var stone_ws: Array[Array] = BuildingKit.walls(lw + 0.24, ld + 0.24)
 	var front_i: int = 3 if ridge_x else 0
 	var door_mode: String = str(opts.get("door", "front"))
+	BuildingKit.lite_windows = not ctx.is_empty() and (floors >= 3 or bool(ctx.get("lite", false)))
 	for wi: int in 4:
 		var is_front: bool = wi == front_i
 		if is_front and not bool(opts.get("front_windows", true)):
@@ -94,10 +193,20 @@ static func body(k: MeshKit, center: Vector3, w_x: float, d_z: float, base_h: fl
 		if length < 2.4:
 			continue
 		# Volets et linteaux sur la façade et les pignons seulement (l'arrière reste sobre : moins de triangles).
+		if wi == (front_i + 2) % 4 and not ctx.is_empty():
+			continue   # bâtiment personnalisé : arrière sans fenêtres (budget des détails choisis)
 		var sh: Color = Color(0, 0, 0, 0) if wi == (front_i + 2) % 4 else shutter
 		var tf: int = int(opts.get("french_from", 99)) if is_front else 99
 		var tt: int = int(opts.get("french_to", 99))
-		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false, 1.1, 1.35, tf, tt, wi != (front_i + 2) % 4)
+		BuildingKit.window_rows(k, ws[wi], base_h, floors, spacing * (1.25 if wi == (front_i + 2) % 4 else 1.0), sh, false, win_w, win_h, tf, tt, lintel and wi != (front_i + 2) % 4)
+	BuildingKit.lite_windows = false
+	# Balcons choisis par le joueur (étape 12) : un balcon filant par étage, sur la façade.
+	if extra_balcony and ws[front_i][3] >= 4.0:
+		var bwood: Color = BuildingKit.WOOD_NEW * 0.9 if str(ctx.get("style", "")) != "contemporary" else BuildingKit.METAL_DARK
+		if floors <= 1:
+			CatalogModels.flat_balcony(k, ws[front_i], 0.4, float(ws[front_i][3]) - 0.4, eave - 0.15, 1.1, bwood)
+		for f: int in range(1, floors):
+			CatalogModels.flat_balcony(k, ws[front_i], 0.4, float(ws[front_i][3]) - 0.4, base_h + f * BuildingKit.STOREY - 0.08, 1.35, bwood)
 	# Fenêtre de pignon sous le faîtage.
 	for wi: int in [0, 2]:
 		if rise > 2.2:

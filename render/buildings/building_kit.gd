@@ -47,6 +47,36 @@ const STOREY: float = 3.0
 const SNOW_T: float = 0.5
 const BAND: float = 0.5   ## hauteur d'une bande de madriers (deux tons alternés)
 
+## Étape 12 : couverture choisie par le joueur (BuildingModels.generate la règle puis la remet à zéro) :
+## tavaillons (défaut, bois), lauzes (pierre épaisse grise), bac acier (tôle sombre, neige plus mince).
+static var roof_under: Color = ROOF_WOOD * 0.75
+static var roof_edge: Color = WOOD_DARK
+static var roof_kind: float = KIND_WOOD
+static var roof_thick: float = 0.3
+static var roof_snow: float = 1.0
+## Fenêtres allégées (sans linteau ni croisillons) : grands bâtiments personnalisés (budget de triangles).
+static var lite_windows: bool = false
+
+
+static func set_roof(roof_id: String) -> void:
+	roof_under = ROOF_WOOD * 0.75
+	roof_edge = WOOD_DARK
+	roof_kind = KIND_WOOD
+	roof_thick = 0.3
+	roof_snow = 1.0
+	match roof_id:
+		"slate":
+			roof_under = Color(0.33, 0.33, 0.36)
+			roof_edge = Color(0.45, 0.45, 0.48)
+			roof_kind = KIND_SLATE
+			roof_thick = 0.45
+		"metal":
+			roof_under = Color(0.22, 0.24, 0.27)
+			roof_edge = Color(0.30, 0.34, 0.38)
+			roof_kind = KIND_METAL
+			roof_thick = 0.16
+			roof_snow = 0.55
+
 
 static func h01(a: int, b: int) -> float:
 	return float(SimRng.hash2(a, b, 4243)) / 4294967295.0
@@ -178,7 +208,8 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 	var ridge: float = eave + rise_of(w)
 	var xe: float = w * 0.5 + w * 0.125
 	var zg: float = d * 0.5 + (gable_over if gable_over >= 0.0 else 0.5 + d * 0.04)
-	var thick: float = 0.3
+	var thick: float = roof_thick
+	var snow_t: float = SNOW_T * roof_snow
 	for side: int in [-1, 1]:
 		var s: float = float(side)
 		var ye: float = ridge - xe * tp
@@ -187,9 +218,9 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 		var b2: Vector3 = Vector3(s * xe, ye, zg)
 		var b3: Vector3 = Vector3(0.0, ridge, zg)
 		var up: Vector3 = Vector3(0.0, thick, 0.0)
-		k.quad(b0, b1, b2, b3, ROOF_WOOD * 0.75, KIND_WOOD, Vector3(s * tp, -1.0, 0.0))
+		k.quad(b0, b1, b2, b3, roof_under, roof_kind, Vector3(s * tp, -1.0, 0.0))
 		# Toit épais : rive d'égout en deux planches (claire sur sombre) et planches de rive des pignons.
-		k.quad(b1, b2, b2 + up, b1 + up, WOOD_DARK, KIND_WOOD, Vector3(s, 0.0, 0.0))
+		k.quad(b1, b2, b2 + up, b1 + up, roof_edge, roof_kind, Vector3(s, 0.0, 0.0))
 		k.quad(b0, b1, b1 + up, b0 + up, TIMBER, KIND_WOOD, Vector3.FORWARD)
 		k.quad(b3, b2, b2 + up, b3 + up, TIMBER, KIND_WOOD, Vector3.BACK)
 		var dn: Vector3 = Vector3(0.0, -0.22, 0.0)
@@ -211,9 +242,9 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 				var ip: Vector3 = Vector3(gx + s * 0.1, ye - 0.16, iz)
 				k.tri(ip + Vector3(0.0, 0.0, -0.07), ip + Vector3(0.0, 0.0, 0.07), ip + Vector3(s * 0.02, -il, 0.0), Color(0.86, 0.93, 0.98), MeshKit.KIND_SNOW, Vector3(s, 0.0, 0.0))
 		# Coussin de neige : bord débordant, renflement, dessus en retrait.
-		var layers: Array[Vector2] = [Vector2(0.14, -0.04), Vector2(0.16, SNOW_T * 0.55), Vector2(0.02, SNOW_T * 0.92), Vector2(-0.3, SNOW_T * 1.1)]
+		var layers: Array[Vector2] = [Vector2(0.14, -0.04), Vector2(0.16, snow_t * 0.55), Vector2(0.02, snow_t * 0.92), Vector2(-0.3, snow_t * 1.1)]
 		if w < 6.0:   # lucarnes, auvents : coussin simple
-			layers = [Vector2(0.1, 0.0), Vector2(0.06, SNOW_T * 0.68), Vector2(0.02, SNOW_T * 0.92), Vector2(-0.22, SNOW_T)]
+			layers = [Vector2(0.1, 0.0), Vector2(0.06, snow_t * 0.68), Vector2(0.02, snow_t * 0.92), Vector2(-0.22, snow_t)]
 		var loops: Array[PackedVector3Array] = []
 		for l: Vector2 in layers:
 			var ex: float = xe + l.x
@@ -247,7 +278,7 @@ static func roof(k: MeshKit, w: float, d: float, eave: float, gable_over: float 
 				k.quad(c + e - hx - hy, c + e + hx - hy, c + e + hx + hy, c + e - hx + hy, pc, MeshKit.KIND_PLAIN, Vector3(0.0, 0.0, sz))
 				for sx: float in [-1.0, 1.0]:
 					k.quad(c - e + hx * sx - hy, c + e + hx * sx - hy, c + e + hx * sx + hy, c - e + hx * sx + hy, pc.darkened(0.15), MeshKit.KIND_PLAIN, Vector3(sx, 0.0, 0.0))
-	return ridge + thick + SNOW_T * 1.1
+	return ridge + thick + snow_t * 1.1
 
 
 ## Fenêtre : cadre sombre, vitre (genre lumière), croisillons, appui enneigé, volets facultatifs.
@@ -257,10 +288,11 @@ static func window(k: MeshKit, o: Vector3, r: Vector3, n: Vector3, uc: float, v0
 	k.wall_rect(o, r, n, u0 - 0.13, v0 - 0.13, u1 + 0.13, v0 + h + 0.13, 0.04, WOOD_DARK)
 	glass(k, o, r, n, u0, v0, u1, v0 + h, 0.07)
 	# Linteau en saillie (ombre portée sur la vitre : profondeur de l'embrasure).
-	if lintel:
+	if lintel and not lite_windows:
 		k.wall_rect(o, r, n, u0 - 0.18, v0 + h + 0.1, u1 + 0.18, v0 + h + 0.24, 0.11, WOOD_DARK * 0.85)
-	k.wall_rect(o, r, n, uc - 0.05, v0, uc + 0.05, v0 + h, 0.09, WOOD_DARK)
-	k.wall_rect(o, r, n, u0, v0 + h * 0.55 - 0.05, u1, v0 + h * 0.55 + 0.05, 0.09, WOOD_DARK)
+	if not lite_windows:
+		k.wall_rect(o, r, n, uc - 0.05, v0, uc + 0.05, v0 + h, 0.09, WOOD_DARK)
+		k.wall_rect(o, r, n, u0, v0 + h * 0.55 - 0.05, u1, v0 + h * 0.55 + 0.05, 0.09, WOOD_DARK)
 	k.wall_rect(o, r, n, u0 - 0.16, v0 - 0.22, u1 + 0.16, v0 - 0.1, 0.14, SNOW, MeshKit.KIND_SNOW)
 	if shutter.a > 0.0:
 		var sw: float = w * 0.5 + 0.04

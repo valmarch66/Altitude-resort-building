@@ -68,14 +68,55 @@ const CAT_SERVICES: String = "services"
 const CAT_LODGING: String = "lodging"
 const CAT_LEISURE: String = "leisure"
 const CAT_DECOR: String = "decor"
+## Étape 12 : services municipaux, transports et logistique.
+const CAT_CIVIC: String = "civic"
 const CATEGORIES: Array[Array] = [
-	[CAT_SERVICES, "Services"], [CAT_LODGING, "Hébergement"], [CAT_LEISURE, "Loisirs"], [CAT_DECOR, "Décor"],
+	[CAT_SERVICES, "Services"], [CAT_LODGING, "Hébergement"], [CAT_LEISURE, "Loisirs"], [CAT_CIVIC, "Ville"],
+	[CAT_DECOR, "Décor"],
 ]
 
+## Étape 12 (catalogue architectural) : nouveaux types. Identifiants stables (sauvegardes, table de
+## sim/city). Données dans TYPES_E12 (même format que TYPES, plus "zone" et "role" : quartier conseillé
+## et rôle en une ligne, lus par VillageZones quand il ne connaît pas le type).
+const CHALET_FAMILY: String = "chalet_family"
+const CHALET_LUXURY: String = "chalet_luxury"
+const SECOND_HOME: String = "second_home"
+const APARTMENTS: String = "apartments"
+const STAFF_HOUSING: String = "staff_housing"
+const RESIDENCE_CLUB: String = "residence_club"
+const HOTEL_BOUTIQUE: String = "hotel_boutique"
+const HOTEL_LODGE: String = "hotel_lodge"
+const HOTEL_GRAND: String = "hotel_grand"
+const BISTRO: String = "bistro"
+const GOURMET: String = "gourmet"
+const BAR_LOUNGE: String = "bar_lounge"
+const BAKERY: String = "bakery"
+const BOUTIQUE: String = "boutique"
+const GROCERY: String = "grocery"
+const KIDS_CLUB: String = "kids_club"
+const GUIDES_OFFICE: String = "guides_office"
+const SPORTS_CENTER: String = "sports_center"
+const POOL: String = "pool"
+const ICE_RINK: String = "ice_rink"
+const BUS_STATION: String = "bus_station"
+const PARKING_COVERED: String = "parking_covered"
+const TOWN_HALL: String = "town_hall"
+const POLICE: String = "police"
+const MEDICAL: String = "medical"
+const SNOW_CLEARING: String = "snow_clearing"
+const WAREHOUSE: String = "warehouse"
+## Hôtels gérés par Hospitality (étoiles, équipements, personnel).
+const HOTEL_TYPES: Array[String] = [HOTEL, LUXURY_HOTEL, HOTEL_BOUTIQUE, HOTEL_LODGE, HOTEL_GRAND]
+
 ## Ordre d'affichage dans le catalogue de construction (groupé par catégorie).
-const ORDER: Array[String] = [TICKETS, PARKING, SHUTTLE, RESTAURANT, ALTITUDE_RESTAURANT, RENTAL, SCHOOL,
-	FIRST_AID, HOTEL, LUXURY_HOTEL, RESIDENCE, CHALET, SKATING, SHOPS, SPORT_SHOP, APRES_SKI, SLEDGE, SNOWMOBILE, PLAZA, SPA,
-	AQUATIC, DECOR_TREES, DECOR_LAMPS, DECOR_ARCH]
+const ORDER: Array[String] = [TICKETS, PARKING, SHUTTLE, RESTAURANT, BISTRO, GOURMET, ALTITUDE_RESTAURANT, RENTAL,
+	SCHOOL, KIDS_CLUB, GUIDES_OFFICE, FIRST_AID,
+	HOTEL, HOTEL_BOUTIQUE, HOTEL_LODGE, HOTEL_GRAND, LUXURY_HOTEL, RESIDENCE, RESIDENCE_CLUB, APARTMENTS, CHALET,
+	CHALET_FAMILY, CHALET_LUXURY, SECOND_HOME, STAFF_HOUSING,
+	SKATING, ICE_RINK, SHOPS, BAKERY, GROCERY, BOUTIQUE, SPORT_SHOP, APRES_SKI, BAR_LOUNGE, SLEDGE, SNOWMOBILE, PLAZA, SPA,
+	POOL, AQUATIC, SPORTS_CENTER,
+	TOWN_HALL, POLICE, MEDICAL, BUS_STATION, PARKING_COVERED, SNOW_CLEARING, WAREHOUSE,
+	DECOR_TREES, DECOR_LAMPS, DECOR_ARCH]
 
 ## Clés supplémentaires d'un type : "cat" (catégorie), "article" (« la », « le », « l' », « les »),
 ## "feature" (fonctionnalité de progression qui le déverrouille, voir ObjectiveCatalog.LOCKABLE ; absent = libre),
@@ -354,7 +395,7 @@ const TYPES: Dictionary = {
 		"color": Color(0.55, 0.45, 0.72), "glyph": "bed",
 	},
 	LUXURY_HOTEL: {
-		"name": "Hôtel de luxe", "short": "Luxe", "cat": CAT_LODGING, "article": "l'", "feature": "building_luxury_hotel",
+		"name": "Hôtel de luxe", "short": "Luxe", "cat": CAT_LODGING, "article": "l'", "feature": "building_luxury_hotel", "max_floors": 1,
 		"size": Vector2(24.0, 24.0),
 		"cost": [40000, 56000, 80000],
 		"upkeep": [320, 460, 640],
@@ -461,12 +502,464 @@ const TYPES: Dictionary = {
 }
 
 
+
+## Types de l'étape 12 (catalogue architectural) ; même format que TYPES.
+const TYPES_E12: Dictionary = {
+	CHALET_FAMILY: {
+		"name": "Chalet familial", "short": "Ch. familial", "cat": CAT_LODGING, "article": "le", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(12.0, 12.0),
+		"cost": [4500, 7000, 11000],
+		"upkeep": [30, 50, 80],
+		"effects": [
+			{"beds": 14, "night_price": 34, "attractiveness": 2, "satisfaction": 1},
+			{"beds": 22, "night_price": 42, "attractiveness": 4, "satisfaction": 2},
+			{"beds": 32, "night_price": 55, "attractiveness": 6, "satisfaction": 3},
+		],
+		"explain": "Grand chalet à deux étages pour les familles : plus de lits qu'un petit chalet, nuits abordables.",
+		"card": "Chalet de famille : lits à prix doux.", "role": "loge les familles au calme",
+		"levels": ["Deux étages de madriers et balcon.", "Volets peints et grande terrasse.", "Combles aménagés et bain nordique."],
+		"color": Color(0.66, 0.46, 0.58), "glyph": "house",
+	},
+	CHALET_LUXURY: {
+		"name": "Chalet de luxe", "short": "Ch. de luxe", "cat": CAT_LODGING, "article": "le", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(24.0, 12.0),
+		"cost": [16000, 24000, 36000],
+		"upkeep": [110, 170, 250],
+		"effects": [
+			{"beds": 16, "night_price": 140, "attractiveness": 6, "satisfaction": 2},
+			{"beds": 24, "night_price": 180, "attractiveness": 10, "satisfaction": 3},
+			{"beds": 34, "night_price": 230, "attractiveness": 15, "satisfaction": 5},
+		],
+		"explain": "Chalet de prestige en pierre et vieux bois, grande baie sur les sommets : peu de lits, des nuits très chères.",
+		"card": "Peu de lits, nuits très chères.", "role": "accueille une clientèle aisée au calme",
+		"levels": ["Soubassement de pierre et pignon vitré.", "Bain nordique et terrasse chauffée.", "Aile en pierre, illuminations et voiturier."],
+		"color": Color(0.74, 0.58, 0.30), "glyph": "crown",
+	},
+	SECOND_HOME: {
+		"name": "Résidence secondaire", "short": "Rés. secondaire", "cat": CAT_LODGING, "article": "la", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(12.0, 12.0),
+		"cost": [3500, 5500, 8500],
+		"upkeep": [15, 25, 40],
+		"effects": [
+			{"beds": 8, "night_price": 36, "attractiveness": 1},
+			{"beds": 12, "night_price": 44, "attractiveness": 2},
+			{"beds": 18, "night_price": 56, "attractiveness": 3},
+		],
+		"explain": "Maison de propriétaires qui la louent quand ils n'y sont pas : peu de lits, mais un village habité toute l'année.",
+		"card": "Louée quand les propriétaires sont absents.", "role": "fait vivre le village toute l'année",
+		"levels": ["Petite maison jumelée, volets clos.", "Balcon et ski-room.", "Agrandissement et cheminée double."],
+		"color": Color(0.62, 0.52, 0.66), "glyph": "house",
+	},
+	APARTMENTS: {
+		"name": "Immeuble", "short": "Immeuble", "cat": CAT_LODGING, "article": "l'", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(24.0, 12.0),
+		"cost": [10000, 15000, 23000],
+		"upkeep": [70, 120, 190],
+		"effects": [
+			{"beds": 70, "night_price": 26, "attractiveness": 1},
+			{"beds": 120, "night_price": 30, "attractiveness": 2, "satisfaction": 1},
+			{"beds": 180, "night_price": 36, "attractiveness": 3, "satisfaction": 1},
+		],
+		"explain": "Immeuble d'appartements à la semaine : beaucoup de lits à petit prix, pour remplir la station.",
+		"card": "Beaucoup de lits à petit prix.", "role": "loge beaucoup de vacanciers à petit prix",
+		"levels": ["Trois étages crépis et balcons.", "Quatrième étage et parking souterrain.", "Rénovation : bardage bois et ascenseur."],
+		"color": Color(0.52, 0.48, 0.70), "glyph": "bed",
+	},
+	STAFF_HOUSING: {
+		"name": "Logements saisonniers", "short": "Saisonniers", "cat": CAT_LODGING, "article": "les", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(24.0, 12.0),
+		"cost": [6000, 9000, 14000],
+		"upkeep": [40, 70, 110],
+		"effects": [
+			{"satisfaction": 3},
+			{"satisfaction": 5, "attractiveness": 1},
+			{"satisfaction": 7, "attractiveness": 1},
+		],
+		"explain": "Loge les saisonniers de la station : un personnel logé sur place est plus disponible, les clients sont mieux servis.",
+		"card": "Loge le personnel : meilleur service.", "role": "loge les saisonniers de la station",
+		"levels": ["Deux étages de studios.", "Laverie et salle commune.", "Troisième étage et local à vélos."],
+		"color": Color(0.48, 0.50, 0.58), "glyph": "bed",
+	},
+	RESIDENCE_CLUB: {
+		"name": "Résidence-club", "short": "Rés.-club", "cat": CAT_LODGING, "article": "la", "zone": "housing", "custom": "home", "max_floors": 1,
+		"size": Vector2(24.0, 24.0),
+		"cost": [22000, 32000, 46000],
+		"upkeep": [160, 240, 340],
+		"effects": [
+			{"beds": 120, "night_price": 40, "attractiveness": 5, "satisfaction": 2},
+			{"beds": 190, "night_price": 48, "attractiveness": 8, "satisfaction": 3},
+			{"beds": 270, "night_price": 58, "attractiveness": 12, "satisfaction": 5},
+		],
+		"explain": "Grande résidence autour d'un patio, avec club enfants et piscine : les familles réservent la semaine.",
+		"card": "Familles à la semaine, piscine.", "role": "accueille les familles à la semaine",
+		"levels": ["Deux ailes autour d'un patio.", "Piscine chauffée dans le patio.", "Troisième aile et salle de jeux."],
+		"color": Color(0.58, 0.46, 0.76), "glyph": "bed",
+	},
+	HOTEL_BOUTIQUE: {
+		"name": "Hôtel de charme", "short": "Charme", "cat": CAT_LODGING, "article": "l'", "zone": "housing", "custom": "home", "max_floors": 2, "stars": [3, 3, 4],
+		"size": Vector2(24.0, 12.0),
+		"cost": [18000, 26000, 38000],
+		"upkeep": [140, 210, 300],
+		"effects": [
+			{"beds": 40, "night_price": 85, "attractiveness": 6, "satisfaction": 2},
+			{"beds": 64, "night_price": 105, "attractiveness": 9, "satisfaction": 3},
+			{"beds": 90, "night_price": 130, "attractiveness": 13, "satisfaction": 5},
+		],
+		"explain": "Petit hôtel savoyard de pierre et de bois : peu de chambres, beaucoup de caractère et une clientèle fidèle.",
+		"card": "Petit hôtel de caractère.", "role": "accueille les couples en quête de charme",
+		"levels": ["Maison de pierre et balcons sculptés.", "Salon au coin du feu et terrasse.", "Aile de chambres et jardin d'hiver."],
+		"color": Color(0.60, 0.36, 0.58), "glyph": "bed",
+	},
+	HOTEL_LODGE: {
+		"name": "Lodge de montagne", "short": "Lodge", "cat": CAT_LODGING, "article": "le", "zone": "housing", "custom": "home", "max_floors": 2, "stars": [3, 4, 4],
+		"size": Vector2(24.0, 12.0),
+		"cost": [24000, 34000, 50000],
+		"upkeep": [180, 260, 370],
+		"effects": [
+			{"beds": 60, "night_price": 95, "attractiveness": 8, "satisfaction": 2},
+			{"beds": 96, "night_price": 120, "attractiveness": 12, "satisfaction": 4},
+			{"beds": 140, "night_price": 150, "attractiveness": 17, "satisfaction": 6},
+		],
+		"explain": "Hôtel contemporain en mélèze et grandes baies, au pied des pistes : skieurs sportifs et nuits bien payées.",
+		"card": "Mélèze et grandes baies.", "role": "accueille les skieurs sportifs",
+		"levels": ["Volume de mélèze et baies sur les pistes.", "Terrasse panoramique et bar.", "Aile de suites et bassin extérieur."],
+		"color": Color(0.40, 0.38, 0.62), "glyph": "bed",
+	},
+	HOTEL_GRAND: {
+		"name": "Grand hôtel", "short": "Grand hôtel", "cat": CAT_LODGING, "article": "le", "zone": "housing", "custom": "home", "max_floors": 1, "stars": [4, 4, 5],
+		"size": Vector2(24.0, 24.0),
+		"cost": [60000, 85000, 120000],
+		"upkeep": [450, 640, 880],
+		"effects": [
+			{"beds": 200, "night_price": 110, "attractiveness": 18, "satisfaction": 4},
+			{"beds": 300, "night_price": 140, "attractiveness": 26, "satisfaction": 6},
+			{"beds": 420, "night_price": 175, "attractiveness": 36, "satisfaction": 8},
+		],
+		"explain": "Le monument de la station : grand corps à tourelles, salons et galeries. Beaucoup de chambres et une renommée qui fait venir le monde.",
+		"card": "Le monument de la station.", "role": "fait la renommée de la station",
+		"levels": ["Grand corps à deux tourelles.", "Galerie vitrée et salons d'apparat.", "Lucarnes, illuminations et cour d'honneur."],
+		"color": Color(0.50, 0.30, 0.70), "glyph": "crown",
+	},
+	BISTRO: {
+		"name": "Bistrot", "short": "Bistrot", "cat": CAT_SERVICES, "article": "le", "zone": "shops", "custom": "terrace",
+		"size": Vector2(12.0, 12.0),
+		"cost": [4000, 6500, 10000],
+		"upkeep": [40, 70, 110],
+		"effects": [
+			{"food_capacity": 120, "revenue_per_visitor": 14, "satisfaction": 3, "attractiveness": 1},
+			{"food_capacity": 260, "revenue_per_visitor": 16, "satisfaction": 5, "attractiveness": 2},
+			{"food_capacity": 450, "revenue_per_visitor": 18, "satisfaction": 7, "attractiveness": 3},
+		],
+		"explain": "Petite salle chaleureuse et plat du jour : nourrit vite les skieurs à prix doux.",
+		"card": "Plat du jour à prix doux.", "role": "nourrit vite les skieurs à prix doux",
+		"levels": ["Salle au rez-de-chaussée et ardoise.", "Terrasse et étage.", "Véranda et four à bois."],
+		"color": Color(0.88, 0.54, 0.20), "glyph": "food",
+	},
+	GOURMET: {
+		"name": "Restaurant gastronomique", "short": "Gastronomique", "cat": CAT_SERVICES, "article": "le", "zone": "shops", "custom": "terrace",
+		"size": Vector2(24.0, 12.0),
+		"cost": [20000, 30000, 44000],
+		"upkeep": [200, 290, 400],
+		"effects": [
+			{"food_capacity": 80, "revenue_per_visitor": 48, "satisfaction": 4, "attractiveness": 6},
+			{"food_capacity": 140, "revenue_per_visitor": 60, "satisfaction": 6, "attractiveness": 10},
+			{"food_capacity": 220, "revenue_per_visitor": 75, "satisfaction": 9, "attractiveness": 15},
+		],
+		"explain": "Une grande table de montagne : peu de couverts, des additions élevées et une réputation qui attire la clientèle aisée.",
+		"card": "Grande table : additions élevées.", "role": "régale la clientèle aisée le soir",
+		"levels": ["Salle de pierre et cave vitrée.", "Salon privé et terrasse.", "Chef renommé : la table de la vallée."],
+		"color": Color(0.80, 0.36, 0.16), "glyph": "food",
+	},
+	BAR_LOUNGE: {
+		"name": "Bar lounge", "short": "Lounge", "cat": CAT_LEISURE, "article": "le", "zone": "shops", "custom": "terrace",
+		"size": Vector2(12.0, 12.0),
+		"cost": [7000, 11000, 16000],
+		"upkeep": [60, 100, 150],
+		"effects": [
+			{"leisure_capacity": 120, "revenue_per_visitor": 12, "satisfaction": 3, "attractiveness": 4},
+			{"leisure_capacity": 240, "revenue_per_visitor": 14, "satisfaction": 4, "attractiveness": 7},
+			{"leisure_capacity": 400, "revenue_per_visitor": 16, "satisfaction": 6, "attractiveness": 10},
+		],
+		"explain": "Bar feutré au coin du feu, ouvert tard : la station vit aussi le soir.",
+		"card": "La station vit le soir.", "role": "anime les soirées de la station",
+		"levels": ["Salle au coin du feu.", "Terrasse chauffée et musique.", "Toit-terrasse et lumières."],
+		"color": Color(0.62, 0.24, 0.38), "glyph": "mug",
+	},
+	BAKERY: {
+		"name": "Boulangerie", "short": "Boulangerie", "cat": CAT_LEISURE, "article": "la", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [3500, 5500, 8500],
+		"upkeep": [30, 50, 80],
+		"effects": [
+			{"leisure_capacity": 150, "revenue_per_visitor": 6, "satisfaction": 3, "attractiveness": 3},
+			{"leisure_capacity": 300, "revenue_per_visitor": 7, "satisfaction": 4, "attractiveness": 6},
+			{"leisure_capacity": 500, "revenue_per_visitor": 8, "satisfaction": 5, "attractiveness": 10},
+		],
+		"explain": "Pain chaud et viennoiseries du matin : les vacanciers adorent, la rue s'anime.",
+		"card": "Pain chaud : la rue s'anime.", "role": "anime la rue dès le matin",
+		"levels": ["Fournil et vitrine.", "Salon de thé.", "Pâtisserie et terrasse."],
+		"color": Color(0.86, 0.66, 0.34), "glyph": "bread",
+	},
+	BOUTIQUE: {
+		"name": "Boutique de luxe", "short": "Luxe", "cat": CAT_LEISURE, "article": "la", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [12000, 18000, 26000],
+		"upkeep": [90, 140, 200],
+		"effects": [
+			{"leisure_capacity": 60, "revenue_per_visitor": 45, "satisfaction": 1, "attractiveness": 5},
+			{"leisure_capacity": 120, "revenue_per_visitor": 55, "satisfaction": 2, "attractiveness": 8},
+			{"leisure_capacity": 200, "revenue_per_visitor": 70, "satisfaction": 3, "attractiveness": 12},
+		],
+		"explain": "Mode et joaillerie de montagne : peu de clients, mais de gros paniers.",
+		"card": "Peu de clients, gros paniers.", "role": "fait dépenser la clientèle aisée",
+		"levels": ["Vitrine éclairée.", "Deux vitrines et enseigne dorée.", "Salon privé et voiturier."],
+		"color": Color(0.74, 0.56, 0.24), "glyph": "bag",
+	},
+	GROCERY: {
+		"name": "Supérette", "short": "Supérette", "cat": CAT_LEISURE, "article": "la", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [5000, 8000, 12000],
+		"upkeep": [40, 70, 100],
+		"effects": [
+			{"leisure_capacity": 200, "revenue_per_visitor": 9, "satisfaction": 4, "attractiveness": 3},
+			{"leisure_capacity": 400, "revenue_per_visitor": 10, "satisfaction": 6, "attractiveness": 6},
+			{"leisure_capacity": 700, "revenue_per_visitor": 11, "satisfaction": 8, "attractiveness": 10},
+		],
+		"explain": "Courses du séjour à deux pas des appartements : indispensable aux familles en location.",
+		"card": "Les courses du séjour.", "role": "dépanne les familles en location",
+		"levels": ["Petite épicerie.", "Rayon frais et livraison.", "Grand magasin et produits du pays."],
+		"color": Color(0.40, 0.62, 0.36), "glyph": "bag",
+	},
+	KIDS_CLUB: {
+		"name": "Club enfants", "short": "Club enfants", "cat": CAT_SERVICES, "article": "le", "zone": "shops", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [6000, 9500, 15000],
+		"upkeep": [60, 100, 160],
+		"effects": [
+			{"school_capacity": 50, "revenue_per_visitor": 28, "attractiveness": 4, "satisfaction": 3},
+			{"school_capacity": 120, "revenue_per_visitor": 30, "attractiveness": 7, "satisfaction": 5},
+			{"school_capacity": 220, "revenue_per_visitor": 33, "attractiveness": 10, "satisfaction": 7},
+		],
+		"explain": "Jardin des neiges et garderie : les parents skient tranquilles, les enfants apprennent en jouant.",
+		"card": "Garderie et jardin des neiges.", "role": "garde et forme les enfants",
+		"levels": ["Salle colorée et jardin clôturé.", "Tapis roulant et mascotte.", "Deuxième jardin et salle de sieste."],
+		"color": Color(0.96, 0.62, 0.18), "glyph": "star",
+	},
+	GUIDES_OFFICE: {
+		"name": "Bureau des guides", "short": "Guides", "cat": CAT_SERVICES, "article": "le", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [5000, 8000, 12000],
+		"upkeep": [50, 80, 120],
+		"effects": [
+			{"school_capacity": 15, "revenue_per_visitor": 80, "attractiveness": 3, "satisfaction": 1},
+			{"school_capacity": 35, "revenue_per_visitor": 90, "attractiveness": 5, "satisfaction": 2},
+			{"school_capacity": 60, "revenue_per_visitor": 100, "attractiveness": 8, "satisfaction": 3},
+		],
+		"explain": "Guides de haute montagne : hors-piste encadré et randonnée, peu de clients mais bien payés.",
+		"card": "Hors-piste encadré, bien payé.", "role": "emmène les skieurs hors des pistes",
+		"levels": ["Petit bureau et tableau des sorties.", "Salle de matériel et cartes.", "Mur d'escalade et héliski."],
+		"color": Color(0.30, 0.50, 0.62), "glyph": "peak",
+	},
+	SPORTS_CENTER: {
+		"name": "Centre sportif", "short": "Sport", "cat": CAT_LEISURE, "article": "le", "zone": "activities", "custom": "basic",
+		"size": Vector2(24.0, 24.0),
+		"cost": [20000, 30000, 44000],
+		"upkeep": [160, 240, 340],
+		"effects": [
+			{"leisure_capacity": 200, "revenue_per_visitor": 10, "attractiveness": 8, "satisfaction": 4},
+			{"leisure_capacity": 400, "revenue_per_visitor": 12, "attractiveness": 13, "satisfaction": 6},
+			{"leisure_capacity": 700, "revenue_per_visitor": 14, "attractiveness": 19, "satisfaction": 8},
+		],
+		"explain": "Grande halle : escalade, salle de sport, courts couverts. Les jours de mauvais temps, tout le monde y va.",
+		"card": "Halle de sport par mauvais temps.", "role": "occupe les sportifs par mauvais temps",
+		"levels": ["Halle en bois lamellé.", "Mur d'escalade et courts.", "Salle de fitness vitrée."],
+		"color": Color(0.24, 0.56, 0.46), "glyph": "dumbbell",
+	},
+	POOL: {
+		"name": "Piscine", "short": "Piscine", "cat": CAT_LEISURE, "article": "la", "zone": "activities", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [14000, 21000, 30000],
+		"upkeep": [130, 190, 270],
+		"effects": [
+			{"leisure_capacity": 150, "revenue_per_visitor": 9, "attractiveness": 6, "satisfaction": 3},
+			{"leisure_capacity": 300, "revenue_per_visitor": 10, "attractiveness": 10, "satisfaction": 5},
+			{"leisure_capacity": 500, "revenue_per_visitor": 12, "attractiveness": 14, "satisfaction": 7},
+		],
+		"explain": "Bassin extérieur chauffé face aux pistes : on y nage dans la vapeur, sous la neige.",
+		"card": "Bassin chauffé sous la neige.", "role": "détend les skieurs dans l'eau chaude",
+		"levels": ["Bassin chauffé et vestiaires.", "Plages en bois et transats.", "Bassin de nage et lumières."],
+		"color": Color(0.14, 0.58, 0.74), "glyph": "wave",
+	},
+	ICE_RINK: {
+		"name": "Patinoire couverte", "short": "Pat. couverte", "cat": CAT_LEISURE, "article": "la", "zone": "activities", "custom": "basic",
+		"size": Vector2(24.0, 24.0),
+		"cost": [24000, 34000, 48000],
+		"upkeep": [200, 280, 380],
+		"effects": [
+			{"leisure_capacity": 250, "revenue_per_visitor": 9, "attractiveness": 9, "satisfaction": 3},
+			{"leisure_capacity": 450, "revenue_per_visitor": 10, "attractiveness": 14, "satisfaction": 5},
+			{"leisure_capacity": 750, "revenue_per_visitor": 12, "attractiveness": 20, "satisfaction": 7},
+		],
+		"explain": "Grande halle de glace : patin libre, hockey et galas, par tous les temps.",
+		"card": "Patin et hockey par tous les temps.", "role": "occupe les familles par tous les temps",
+		"levels": ["Halle en bois et gradins.", "Club de hockey et buvette.", "Galas et grand éclairage."],
+		"color": Color(0.44, 0.70, 0.86), "glyph": "skate",
+	},
+	BUS_STATION: {
+		"name": "Gare routière", "short": "Gare routière", "cat": CAT_CIVIC, "article": "la", "zone": "parking", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [12000, 18000, 27000],
+		"upkeep": [100, 160, 240],
+		"effects": [
+			{"shuttle": 250, "attractiveness": 2, "satisfaction": 1},
+			{"shuttle": 500, "attractiveness": 4, "satisfaction": 2},
+			{"shuttle": 900, "attractiveness": 6, "satisfaction": 4},
+		],
+		"explain": "Les cars de la vallée et des aéroports arrivent ici : beaucoup de visiteurs, sans voiture.",
+		"card": "Cars de la vallée et des aéroports.", "role": "amène les visiteurs en car",
+		"levels": ["Halle et trois quais.", "Salle d'attente chauffée.", "Grands quais et liaisons aéroport."],
+		"color": Color(0.18, 0.48, 0.40), "glyph": "bus",
+	},
+	PARKING_COVERED: {
+		"name": "Parking couvert", "short": "Parking couvert", "cat": CAT_CIVIC, "article": "le", "zone": "parking",
+		"size": Vector2(24.0, 24.0),
+		"cost": [15000, 24000, 36000],
+		"upkeep": [90, 150, 230],
+		"effects": [
+			{"parking": 180, "satisfaction": 2},
+			{"parking": 320, "satisfaction": 3, "attractiveness": 1},
+			{"parking": 480, "satisfaction": 4, "attractiveness": 2},
+		],
+		"explain": "Parking à étages, à l'abri de la neige : beaucoup de places sur une petite surface.",
+		"card": "Beaucoup de places à l'abri.", "role": "gare beaucoup de voitures à l'abri",
+		"levels": ["Deux niveaux couverts.", "Troisième niveau et ascenseur.", "Toit végétalisé et bornes de recharge."],
+		"color": Color(0.20, 0.38, 0.74), "glyph": "parking",
+	},
+	TOWN_HALL: {
+		"name": "Mairie", "short": "Mairie", "cat": CAT_CIVIC, "article": "la", "zone": "shops", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [15000, 22000, 32000],
+		"upkeep": [120, 180, 260],
+		"effects": [
+			{"attractiveness": 5, "satisfaction": 4},
+			{"attractiveness": 8, "satisfaction": 6},
+			{"attractiveness": 12, "satisfaction": 8},
+		],
+		"explain": "La maison commune : état civil, office du tourisme, fêtes du village. Le cœur de la vie locale.",
+		"card": "Le cœur de la vie locale.", "role": "administre la commune et accueille les visiteurs",
+		"levels": ["Bâtisse de pierre et horloge.", "Office du tourisme et drapeaux.", "Clocheton et grande place."],
+		"color": Color(0.30, 0.36, 0.58), "glyph": "hall",
+	},
+	POLICE: {
+		"name": "Gendarmerie", "short": "Gendarmerie", "cat": CAT_CIVIC, "article": "la", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [8000, 12000, 18000],
+		"upkeep": [80, 120, 180],
+		"effects": [
+			{"satisfaction": 3, "attractiveness": 1},
+			{"satisfaction": 5, "attractiveness": 2},
+			{"satisfaction": 7, "attractiveness": 3},
+		],
+		"explain": "Gendarmes de montagne : sécurité au village et secours en haute montagne.",
+		"card": "Sécurité au village.", "role": "veille sur la sécurité du village",
+		"levels": ["Brigade et véhicule.", "Peloton de montagne.", "Hélisurface et chiens d'avalanche."],
+		"color": Color(0.18, 0.26, 0.50), "glyph": "shield",
+	},
+	MEDICAL: {
+		"name": "Centre médical", "short": "Médical", "cat": CAT_CIVIC, "article": "le", "zone": "shops", "custom": "basic",
+		"size": Vector2(12.0, 12.0),
+		"cost": [9000, 14000, 20000],
+		"upkeep": [90, 140, 200],
+		"effects": [
+			{"satisfaction": 4, "attractiveness": 2},
+			{"satisfaction": 6, "attractiveness": 3},
+			{"satisfaction": 9, "attractiveness": 5},
+		],
+		"explain": "Médecins et radiologie au village : les blessés sont soignés sur place, les familles rassurées.",
+		"card": "Médecins et radiologie.", "role": "soigne les blessés sur place",
+		"levels": ["Cabinet de médecins.", "Radiologie et kinés.", "Petite clinique et ambulance."],
+		"color": Color(0.20, 0.60, 0.56), "glyph": "cross",
+	},
+	SNOW_CLEARING: {
+		"name": "Centre de déneigement", "short": "Déneigement", "cat": CAT_CIVIC, "article": "le", "zone": "parking", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [9000, 14000, 21000],
+		"upkeep": [80, 130, 200],
+		"effects": [
+			{"satisfaction": 3, "attractiveness": 1},
+			{"satisfaction": 5, "attractiveness": 2},
+			{"satisfaction": 7, "attractiveness": 3},
+		],
+		"explain": "Chasse-neige et saleuses : routes et parkings dégagés chaque matin, même après une grosse chute.",
+		"card": "Routes dégagées chaque matin.", "role": "dégage routes et parkings",
+		"levels": ["Hangar et chasse-neige.", "Saleuse et dépôt de sel.", "Fraiseuse et deuxième équipe."],
+		"color": Color(0.90, 0.56, 0.12), "glyph": "plough",
+	},
+	WAREHOUSE: {
+		"name": "Plateforme logistique", "short": "Logistique", "cat": CAT_CIVIC, "article": "la", "zone": "parking", "custom": "basic",
+		"size": Vector2(24.0, 12.0),
+		"cost": [7000, 11000, 16000],
+		"upkeep": [50, 80, 120],
+		"effects": [
+			{"satisfaction": 2},
+			{"satisfaction": 3, "attractiveness": 1},
+			{"satisfaction": 5, "attractiveness": 2},
+		],
+		"explain": "Entrepôt et quais de livraison : restaurants et boutiques sont livrés sans encombrer les rues.",
+		"card": "Livraisons sans encombrer les rues.", "role": "livre commerces et restaurants",
+		"levels": ["Hangar et deux quais.", "Chambre froide et camions.", "Quatre quais et navettes électriques."],
+		"color": Color(0.52, 0.46, 0.40), "glyph": "crate",
+	},
+}
+
 static func has_type(type_id: String) -> bool:
-	return TYPES.has(type_id)
+	return TYPES.has(type_id) or TYPES_E12.has(type_id)
 
 
 static func spec(type_id: String) -> Dictionary:
-	return TYPES.get(type_id, {})
+	return TYPES.get(type_id, TYPES_E12.get(type_id, {}))
+
+
+## Hôtel géré (étoiles, équipements, personnel : Hospitality).
+static func is_hotel(type_id: String) -> bool:
+	return type_id in HOTEL_TYPES
+
+
+## Famille de personnalisation (BuildingStyle.KIND_*) : selon le modèle 3D du type.
+static func custom_kind(type_id: String) -> String:
+	var sp: Dictionary = spec(type_id)
+	if sp.has("custom"):
+		return str(sp["custom"])
+	return str(CUSTOM_KINDS.get(type_id, BuildingStyle.KIND_NONE))
+
+
+const CUSTOM_KINDS: Dictionary = {
+	TICKETS: "basic", RENTAL: "basic", RESTAURANT: "terrace", SCHOOL: "basic", HOTEL: "home", CHALET: "home",
+	ALTITUDE_RESTAURANT: "terrace", SPORT_SHOP: "basic", APRES_SKI: "terrace", RESIDENCE: "home",
+	LUXURY_HOTEL: "home", SHUTTLE: "basic", FIRST_AID: "basic", SHOPS: "basic", SPA: "basic",
+}
+
+
+## Quartier conseillé d'un type de l'étape 12 ("" si inconnu) : VillageZones s'en sert par défaut.
+static func zone_hint(type_id: String) -> String:
+	return str(spec(type_id).get("zone", ""))
+
+
+## Rôle en une ligne d'un type de l'étape 12 (VillageZones.role_line par défaut).
+static func role_hint(type_id: String) -> String:
+	return str(spec(type_id).get("role", "embellit le village"))
+
+
+## Étoiles par défaut d'un hôtel à un niveau (sans choix du joueur).
+static func default_stars(type_id: String, level: int) -> int:
+	var st: Array = spec(type_id).get("stars", [])
+	if not st.is_empty():
+		return int(st[clampi(level, 1, st.size()) - 1])
+	if type_id == LUXURY_HOTEL:
+		return clampi(level + 2, 1, 5)
+	if type_id == HOTEL:
+		return clampi(level, 1, 5)
+	return 0
 
 
 static func display_name(type_id: String) -> String:

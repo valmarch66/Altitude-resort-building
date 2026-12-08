@@ -16,6 +16,8 @@ extends CanvasLayer
 signal confirm_pressed
 signal cancel_pressed
 signal undo_pressed
+signal redo_pressed                 ## outil Pistes : rétablir la dernière action annulée
+signal width_step(delta: int)       ## outil Pistes : -1 rétrécir, +1 élargir (tronçon choisi ou piste entière)
 signal kind_selected(kind: int)   ## Lift.Kind
 signal piste_color_selected(difficulty: int)   ## outil Pistes : couleur voulue (Piste.Difficulty)
 signal rotate_pressed             ## outil Village : tourner le bâtiment de 90°
@@ -64,6 +66,11 @@ var _drop_box: HBoxContainer
 var _coin: HudIcon
 var _cost_label: Label
 var _undo_button: Button
+var _redo_button: Button
+var _width_box: PanelContainer
+var _width_label: Label
+var _narrow_button: Button
+var _widen_button: Button
 var _cancel_button: Button
 var _build_button: Button
 var _build_icon: BuildIcon
@@ -157,6 +164,7 @@ func _apply_mode() -> void:
 	_kind_box.visible = mode == "lifts"
 	_color_box.visible = mode == "pistes"
 	_undo_button.visible = mode == "pistes" or mode == "lifts"
+	_redo_button.visible = mode == "pistes"
 	_rotate_button.visible = mode == "village"
 	if picker != null:
 		picker.visible = mode == "village"
@@ -237,6 +245,17 @@ func show_state(state: Dictionary) -> void:
 				tl[k] = locks[k]
 		picker.set_locked(tl)
 	_undo_button.disabled = not bool(state.get("can_undo", false))
+	_redo_button.disabled = not bool(state.get("can_redo", false))
+	(_redo_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _redo_button.disabled else 0.3)
+	var wdt: float = float(state.get("width", -1.0))
+	_width_box.visible = wdt > 0.0 and mode == "pistes"
+	if _width_box.visible:
+		_width_label.text = "%d m%s" % [int(round(wdt)), "" if _compact else (" · " + String(state.get("width_scope", "")))]
+		_width_label.tooltip_text = "Largeur : %s" % String(state.get("width_scope", ""))
+		_narrow_button.disabled = not bool(state.get("can_narrow", true))
+		_widen_button.disabled = not bool(state.get("can_widen", true))
+		(_narrow_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 0.3 if _narrow_button.disabled else 1.0)
+		(_widen_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 0.3 if _widen_button.disabled else 1.0)
 	# ✕ efface le tracé en cours ; sans tracé, il ferme l'outil : le libellé le dit.
 	var cancel_text: String = "Annuler" if not _undo_button.disabled else "Fermer"
 	_cancel_button.tooltip_text = cancel_text
@@ -416,7 +435,31 @@ func _build(compact: bool) -> void:
 	cwrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cwrap.add_theme_constant_override("separation", 4 if _narrow else 6)
 	cwrap.add_child(cpanel)
-	cwrap.add_child(spanel)
+	# Largeur du tronçon choisi (ou de toute la piste) : rétrécir · « 28 m » · élargir.
+	var wrow: HBoxContainer = _hbox(6)
+	wrow.alignment = BoxContainer.ALIGNMENT_BEGIN
+	wrow.add_child(spanel)
+	_width_box = PanelContainer.new()
+	_width_box.theme_type_variation = "KindPill"
+	_width_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_width_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var wb: HBoxContainer = _hbox(2)
+	_width_box.add_child(wb)
+	_narrow_button = _icon_button(BuildIcon.Kind.NARROW, "", "KindButton", Vector2(btn_h - 6.0, btn_h - 6.0), 18.0 if compact else 20.0)
+	_narrow_button.tooltip_text = "Rétrécir"
+	_narrow_button.pressed.connect(func() -> void: width_step.emit(-1))
+	wb.add_child(_narrow_button)
+	_width_label = Label.new()
+	_width_label.theme_type_variation = "StatLabel"
+	_width_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_width_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wb.add_child(_width_label)
+	_widen_button = _icon_button(BuildIcon.Kind.WIDEN, "", "KindButton", Vector2(btn_h - 6.0, btn_h - 6.0), 18.0 if compact else 20.0)
+	_widen_button.tooltip_text = "Élargir"
+	_widen_button.pressed.connect(func() -> void: width_step.emit(1))
+	wb.add_child(_widen_button)
+	wrow.add_child(_width_box)
+	cwrap.add_child(wrow)
 	if _narrow:
 		cwrap.alignment = BoxContainer.ALIGNMENT_BEGIN
 		narrow_info.add_child(cwrap)
@@ -491,6 +534,10 @@ func _build(compact: bool) -> void:
 	_undo_button.tooltip_text = "Annuler le dernier point"
 	_undo_button.pressed.connect(func() -> void: undo_pressed.emit())
 	row.add_child(_undo_button)
+	_redo_button = _icon_button(BuildIcon.Kind.REDO, "", "GhostButton", Vector2(btn_h, btn_h), 22.0 if compact else 24.0)
+	_redo_button.tooltip_text = "Rétablir"
+	_redo_button.pressed.connect(func() -> void: redo_pressed.emit())
+	row.add_child(_redo_button)
 	_rotate_button = _icon_button(BuildIcon.Kind.ROTATE, "Tourner", "GhostButton", Vector2(0.0, btn_h), 20.0 if compact else 22.0)
 	_rotate_button.tooltip_text = "Tourner le bâtiment d'un quart de tour"
 	_rotate_button.pressed.connect(func() -> void: rotate_pressed.emit())
