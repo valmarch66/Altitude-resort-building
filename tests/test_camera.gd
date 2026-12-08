@@ -409,3 +409,238 @@ func test_web_drag_moves_once() -> void:
 	runner.check(rig2._raw_target.distance_to(before) > 1.0, "souris réelle du navigateur : la carte bouge")
 	rig.queue_free()
 	rig2.queue_free()
+
+
+# --- Gestes simulés (vue portrait 390×844, relief vallonné) ---------------------------------------
+
+const DT: float = 1.0 / 60.0
+
+
+func _hills(x: float, z: float) -> float:
+	return 300.0 + 45.0 * sin(x / 90.0) * cos(z / 130.0) + x * 0.15
+
+
+func _gesture_rig() -> CameraRig:
+	var rig: CameraRig = _make_rig()
+	rig.viewport_override = Vector2(390.0, 844.0)
+	rig._update_lens()
+	rig.set_height_sampler(_hills)
+	rig.bounds_min = Vector3(-2000.0, -100.0, -2000.0)
+	rig.bounds_max = Vector3(3000.0, 2000.0, 3000.0)
+	rig.focus_on(Vector3(500.0, 0.0, 500.0), 400.0, 0.0)
+	_run(rig, 1.0)
+	return rig
+
+
+func _ev(rig: CameraRig, e: InputEvent) -> void:
+	rig._input(e)
+	rig._unhandled_input(e)
+
+
+func _press(rig: CameraRig, idx: int, pos: Vector2, down: bool) -> void:
+	var t: InputEventScreenTouch = InputEventScreenTouch.new()
+	t.index = idx
+	t.position = pos
+	t.pressed = down
+	_ev(rig, t)
+
+
+func _move(rig: CameraRig, idx: int, from: Vector2, to: Vector2) -> void:
+	var d: InputEventScreenDrag = InputEventScreenDrag.new()
+	d.index = idx
+	d.position = to
+	d.relative = to - from
+	d.velocity = (to - from) / DT
+	_ev(rig, d)
+
+
+func _ground_shown(rig: CameraRig, pos: Vector2) -> Vector3:
+	var xf: Transform3D = rig.shown_view()
+	return rig.ray_to_ground(xf.origin, rig.ray_dir(xf, pos))
+
+
+## Pincement + torsion + déplacement à deux doigts, sur `frames` images. Renvoie les mesures :
+## dérive finale du point sous chaque doigt (fraction de la largeur d'écran), dérive maximale pendant
+## le geste, plus grand saut de caméra d'une image à l'autre (fraction de la distance).
+func _two_finger(rig: CameraRig, a0: Vector2, b0: Vector2, a1: Vector2, b1: Vector2, frames: int) -> Dictionary:
+	var pa: Vector3 = _ground_shown(rig, a0)
+	var pb: Vector3 = _ground_shown(rig, b0)
+	var pm: Vector3 = _ground_shown(rig, (a0 + b0) * 0.5)
+	_press(rig, 0, a0, true)
+	_press(rig, 1, b0, true)
+	var a: Vector2 = a0
+	var b: Vector2 = b0
+	var live: float = 0.0
+	var jump: float = 0.0
+	var prev_cam: Vector3 = rig.shown_view().origin
+	for i: int in frames:
+		var t: float = float(i + 1) / float(frames)
+		var na: Vector2 = a0.lerp(a1, t)
+		var nb: Vector2 = b0.lerp(b1, t)
+		_move(rig, 0, a, na)
+		_move(rig, 1, b, nb)
+		a = na
+		b = nb
+		rig._process(DT)
+		var xf: Transform3D = rig.shown_view()
+		live = maxf(live, rig.project(xf, pm).distance_to((a + b) * 0.5) / 390.0)
+		jump = maxf(jump, xf.origin.distance_to(prev_cam) / rig.distance)
+		prev_cam = xf.origin
+	_run(rig, 0.6)  # doigts encore posés : la vue rattrape
+	var xf2: Transform3D = rig.shown_view()
+	var da: float = rig.project(xf2, pa).distance_to(a) / 390.0
+	var db: float = rig.project(xf2, pb).distance_to(b) / 390.0
+	var dm: float = rig.project(xf2, pm).distance_to((a + b) * 0.5) / 390.0
+	_press(rig, 0, a, false)
+	_press(rig, 1, b, false)
+	return {"a": da, "b": db, "m": dm, "live": live, "jump": jump}
+
+
+func test_ray_math_matches_godot_projection() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var xf: Transform3D = rig.shown_view()
+	var size: Vector2 = rig.viewport_size()
+	# Optique Godot (KEEP_WIDTH en portrait : angle horizontal) comparée à project() du rig.
+	var proj: Projection = Projection.create_perspective(rig.camera.fov, size.x / size.y, 2.0, 9000.0, true)
+	var worst: float = 0.0
+	for w: Vector3 in [rig.target, rig.target + Vector3(80, 10, -60), rig.target + Vector3(-120, -5, 40)]:
+		var l: Vector3 = xf.affine_inverse() * w
+		var c: Vector4 = proj * Vector4(l.x, l.y, l.z, 1.0)
+		var ndc: Vector2 = Vector2(c.x / c.w, c.y / c.w)
+		var px: Vector2 = Vector2((ndc.x + 1.0) * 0.5 * size.x, (1.0 - ndc.y) * 0.5 * size.y)
+		worst = maxf(worst, px.distance_to(rig.project(xf, w)))
+		var back: Vector3 = rig.ray_dir(xf, px)
+		worst = maxf(worst, back.angle_to(w - xf.origin) * 1000.0)
+	runner.check(worst < 0.5, "optique du rig = projection Godot (écart %.3f)" % worst)
+	rig.queue_free()
+
+
+func test_pinch_zoom_in_keeps_fingers_anchored() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var d0: float = rig.distance
+	var m: Dictionary = _two_finger(rig, Vector2(150, 520), Vector2(250, 560), Vector2(60, 470), Vector2(340, 610), 30)
+	runner.check(rig.distance < d0 * 0.5, "pincer en écartant rapproche (%.0f → %.0f m)" % [d0, rig.distance])
+	runner.check(m["m"] < 0.02, "point focal (milieu des doigts) : dérive %.2f %%" % (m["m"] * 100.0))
+	runner.check(m["a"] < 0.06 and m["b"] < 0.06, "points sous les doigts : %.2f %% / %.2f %%" % [m["a"] * 100.0, m["b"] * 100.0])
+	runner.check(m["jump"] < 0.08, "aucun saut de caméra (max %.3f × distance par image)" % m["jump"])
+	runner.check(m["live"] < 0.06, "suivi pendant le geste : retard max %.1f %% de l'écran" % (m["live"] * 100.0))
+	print("    mesure pincement : focal %.2f%%, doigts %.2f%% / %.2f%%, retard %.2f%%, saut %.3f" % [m["m"] * 100.0, m["a"] * 100.0, m["b"] * 100.0, m["live"] * 100.0, m["jump"]])
+	rig.queue_free()
+
+
+func test_pinch_zoom_out_and_pan_keeps_fingers_anchored() -> void:
+	var rig: CameraRig = _gesture_rig()
+	rig.focus_on(Vector3(500.0, 0.0, 500.0), 200.0, 0.0)
+	_run(rig, 1.0)
+	var m: Dictionary = _two_finger(rig, Vector2(80, 400), Vector2(320, 520), Vector2(170, 330), Vector2(250, 380), 25)
+	runner.check(rig.distance > 300.0, "pincer en rapprochant recule (%.0f m)" % rig.distance)
+	runner.check(m["m"] < 0.02 and m["a"] < 0.06, "zoom arrière + déplacement : focal %.2f %%, doigt %.2f %%" % [m["m"] * 100.0, m["a"] * 100.0])
+	rig.queue_free()
+
+
+func test_twist_rotates_with_fingers() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var yaw0: float = rig.yaw_deg
+	var c: Vector2 = Vector2(195, 500)
+	var r: Vector2 = Vector2(110, 0)
+	var rot: Vector2 = r.rotated(deg_to_rad(50.0))
+	var m: Dictionary = _two_finger(rig, c - r, c + r, c - rot, c + rot, 30)
+	runner.check(absf(rig.yaw_deg - yaw0) > 30.0, "torsion de 50° : la carte tourne (%.1f°)" % (rig.yaw_deg - yaw0))
+	runner.check(m["m"] < 0.02, "torsion : point focal fixe (dérive %.2f %%, doigts %.1f %% / %.1f %%)" % [m["m"] * 100.0, m["a"] * 100.0, m["b"] * 100.0])
+	rig.queue_free()
+
+
+func test_pure_pinch_does_not_rotate() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var yaw0: float = rig.yaw_deg
+	# Écartement franc avec un léger tremblement d'angle (5°) : pas de rotation.
+	var m: Dictionary = _two_finger(rig, Vector2(150, 500), Vector2(240, 500), Vector2(60, 495), Vector2(330, 520), 30)
+	runner.check(absf(rig.yaw_deg - yaw0) < 0.01, "pincer sans tourner : cap inchangé (%.2f°)" % (rig.yaw_deg - yaw0))
+	runner.check(m["m"] < 0.02, "dérive du point focal %.2f %%" % (m["m"] * 100.0))
+	rig.queue_free()
+
+
+func test_parallel_two_finger_drag_pans_without_zoom() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var d0: float = rig.distance
+	var yaw0: float = rig.yaw_deg
+	var m: Dictionary = _two_finger(rig, Vector2(140, 500), Vector2(250, 500), Vector2(140, 380), Vector2(250, 380), 20)
+	runner.check(absf(rig.distance - d0) < 1.0 and absf(rig.yaw_deg - yaw0) < 0.01, "glisser à deux doigts : ni zoom ni rotation")
+	runner.check(m["m"] < 0.02 and m["a"] < 0.03, "glisser à deux doigts : la carte suit (%.2f %%)" % (m["m"] * 100.0))
+	rig.queue_free()
+
+
+func test_one_finger_drag_tracks_finger_on_terrain() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var a0: Vector2 = Vector2(200, 600)
+	var p: Vector3 = _ground_shown(rig, a0)
+	var tapped: Array[Vector2] = []
+	rig.tapped.connect(func(s: Vector2) -> void: tapped.append(s))
+	_press(rig, 0, a0, true)
+	var a: Vector2 = a0
+	for i: int in 20:
+		var na: Vector2 = a0 + Vector2(-4.0, -12.0) * float(i + 1)
+		_move(rig, 0, a, na)
+		a = na
+		rig._process(DT)
+	_run(rig, 0.5)
+	var drift: float = rig.project(rig.shown_view(), p).distance_to(a) / 390.0
+	runner.check(drift < 0.02, "glisser à un doigt sur le relief : dérive %.2f %%" % (drift * 100.0))
+	_press(rig, 0, a, false)
+	rig._process(DT)
+	rig._pending_tap_ms -= 1000
+	rig._process(DT)
+	runner.check(tapped.is_empty(), "un glisser ne donne jamais de tap (pas de pose)")
+	rig.queue_free()
+
+
+func test_tap_while_gliding_only_stops() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var tapped: Array[Vector2] = []
+	rig.tapped.connect(func(s: Vector2) -> void: tapped.append(s))
+	rig._velocity = Vector2(600.0, 0.0)
+	_press(rig, 0, Vector2(200, 500), true)
+	_press(rig, 0, Vector2(200, 500), false)
+	rig._pending_tap_ms -= 1000
+	rig._process(DT)
+	runner.check(tapped.is_empty() and rig._velocity == Vector2.ZERO, "toucher pendant une glissade : arrêt, pas de pose")
+	_press(rig, 0, Vector2(200, 500), true)
+	_press(rig, 0, Vector2(203, 502), false)
+	rig._pending_tap_ms -= 1000
+	rig._process(DT)
+	runner.check(tapped.size() == 1, "tap immobile : un tap confirmé")
+	rig.queue_free()
+
+
+func test_double_tap_zooms_at_point() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var pos: Vector2 = Vector2(120, 560)
+	var p: Vector3 = _ground_shown(rig, pos)
+	var d0: float = rig.distance
+	rig._animated_zoom(CameraRig.DOUBLE_TAP_ZOOM, pos)
+	rig._zoom_step(1.0)
+	rig._kill_tween()
+	_run(rig, 1.5)
+	var drift: float = rig.project(rig.shown_view(), p).distance_to(pos) / 390.0
+	runner.check(rig.distance < d0 * 0.6, "double tap : zoom avant (%.0f → %.0f m)" % [d0, rig.distance])
+	runner.check(drift < 0.02, "double tap : le point touché reste sous le doigt (%.2f %%)" % (drift * 100.0))
+	rig.queue_free()
+
+
+func test_wheel_zoom_at_cursor() -> void:
+	var rig: CameraRig = _gesture_rig()
+	var pos: Vector2 = Vector2(300, 300)
+	var p: Vector3 = _ground_shown(rig, pos)
+	var worst: float = 0.0
+	for i: int in 6:
+		rig._zoom_at(CameraRig.WHEEL_STEP, pos)
+		_run(rig, 0.05)
+	_run(rig, 1.5)
+	worst = rig.project(rig.shown_view(), p).distance_to(pos) / 390.0
+	runner.check(worst < 0.02, "molette : le point sous le curseur reste en place (%.2f %%)" % (worst * 100.0))
+	rig.queue_free()
+
+
+func test_twist_threshold_grows_with_pinch() -> void:
+	runner.check(CameraRig.twist_threshold(0.0) == CameraRig.TWIST_DEADZONE, "seuil de base")
+	runner.check(CameraRig.twist_threshold(log(2.0)) > CameraRig.TWIST_DEADZONE + 10.0, "pincement franc : torsion plus exigeante")

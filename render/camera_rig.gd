@@ -31,12 +31,24 @@ const BOTTOM_RAY_RATIO: float = 0.45
 ## Objectif : angle vertical en paysage, angle horizontal en portrait (KEEP_WIDTH).
 const FOV_LANDSCAPE: float = 40.0
 const FOV_PORTRAIT_H: float = 46.0
-## Zoom molette par cran (< 1 = rapprocher) et atténuation du pincement (exposant < 1 = plus doux).
-const WHEEL_STEP: float = 0.92
-const PINCH_GAIN: float = 0.8
-## Rotation au pincement : zone morte (°) puis gain, pour ne pas tourner en zoomant.
-const PINCH_ROTATE_DEADZONE: float = 6.0
-const PINCH_ROTATE_GAIN: float = 0.7
+## Zoom molette par cran (< 1 = rapprocher). Pincement 1:1 (exposant 1) : la carte suit les doigts.
+const WHEEL_STEP: float = 0.9
+const PINCH_GAIN: float = 1.0
+## Torsion à deux doigts : seuil (°) avant de tourner, relevé de TWIST_PER_ZOOM ° par unité de
+## log(écart) déjà pincée ; au-delà, la carte tourne exactement avec les doigts.
+const TWIST_DEADZONE: float = 8.0
+const TWIST_PER_ZOOM: float = 22.0
+const PINCH_ROTATE_GAIN: float = 1.0
+## Double tap : facteur de distance (zoom avant) ; tap à deux doigts : l'inverse (zoom arrière).
+const DOUBLE_TAP_ZOOM: float = 0.55
+## Lissage pendant que les doigts sont posés (1/s) : quasi direct, la carte ne « flotte » pas.
+const TOUCH_SMOOTHING: float = 26.0
+## Tolérance d'un tap en points (≈ 1,5 mm) ; au-delà c'est un glisser, jamais une pose.
+const TAP_SLOP_PT: float = 10.0
+## Vitesse (px/s) au-dessus de laquelle un doigt posé arrête la glissade au lieu de taper.
+const STOP_TAP_SPEED: float = 80.0
+## Après un cran de molette ou un double tap, l'ancre tient encore ce temps (relèvement anti-relief).
+const ANCHOR_HOLD_MS: int = 700
 ## Vitesse maximale de l'inertie (px/s) et part de la vitesse du doigt conservée au lâcher.
 const FLING_MAX: float = 1300.0
 const FLING_KEEP: float = 0.7
@@ -123,6 +135,22 @@ var _pinch_rot_accum: float = 0.0       ## rotation cumulée du pincement en cou
 var _fingers: Dictionary = {}           ## doigts posés (index → vrai), vus dans _input avant toute interface
 var _last_finger_up_ms: int = -100000   ## dernier doigt levé (les navigateurs émettent ensuite des clics)
 var _last_drag_ms: int = 0              ## dernier mouvement du doigt (pas d'inertie après un arrêt)
+var _press_pos: Dictionary = {}         ## position d'appui de chaque doigt (tolérance du tap)
+var _multi_ms: int = 0                  ## début du geste à deux doigts (tap à deux doigts = recul)
+var _multi_moved: bool = false
+var _two_tap_pos: Vector2 = Vector2.ZERO
+var _pinch_first_dist: float = 0.0     ## écart des doigts au début du pincement
+var _pinch_d0: float = 0.0              ## distance et cap au début du pincement
+var _pinch_yaw0: float = 0.0
+var _pinch_rotating: bool = false       ## la torsion a dépassé son seuil : la carte tourne
+var _pinch_rot_offset: float = 0.0
+var _zoom_from_dist: float = 0.0
+var _zoom_factor: float = 1.0
+var _anchor_world: Variant = null       ## point du sol tenu sous _anchor_screen (voir _set_anchor)
+var _anchor_screen: Vector2 = Vector2.ZERO
+var _anchor_until_ms: int = -1          ## -1 : tant que les doigts sont posés
+## Taille du viewport forcée (tests hors écran) ; zéro = celle du viewport.
+var viewport_override: Vector2 = Vector2.ZERO
 
 
 # --- Logique pure (testée sans écran) -------------------------------------------------------------
@@ -203,6 +231,7 @@ func set_height_sampler(f: Callable) -> void:
 ## Transition animée vers un point, à une distance donnée.
 func focus_on(point: Vector3, dist: float, duration: float = 0.9) -> void:
 	_kill_tween()
+	_drop_anchor()
 	_velocity = Vector2.ZERO
 	var goal: Vector3 = clamp_xz(point, bounds_min, bounds_max)
 	if _height_sampler.is_valid():
@@ -284,6 +313,11 @@ func _process(delta: float) -> void:
 	_update_pending_tap()
 	_update_lens()
 	var touching: bool = not _touches.is_empty() or _dragging_mouse
+	# Ancre tenue : la carte reste sous le doigt même si l'inclinaison bouge (relief).
+	if _anchor_active() and (touching or _anchor_until_ms >= 0):
+		_solve_anchor()
+	elif _anchor_until_ms >= 0:
+		_drop_anchor()
 	# Inertie du déplacement au doigt.
 	if not touching and not is_animating() and _velocity.length() > 2.0:
 		_pan(_velocity * delta)
@@ -301,7 +335,7 @@ func _process(delta: float) -> void:
 		_raw_target.y = _sample(_raw_target.x, _raw_target.z)
 	_raw_target.y = clampf(_raw_target.y, bounds_min.y, bounds_max.y)
 	# Lissage des valeurs affichées vers les valeurs voulues.
-	var k: float = smooth_factor(smoothing, delta)
+	var k: float = smooth_factor(TOUCH_SMOOTHING if touching else smoothing, delta)
 	var give: float = maxf(40.0, _distance * 0.12)
 	var goal_target: Vector3 = rubber_band_xz(_raw_target, bounds_min, bounds_max, give)
 	_target = _target.lerp(goal_target, k)
@@ -355,56 +389,100 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _on_touch(t: InputEventScreenTouch) -> void:
 	if t.pressed:
+		# Un doigt posé pendant une glissade ou une animation l'arrête : ce n'est pas un tap.
+		var was_moving: bool = is_animating() or _velocity.length() > STOP_TAP_SPEED
 		_kill_tween()
 		if _pending_tap:
 			_press_during_pending = true
+		if _touches.is_empty():
+			_catch_view()
 		_touches[t.index] = t.position
-		_velocity = Vector2.ZERO if _touches.size() == 1 else _velocity
+		_press_pos[t.index] = t.position
+		_velocity = Vector2.ZERO
 		if _touches.size() == 1:
 			_tap_start_ms = Time.get_ticks_msec()
 			_tap_start_pos = t.position
-			_tap_moved = false
+			_tap_moved = was_moving
+			_multi_ms = 0
 		else:
 			_tap_moved = true
+			if _touches.size() == 2:
+				_multi_ms = Time.get_ticks_msec()
+				_multi_moved = false
 	else:
 		_touches.erase(t.index)
+		_press_pos.erase(t.index)
 		if _touches.is_empty() and Time.get_ticks_msec() - _last_drag_ms > FLING_STILL_MS:
 			_velocity = Vector2.ZERO  # le doigt s'était arrêté avant de se lever : pas d'élan
 		if _touches.size() == 1:
 			_velocity = Vector2.ZERO  # fin de pincement : pas d'inertie parasite
+			_two_tap_pos = (_touches.values()[0] as Vector2 + t.position) * 0.5
 		if _touches.is_empty():
-			_register_tap(t.position)
+			if _multi_ms > 0:
+				# Tap à deux doigts (posés et levés vite, sans bouger) : on recule d'un cran.
+				if not _multi_moved and Time.get_ticks_msec() - _multi_ms <= TAP_MAX_MS:
+					_animated_zoom(1.0 / DOUBLE_TAP_ZOOM, _two_tap_pos)
+				_multi_ms = 0
+				_flush_pending_tap()
+			else:
+				_register_tap(t.position)
 	_reset_pinch()
 
 
 func _on_drag(d: InputEventScreenDrag) -> void:
+	var prev: Vector2 = _touches.get(d.index, d.position - d.relative)
 	_touches[d.index] = d.position
-	if d.position.distance_to(_tap_start_pos) > TAP_MAX_MOVE:
+	if d.position.distance_to(_press_pos.get(d.index, _tap_start_pos)) > _tap_slop():
 		_tap_moved = true
+		_multi_moved = true
 	if _touches.size() == 1:
 		_last_drag_ms = Time.get_ticks_msec()
-		_pan(d.relative)
+		_anchor_screen = d.position
+		if not _solve_anchor():
+			_pan(d.position - prev)  # doigt dans le ciel : déplacement approché
 		_track_velocity(d.relative, d.velocity)
 	elif _touches.size() == 2:
 		_pinch()
+
+
+## Tolérance d'un tap (px du viewport) : TAP_SLOP_PT points, quelle que soit la densité de l'écran.
+func _tap_slop() -> float:
+	if not is_inside_tree():
+		return TAP_MAX_MOVE
+	return maxf(TAP_MAX_MOVE, TAP_SLOP_PT * AltitudeTheme.units_per_pt(get_viewport()))
+
+
+## Un geste commence : la vue s'arrête là où elle est affichée (on « attrape » la carte en mouvement).
+func _catch_view() -> void:
+	if not _in_bounds(_raw_target) or _raw_distance < min_distance or _raw_distance > max_distance:
+		return
+	_raw_target = _target
+	_raw_distance = _distance
+	_goal_yaw = _yaw
+
+
+func _in_bounds(p: Vector3) -> bool:
+	return p.x >= bounds_min.x and p.x <= bounds_max.x and p.z >= bounds_min.z and p.z <= bounds_max.z
 
 
 func _on_mouse_button(b: InputEventMouseButton) -> void:
 	match b.button_index:
 		MOUSE_BUTTON_WHEEL_UP:
 			if b.pressed and not _over_ui():
-				_zoom_at(WHEEL_STEP, b.position)
+				_zoom_at(pow(WHEEL_STEP, maxf(b.factor, 0.2) if b.factor > 0.0 else 1.0), b.position)
 		MOUSE_BUTTON_WHEEL_DOWN:
 			if b.pressed and not _over_ui():
-				_zoom_at(1.0 / WHEEL_STEP, b.position)
+				_zoom_at(pow(1.0 / WHEEL_STEP, maxf(b.factor, 0.2) if b.factor > 0.0 else 1.0), b.position)
 		MOUSE_BUTTON_LEFT:
 			if b.pressed:
+				var was_moving: bool = is_animating() or _velocity.length() > STOP_TAP_SPEED
 				_kill_tween()
+				_catch_view()
 				_dragging_mouse = true
 				_velocity = Vector2.ZERO
 				_mouse_down_ms = Time.get_ticks_msec()
 				_mouse_down_pos = b.position
-				_mouse_moved = false
+				_mouse_moved = was_moving
 				if b.double_click:
 					_pending_tap = false  # le premier clic faisait partie d'un double clic
 					_mouse_moved = true
@@ -413,6 +491,7 @@ func _on_mouse_button(b: InputEventMouseButton) -> void:
 					_press_during_pending = true
 			else:
 				_dragging_mouse = false
+				_drop_anchor()
 				if not _mouse_moved and Time.get_ticks_msec() - _mouse_down_ms <= TAP_MAX_MS:
 					_queue_single_tap(b.position)
 				elif not b.double_click:
@@ -426,7 +505,11 @@ func _on_mouse_motion(m: InputEventMouseMotion) -> void:
 	if m.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		if m.position.distance_to(_mouse_down_pos) > TAP_MAX_MOVE:
 			_mouse_moved = true
-		_pan(m.relative)
+		if _anchor_world == null or _anchor_until_ms >= 0:
+			_set_anchor(m.position - m.relative)
+		_anchor_screen = m.position
+		if not _solve_anchor():
+			_pan(m.relative)
 		_track_velocity(m.relative, m.velocity)
 	elif m.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		_goal_yaw -= m.relative.x * 0.3
@@ -479,23 +562,19 @@ func _update_pending_tap() -> void:
 		tapped.emit(_pending_tap_pos)
 
 
+## Double tap : zoom avant animé, le point touché reste sous le doigt.
 func _double_tap(pos: Vector2) -> void:
-	var hit: Variant = screen_to_ground(pos)
-	if hit == null:
-		return
-	focus_on(hit, maxf(min_distance, _raw_distance * 0.6), 0.85)
+	_animated_zoom(DOUBLE_TAP_ZOOM, pos)
 
 
 # --- Mouvements -----------------------------------------------------------------------------------
 
 ## Mètres monde par pixel écran au niveau de la cible.
 func _world_per_pixel() -> float:
-	var vh: float = 900.0
-	if is_inside_tree():
-		vh = maxf(get_viewport().get_visible_rect().size.y, 1.0)
-	return 2.0 * _distance * tan(deg_to_rad(vertical_fov()) * 0.5) / vh
+	return 2.0 * _distance * tan(deg_to_rad(vertical_fov()) * 0.5) / maxf(viewport_size().y, 1.0)
 
 
+## Déplacement approché (inertie, gestes du pavé tactile) : pixels écran → mètres au sol.
 func _pan(rel: Vector2) -> void:
 	var k: float = _world_per_pixel()
 	var yaw: float = deg_to_rad(_goal_yaw)
@@ -503,11 +582,18 @@ func _pan(rel: Vector2) -> void:
 	var fwd: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, yaw)
 	# Un glissement vertical couvre plus de sol quand la vue est rasante.
 	var vk: float = k / maxf(sin(deg_to_rad(view_pitch_deg)), 0.5)
-	var move: Vector3 = -right * rel.x * k + fwd * rel.y * vk
-	# Résistance quand on dépasse déjà les limites (sensation d'élastique).
+	_shift_target(-right * rel.x * k + fwd * rel.y * vk)
+
+
+## Déplace la cible voulue, avec résistance quand on dépasse déjà les limites (sensation d'élastique).
+func _shift_target(move: Vector3) -> void:
 	move.x *= _resistance(_raw_target.x, bounds_min.x, bounds_max.x, move.x)
 	move.z *= _resistance(_raw_target.z, bounds_min.z, bounds_max.z, move.z)
-	_raw_target += move
+	var give: float = maxf(40.0, _raw_distance * 0.12) * 2.0
+	_raw_target.x = clampf(_raw_target.x + move.x, bounds_min.x - give, bounds_max.x + give)
+	_raw_target.z = clampf(_raw_target.z + move.z, bounds_min.z - give, bounds_max.z + give)
+	if _height_sampler.is_valid():
+		_raw_target.y = _sample(_raw_target.x, _raw_target.z)
 
 
 func _resistance(v: float, lo: float, hi: float, dir: float) -> float:
@@ -520,23 +606,80 @@ func _resistance(v: float, lo: float, hi: float, dir: float) -> float:
 	return 1.0 / (1.0 + over / give)
 
 
-## Zoom multiplicatif ancré sur un point écran (le point sous le doigt/curseur reste en place).
+## Ancrage (manipulation directe) : un point du sol, saisi sous le doigt, le curseur ou le milieu des
+## doigts, doit rester sous `_anchor_screen`. On résout la cible de la vue « voulue » (non lissée) pour
+## que ce point y soit exactement, à chaque mouvement et à chaque image tant que l'ancre tient : le
+## relief, l'inclinaison qui suit le zoom et le relèvement anti-relief ne font donc pas glisser la carte.
+## Formulation absolue (depuis le début du geste) : aucune erreur ne s'accumule.
+func _set_anchor(screen_pos: Vector2, hold_ms: int = -1) -> void:
+	_anchor_world = _raw_ground(screen_pos)
+	_anchor_screen = screen_pos
+	_anchor_until_ms = -1 if hold_ms < 0 else Time.get_ticks_msec() + hold_ms
+
+
+func _drop_anchor() -> void:
+	_anchor_world = null
+
+
+func _anchor_active() -> bool:
+	if _anchor_world == null:
+		return false
+	return _anchor_until_ms < 0 or Time.get_ticks_msec() <= _anchor_until_ms
+
+
+## Place la cible pour que le point ancré soit sous `_anchor_screen` (quelques itérations : la cible
+## suit le relief, ce qui décale un peu la vue à chaque pas). Renvoie faux sans ancre utilisable.
+func _solve_anchor() -> bool:
+	if _anchor_world == null:
+		return false
+	var p: Vector3 = _anchor_world
+	for i: int in 6:
+		var hit: Variant = _raw_ground(_anchor_screen)
+		if hit == null:
+			return i > 0
+		var q: Vector3 = hit
+		var move: Vector3 = Vector3(p.x - q.x, 0.0, p.z - q.z)
+		if move.length() < 0.01:
+			break
+		# Point visé près de l'horizon : un tout petit geste vaudrait des kilomètres ; on borne.
+		_shift_target(move.limit_length(_raw_distance * 1.5))
+	return true
+
+
+## Zoom multiplicatif ancré sur un point écran (molette, pavé tactile) : le point sous le curseur
+## reste en place. Les crans successifs au même endroit gardent la même ancre (aucune dérive).
 func _zoom_at(factor: float, screen_pos: Vector2) -> void:
 	_kill_tween()
-	var old: float = _raw_distance
+	if not _anchor_active() or _anchor_until_ms < 0 or _anchor_screen.distance_to(screen_pos) > 2.0:
+		_set_anchor(screen_pos, ANCHOR_HOLD_MS)
+	else:
+		_anchor_until_ms = Time.get_ticks_msec() + ANCHOR_HOLD_MS
 	_raw_distance = clampf(_raw_distance * factor, min_distance * 0.85, max_distance * 1.12)
-	var ratio: float = _raw_distance / old
-	var hit: Variant = screen_to_ground(screen_pos)
-	if hit != null:
-		var p: Vector3 = hit
-		var nt: Vector3 = p + (_raw_target - p) * ratio
-		# Point visé près de l'horizon : l'ancrage peut projeter la cible très loin ; on la borne
-		# aux limites plus la marge élastique pour éviter un long retour à travers toute la carte.
-		var give: float = maxf(40.0, _raw_distance * 0.12)
-		var lo: Vector3 = bounds_min - Vector3(give, 0.0, give)
-		var hi: Vector3 = bounds_max + Vector3(give, 0.0, give)
-		_raw_target.x = clampf(nt.x, lo.x, hi.x)
-		_raw_target.z = clampf(nt.z, lo.z, hi.z)
+	_solve_anchor()
+
+
+## Zoom animé (double tap) : distance interpolée en log, le point touché reste sous le doigt.
+func _animated_zoom(factor: float, screen_pos: Vector2) -> void:
+	_kill_tween()
+	_velocity = Vector2.ZERO
+	var goal: float = clampf(_raw_distance * factor, min_distance, max_distance)
+	if absf(goal - _raw_distance) < 0.5:
+		return
+	_set_anchor(screen_pos, ANCHOR_HOLD_MS + 450)
+	_zoom_from_dist = _raw_distance
+	_zoom_factor = goal / _raw_distance
+	if not is_inside_tree():
+		_zoom_step(1.0)
+		return
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween.tween_method(_zoom_step, 0.0, 1.0, 0.45)
+
+
+func _zoom_step(t: float) -> void:
+	_raw_distance = _zoom_from_dist * pow(_zoom_factor, t)
+	if not _solve_anchor():
+		_drop_anchor()
 
 
 ## Vrai si le pointeur survole un élément d'interface (la molette ne doit alors pas zoomer la carte).
@@ -546,29 +689,48 @@ func _over_ui() -> bool:
 	return get_viewport().gui_get_hovered_control() != null
 
 
+## Les doigts posés changent : nouveau départ du geste (ancre sous le doigt seul ou le milieu des deux).
 func _reset_pinch() -> void:
 	_pinch_rot_accum = 0.0
-	if _touches.size() == 2:
+	_pinch_rotating = false
+	_drop_anchor()
+	if _touches.size() == 1:
+		_set_anchor(_touches.values()[0])
+	elif _touches.size() == 2:
 		var p: Array = _touches.values()
 		_pinch_start_dist = (p[0] as Vector2).distance_to(p[1])
+		_pinch_first_dist = _pinch_start_dist
 		_pinch_start_angle = ((p[1] as Vector2) - (p[0] as Vector2)).angle()
+		_pinch_d0 = _raw_distance
+		_pinch_yaw0 = _goal_yaw
+		_set_anchor(((p[0] as Vector2) + (p[1] as Vector2)) * 0.5)
 
 
+## Seuil de rotation (°) : TWIST_DEADZONE, relevé quand on pince franchement (zoom et rotation ne se
+## battent pas : un pincement qui tremble ne tourne pas, une vraie torsion tourne).
+static func twist_threshold(scale_log: float) -> float:
+	return TWIST_DEADZONE + TWIST_PER_ZOOM * absf(scale_log)
+
+
+## Deux doigts : zoom (rapport des écarts, échelle log), rotation (angle) et déplacement (milieu),
+## ancrés sur le milieu des doigts : la carte suit les doigts comme une feuille posée sur la table.
 func _pinch() -> void:
 	var p: Array = _touches.values()
 	var a: Vector2 = p[0]
 	var b: Vector2 = p[1]
 	var dist: float = a.distance_to(b)
 	var angle: float = (b - a).angle()
-	if _pinch_start_dist > 1.0 and dist > 1.0:
-		_zoom_at(pow(_pinch_start_dist / dist, PINCH_GAIN), (a + b) * 0.5)
-		# Rotation seulement après une vraie torsion des doigts (zone morte), et atténuée.
-		var dr: float = rad_to_deg(wrapf(angle - _pinch_start_angle, -PI, PI))
-		var before: float = absf(_pinch_rot_accum)
-		_pinch_rot_accum += dr
-		if absf(_pinch_rot_accum) > PINCH_ROTATE_DEADZONE:
-			var eff: float = dr if before > PINCH_ROTATE_DEADZONE else signf(_pinch_rot_accum) * (absf(_pinch_rot_accum) - PINCH_ROTATE_DEADZONE)
-			_goal_yaw += eff * PINCH_ROTATE_GAIN
+	if _pinch_first_dist > 1.0 and dist > 1.0:
+		var scale_log: float = log(dist / _pinch_first_dist)
+		_pinch_rot_accum += rad_to_deg(wrapf(angle - _pinch_start_angle, -PI, PI))
+		if not _pinch_rotating and absf(_pinch_rot_accum) > twist_threshold(scale_log):
+			_pinch_rotating = true
+			_pinch_rot_offset = signf(_pinch_rot_accum) * twist_threshold(scale_log)  # pas de saut au déclic
+		var rot: float = (_pinch_rot_accum - _pinch_rot_offset) if _pinch_rotating else 0.0
+		_raw_distance = clampf(_pinch_d0 * pow(_pinch_first_dist / dist, PINCH_GAIN), min_distance * 0.85, max_distance * 1.12)
+		_goal_yaw = _pinch_yaw0 + rot * PINCH_ROTATE_GAIN
+		_anchor_screen = (a + b) * 0.5
+		_solve_anchor()
 	_pinch_start_dist = dist
 	_pinch_start_angle = angle
 
@@ -599,10 +761,70 @@ func vertical_fov() -> float:
 func _aspect() -> float:
 	if aspect_override > 0.0:
 		return aspect_override
-	if not is_inside_tree():
-		return 16.0 / 9.0
-	var r: Vector2 = get_viewport().get_visible_rect().size
+	var r: Vector2 = viewport_size()
 	return r.x / maxf(r.y, 1.0)
+
+
+## Taille du viewport en px (1600×900 hors arbre, sauf viewport_override).
+func viewport_size() -> Vector2:
+	if viewport_override != Vector2.ZERO:
+		return viewport_override
+	if not is_inside_tree():
+		return Vector2(1600.0, 900.0)
+	return get_viewport().get_visible_rect().size
+
+
+## Repère d'une vue orbitale (cible, distance, cap, inclinaison).
+static func orbit_transform(tgt: Vector3, dist: float, yaw: float, pitch: float) -> Transform3D:
+	var pr: float = deg_to_rad(pitch)
+	var pos: Vector3 = tgt + Vector3(0.0, sin(pr), cos(pr)).rotated(Vector3.UP, deg_to_rad(yaw)) * dist
+	return Transform3D(Basis.looking_at(tgt - pos, Vector3.UP), pos)
+
+
+## Inclinaison de la vue voulue (non lissée), relèvement du relief compris.
+func _raw_pitch() -> float:
+	var base: float = pitch_deg
+	if auto_pitch:
+		base = clampf(pitch_for_distance(_raw_distance, min_distance, max_distance, pitch_near_deg, pitch_far_deg) + _pitch_bias, PITCH_MIN, PITCH_MAX)
+	return maxf(base, _pitch_floor) if _height_sampler.is_valid() else base
+
+
+## Vue voulue (vers laquelle l'affichage converge).
+func raw_view() -> Transform3D:
+	return orbit_transform(_raw_target, _raw_distance, _goal_yaw, _raw_pitch())
+
+
+## Vue affichée (celle de la caméra).
+func shown_view() -> Transform3D:
+	return orbit_transform(_target, _distance, _yaw, view_pitch_deg)
+
+
+## Direction du rayon sous un point écran pour une vue donnée (même optique que la Camera3D).
+func ray_dir(xf: Transform3D, screen_pos: Vector2) -> Vector3:
+	var size: Vector2 = viewport_size()
+	var tv: float = tan(deg_to_rad(vertical_fov()) * 0.5)
+	var x: float = (2.0 * screen_pos.x / size.x - 1.0) * tv * _aspect()
+	var y: float = (1.0 - 2.0 * screen_pos.y / size.y) * tv
+	return (xf.basis * Vector3(x, y, -1.0)).normalized()
+
+
+## Point écran d'un point monde pour une vue donnée (INF si derrière).
+func project(xf: Transform3D, world: Vector3) -> Vector2:
+	var l: Vector3 = xf.affine_inverse() * world
+	if l.z >= -0.001:
+		return Vector2(INF, INF)
+	var size: Vector2 = viewport_size()
+	var tv: float = tan(deg_to_rad(vertical_fov()) * 0.5)
+	return Vector2((l.x / -l.z / (tv * _aspect()) + 1.0) * 0.5 * size.x, (1.0 - l.y / -l.z / tv) * 0.5 * size.y)
+
+
+## Point du sol sous un point écran, dans la vue voulue (ancre des gestes), ou null.
+func _raw_ground(screen_pos: Vector2) -> Variant:
+	var xf: Transform3D = raw_view()
+	var hit: Variant = ray_to_ground(xf.origin, ray_dir(xf, screen_pos))
+	if hit == null or (hit as Vector3).distance_to(xf.origin) > _raw_distance * 6.0:
+		return null  # trop près de l'horizon : ancre instable
+	return hit
 
 
 ## Portrait : angle horizontal constant ; paysage : angle vertical constant.
@@ -694,6 +916,8 @@ func _apply(delta: float = -1.0) -> void:
 		var need: float = _clear_pitch(base)
 		if delta < 0.0 or need >= _pitch_floor:
 			_pitch_floor = need
+		elif not _touches.is_empty():
+			pass  # doigts posés : pas de relâchement (la carte ne bascule pas sous les doigts)
 		else:
 			_pitch_floor = lerpf(_pitch_floor, need, smooth_factor(1.5, delta))
 		view_pitch_deg = maxf(base, _pitch_floor)
