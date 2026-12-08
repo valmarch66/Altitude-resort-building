@@ -4,7 +4,8 @@ extends Control
 ## dans le même esprit que HudIcon : trait ardoise, accents laiton.
 
 enum Kind { CHECK, CROSS, UNDO, TBAR, CHAIR, LENGTH, DROP, MAGNET, WARNING, INFO, ROTATE, TRASH, LOCK,
-	SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_TRIANGLE, SHAPE_DIAMOND, HINT, CARPET, GONDOLA, CABLE_CAR }
+	SHAPE_CIRCLE, SHAPE_SQUARE, SHAPE_TRIANGLE, SHAPE_DIAMOND, HINT, CARPET, GONDOLA, CABLE_CAR,
+	REDO, NARROW, WIDEN }
 
 ## Forme de chaque difficulté (vert ●, bleu ■, rouge ▲, noir ◆) : la couleur est toujours doublée d'une forme.
 const DIFFICULTY_SHAPES: Array[Kind] = [Kind.SHAPE_CIRCLE, Kind.SHAPE_SQUARE, Kind.SHAPE_TRIANGLE, Kind.SHAPE_DIAMOND]
@@ -53,6 +54,29 @@ func _draw() -> void:
 			pts.append(_p(0.2, 0.25))
 			draw_polyline(pts, color, w, true)
 			_poly([_p(0.12, 0.25), _p(0.34, 0.1), _p(0.34, 0.4)], color)
+		Kind.REDO:
+			# Miroir d'UNDO : flèche en arc qui repart vers la droite.
+			var rp: PackedVector2Array = PackedVector2Array()
+			for i: int in 13:
+				var a: float = lerpf(-PI * 0.5, PI * 0.62, float(i) / 12.0)
+				var q: Vector2 = Vector2(0.52, 0.55) + Vector2(cos(a), sin(a)) * 0.3
+				rp.append(_p(1.0 - q.x, q.y))
+			rp.reverse()
+			rp.append(_p(0.8, 0.25))
+			draw_polyline(rp, color, w, true)
+			_poly([_p(0.88, 0.25), _p(0.66, 0.1), _p(0.66, 0.4)], color)
+		Kind.NARROW, Kind.WIDEN:
+			# Deux bords de piste et deux flèches : vers l'intérieur (rétrécir) ou l'extérieur (élargir).
+			draw_line(_p(0.08, 0.12), _p(0.08, 0.88), color, w * 0.8, true)
+			draw_line(_p(0.92, 0.12), _p(0.92, 0.88), color, w * 0.8, true)
+			var inward: bool = kind == Kind.NARROW
+			for sgn: float in [-1.0, 1.0]:
+				var x0: float = 0.5 + sgn * (0.34 if inward else 0.08)
+				var x1: float = 0.5 + sgn * (0.1 if inward else 0.32)
+				draw_line(_p(x0, 0.5), _p(x1, 0.5), color, w * 0.9, true)
+				var tip: float = x1 + sgn * (-0.02 if inward else 0.06)
+				var back: float = x1 + sgn * (0.12 if inward else -0.08)
+				_poly([_p(tip, 0.5), _p(back, 0.34), _p(back, 0.66)], color)
 		Kind.TBAR:
 			# Câble, perche en T et pylône.
 			draw_line(_p(0.04, 0.66), _p(0.96, 0.2), color, w * 0.65, true)

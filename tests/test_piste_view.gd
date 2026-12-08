@@ -46,7 +46,7 @@ func test_build_preview_commit() -> void:
 	var v: PisteView = PisteView.new()
 	v.build(_h(), p)
 	runner.check(v.piste_id == p.id, "piste_id recopié")
-	runner.check(v.get_child_count() == 3, "3 nœuds : ruban, jalons, panneaux (%d)" % v.get_child_count())
+	runner.check(v.get_child_count() == 4, "4 nœuds : ruban, jalons, panneaux, étiquettes de pente (%d)" % v.get_child_count())
 	var markers: MultiMeshInstance3D = v.get_node("Markers") as MultiMeshInstance3D
 	# 2 bords, un jalon tous les 40 m.
 	var expected: int = int(p.length / PisteView.MARKER_STEP) * 2
@@ -62,7 +62,7 @@ func test_build_preview_commit() -> void:
 		q.rebuild(_h())
 		v.build(_h(), q)
 		v.set_preview(q.is_valid())
-	runner.check(v.get_child_count() == 3, "pas de nœud créé pendant l'aperçu (%d)" % v.get_child_count())
+	runner.check(v.get_child_count() == 4, "pas de nœud créé pendant l'aperçu (%d)" % v.get_child_count())
 	v.commit()
 	runner.check(markers.visible and (v.get_node("Signs") as MeshInstance3D).mesh != null, "commit : balisage et panneaux visibles")
 	PisteView.far_view = true
@@ -105,9 +105,13 @@ func test_ribbon_follows_terrain_facets() -> void:
 	v.build(hf, _blue())
 	var verts: PackedVector3Array = ((v.get_node("Ribbon") as MeshInstance3D).mesh.surface_get_arrays(0))[Mesh.ARRAY_VERTEX]
 	var worst: float = 0.0
+	var banked: float = 0.0
 	for p: Vector3 in verts:
-		worst = maxf(worst, absf(p.y - PisteView.facet_height(hf, p.x, p.z) - PisteView.LIFT))
-	runner.check(worst < 0.01, "ruban posé sur les facettes, décalage constant (écart %.3f m)" % worst)
+		var off: float = p.y - PisteView.facet_height(hf, p.x, p.z) - PisteView.LIFT
+		# Étape 12 : seul le bord extérieur des virages est relevé (dévers), jamais sous les facettes.
+		worst = maxf(worst, maxf(-off, off - PisteView.BANK_H))
+		banked = maxf(banked, off)
+	runner.check(worst < 0.01, "ruban posé sur les facettes, dévers ≤ %.1f m (écart %.3f m, dévers max %.2f m)" % [PisteView.BANK_H, worst, banked])
 	v.free()
 
 

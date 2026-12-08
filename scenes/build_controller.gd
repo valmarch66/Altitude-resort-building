@@ -148,6 +148,17 @@ var _money: int = 0
 var _refresh_due: bool = false         ## argent changé : barre et fiche à rafraîchir (au plus 4 fois/s)
 var _refresh_timer: float = 0.0
 var _drag_touch: int = -1
+# --- Éditeur de piste (étape 12) ---
+var seg_widths: PackedFloat32Array = PackedFloat32Array()  ## largeur de chaque tronçon du brouillon (points - 1)
+var editing_id: int = 0                ## piste existante en cours de modification (0 = nouvelle piste)
+var selected_pin: int = -1             ## épingle choisie : élargir/rétrécir agit sur ses deux tronçons
+var _undo: Array[Dictionary] = []      ## états précédents du brouillon (annuler)
+var _redo: Array[Dictionary] = []      ## états annulés (rétablir)
+var _move_pin: int = -1                ## épingle déplacée au doigt (-1 = aucune)
+var _move_from: Vector2 = Vector2.ZERO
+var _lift_link: String = ""            ## remontée : « départ raccordé à l'arrivée de la piste … » ("" = aucun)
+const HISTORY_MAX: int = 40
+const EDIT_GRAB: float = 35.0          ## toucher à moins de 35 m de l'arrivée d'une piste : la modifier
 
 
 ## hf/area : simulation ; p_rig : caméra (taps) ; p_world : parent des vues ; p_bar : barre (facultative,
@@ -170,6 +181,8 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 		bar.confirm_pressed.connect(func() -> void: confirm())
 		bar.cancel_pressed.connect(_on_cancel_pressed)
 		bar.undo_pressed.connect(undo_point)
+		bar.redo_pressed.connect(redo_point)
+		bar.width_step.connect(change_width)
 		bar.kind_selected.connect(set_lift_kind)
 		bar.piste_color_selected.connect(set_piste_color)
 		bar.rotate_pressed.connect(rotate_building)
@@ -425,6 +438,11 @@ func tap_ground(xz: Vector2) -> void:
 	if snapped != null:
 		pt = snapped
 	if lift_bottom == null:
+		_lift_link = ""
+		if snapped == null:
+			var fin: Variant = _lift_bottom_for_piste(xz)
+			if fin != null:
+				pt = fin
 		lift_bottom = pt
 	else:
 		lift_top = pt   # un nouveau tap déplace l'arrivée
@@ -450,6 +468,10 @@ func _tap_piste(xz: Vector2) -> void:
 		_refresh()
 		return
 	if waypoints.is_empty():
+		var ep: Piste = edit_target_at(xz)
+		if ep != null:
+			start_edit(ep.id)
+			return
 		var st: Dictionary = ski_area.start_at(xz)
 		if st.is_empty():
 			if bar != null:
@@ -460,10 +482,13 @@ func _tap_piste(xz: Vector2) -> void:
 		return
 	if not auto_route.is_empty():
 		var end: Variant = ski_area.snap_point(xz, "finish")
+		_push_history()
 		_auto_route(auto_route["from"] as Vector2, (end if end != null else xz) as Vector2)
 		return
+	_push_history()
 	var snapped: Variant = ski_area.snap_point(xz, "finish")
 	waypoints.append((snapped if snapped != null else xz) as Vector2)
+	selected_pin = -1
 	route_error = ""
 	_rebuild_draft()
 
@@ -472,6 +497,10 @@ func _tap_piste(xz: Vector2) -> void:
 ## arrivée au pied de remontée le plus proche en aval, ou jonction avec une piste. En cas d'échec, le
 ## départ reste posé et la barre dit pourquoi et où aller.
 func _auto_start(st: Dictionary) -> void:
+	if not waypoints.is_empty():
+		_push_history()
+	editing_id = 0
+	selected_pin = -1
 	_route_kind = "start"
 	_route_start = st
 	route_error = ""
@@ -562,9 +591,35 @@ func set_piste_color(d: int) -> void:
 		_refresh()
 
 
-## Retire le dernier point (piste) ou l'arrivée puis le départ (remontée).
+## Raccord remontée → piste : départ touché près de l'arrivée d'une piste (≤ 40 m) qui n'a pas encore de
+## remontée au pied : la gare se pose juste en aval, dans l'axe de la piste, pour que la piste y ramène.
+func _lift_bottom_for_piste(xz: Vector2) -> Variant:
+	for p: Piste in ski_area.pistes:
+		if p.path.size() < 3 or p.join_id != 0:
+			continue
+		var f: Vector2 = Vector2(p.finish().x, p.finish().z)
+		if f.distance_to(xz) > 40.0:
+			continue
+		var linked: bool = false
+		for l: Lift in ski_area.lifts:
+			if Vector2(l.bottom.x, l.bottom.z).distance_to(f) <= SkiArea.LINK_RADIUS:
+				linked = true
+		if linked:
+			continue
+		var prev: Vector3 = p.path[p.path.size() - 3]
+		var d: Vector2 = (f - Vector2(prev.x, prev.z)).normalized()
+		_lift_link = "départ raccordé à l'arrivée de la piste %s" % p.name
+		return f + d * (SkiArea.STATION_CLEAR + 10.0)
+	return null
+
+
+## Annule la dernière action du tracé (piste : historique complet ; remontée : l'arrivée puis le départ).
 func undo_point() -> void:
 	_route_job = null
+	if tool == TOOL_PISTES and not _undo.is_empty():
+		_redo.append(_snapshot())
+		_restore(_undo.pop_back())
+		return
 	if tool == TOOL_PISTES and not waypoints.is_empty():
 		waypoints.remove_at(waypoints.size() - 1)
 		auto_route = {}   # on ajuste à la main
@@ -580,7 +635,16 @@ func undo_point() -> void:
 ## Abandonne le brouillon (supprime l'aperçu) ; l'outil reste actif.
 func cancel() -> void:
 	_route_job = null
+	if editing_id != 0 and _views.has(editing_id) and is_instance_valid(_views[editing_id]):
+		(_views[editing_id] as Node3D).visible = true
 	waypoints = PackedVector2Array()
+	seg_widths = PackedFloat32Array()
+	editing_id = 0
+	selected_pin = -1
+	_move_pin = -1
+	_undo.clear()
+	_redo.clear()
+	_lift_link = ""
 	lift_bottom = null
 	lift_top = null
 	building_pos = null
@@ -605,9 +669,14 @@ func drag_begin(start: Variant = null) -> bool:
 	if waypoints.is_empty():
 		if not start is Vector2:
 			return false
+		_undo.clear()
+		_redo.clear()
 		waypoints.append(start as Vector2)
 		_rebuild_draft()
+	else:
+		_push_history()
 	# Glisser depuis la dernière épingle d'un tracé automatique : on le prolonge à la main.
+	selected_pin = -1
 	auto_route = {}
 	route_error = ""
 	dragging = true
@@ -652,6 +721,8 @@ func drag_end_ground(xz: Variant) -> void:
 					waypoints.append(q)
 	else:
 		route_error = String(fin.get("error", ""))
+	if not _undo.is_empty() and (_undo.back()["wp"] as PackedVector2Array) == waypoints:
+		_undo.pop_back()   # simple toucher sur la dernière épingle : rien n'a changé
 	_rebuild_draft()
 
 
@@ -660,9 +731,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if rig.ignores_mouse(event):
 		return   # écho souris du tactile (export web) : seul le ScreenDrag trace
+	if _pin_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		var t: InputEventScreenTouch = event
-		if t.pressed and not dragging and _drag_start_ok(t.position) and drag_begin(_drag_start_at(t.position)):
+		if t.pressed and not dragging and _edit_drag_start(t.position):
+			_drag_touch = t.index
+			get_viewport().set_input_as_handled()
+		elif t.pressed and not dragging and _drag_start_ok(t.position) and drag_begin(_drag_start_at(t.position)):
 			_drag_touch = t.index
 			get_viewport().set_input_as_handled()
 		elif not t.pressed and dragging and t.index == _drag_touch:
@@ -679,7 +756,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var b: InputEventMouseButton = event
 		if b.button_index != MOUSE_BUTTON_LEFT:
 			return
-		if b.pressed and not dragging and _drag_start_ok(b.position) and drag_begin(_drag_start_at(b.position)):
+		if b.pressed and not dragging and _edit_drag_start(b.position):
+			_drag_touch = -2
+			get_viewport().set_input_as_handled()
+		elif b.pressed and not dragging and _drag_start_ok(b.position) and drag_begin(_drag_start_at(b.position)):
 			_drag_touch = -2
 			get_viewport().set_input_as_handled()
 		elif not b.pressed and dragging and _drag_touch == -2:
@@ -712,6 +792,242 @@ func drag_start_for_ground(xz: Variant) -> Variant:
 		return null
 	var st: Dictionary = ski_area.start_at(xz as Vector2, 10.0)
 	return st["xz"] if not st.is_empty() else null
+
+
+# --- Éditeur : épingles déplaçables, largeur, prolonger, annuler/rétablir ------------------------------
+
+## Épingles déplaçables (toutes sauf le départ, accroché à sa gare) : appui près d'une épingle autre que
+## la dernière → on la déplace au doigt ; appui bref sans bouger → l'épingle est choisie (largeur).
+## Vrai si l'évènement est consommé.
+func _pin_input(event: InputEvent) -> bool:
+	if zone_kind >= 0 or snow_mode:
+		return false
+	var pos: Variant = null
+	var pressed: int = 0   # 1 appui, -1 relâché, 0 mouvement
+	var idx: int = -3
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		pos = t.position
+		pressed = 1 if t.pressed else -1
+		idx = t.index
+	elif event is InputEventScreenDrag:
+		pos = (event as InputEventScreenDrag).position
+		idx = (event as InputEventScreenDrag).index
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		pos = (event as InputEventMouseButton).position
+		pressed = 1 if (event as InputEventMouseButton).pressed else -1
+		idx = -2
+	elif event is InputEventMouseMotion:
+		pos = (event as InputEventMouseMotion).position
+		idx = -2
+	if pos == null:
+		return false
+	if _move_pin < 0:
+		if pressed != 1 or dragging or waypoints.size() < 3:
+			return false
+		var i: int = pin_at_screen(pos as Vector2)
+		if i < 1 or i >= waypoints.size() - 1:
+			return false
+		_push_history()
+		_move_pin = i
+		_move_from = waypoints[i]
+		_drag_touch = idx
+		return true
+	if idx != _drag_touch:
+		return false
+	var g: Variant = _ground_at(pos as Vector2)
+	if pressed == 0:
+		if g != null:
+			move_pin(_move_pin, g as Vector2, false)
+		return true
+	if pressed == -1:
+		var i2: int = _move_pin
+		_move_pin = -1
+		if g != null and (g as Vector2).distance_to(_move_from) >= 4.0:
+			move_pin(i2, g as Vector2, true)
+		else:
+			_undo.pop_back()   # simple toucher : l'épingle est choisie, le tracé ne change pas
+			waypoints[i2] = _move_from
+			select_pin(i2)
+		return true
+	return true
+
+
+## Indice de l'épingle sous le doigt (à DRAG_GRAB_PT à l'écran), ou -1.
+func pin_at_screen(screen_pos: Vector2) -> int:
+	if rig == null or rig.camera == null or waypoints.is_empty():
+		return -1
+	var px: float = DRAG_GRAB_PT * AltitudeTheme.units_per_pt(get_viewport())
+	var best: int = -1
+	var best_d: float = px
+	for i: int in waypoints.size():
+		var w: Vector3 = _ground(waypoints[i])
+		if rig.camera.is_position_behind(w):
+			continue
+		var d: float = rig.camera.unproject_position(w).distance_to(screen_pos)
+		if d <= best_d:
+			best_d = d
+			best = i
+	return best
+
+
+## Déplace l'épingle i (xz). `final` : fin du geste (l'historique a déjà l'état d'avant).
+func move_pin(i: int, xz: Vector2, final: bool) -> void:
+	if i < 1 or i >= waypoints.size():
+		return
+	if not final and xz.distance_to(waypoints[i]) < 3.0:
+		return
+	waypoints[i] = xz
+	auto_route = {}
+	route_error = ""
+	selected_pin = i
+	_rebuild_draft()
+
+
+## Choisit l'épingle i : élargir/rétrécir agit sur les tronçons qui la touchent (-1 = toute la piste).
+func select_pin(i: int) -> void:
+	selected_pin = i if i >= 0 and i < waypoints.size() else -1
+	_refresh()
+
+
+## Tronçons visés par élargir/rétrécir : ceux qui touchent l'épingle choisie, sinon tous.
+func _width_targets() -> PackedInt32Array:
+	var out: PackedInt32Array = PackedInt32Array()
+	if selected_pin >= 0:
+		for sgi: int in [selected_pin - 1, selected_pin]:
+			if sgi >= 0 and sgi < seg_widths.size():
+				out.append(sgi)
+	else:
+		for sgi: int in seg_widths.size():
+			out.append(sgi)
+	return out
+
+
+## Élargit (+1) ou rétrécit (-1) d'un cran (Piste.WIDTH_STEP) le tronçon choisi, ou toute la piste.
+func change_width(delta: int) -> void:
+	if tool != TOOL_PISTES or waypoints.size() < 2:
+		return
+	_sync_widths()
+	var targets: PackedInt32Array = _width_targets()
+	var changed: bool = false
+	for sgi: int in targets:
+		var nw: float = clampf(seg_widths[sgi] + Piste.WIDTH_STEP * signf(delta), Piste.MIN_WIDTH, Piste.MAX_WIDTH)
+		if not is_equal_approx(nw, seg_widths[sgi]):
+			if not changed:
+				_push_history()
+				changed = true
+			seg_widths[sgi] = nw
+	if not changed:
+		_flash_error("Largeur minimale : %d m." % int(Piste.MIN_WIDTH) if delta < 0 else "Largeur maximale : %d m." % int(Piste.MAX_WIDTH))
+		return
+	_rebuild_draft()
+
+
+## Largeur affichée par la barre : celle du tronçon choisi, ou la moyenne de la piste.
+func current_width() -> float:
+	var targets: PackedInt32Array = _width_targets()
+	if targets.is_empty():
+		return -1.0
+	var t: float = 0.0
+	for sgi: int in targets:
+		t += seg_widths[sgi]
+	return t / float(targets.size())
+
+
+## Rétablit la dernière action annulée.
+func redo_point() -> void:
+	if tool != TOOL_PISTES or _redo.is_empty():
+		return
+	_route_job = null
+	_undo.append(_snapshot())
+	_restore(_redo.pop_back())
+
+
+func can_redo() -> bool:
+	return tool == TOOL_PISTES and not _redo.is_empty()
+
+
+func _snapshot() -> Dictionary:
+	return {"wp": waypoints.duplicate(), "w": seg_widths.duplicate(), "auto": auto_route.duplicate(),
+		"edit": editing_id, "sel": selected_pin}
+
+
+func _restore(snap: Dictionary) -> void:
+	waypoints = (snap["wp"] as PackedVector2Array).duplicate()
+	seg_widths = (snap["w"] as PackedFloat32Array).duplicate()
+	auto_route = (snap["auto"] as Dictionary).duplicate()
+	editing_id = int(snap["edit"])
+	selected_pin = int(snap["sel"])
+	route_error = ""
+	_rebuild_draft()
+
+
+## Mémorise l'état actuel avant une modification du tracé (annuler) ; rétablir repart de zéro.
+func _push_history() -> void:
+	_undo.append(_snapshot())
+	if _undo.size() > HISTORY_MAX:
+		_undo.pop_front()
+	_redo.clear()
+
+
+## Une largeur par tronçon : complète avec la largeur de la couleur choisie (ou du tronçon précédent).
+func _sync_widths() -> void:
+	var n: int = maxi(waypoints.size() - 1, 0)
+	if seg_widths.size() > n:
+		seg_widths.resize(n)
+	while seg_widths.size() < n:
+		seg_widths.append(seg_widths[seg_widths.size() - 1] if not seg_widths.is_empty() else Piste.default_width(piste_color))
+
+
+## Piste dont l'arrivée est à moins de EDIT_GRAB m de `xz` (toucher pour la prolonger), ou null.
+func edit_target_at(xz: Vector2) -> Piste:
+	if tool != TOOL_PISTES or zone_kind >= 0 or snow_mode:
+		return null
+	var best: Piste = null
+	var best_d: float = EDIT_GRAB
+	for p: Piste in ski_area.pistes:
+		var d: float = Vector2(p.finish().x, p.finish().z).distance_to(xz)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+## Ouvre une piste existante dans l'éditeur : épingles déplaçables, largeurs, prolongement depuis
+## l'arrivée. Construire remplace son tracé (on ne paie que le surplus).
+func start_edit(id: int) -> void:
+	var p: Piste = ski_area.get_piste(id)
+	if p == null:
+		return
+	var why: String = ski_area.edit_blocked(id)
+	if why != "":
+		_flash_error(why)
+		return
+	cancel()
+	editing_id = id
+	waypoints = p.waypoints.duplicate()
+	seg_widths = p.widths.duplicate()
+	if seg_widths.is_empty():
+		for i: int in maxi(waypoints.size() - 1, 0):
+			seg_widths.append(Piste.WIDTH)
+	piste_color = p.difficulty
+	if _views.has(id):
+		(_views[id] as Node3D).visible = false   # l'aperçu remplace la piste pendant la modification
+	_rebuild_draft()
+
+
+## Glisser depuis l'arrivée d'une piste (tracé vide) : on la modifie et on la prolonge au doigt.
+func _edit_drag_start(screen_pos: Vector2) -> bool:
+	if not waypoints.is_empty() or tool != TOOL_PISTES:
+		return false
+	var g: Variant = _ground_at(screen_pos)
+	if g == null:
+		return false
+	var p: Piste = edit_target_at(g as Vector2)
+	if p == null or ski_area.edit_blocked(p.id) != "":
+		return false
+	start_edit(p.id)
+	return drag_begin()
 
 
 func _near_last_pin(screen_pos: Vector2) -> bool:
@@ -1054,7 +1370,9 @@ func current_cost() -> int:
 	if tool == TOOL_PISTES and draft_zone != null:
 		return draft_zone.cost()
 	if tool == TOOL_PISTES and draft_piste != null and waypoints.size() >= 2:
-		return draft_piste.cost()
+		var old: Piste = ski_area.get_piste(editing_id) if editing_id != 0 else null
+		# Modification : on ne paie que le surplus (longueur, largeur) ; raccourcir ne rembourse rien.
+		return maxi(0, draft_piste.cost() - old.cost()) if old != null else draft_piste.cost()
 	if tool == TOOL_LIFTS and draft_lift != null:
 		return draft_lift.cost()
 	if tool == TOOL_VILLAGE and building_type != "":
@@ -1089,12 +1407,15 @@ func confirm() -> int:
 	var label: String = ""
 	_committing = true
 	if tool == TOOL_PISTES:
-		id = ski_area.add_piste(draft_piste)
+		if editing_id != 0:
+			id = editing_id if ski_area.replace_piste(editing_id, draft_piste) else 0
+		else:
+			id = ski_area.add_piste(draft_piste)
 		if id != 0:
 			var pv: PisteView = _preview as PisteView
 			pv.build(heightfield, draft_piste)   # reconstruit avec l'id et le nom attribués
 			pv.commit()
-			label = "Piste %s construite" % draft_piste.name
+			label = ("Piste %s modifiée" if editing_id != 0 else "Piste %s construite") % draft_piste.name
 	else:
 		id = ski_area.add_lift(draft_lift)
 		if id != 0:
@@ -1113,6 +1434,11 @@ func confirm() -> int:
 	_preview = null
 	_spend(cost)
 	waypoints = PackedVector2Array()
+	seg_widths = PackedFloat32Array()
+	editing_id = 0
+	selected_pin = -1
+	_undo.clear()
+	_redo.clear()
 	lift_bottom = null
 	lift_top = null
 	_rebuild_draft()
@@ -1220,7 +1546,7 @@ func preview_view() -> Node3D:
 ## État affiché par la barre (consigne, mesures, coût, erreur…) : voir BuildBar.show_state.
 func status() -> Dictionary:
 	var st: Dictionary = {"difficulty": -1, "cost": -1, "can_undo": has_draft(), "kind": lift_kind,
-		"locked": locked_items()}
+		"locked": locked_items(), "can_redo": can_redo()}
 	var err: String = ""
 	var info: String = ""
 	if tool == TOOL_PISTES and snow_mode:
@@ -1261,7 +1587,7 @@ func status() -> Dictionary:
 				st["title"] = "Construis d'abord une remontée : les pistes partent de son sommet"
 			else:
 				st["title"] = "Piste %s : touche le cercle de départ d'une gare du haut" % cname
-				info = "Le tracé se fait seul jusqu'au pied d'une remontée. Ou glisse le doigt depuis le cercle (ou depuis une piste) vers le bas."
+				info = "Le tracé se fait seul jusqu'au pied d'une remontée. Ou glisse le doigt depuis le cercle vers le bas. Touche l'arrivée d'une piste pour la modifier ou la prolonger."
 		elif _route_job != null:
 			st["title"] = "Tracé… (piste %s)" % cname
 			st["busy"] = true
@@ -1277,11 +1603,16 @@ func status() -> Dictionary:
 				st["title"] = "Piste %s prévue : %s" % [Piste.difficulty_name(draft_piste.difficulty).to_lower(),
 						"touche ailleurs pour changer l'arrivée, ou construis" if not auto_route.is_empty() else "continue plus bas, ou construis"]
 				var linked: bool = not ski_area.lifts_serving(draft_piste).is_empty()
+				if editing_id != 0:
+					st["title"] = "Modifier %s : déplace les épingles, prolonge depuis la dernière, ou construis" % (
+							ski_area.get_piste(editing_id).name if ski_area.get_piste(editing_id) != null else "la piste")
 				if route_error != "":
 					pass   # le message d'erreur dit déjà pourquoi la couleur choisie est impossible ici
 				elif draft_piste.difficulty != piste_color:
-					st["goal"] = {"ok": false, "text": "Ce tracé fait une %s, pas une %s : %s" % [
-						Piste.difficulty_name(draft_piste.difficulty).to_lower(), cname,
+					# Couleur réelle (pente du terrain, comme les normes françaises : le passage le plus raide
+					# décide) face à la couleur voulue.
+					st["goal"] = {"ok": false, "text": "Le terrain fait une %s (max %d %%), pas une %s : %s" % [
+						Piste.difficulty_name(draft_piste.difficulty).to_lower(), int(round(draft_piste.max_slope_pct)), cname,
 						"passe par une pente plus douce, en lacets." if draft_piste.difficulty > piste_color else "descends plus droit dans la pente."]}
 				elif goal_provider.is_valid():
 					var g: Variant = goal_provider.call(draft_piste.difficulty, linked)
@@ -1291,14 +1622,27 @@ func status() -> Dictionary:
 					st["goal"] = {"ok": true, "text": "Respecte la couleur choisie : %s" % cname}
 			st["length"] = draft_piste.length
 			st["height"] = draft_piste.drop
-			st["cost"] = draft_piste.cost()
+			st["cost"] = current_cost()
+			st["width"] = current_width()
+			st["width_scope"] = "tronçon" if selected_pin >= 0 else "toute la piste"
+			st["can_narrow"] = current_width() > Piste.MIN_WIDTH + 0.1
+			st["can_widen"] = current_width() < Piste.MAX_WIDTH - 0.1
+			info = "Pente moy. %d %% · max %d %% · %d m de large" % [int(round(draft_piste.mean_slope_pct)),
+					int(round(draft_piste.max_slope_pct)), int(round(current_width()))]
 			if route_error != "":
 				err = route_error
 			elif not draft_piste.is_valid():
 				err = draft_piste.errors[0]
+				if editing_id != 0 and ski_area.edit_blocked(editing_id) != "":
+					err = ski_area.edit_blocked(editing_id)
 			elif not dragging and not _finish_linked():
 				err = "Finis la piste au pied d'une remontée (anneau blanc) ou sur une autre piste."
-		info = _snap_info(info)
+		if n < 2:
+			info = _snap_info(info)
+		else:
+			var snap: String = _snap_info("")
+			if snap != "":
+				info += " · " + snap
 	elif tool == TOOL_LIFTS:
 		if lift_bottom == null:
 			st["title"] = "Touche le bas (départ)"
@@ -1312,6 +1656,15 @@ func status() -> Dictionary:
 			if not draft_lift.is_valid():
 				err = draft_lift.errors[0]
 		info = _snap_info(info)
+		if draft_lift != null:
+			# Pendant le tracé : dénivelé, débit, durée du trajet et pylônes (hauteur adaptée au relief).
+			info = "Dénivelé %d m · %s skieurs/h · trajet %s · %d pylône%s" % [int(round(draft_lift.rise)),
+					Hud.format_thousands(int(draft_lift.capacity())), _minutes(draft_lift.ride_seconds()),
+					draft_lift.pylons.size(), "s" if draft_lift.pylons.size() > 1 else ""]
+			if _lift_link != "":
+				info += " · " + _lift_link
+		elif lift_bottom != null and _lift_link != "":
+			info = _lift_link.substr(0, 1).to_upper() + _lift_link.substr(1)
 	elif tool == TOOL_VILLAGE:
 		st["money"] = money
 		st["building_type"] = building_type
@@ -1488,8 +1841,12 @@ func _rebuild_draft() -> void:
 		draft_building = Building.create(building_type, building_pos as Vector2, building_rotation)
 		village.check_building(draft_building)
 	if tool == TOOL_PISTES and waypoints.size() >= 1:
-		draft_piste = Piste.create(heightfield, waypoints)
+		_sync_widths()
+		draft_piste = Piste.create(heightfield, waypoints, seg_widths)
+		draft_piste.id = editing_id   # modification : le routeur ignore la piste d'origine
 		ski_area.check_new_piste(draft_piste)
+		if editing_id != 0:
+			ski_area.check_edit(editing_id, draft_piste)
 		if domain != null:
 			domain.check_piste(draft_piste)   # secteurs achetables (agent « domaine »)
 	elif tool == TOOL_LIFTS and lift_bottom != null and lift_top != null:

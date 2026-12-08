@@ -127,7 +127,8 @@ func analyze(path: PackedVector3Array) -> Dictionary:
 	var pts: PackedVector2Array = PackedVector2Array()
 	for q: Vector3 in path:
 		pts.append(Vector2(q.x, q.z))
-	var res: Dictionary = {"error": "", "crossings": 0, "overlap": 0, "near": 0, "join_id": 0, "shared_from": -1}
+	## bad : échantillons fautifs [de, à] (couleur de faisabilité de l'éditeur).
+	var res: Dictionary = {"error": "", "crossings": 0, "overlap": 0, "near": 0, "join_id": 0, "shared_from": -1, "bad": []}
 	var n: int = pts.size()
 	if n < 2 or _paths.is_empty():
 		return res
@@ -156,6 +157,7 @@ func analyze(path: PackedVector3Array) -> Dictionary:
 		res["shared_from"] = shared_from
 	var merge_from: int = maxi(0, shared_from - 6)   # approche de la jonction : on se rapproche en biais
 	var crossings: Array[String] = []
+	var cross_runs: Array = []
 	for pi: int in _paths.size():
 		if not seen.has(pi):
 			continue   # jamais à moins de NEAR_D : ni chevauchement ni voisinage possible
@@ -183,16 +185,19 @@ func analyze(path: PackedVector3Array) -> Dictionary:
 			if run > 0:
 				res["overlap"] = int(res["overlap"]) + run
 				if run_angle < CROSS_MIN_DEG or run > CROSS_MAX_SAMPLES:
+					(res["bad"] as Array).append([i - run, i - 1])
 					if res["error"] == "":
 						res["error"] = "La piste longe la piste %s : écarte-la, ou rejoins-la franchement pour finir avec elle." % _names[pi]
 				else:
 					crossings.append(_names[pi])
+					cross_runs.append([i - run, i - 1])
 			run = 0
 			run_angle = 0.0
 	res["crossings"] = crossings.size()
 	if res["error"] == "" and crossings.size() > MAX_CROSSINGS:
 		res["error"] = "La piste croise %d pistes (%s) : une seule traversée, bien de face, est permise." % [
 			crossings.size(), ", ".join(crossings)]
+		(res["bad"] as Array).append_array(cross_runs.slice(MAX_CROSSINGS))
 	return res
 
 
