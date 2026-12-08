@@ -1,5 +1,24 @@
 # Statut — reprise de session
 
+**Étape 12 (refonte de nuit) sur la branche refonte-nuit, 8 déc. 2026 (~18 h 30 Madrid). Démo publiée (artifact version 16). main reste à 7cbd2c6 et sera fusionné après le retour de Valentin.**
+
+Étape 12 (docs/STEP12_BRIEF.md) :
+- pistes : éditeur avec largeur par tronçon, points déplaçables, annuler/rétablir, prolongation, pente par tronçon, faisabilité ; rendu avec dévers, bosses et neige plus dure sur rouges et noires ; pylônes selon le relief ; raccord piste → remontée ;
+- ville : sim/city (population par profil, emplois, logements, loyers, besoins, 10 types de quartiers, paliers Hameau → Destination internationale, services municipaux, taxe locale), panneau ui/city_panel.gd ;
+- architecture : 27 nouveaux types (onglet Ville), personnalisation (sim/village/building_style.gd), hôtels 1★ → palace avec équipements, extensions, réputation et clientèle aisée ;
+- caméra : gestes ancrés sous les doigts (render/camera_rig.gd).
+Tests : 258.
+Perf, même machine, entre main 7cbd2c6 et refonte-nuit : 235 appels de dessin dans les deux cas, 262 k → 262 k primitives, temps d'image identiques (high ~226 ms, economy ~133 ms en rendu logiciel). Pas d'optimisation faite.
+Reste :
+- agents perf et QA non lancés (limite hebdomadaire) ;
+- parcours de construction (fantôme rouge expliqué, Annuler) et allègement du HUD non faits ;
+- gestes non testés sur un vrai iPhone ;
+- équilibrage hôtels, ville et damage non joué ;
+- skieurs sur une voie fixe de ±8,4 m (ignorent la largeur) ;
+- quartiers non peignables ;
+- trafic de la ville seulement dans les chiffres.
+
+---
 **Étape 11 fusionnée le 5 déc. 2026 (~23 h 45 Madrid). Démo v14 publiée (artifact version 15), en attente du retour de Valentin.**
 
 Étape 11 (docs/STEP11_BRIEF.md, mécaniques inspirées d'un concurrent sans copier son style) : files d'attente et abandons, vent par type de remontée (Lent/Normal, fermeture), confort toilettes/restauration, « Nouvelle piste depuis le sommet » (sim/resort/lift_ops.gd, render/lifts/queue_view.gd, ui/lift_sheet.gd) ; « Monter » caméra embarquée (render/life/ride_view.gd), piétons (pedestrian_view.gd), halos de nuit (night_lights.gd), feux d'artifice (fireworks_view.gd) ; qualité de neige et damage du soir (sim/resort/piste_grooming.gd, bilan du soir), gains €/min sur la Carte du massif. Salle d'attente : cabines derrière les croisillons (ui/waiting_room/window_front.svg, importer keep), jauge de téléchargement réelle et diagnostic de chargement (pack_web.py). Tests : 222.
