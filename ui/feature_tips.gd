@@ -15,8 +15,6 @@ const TIPS: Dictionary = {
 		"Touche l'arrivée d'une piste existante pour la reprendre : épingles, largeur, puis « Construire »."],
 	"undo_build": ["UNE ERREUR ?",
 		"« Annuler » à droite rembourse tout pendant 10 s."],
-	"placement": ["FANTÔME ROUGE",
-		"Impossible ici : la raison est écrite au-dessus. Touche ailleurs pour déplacer le bâtiment."],
 	"city": ["LA VILLE",
 		"Habitants, emplois et besoins. Logements et services la font grandir ; elle paie des taxes chaque soir."],
 	"hotel_stars": ["ÉTOILES D'HÔTEL",
@@ -44,7 +42,7 @@ var _serial: int = 0
 
 
 func _ready() -> void:
-	layer = 18
+	layer = 10   # sous la barre de construction (11) : « Annuler » et les cartes restent devant
 	super._ready()
 	_load()
 

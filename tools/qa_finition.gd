@@ -31,16 +31,22 @@ func _initialize() -> void:
 		tut.skip()
 	await _frames(20)
 	if steps.contains("hud"):
+		(main.get("hud") as Hud).toggle_stats()
+		(main.get("tips") as FeatureTips).show_once("city")
+		await _frames(6)
 		_shot("hud")
+		(main.get("hud") as Hud).toggle_stats()
+		(main.get("tips") as FeatureTips).dismiss()
 	var b: BuildController = main.get("build")
 	var village: Village = main.get("village")
 	if steps.contains("ghost"):
 		(main.get("hud") as Hud).press_tool("village")
 		await _frames(4)
 		b.select_building_type("chalet")
-		var z: Rect2 = village.buildable_rect()
-		b.tap_ground(z.position + Vector2(-60.0, -60.0))
+		var b0: Building = village.buildings[0]
+		b.tap_ground(b0.xz + Vector2(b0.rect().size.x * 0.8, 0.0))   # à cheval sur un bâtiment : refusé
 		_focus(b)
+		(main.get("tips") as FeatureTips).dismiss()
 		await _frames(12)
 		_shot("ghost")
 		print("QA ghost errors=", b.draft_building.errors if b.draft_building != null else [])
@@ -62,11 +68,16 @@ func _initialize() -> void:
 		print("QA undo refund=%d money=%d" % [r, b.money])
 		(main.get("hud") as Hud).clear_tool()
 	if steps.contains("settings"):
-		var st: Node = main.get("settings_panel")
-		if st != null:
-			st.call("open")
-			await _frames(10)
-			_shot("settings")
+		var st: ObjectivesPanel = main.get("objectives")
+		st.open()
+		await _frames(10)
+		st.call("_on_new_game")
+		st.call("_on_new_game")
+		await _frames(4)
+		var sc: ScrollContainer = st.get("_scroll")
+		sc.scroll_vertical = 5000
+		await _frames(6)
+		_shot("settings")
 	quit()
 
 

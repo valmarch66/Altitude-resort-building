@@ -872,6 +872,18 @@ func toggle_stats() -> void:
 	_stats_card = PanelContainer.new()
 	_stats_card.name = "StatsCard"
 	_stats_card.theme_type_variation = "GlassPanel"
+	var sb: StyleBoxFlat = StyleBoxFlat.new()   # opaque : se lit par-dessus la pastille d'objectif
+	sb.bg_color = Color(AltitudeTheme.CREAM, 0.98)
+	sb.border_color = Color(AltitudeTheme.BRASS, 0.7)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 8.0
+	sb.shadow_color = Color(0.1, 0.12, 0.2, 0.25)
+	sb.shadow_size = 6
+	_stats_card.add_theme_stylebox_override("panel", sb)
 	_stats_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_stats_card.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and not (e as InputEventMouseButton).pressed:

@@ -245,6 +245,11 @@ func show_state(state: Dictionary) -> void:
 		if state.has("money"):
 			picker.set_money(int(state["money"]))
 		picker.set_selected(String(state.get("building_type", "")))
+		# Téléphone en portrait : pendant la pose, les cartes s'effacent pour libérer la carte (✕ les ramène).
+		var placing: bool = _narrow and mode == "village" and bool(state.get("can_undo", false))
+		if picker.visible == placing and mode == "village":
+			picker.visible = not placing
+			_place.call_deferred()
 		var tl: Dictionary = {}
 		for k: Variant in locks:
 			if k is String:

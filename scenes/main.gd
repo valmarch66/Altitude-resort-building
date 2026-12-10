@@ -1150,7 +1150,6 @@ func _setup_tips() -> void:
 			tips.show_once("piste_editor"))
 	hud.city_pressed.connect(func() -> void: tips.show_once("city"))
 	build.sheet_opened.connect(func(_id: int) -> void: tips.show_once("customize"))
-	build.placement_blocked.connect(func() -> void: tips.show_once("placement"))
 	build.built.connect(func(_id: int) -> void:
 		tips.show_once("undo_build")
 		if ski_area.pistes.size() >= 2:
