@@ -87,6 +87,8 @@ var season: SeasonCalendar             ## dates, vacances, bilan de saison (éta
 var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
 var groom: PisteGrooming = PisteGrooming.new()   ## qualité de neige et damage du soir (étape 11)
 var city: CitySim = CitySim.new()      ## ville vivante : population, emplois, besoins, quartiers (étape 12)
+## Étape 13 : raisons de satisfaction des activités (secours en hélicoptère…) : Callable() -> Array.
+var activity_reasons: Callable = Callable()
 var _city_snap: Dictionary = {}
 var _city_key: String = ""
 ## Village du joueur (facultatif) : branché, il active l'occupation par hébergement, le prix des repas
@@ -1004,6 +1006,9 @@ func satisfaction_reasons() -> Array[Dictionary]:
 		out.append({"text": "Parking plein : des visiteurs ont fait demi-tour", "points": -3})
 	if float(_today["turned_ticket"]) > 0.0:
 		out.append({"text": "Billetterie saturée : des visiteurs ont fait demi-tour", "points": -3})
+	if activity_reasons.is_valid():
+		for r: Variant in activity_reasons.call():
+			out.append(r as Dictionary)
 	for r: Variant in city_info().get("reasons", []):   # ville : besoins, logement, bruit, trafic (étape 12)
 		out.append(r as Dictionary)
 	return out

@@ -29,7 +29,34 @@ const SITES: Dictionary = {
 		"pitch": "Village à 1 850 m, glacier au sommet, pentes raides. Neige assurée.", "map": Vector2(0.70, 0.30)},
 	"grand_domaine": {"name": "Grand domaine relié", "village_alt": 1300, "top_alt": 2950, "tier": 6, "price": 600000,
 		"pitch": "Deux vallées séparées par un col, à relier par les remontées.", "map": Vector2(0.27, 0.40)},
+	# Étape 13 (lot U) : stations des autres massifs (carte du monde). geo : (longitude, latitude) du site ;
+	# world : pastille sur la carte du monde (fractions du cadre, reliée au site par un trait) ;
+	# potential : gains attendus (€/min) une fois la station lancée, affichés avant l'ouverture.
+	"arolles": {"name": "Les Arolles", "village_alt": 1550, "top_alt": 3050, "tier": 5, "price": 350000,
+		"pitch": "Deux vallées d'alpage reliées, sous les glaciers.", "region": "Alpes du Nord",
+		"geo": Vector2(7.2, 45.6), "world": Vector2(0.53, 0.80), "potential": 32.0},
+	"neste": {"name": "Port de Neste", "village_alt": 1700, "top_alt": 2600, "tier": 3, "price": 150000,
+		"pitch": "Station de col ensoleillée, idéale pour les familles.", "region": "Pyrénées",
+		"geo": Vector2(0.4, 42.8), "world": Vector2(0.33, 0.76), "potential": 18.0},
+	"elk_basin": {"name": "Elk Basin", "village_alt": 2500, "top_alt": 3750, "tier": 7, "price": 750000,
+		"pitch": "Grand bassin d'altitude, poudreuse sèche et couloirs raides.", "region": "Rocheuses",
+		"geo": Vector2(-106.8, 39.6), "world": Vector2(0.21, 0.30), "potential": 55.0},
+	"shirayuki": {"name": "Shirayuki Kōgen", "village_alt": 800, "top_alt": 1900, "tier": 6, "price": 520000,
+		"pitch": "Forêts de bouleaux et poudreuse tous les jours.", "region": "Japon",
+		"geo": Vector2(138.5, 36.7), "world": Vector2(0.80, 0.27), "potential": 44.0},
+	"fjellby": {"name": "Fjellby", "village_alt": 600, "top_alt": 1500, "tier": 4, "price": 220000,
+		"pitch": "Village de bois au bord du fjord, pistes éclairées.", "region": "Scandinavie",
+		"geo": Vector2(12.5, 61.8), "world": Vector2(0.70, 0.56), "potential": 24.0},
 }
+## Stations des autres massifs, dans l'ordre de la carte du monde.
+const WORLD_ORDER: Array[String] = ["neste", "fjellby", "arolles", "shirayuki", "elk_basin"]
+## Massif d'origine sur la carte du monde (Alpes du Nord) : pastille qui ramène à la carte du massif.
+const HOME_GEO: Vector2 = Vector2(6.3, 45.9)
+const HOME_WORLD: Vector2 = Vector2(0.66, 0.73)
+## Gains hors ligne : plafond de 8 h et part des gains récents (la station tourne au ralenti sans toi).
+const OFFLINE_CAP_S: int = 8 * 3600
+const OFFLINE_MIN_S: int = 120
+const OFFLINE_RATE: float = 1.0
 
 ## Noms choisis par le joueur (id → nom) ; absent = nom du site.
 var names: Dictionary = {}
@@ -80,6 +107,40 @@ static func _catalog() -> Script:
 
 static func is_site(id: String) -> bool:
 	return SITES.has(id)
+
+
+static func is_world(id: String) -> bool:
+	return WORLD_ORDER.has(id)
+
+
+## Région affichée d'un site (« Alpes du Nord » pour le massif d'origine).
+static func region_of(id: String) -> String:
+	return String((SITES.get(id, {}) as Dictionary).get("region", "Alpes du Nord"))
+
+
+## Gains par minute affichés : moyenne récente si la station a joué, sinon son potentiel annoncé.
+func shown_per_minute(id: String) -> float:
+	if is_open(id) and (earnings.get(id, []) as Array).size() > 0:
+		return earnings_per_minute(id)
+	return float((SITES.get(id, {}) as Dictionary).get("potential", 0.0))
+
+
+## Nombre de stations ouvertes hors du massif d'origine (succès « Ambassadeur »).
+func world_open_count() -> int:
+	var n: int = 0
+	for id: String in open:
+		if is_world(id):
+			n += 1
+	return n
+
+
+## Gains hors ligne (€) : `seconds_away` secondes réelles d'absence, plafonnées à 8 h, au rythme
+## récent de la station (€ par minute). Rien sous OFFLINE_MIN_S ni si la station perd de l'argent.
+static func offline_income(per_minute: float, seconds_away: int) -> int:
+	if seconds_away < OFFLINE_MIN_S or per_minute <= 0.0:
+		return 0
+	var s: int = mini(seconds_away, OFFLINE_CAP_S)
+	return int(floor(per_minute * OFFLINE_RATE * float(s) / 60.0))
 
 
 ## Palier demandé (nombre affiché : « 3 étoiles » ou « rang 2 »).
