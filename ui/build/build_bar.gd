@@ -366,7 +366,7 @@ func _tick_undo() -> void:
 	_place_undo()   # chaque image : la taille du libellé suit avec une image de retard
 
 
-## Pastille d'annulation : au-dessus de la barre (ou de la barre d'outils du HUD si elle est fermée), à droite.
+## Pastille d'annulation : au-dessus de la barre (ou de la barre d'outils du HUD si elle est fermée), à gauche.
 func _place_undo() -> void:
 	if _undo_pill == null or not is_instance_valid(_undo_pill) or not _undo_pill.visible:
 		return
@@ -380,7 +380,7 @@ func _place_undo() -> void:
 		top = minf(top, picker.position.y)
 	if _msg != null and _msg.visible:
 		top = minf(top, _msg.position.y)
-	_undo_pill.position = Vector2(span.y - _undo_pill.size.x, top - _undo_pill.size.y - 8.0)
+	_undo_pill.position = Vector2(span.x, top - _undo_pill.size.y - 8.0)   # à gauche : le bouton Activités est à droite
 
 
 ## Texte affiché dans la pastille de message (pour les tests).

@@ -14,7 +14,7 @@ const TIPS: Dictionary = {
 	"piste_edit_existing": ["MODIFIER UNE PISTE",
 		"Touche l'arrivée d'une piste existante pour la reprendre : épingles, largeur, puis « Construire »."],
 	"undo_build": ["UNE ERREUR ?",
-		"« Annuler » à droite rembourse tout pendant 10 s."],
+		"« Annuler », à gauche au-dessus de la barre, rembourse tout pendant 10 s."],
 	"city": ["LA VILLE",
 		"Habitants, emplois et besoins. Logements et services la font grandir ; elle paie des taxes chaque soir."],
 	"hotel_stars": ["ÉTOILES D'HÔTEL",
