@@ -83,6 +83,9 @@ func _rebuild() -> void:
 	var profit: int = int(report.get("profit", 0))
 	var stars: int = int(options.get("stars", report.get("stars", 0)))
 
+	# Étape 13 : carte postale du soir en tête du bilan (papier crème, titre en capitales).
+	_content.add_child(_postcard_header(w))
+
 	# En-tête.
 	var head: HBoxContainer = make_hbox(8)
 	var hv: VBoxContainer = make_vbox(-2)
@@ -328,6 +331,43 @@ func _on_next() -> void:
 
 
 ## Titre court selon la journée.
+## Carte postale (Postcard) cadrée en bandeau, bord de papier crème, légende en capitales.
+## options["postcard"] choisit le moment (défaut : heure dorée ; nuit étoilée si la journée finit tard).
+func _postcard_header(w: float) -> Control:
+	var moment: String = String(options.get("postcard", Postcard.EVENING))
+	var band: Rect2 = Rect2(0.0, 220.0, 600.0, 270.0)
+	var h: float = roundf((w - 12.0) * band.size.y / band.size.x)
+	var paper: PanelContainer = PanelContainer.new()
+	paper.add_theme_stylebox_override("panel", AltitudeTheme._flat(Postcard.PAPER, Color(Postcard.INK, 0.25), 1, 6))
+	paper.custom_minimum_size = Vector2(w, h + 12.0)
+	var m: MarginContainer = MarginContainer.new()
+	for side: String in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 6)
+	paper.add_child(m)
+	var pic: TextureRect = TextureRect.new()
+	var dpi: float = 2.0 if get_viewport() == null else maxf(1.0, get_viewport().get_visible_rect().size.x / 390.0 * 2.0)
+	pic.texture = Postcard.texture(moment, band, Vector2i(int((w - 12.0) * dpi), int(h * dpi)))
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_SCALE
+	pic.custom_minimum_size = Vector2(w - 12.0, h)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(pic)
+	var cap: Label = Label.new()
+	cap.text = "%s · CARTE DU SOIR" % Postcard.caption(moment)
+	var fv: FontVariation = FontVariation.new()
+	fv.base_font = AltitudeTheme.display_font()
+	fv.spacing_glyph = 3
+	cap.add_theme_font_override("font", fv)
+	cap.add_theme_font_size_override("font_size", 13)
+	cap.add_theme_color_override("font_color", Postcard.PAPER)
+	cap.add_theme_color_override("font_outline_color", Color(Postcard.INK, 0.9))
+	cap.add_theme_constant_override("outline_size", 6)
+	cap.position = Vector2(10.0, 8.0)
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.add_child(cap)
+	return paper
+
+
 static func headline(r: Dictionary) -> String:
 	var profit: int = int(r.get("profit", 0))
 	var sat: int = int(r.get("satisfaction", 0))

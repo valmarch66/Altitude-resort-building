@@ -15,11 +15,11 @@ extends MeshInstance3D
 ## dessinées (vue station sur iPhone : environ la moitié du relief). Aucune couture : les facettes ont
 ## déjà leurs propres sommets.
 
-const SNOW: Color = Color(0.765, 0.75, 0.725)     ## neige au soleil, blanc chaud (sous la damée : pistes lisibles)
+const SNOW: Color = Color(0.78, 0.762, 0.722)     ## neige au soleil, blanc crème (étape 13 : affiche ; sous la damée)
 const SNOW_COOL: Color = Color(0.68, 0.715, 0.79)  ## neige dans les creux, bleutée (adoucie, étape 9 : pas de stries)
 const SNOW_DUST: Color = Color(0.71, 0.72, 0.76)   ## neige soufflée sur roche
-const ROCK: Color = Color(0.45, 0.42, 0.39)        ## roche calcaire gris-brun (étape 9 : moins bleue, lit comme de la roche)
-const ROCK_DARK: Color = Color(0.29, 0.27, 0.27)
+const ROCK: Color = Color(0.33, 0.31, 0.31)        ## roche sombre gris-brun (étape 13 : barres découpées d'affiche)
+const ROCK_DARK: Color = Color(0.17, 0.17, 0.19)
 const SCREE: Color = Color(0.62, 0.60, 0.58)       ## éboulis saupoudrés de neige au pied des barres
 const ROCK_START: float = 41.0                     ## pente (°) où la roche commence à percer (neige soufflée)
 const ROCK_FULL: float = 64.0                      ## pente (°) au-delà de laquelle tout est roche
