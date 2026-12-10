@@ -1,5 +1,10 @@
 # Statut — reprise de session
 
+**Étape 13 (esprit carte postale, jeu complet) sur la branche etape13, 10 déc. 2026. Démo publiée (artifact version 17). main = 0060783 (étape 12) ; etape13 sera fusionné dans main après l'accord de Valentin.**
+
+Étape 13 (docs/STEP13_BRIEF.md) : lot T affiche (ciel doré / bleu nuit, neige crème, sapins stylisés, cartes postales SVG), lot U gameplay (dameuse pilotable, hélico secours/héliski, compétitions, carte du monde, gains hors ligne, missions du jour), lot V finition (fantôme avec raison, Annuler 10 s remboursé, carte « En bref », astuces user://tips.cfg, Réinitialiser la carrière avec double confirmation, LOD village > 700 m). 266 tests. Banc economy : 235 → 92 appels de dessin (dont ~130 venaient de l'écran titre).
+Restes : FR/EN, Annuler pour édition de piste et canons, règle « distance à la route », objectif « Billetterie prête » validé dès 08:00, bilan du soir non testé sur le web, gestes sur vrai iPhone.
+
 **Étape 12 (refonte de nuit) sur la branche refonte-nuit, 8 déc. 2026 (~18 h 30 Madrid). Démo publiée (artifact version 16). main reste à 7cbd2c6 et sera fusionné après le retour de Valentin.**
 
 Étape 12 (docs/STEP12_BRIEF.md) :
