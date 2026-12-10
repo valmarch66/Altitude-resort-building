@@ -14,8 +14,8 @@ const EDGE_STEP: int = 2
 const FAR_STEP: int = 2
 const FAR_START: float = 230.0
 const FAR_END: float = 4300.0
-const HAZE: Color = Color(0.72, 0.78, 0.88)         ## couleur d'horizon (bleu pâle)
-const FOREST_FAR: Color = Color(0.24, 0.32, 0.33)   ## forêts lointaines enneigées (vert-bleu sourd)
+const HAZE: Color = Color(0.70, 0.79, 0.92)         ## couleur d'horizon (bleu pâle, étape 13 : moins gris)
+const FOREST_FAR: Color = Color(0.15, 0.24, 0.25)   ## forêts lointaines enneigées (vert-bleu sombre d'affiche)
 
 var _seed: int = 0
 var _verts: PackedVector3Array
@@ -212,7 +212,7 @@ func _tri(a: Vector3, b: Vector3, c: Vector3, r: float) -> void:
 		forest = 0.0
 	col = col.lerp(FOREST_FAR.lerp(col, jitter * 0.3), forest * 0.85)
 	# Perspective atmosphérique : plus pâle et plus bleu vers l'horizon.
-	col = col.lerp(HAZE, smoothstep(900.0, 4300.0, r) * 0.6)   # plaine proche : neige franche
+	col = col.lerp(HAZE, smoothstep(1100.0, 4300.0, r) * 0.45)   # plaine proche : neige franche
 	_verts.append(a)
 	_verts.append(b)
 	_verts.append(c)

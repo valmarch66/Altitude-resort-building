@@ -29,6 +29,9 @@ const FLAP_GREEN: Color = Color("9fcf9a")
 
 ## Tableau des départs et horloge visibles (l'écran titre les remplace par son menu).
 var show_board: bool = true
+## Étape 13 : « carte postale du jour » vue par la baie (Postcard : moment selon l'heure et la météo).
+var postcard: String = ""
+var _card_tex: Texture2D
 var _bg: Control
 var _glass: Control
 var _front: Control
@@ -72,6 +75,11 @@ func _ready() -> void:
 	_add_label("ontime", "À L'HEURE", flap, 11.0, FLAP_GREEN, Vector2(588, 686), HORIZONTAL_ALIGNMENT_RIGHT, 1)
 	_add_label("step", _status_text, flap, 12.5, FLAP_CREAM, Vector2(324, 709), HORIZONTAL_ALIGNMENT_LEFT, 0)
 	_add_label("pct", "", flap, 11.0, FLAP_GOLD, Vector2(588, 709), HORIZONTAL_ALIGNMENT_RIGHT, 1)
+	_add_label("card", "", display, 8.5, Postcard.PAPER, Vector2(500, 576), HORIZONTAL_ALIGNMENT_CENTER, 2)
+	(_labels["card"] as Label).add_theme_color_override("font_outline_color", Color(Postcard.INK, 0.85))
+	(_labels["card"] as Label).add_theme_constant_override("outline_size", 6)
+	if postcard == "":
+		postcard = Postcard.today()
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 1450
 	for i: int in FLAKES:
@@ -100,6 +108,14 @@ func _add_label(key: String, text: String, font: Font, size: float, col: Color, 
 	l.set_meta("baseline", baseline)
 	add_child(l)
 	_labels[key] = l
+
+
+## Change la carte postale de la baie (Postcard.MORNING…SNOW) : heure et météo de la partie.
+func set_postcard(moment: String) -> void:
+	postcard = moment
+	_tex_key = ""
+	if is_inside_tree():
+		_fit()
 
 
 ## Met à jour la jauge (0..1) et la ligne du tableau ; base = part déjà remplie (page web).
@@ -165,6 +181,13 @@ func _fit() -> void:
 	var tex_key: String = "%s|%s" % [crop, svg_px]
 	if tex_key != _tex_key:
 		_tex_key = tex_key
+		# Carte postale : cadrée au format de la vitre, à la résolution de l'écran.
+		var gpx: Vector2 = GLASS.size * _scale * (float(svg_px.x) / maxf(sz.x, 1.0))
+		var cw: float = Postcard.VIEW.size.y * GLASS.size.x / GLASS.size.y
+		_card_tex = Postcard.texture(postcard, Rect2((Postcard.VIEW.size.x - cw) * 0.5, 0.0, cw, Postcard.VIEW.size.y),
+			Vector2i(maxi(16, int(gpx.x)), maxi(16, int(gpx.y))))
+		if _labels.has("card"):
+			(_labels["card"] as Label).text = Postcard.caption(postcard)
 		_room_tex = _svg_texture(ROOM_SVG if show_board else ROOM_TITLE_SVG, "%s %s %s %s" % [crop.position.x, crop.position.y, crop.size.x, crop.size.y], svg_px)
 		var fpx: Vector2 = FRAME.size * _scale * (float(svg_px.x) / maxf(sz.x, 1.0))
 		_front_tex = _svg_texture(FRONT_SVG, "%s %s %s %s" % [FRAME.position.x, FRAME.position.y, FRAME.size.x, FRAME.size.y],
@@ -267,8 +290,18 @@ func _draw_front() -> void:
 func _draw_outside() -> void:
 	var c: Control = _glass
 	var o: Vector2 = GLASS.position
+	if _card_tex != null:
+		c.draw_texture_rect(_card_tex, Rect2(Vector2.ZERO, c.size), false)
+		# Câble de la télécabine (le décor d'origine est recouvert par la carte).
+		for off: float in [0.0, 14.0]:
+			var pts: PackedVector2Array = PackedVector2Array()
+			for i: int in 17:
+				pts.append((_cable_at(float(i) / 16.0, off) - o + Vector2(0.0, 1.0)) * _scale)
+			c.draw_polyline(pts, Color(0.12, 0.12, 0.14, 0.9), maxf(1.0, 1.6 * _scale), true)
+	# Flocons : seulement les jours de neige (la carte du jour dit le temps qu'il fait).
+	var flakes_on: bool = _card_tex == null or postcard == Postcard.SNOW
 	for f: Vector4 in _flakes:
-		if f.z <= 1.7:
+		if f.z <= 1.7 and flakes_on:
 			c.draw_circle((Vector2(f.x, f.y) - o) * _scale, f.z * _scale, Color(1, 1, 1, 0.7))
 	if _cabin_tex != null:
 		var up: float = 1.0 - fmod(_time / 26.0, 1.0) * 1.15 + 0.08
@@ -278,5 +311,5 @@ func _draw_outside() -> void:
 			var s: float = 0.62 * _scale
 			c.draw_texture_rect(_cabin_tex, Rect2((p - Vector2(30.0 * 0.62, 1.0)) * _scale, Vector2(60, 80) * s), false)
 	for f: Vector4 in _flakes:
-		if f.z > 1.7:
+		if f.z > 1.7 and flakes_on:
 			c.draw_circle((Vector2(f.x, f.y) - o) * _scale, f.z * _scale, Color(1, 1, 1, 0.85))
