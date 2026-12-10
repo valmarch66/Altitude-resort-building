@@ -12,7 +12,7 @@ signal race_finished
 
 const RUN_S: float = 5.5
 const GAP_S: float = 1.2
-const SCALE: float = 1.4
+const SCALE: float = 2.0             ## coureur exagéré : lisible au niveau « détail »
 const GATE_STEP: float = 2.6
 const GATE_LAT: float = 5.0
 

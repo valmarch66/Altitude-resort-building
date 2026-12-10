@@ -354,7 +354,7 @@ func start_race(cup: bool) -> void:
 	_saved_target = rig.target
 	_saved_distance = rig.distance
 	var mid: Vector3 = p.path[clampi((z.from_i + z.to_i) / 2, 0, p.path.size() - 1)]
-	rig.focus_on(mid, 300.0, 0.9)
+	rig.focus_on(mid, 200.0, 0.9)
 	_race_done = 0
 	race_view.start(race, p.path, z.from_i, z.to_i, area.heightfield)
 
@@ -564,7 +564,9 @@ func _update_ui() -> void:
 	if show_sos:
 		var sp: Vector2 = (rig.camera.unproject_position(mp) - vis.position) / u
 		_sos.size = _sos.get_combined_minimum_size()
-		_sos.position = (sp - Vector2(_sos.size.x * 0.5, _sos.size.y + 6.0)).clamp(Vector2(8, 60), _ui.size - _sos.size - Vector2(8, 80))
+		var lo: Vector2 = Vector2(8.0, hud.top_reserved_px() / u + 4.0)
+		var hi: Vector2 = Vector2(_ui.size.x - _sos.size.x - 8.0, _ui.size.y - bottom - _sos.size.y - 8.0)
+		_sos.position = (sp - Vector2(_sos.size.x * 0.5, _sos.size.y + 6.0)).clamp(lo, hi.max(lo))
 
 
 ## Pictogramme du bouton Activités : drapeau de course sur un sommet.

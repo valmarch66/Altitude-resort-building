@@ -90,7 +90,7 @@ func _missions(w: float) -> void:
 		row.add_child(Mark.new(bool(md["done"]), false))
 		var tv: VBoxContainer = make_vbox(2)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_child(make_wrapped(String(md["title"]), "BodyLabel", w - 150.0))
+		tv.add_child(make_wrapped(String(md["title"]), "BodyLabel", w - 200.0))
 		var bar: ProgressBar = ProgressBar.new()
 		bar.show_percentage = false
 		bar.custom_minimum_size = Vector2(0.0, 6.0)
@@ -118,11 +118,12 @@ func _groom(w: float) -> void:
 		var row: HBoxContainer = make_hbox(8)
 		var tv: VBoxContainer = make_vbox(-2)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.custom_minimum_size.x = w - 230.0
 		tv.add_child(make_label(String(pd["name"]), "BodyLabel"))
 		var q: float = float(pd["quality"])
 		tv.add_child(make_label("Neige %d/100 · %s" % [int(q), PisteGrooming.label(q)], "NegativeLabel" if q < PisteGrooming.POOR else "SoftLabel"))
 		row.add_child(tv)
-		var b: Button = make_button("Prendre le volant", "BrassButton")
+		var b: Button = make_button("Au volant", "BrassButton")
 		b.name = "Drive%d" % int(pd["id"])
 		var id: int = int(pd["id"])
 		b.pressed.connect(func() -> void:
@@ -136,12 +137,10 @@ func _heli(w: float) -> void:
 	var h: Dictionary = data.get("heli", {})
 	_content.add_child(_section("Hélicoptère"))
 	var v: VBoxContainer = _card()
-	v.add_child(make_wrapped("Secours : quand un skieur se blesse, touche la croix rouge sur la piste pour envoyer l'hélicoptère. Plus il arrive vite, plus les clients sont rassurés. %d secours réussis." % int(h.get("rescues", 0)), "SoftLabel", w - 24.0))
+	v.add_child(make_wrapped("Secours : quand un skieur se blesse, touche le bouton SOS au-dessus de la croix rouge. Plus il arrive vite, plus les clients sont rassurés. %d secours réussis." % int(h.get("rescues", 0)), "SoftLabel", w - 24.0))
 	if not bool(h.get("has_pad", false)):
-		var row: HBoxContainer = make_hbox(8)
-		var t: Label = make_wrapped("Héliport près du village : ouvre l'héliski, une sortie payante en poudreuse.", "BodyLabel", w - 170.0)
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(t)
+		var row: VBoxContainer = make_vbox(6)
+		row.add_child(make_wrapped("Héliport près du village : ouvre l'héliski, une sortie payante en poudreuse.", "BodyLabel", w - 40.0))
 		var b: Button = make_button("Construire · %s €" % Hud.format_thousands(int(h.get("pad_cost", 0))), "BrassButton")
 		b.name = "BuildPad"
 		b.pressed.connect(func() -> void: build_pad_requested.emit())
@@ -154,7 +153,7 @@ func _heli(w: float) -> void:
 	tv.add_child(make_label("Héliski · groupe de %d" % HelicopterOps.HELISKI_GROUP, "BodyLabel"))
 	var block: String = String(h.get("heliski_block", ""))
 	tv.add_child(make_wrapped(block if block != "" else "Recette +%s € au retour" % Hud.format_thousands(int(h.get("heliski_income", 0))),
-		"SoftLabel", w - 170.0))
+		"SoftLabel", w - 190.0))
 	row2.add_child(tv)
 	var b2: Button = make_button("Décoller", "BrassButton")
 	b2.name = "Heliski"
@@ -181,7 +180,7 @@ func _race(w: float) -> void:
 		sub = "Aujourd'hui, coupe de l'événement : course offerte." if cup else "Frais %s € · inscriptions et spectateurs" % Hud.format_thousands(int(r.get("cost", 0)))
 	if float(r.get("best", 0.0)) > 0.0:
 		sub += " · record %s" % Competition.time_text(float(r["best"]))
-	tv.add_child(make_wrapped(sub, "SoftLabel", w - 150.0))
+	tv.add_child(make_wrapped(sub, "SoftLabel", w - 170.0))
 	row.add_child(tv)
 	var b: Button = make_button("Lancer", "BrassButton")
 	b.name = "Race"
@@ -208,7 +207,7 @@ func _achievements(w: float) -> void:
 		var tv: VBoxContainer = make_vbox(-2)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tv.add_child(make_label(String(ad["title"]), "BodyLabel" if bool(ad["done"]) else "SoftLabel"))
-		tv.add_child(make_wrapped(String(ad["text"]), "SoftLabel", w - 150.0))
+		tv.add_child(make_wrapped(String(ad["text"]), "SoftLabel", w - 200.0))
 		row.add_child(tv)
 		row.add_child(make_reward(int(ad["reward"]), "RewardLabel" if not bool(ad["done"]) else "SoftLabel", 16.0))
 		v.add_child(row)

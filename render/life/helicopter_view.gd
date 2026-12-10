@@ -5,7 +5,7 @@ extends Node3D
 ## l'arrivée), rotor animé ; l'héliport est une dalle claire marquée d'un « H » ; un blessé est signalé
 ## par un repère rouge (croix sur mât et anneau pulsé) visible de loin.
 
-const SCALE: float = 1.6
+const SCALE: float = 2.4
 const MARKER_H: float = 14.0
 
 var ops: HelicopterOps

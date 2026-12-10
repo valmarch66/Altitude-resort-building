@@ -7,7 +7,7 @@ terres crème à facettes, chaînes de montagnes stylisées, papier crème et ce
 pastilles et noms sont posés par le jeu (même projection : GroupMap.world_pt).
 
 Repère : viewBox 0 0 1000 1300 ; centre du globe (500, 600), rayon 470 pour la latitude 20° N.
-Europe en bas, l'est vers la droite. Usage : python3 tools/gen_world_map.py
+Europe en bas à droite, l'Amérique à gauche, le Japon en haut. Usage : python3 tools/gen_world_map.py
 """
 import math
 import pathlib
@@ -15,7 +15,7 @@ import random
 
 R = random.Random(1313)
 W, H = 1000, 1300
-CX, CY, RAD, LAT_MIN, LON0 = 500.0, 600.0, 470.0, 20.0, 10.0
+CX, CY, RAD, LAT_MIN, LON0 = 500.0, 600.0, 470.0, 20.0, -30.0
 OUT = pathlib.Path(__file__).resolve().parent.parent / "ui" / "group_map" / "world.svg"
 
 parts: list[str] = []

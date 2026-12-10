@@ -19,7 +19,9 @@ const WORLD_SVG: String = "res://ui/group_map/world.svg"
 const WORLD_CENTER: Vector2 = Vector2(500.0, 600.0)
 const WORLD_RADIUS: float = 470.0
 const WORLD_LAT_MIN: float = 20.0
-const WORLD_LON0: float = 10.0
+const WORLD_LON0: float = -30.0
+## Cadre utile de la carte du monde (repère 1000×1300) : le globe, recadré pour remplir l'affiche.
+const WORLD_FRAME: Rect2 = Rect2(20.0, 110.0, 960.0, 980.0)
 const VB: Vector2 = Vector2(1000, 1300)
 const WOOD: Color = Color("3b2618")
 const STEP: int = 10000
@@ -139,8 +141,9 @@ func _place() -> void:
 	_map_rect = Rect2(0.0, 0.0, root.size.x, sr.position.y + mh)
 	_map.position = _map_rect.position
 	_map.size = _map_rect.size
-	_scale = maxf(_map_rect.size.x / VB.x, _map_rect.size.y / VB.y)
-	_offset = (_map_rect.size - VB * _scale) * 0.5
+	var fr: Rect2 = WORLD_FRAME if view == "world" else Rect2(Vector2.ZERO, VB)
+	_scale = maxf(_map_rect.size.x / fr.size.x, _map_rect.size.y / fr.size.y)
+	_offset = (_map_rect.size - fr.size * _scale) * 0.5 - fr.position * _scale
 	var w: float = minf(sr.size.x - 24.0, 420.0)
 	_back.position = Vector2(sr.position.x + 8.0, sr.position.y + 8.0)
 	_back.size = _back.get_combined_minimum_size()
@@ -163,8 +166,9 @@ func _place() -> void:
 		var l: Label = _pin_labels[id]
 		var p: Vector2 = pin_pt(id)
 		l.visible = map_ids().has(id)
-		l.size = Vector2(180.0, 22.0)
-		l.position = Vector2(p.x - 90.0, p.y + 16.0)
+		var lbw: float = 150.0 if view == "world" else 180.0
+		l.size = Vector2(lbw, 22.0)
+		l.position = Vector2(p.x - lbw * 0.5, p.y + 16.0)
 	_update_texture()
 	_map.queue_redraw()
 
@@ -315,7 +319,7 @@ func refresh() -> void:
 	for id: String in _pin_labels:
 		var nm: String = group.display_name(id)
 		if view == "world":
-			nm = ("Ton massif" if id == ResortGroup.ORIGIN else nm) + " · " + ResortGroup.region_of(id)
+			nm = ("Ton massif" if id == ResortGroup.ORIGIN else nm) + "\n" + ResortGroup.region_of(id)
 		(_pin_labels[id] as Label).text = nm
 	for ch: Node in _list.get_children():
 		_list.remove_child(ch)

@@ -102,9 +102,11 @@ func _initialize() -> void:
 			await _frames(5)
 			hub.start_race(false)
 			var t1: int = Time.get_ticks_msec()
-			var wait: float = 4.0 if scenario == "race" else 60.0
-			while float(Time.get_ticks_msec() - t1) / 1000.0 < wait and hub.race_view.running:
+			while float(Time.get_ticks_msec() - t1) / 1000.0 < 4.0 and hub.race_view.running:
 				await process_frame
+			if scenario == "ranking":
+				hub.race_view.stop()
+				hub.call("_on_race_finished")
 			await _frames(20)
 		"activities":
 			hub.state.missions.today[0]["done"] = true

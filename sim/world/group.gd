@@ -34,25 +34,25 @@ const SITES: Dictionary = {
 	# potential : gains attendus (€/min) une fois la station lancée, affichés avant l'ouverture.
 	"arolles": {"name": "Les Arolles", "village_alt": 1550, "top_alt": 3050, "tier": 5, "price": 350000,
 		"pitch": "Deux vallées d'alpage reliées, sous les glaciers.", "region": "Alpes du Nord",
-		"geo": Vector2(7.2, 45.6), "world": Vector2(0.53, 0.80), "potential": 32.0},
+		"geo": Vector2(7.2, 45.6), "world": Vector2(0.84, 0.62), "potential": 32.0},
 	"neste": {"name": "Port de Neste", "village_alt": 1700, "top_alt": 2600, "tier": 3, "price": 150000,
 		"pitch": "Station de col ensoleillée, idéale pour les familles.", "region": "Pyrénées",
-		"geo": Vector2(0.4, 42.8), "world": Vector2(0.33, 0.76), "potential": 18.0},
+		"geo": Vector2(0.4, 42.8), "world": Vector2(0.50, 0.62), "potential": 18.0},
 	"elk_basin": {"name": "Elk Basin", "village_alt": 2500, "top_alt": 3750, "tier": 7, "price": 750000,
 		"pitch": "Grand bassin d'altitude, poudreuse sèche et couloirs raides.", "region": "Rocheuses",
-		"geo": Vector2(-106.8, 39.6), "world": Vector2(0.21, 0.30), "potential": 55.0},
+		"geo": Vector2(-106.8, 39.6), "world": Vector2(0.20, 0.36), "potential": 55.0},
 	"shirayuki": {"name": "Shirayuki Kōgen", "village_alt": 800, "top_alt": 1900, "tier": 6, "price": 520000,
 		"pitch": "Forêts de bouleaux et poudreuse tous les jours.", "region": "Japon",
-		"geo": Vector2(138.5, 36.7), "world": Vector2(0.80, 0.27), "potential": 44.0},
+		"geo": Vector2(138.5, 36.7), "world": Vector2(0.42, 0.30), "potential": 44.0},
 	"fjellby": {"name": "Fjellby", "village_alt": 600, "top_alt": 1500, "tier": 4, "price": 220000,
 		"pitch": "Village de bois au bord du fjord, pistes éclairées.", "region": "Scandinavie",
-		"geo": Vector2(12.5, 61.8), "world": Vector2(0.70, 0.56), "potential": 24.0},
+		"geo": Vector2(12.5, 61.8), "world": Vector2(0.38, 0.50), "potential": 24.0},
 }
 ## Stations des autres massifs, dans l'ordre de la carte du monde.
 const WORLD_ORDER: Array[String] = ["neste", "fjellby", "arolles", "shirayuki", "elk_basin"]
 ## Massif d'origine sur la carte du monde (Alpes du Nord) : pastille qui ramène à la carte du massif.
 const HOME_GEO: Vector2 = Vector2(6.3, 45.9)
-const HOME_WORLD: Vector2 = Vector2(0.66, 0.73)
+const HOME_WORLD: Vector2 = Vector2(0.80, 0.47)
 ## Gains hors ligne : plafond de 8 h et part des gains récents (la station tourne au ralenti sans toi).
 const OFFLINE_CAP_S: int = 8 * 3600
 const OFFLINE_MIN_S: int = 120
