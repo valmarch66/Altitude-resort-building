@@ -23,9 +23,11 @@ const CULL_MARGIN: float = 16.0      ## marge de la boîte d'une tuile : ombres 
 const MAX_DETAILED: int = 700       ## plafond d'arbres détaillés (budget ≤ 150 k triangles pour ~3 000 arbres)
 const CLEAR_FADE: float = 18.0      ## lisière douce autour des zones dégagées (m)
 
-const FOLIAGE_LIGHT: Color = Color(0.22, 0.40, 0.33)
-const FOLIAGE_DARK: Color = Color(0.13, 0.27, 0.24)
-const SNOW: Color = Color(0.95, 0.94, 0.92)
+## Étape 13 (affiche) : vert sapin profond et bleuté, presque noir sous les branches, neige blanc crème
+## en couches épaisses : la silhouette d'affiche (aplats sombres coiffés de blanc).
+const FOLIAGE_LIGHT: Color = Color(0.13, 0.29, 0.25)
+const FOLIAGE_DARK: Color = Color(0.05, 0.15, 0.15)
+const SNOW: Color = Color(0.98, 0.96, 0.91)
 const TRUNK: Color = Color(0.30, 0.20, 0.15)
 const SHADOW: Color = Color(0.50, 0.53, 0.58)   ## neige à l'ombre (linéaire), éclairée par le seul ciel
 const KIND_SHADOW: float = 6.0
@@ -84,13 +86,13 @@ void vertex() {
 		float hue = fract(r * 13.7);
 		fol *= mix(vec3(1.06, 1.04, 0.90), vec3(0.94, 0.98, 1.08), hue);
 		// Plus sombre en bas de l'arbre (sous les étages), plus clair vers la cime.
-		fol *= 0.78 + 0.32 * clamp(h * 1.1, 0.0, 1.0);
+		fol *= 0.62 + 0.5 * clamp(h * 1.1, 0.0, 1.0);
 		if (UV.y > 0.5 && UV.y < 1.5) {
 			COLOR.rgb *= fol;
 		} else if (UV.y > 1.5 && UV.y < 2.5) {
-			// Neige sur les branches : plus ou moins chargée selon l'arbre (laisse voir le vert).
+			// Neige sur les branches : chargée (affiche), un peu moins sur certains arbres.
 			float snowy = fract(r * 7.31 + 0.2);
-			COLOR.rgb = mix(fol * 1.9, COLOR.rgb, 0.45 + 0.55 * snowy);
+			COLOR.rgb = mix(fol * 2.2, COLOR.rgb, 0.72 + 0.28 * snowy);
 		}
 	}
 }
@@ -216,9 +218,9 @@ func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: 
 		match variant:
 			0:  # sapin classique
 				gamma = rng.range_float(0.95, 1.05)
-			1:  # épicéa élancé
-				sx *= 0.76
-				sy *= 1.16
+			1:  # épicéa élancé (colonne fine des affiches)
+				sx *= 0.68
+				sy *= 1.22
 				gamma = rng.range_float(1.08, 1.2)
 			_:  # trapu, étages bas
 				sx *= 1.08
@@ -617,16 +619,19 @@ static func tree_mesh(detailed: bool) -> ArrayMesh:
 		return _shared_meshes[detailed]
 	var k: MeshKit = MeshKit.new()
 	if detailed:
-		_trunk(k, 6, 0.32, 0.2, -0.8, 2.6)
+		# Étape 13 : silhouette élancée d'affiche, cinq strates de branches chargées de neige qui
+		# rétrécissent vers une cime fine (même budget : moins de segments par strate).
+		_trunk(k, 5, 0.28, 0.16, -0.8, 2.2)
 		# base, sommet, rayon, segments, décalage du centre
-		_tier(k, 1.1, 4.7, 3.0, 8, Vector2(0.10, -0.06), 0.0, true, true)
-		_tier(k, 3.5, 7.0, 2.3, 8, Vector2(-0.12, 0.08), 0.4, true, false)
-		_tier(k, 5.7, 8.9, 1.65, 6, Vector2(0.07, 0.10), 0.9, true, false)
-		_tier(k, 7.6, 10.2, 1.0, 6, Vector2(-0.03, -0.05), 1.3, true, false)
+		_tier(k, 0.9, 3.7, 2.55, 8, Vector2(0.10, -0.06), 0.0, true, true)
+		_tier(k, 2.7, 5.4, 2.05, 7, Vector2(-0.12, 0.08), 0.4, true, false)
+		_tier(k, 4.4, 7.0, 1.55, 6, Vector2(0.07, 0.10), 0.9, true, false)
+		_tier(k, 6.1, 8.6, 1.05, 6, Vector2(-0.05, -0.05), 1.3, true, false)
+		_tier(k, 7.8, 10.4, 0.55, 4, Vector2(0.0, 0.0), 0.2, false, false)
 	else:
-		# Loin : silhouettes plus pleines et moins enneigées pour former une masse sombre lisible.
-		_tier(k, 1.0, 6.4, 3.15, 6, Vector2.ZERO, 0.0, false, false)
-		_tier(k, 4.6, 10.2, 1.95, 5, Vector2.ZERO, 0.5, false, false)
+		# Loin : silhouettes pleines, sombres en bas et coiffées de blanc (masse lisible à l'affiche).
+		_tier(k, 1.0, 5.6, 2.6, 6, Vector2.ZERO, 0.0, true, false)
+		_tier(k, 4.2, 10.3, 1.6, 5, Vector2.ZERO, 0.5, false, false)
 	_ground_shadow(k)
 	var m: ArrayMesh = k.commit()
 	m.surface_set_material(0, tree_material())
@@ -661,7 +666,8 @@ static func _trunk(k: MeshKit, segs: int, r0: float, r1: float, y0: float, y1: f
 ## légèrement débordante (épaisseur visible).
 static func _tier(k: MeshKit, yb: float, yt: float, r: float, segs: int, off: Vector2, phase: float, jagged: bool, underside: bool) -> void:
 	var hgt: float = yt - yb
-	var f: float = 0.36 if jagged else 0.6
+	# Part verte de la strate (le reste est la calotte de neige) : étape 13, neige plus couvrante.
+	var f: float = 0.24 if jagged else 0.42
 	var c0: Vector3 = Vector3(off.x * r, 0.0, off.y * r)
 	var apex: Vector3 = Vector3(c0.x * 0.4, yt, c0.z * 0.4)
 	var ring0: Array[Vector3] = []
@@ -671,16 +677,16 @@ static func _tier(k: MeshKit, yb: float, yt: float, r: float, segs: int, off: Ve
 		var a: float = phase + TAU * i / segs
 		var dir: Vector3 = Vector3(cos(a), 0.0, sin(a))
 		var tip: bool = (i % 2 == 0) or not jagged
-		var rr: float = r if tip else r * 0.80
-		var yy: float = yb - 0.25 if tip else yb + 0.2
+		var rr: float = r if tip else r * 0.72
+		var yy: float = yb - 0.45 if tip else yb + 0.25
 		ring0.append(c0 + dir * rr + Vector3(0.0, yy, 0.0))
 		var y1: float = yb + hgt * f
 		var r1: float = r * (1.0 - f)
 		var cm: Vector3 = c0.lerp(apex * Vector3(1, 0, 1), f)
 		ring1.append(cm + dir * r1 * (0.97 if tip else 0.88) + Vector3(0.0, y1 + (0.0 if tip else 0.12), 0.0))
 		# Rebord de neige : un peu plus large et plus bas que la jupe (débord moelleux).
-		var drip: float = -0.22 if tip else 0.05
-		snow.append(cm + dir * r1 * (1.1 if tip else 0.98) + Vector3(0.0, y1 + drip, 0.0))
+		var drip: float = -0.38 if tip else 0.02
+		snow.append(cm + dir * r1 * (1.12 if tip else 0.94) + Vector3(0.0, y1 + drip, 0.0))
 	for i: int in segs:
 		var j: int = (i + 1) % segs
 		var shade: float = 0.86 + 0.2 * (float(SimRng.hash2(i, int(yb * 10.0), 77)) / 4294967295.0)
