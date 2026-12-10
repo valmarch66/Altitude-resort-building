@@ -197,6 +197,41 @@ const SITES: Dictionary = {
 }
 
 
+## Étape 13 (lot U) : stations des autres massifs (carte du monde). Chacune reprend le relief d'un site
+## existant (« base ») avec une autre graine de bruit, ses altitudes, sa neige et sa clientèle propres.
+## Noms inventés et génériques (aucune marque, aucune station réelle).
+const WORLD: Dictionary = {
+	"arolles": {"base": "grand_domaine", "seed": 131, "region": "Alpes du Nord", "name": "Les Arolles",
+		"tagline": "Deux vallées d'alpage sous les glaciers savoyards : le grand ski relié.",
+		"village_alt": 1550, "top_alt": 3050,
+		"snow": {"start_low": 85.0, "start_high": 180.0, "fall": 1.15, "melt": 0.9},
+		"clientele": {"beginner": 0.25, "intermediate": 0.45, "expert": 0.30, "families": 0.30}},
+	"neste": {"base": "alpage", "seed": 59, "region": "Pyrénées", "name": "Port de Neste",
+		"tagline": "Station de col ensoleillée, pentes douces et vue sur deux versants.",
+		"village_alt": 1700, "top_alt": 2600,
+		"snow": {"start_low": 60.0, "start_high": 130.0, "fall": 0.9, "melt": 1.25},
+		"clientele": {"beginner": 0.45, "intermediate": 0.40, "expert": 0.15, "families": 0.45}},
+	"elk_basin": {"base": "haute_altitude", "seed": 73, "region": "Rocheuses", "name": "Elk Basin",
+		"tagline": "Grand bassin d'altitude, poudreuse sèche et couloirs raides.",
+		"village_alt": 2500, "top_alt": 3750,
+		"snow": {"start_low": 110.0, "start_high": 230.0, "fall": 1.35, "melt": 0.6},
+		"clientele": {"beginner": 0.20, "intermediate": 0.40, "expert": 0.40, "families": 0.25}},
+	"shirayuki": {"base": "alpage", "seed": 97, "region": "Japon", "name": "Shirayuki Kōgen",
+		"tagline": "Forêts de bouleaux et poudreuse quotidienne venue de la mer.",
+		"village_alt": 800, "top_alt": 1900,
+		"snow": {"start_low": 140.0, "start_high": 260.0, "fall": 1.8, "melt": 0.8},
+		"clientele": {"beginner": 0.30, "intermediate": 0.45, "expert": 0.25, "families": 0.35}},
+	"fjellby": {"base": "origin", "seed": 113, "region": "Scandinavie", "name": "Fjellby",
+		"tagline": "Village de bois au bord du fjord, pistes éclairées et longues soirées.",
+		"village_alt": 600, "top_alt": 1500,
+		"snow": {"start_low": 90.0, "start_high": 150.0, "fall": 1.1, "melt": 0.7},
+		"clientele": {"beginner": 0.45, "intermediate": 0.40, "expert": 0.15, "families": 0.50}},
+}
+const WORLD_ORDER: Array[String] = ["arolles", "neste", "elk_basin", "shirayuki", "fjellby"]
+static var _world_cache: Dictionary = {}
+
+
+## Ids du massif d'origine seulement (sites détaillés) ; `all_ids()` ajoute ceux du monde.
 static func ids() -> Array[String]:
 	var out: Array[String] = []
 	for k: Variant in SITES.keys():
@@ -204,12 +239,35 @@ static func ids() -> Array[String]:
 	return out
 
 
+static func all_ids() -> Array[String]:
+	var out: Array[String] = ids()
+	out.append_array(WORLD_ORDER)
+	return out
+
+
 static func has(id: String) -> bool:
-	return SITES.has(id)
+	return SITES.has(id) or WORLD.has(id)
+
+
+static func is_world(id: String) -> bool:
+	return WORLD.has(id)
 
 
 ## Données complètes d'un site (site d'origine si l'id est inconnu).
 static func get_site(id: String) -> Dictionary:
+	if WORLD.has(id):
+		if not _world_cache.has(id):
+			var w: Dictionary = WORLD[id]
+			var s: Dictionary = (SITES[String(w["base"])] as Dictionary).duplicate()
+			for k: Variant in w:
+				if String(k) == "snow":
+					var sn: Dictionary = (s["snow"] as Dictionary).duplicate()
+					sn.merge(w["snow"] as Dictionary, true)
+					s["snow"] = sn
+				elif String(k) != "base":
+					s[k] = w[k]
+			_world_cache[id] = s
+		return _world_cache[id]
 	return SITES.get(id, SITES[ORIGIN]) as Dictionary
 
 
@@ -217,7 +275,8 @@ static func get_site(id: String) -> Dictionary:
 static func info(id: String) -> Dictionary:
 	var s: Dictionary = get_site(id)
 	return {"id": id if has(id) else ORIGIN, "name": s["name"], "tagline": s["tagline"],
-		"village_alt": s["village_alt"], "top_alt": s["top_alt"], "clientele": s["clientele"]}
+		"village_alt": s["village_alt"], "top_alt": s["top_alt"], "clientele": s["clientele"],
+		"region": s.get("region", "Alpes du Nord")}
 
 
 static func relief(id: String) -> Dictionary:

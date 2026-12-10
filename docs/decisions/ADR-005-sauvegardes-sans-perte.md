@@ -95,3 +95,10 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - Absente (ancienne partie) : population déduite de ce qui existe (logements, emplois des bâtiments et du
   domaine, lits), palier recalculé sans annonce rétroactive. Nouveau poste de recette `taxes` (0 sur un ancien bilan).
 - Test : `tests/test_city.gd::test_old_saves_get_a_population` (les trois fixtures : argent intact, habitants et emplois déduits).
+
+## Étape 13 (lot U, gameplay) : clés facultatives, sans changement de version
+- `gameplay` (GameplayState) : hélicoptère (héliport, secours, héliski), courses du stade (record, dernier jour),
+  missions du jour et succès, records de la dameuse pilotée, `last_seen` (horodatage réel arrondi à 5 min,
+  base des gains hors ligne plafonnés à 8 h). Absente : valeurs neutres, aucun gain hors ligne au premier retour.
+- `resort.groom.hand` : pistes damées à la main ce soir (la nuit ne les use pas en dessous). Absente : vide.
+- Groupe (`group.json`) : les 5 stations du monde sont de nouveaux ids de site, ouverts seulement par le joueur.

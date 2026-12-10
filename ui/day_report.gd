@@ -28,6 +28,8 @@ signal event_decline_requested
 signal staff_change_requested(what: String, value: int)
 ## Étape 8 : ouvrir le panneau Hébergement ("lodging") ou Marketing ("marketing").
 signal hotel_panel_requested(tab: String)
+## Étape 13 : « Prendre le volant » d'une dameuse sur une piste (GameplayHub).
+signal drive_requested(piste_id: int)
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
@@ -687,6 +689,11 @@ func _add_groom_block(sv: VBoxContainer, staff: Dictionary, w: float) -> void:
 		b.disabled = not on and planned >= cap
 		b.pressed.connect(func() -> void: staff_change_requested.emit("groom_piste", id))
 		row.add_child(b)
+		var drive: Button = make_button("Volant", "GhostButton")   # étape 13 : damer soi-même
+		drive.name = "DrivePiste%d" % id
+		drive.tooltip_text = "Prendre le volant de la dameuse"
+		drive.pressed.connect(func() -> void: drive_requested.emit(id))
+		row.add_child(drive)
 		sv.add_child(row)
 	if rows.is_empty():
 		sv.add_child(make_wrapped("Aucune piste ouverte à damer.", "SoftLabel", w))

@@ -14,6 +14,14 @@ signal group_changed
 signal transfer_requested(amount: int)
 
 const MAP_SVG: String = "res://ui/group_map/massif.svg"
+## Étape 13 (lot U) : vue « Monde » (tools/gen_world_map.py), hémisphère nord vu du pôle. Même cadre 1000×1300.
+const WORLD_SVG: String = "res://ui/group_map/world.svg"
+const WORLD_CENTER: Vector2 = Vector2(500.0, 600.0)
+const WORLD_RADIUS: float = 470.0
+const WORLD_LAT_MIN: float = 20.0
+const WORLD_LON0: float = -30.0
+## Cadre utile de la carte du monde (repère 1000×1300) : le globe, recadré pour remplir l'affiche.
+const WORLD_FRAME: Rect2 = Rect2(20.0, 110.0, 960.0, 980.0)
 const VB: Vector2 = Vector2(1000, 1300)
 const WOOD: Color = Color("3b2618")
 const STEP: int = 10000
@@ -25,6 +33,9 @@ var current_site: String = ""
 var station_money: int = 0
 
 var selected: String = ""
+## "massif" (carte du massif, étape 10) ou "world" (carte du monde, étape 13).
+var view: String = "massif"
+var _tabs: HBoxContainer
 var _confirm: String = ""      ## site dont l'ouverture attend confirmation
 var _renaming: String = ""     ## station en cours de renommage
 var _map: Control
@@ -66,7 +77,7 @@ func _build_content(_c: bool) -> void:
 	_map.gui_input.connect(_on_map_input)
 	root.add_child(_map)
 	_pin_labels.clear()
-	for id: String in ResortGroup.ORDER:
+	for id: String in ResortGroup.ORDER + ResortGroup.WORLD_ORDER:
 		var l: Label = make_label("", "StrongLabel", HORIZONTAL_ALIGNMENT_CENTER)
 		l.add_theme_color_override("font_color", AltitudeTheme.INK)
 		l.add_theme_constant_override("outline_size", 6)
@@ -84,7 +95,8 @@ func _build_content(_c: bool) -> void:
 	_head.add_child(plate)
 	var pv: VBoxContainer = make_vbox(0)
 	plate.add_child(pv)
-	var t: Label = make_label("Carte du massif", "SheetTitle", HORIZONTAL_ALIGNMENT_CENTER)
+	var t: Label = make_label("Carte du monde" if view == "world" else "Carte du massif", "SheetTitle", HORIZONTAL_ALIGNMENT_CENTER)
+	t.name = "MapTitle"
 	t.add_theme_font_override("font", AltitudeTheme.display_font())
 	pv.add_child(t)
 	_treasury = make_label("", "SoftLabel", HORIZONTAL_ALIGNMENT_CENTER)
@@ -95,6 +107,16 @@ func _build_content(_c: bool) -> void:
 	_back.add_theme_color_override("font_color", AltitudeTheme.INK)
 	_back.pressed.connect(close)
 	root.add_child(_back)
+	# Onglets Massif / Monde (étape 13).
+	_tabs = make_hbox(4)
+	_tabs.name = "ViewTabs"
+	for v2: Array in [["massif", "Massif"], ["world", "Monde"]]:
+		var tb: Button = make_button(String(v2[1]), "BrassButton" if view == String(v2[0]) else "GhostButton", Vector2(0.0, TOUCH_MIN))
+		tb.name = "Tab_" + String(v2[0])
+		var vid: String = String(v2[0])
+		tb.pressed.connect(func() -> void: set_view(vid))
+		_tabs.add_child(tb)
+	root.add_child(_tabs)
 	# Liste des sites sous l'affiche.
 	_panel = PanelContainer.new()
 	_panel.theme_type_variation = "SheetPanel"
@@ -119,11 +141,14 @@ func _place() -> void:
 	_map_rect = Rect2(0.0, 0.0, root.size.x, sr.position.y + mh)
 	_map.position = _map_rect.position
 	_map.size = _map_rect.size
-	_scale = maxf(_map_rect.size.x / VB.x, _map_rect.size.y / VB.y)
-	_offset = (_map_rect.size - VB * _scale) * 0.5
+	var fr: Rect2 = WORLD_FRAME if view == "world" else Rect2(Vector2.ZERO, VB)
+	_scale = maxf(_map_rect.size.x / fr.size.x, _map_rect.size.y / fr.size.y)
+	_offset = (_map_rect.size - fr.size * _scale) * 0.5 - fr.position * _scale
 	var w: float = minf(sr.size.x - 24.0, 420.0)
 	_back.position = Vector2(sr.position.x + 8.0, sr.position.y + 8.0)
 	_back.size = _back.get_combined_minimum_size()
+	_tabs.size = _tabs.get_combined_minimum_size()
+	_tabs.position = Vector2(sr.position.x + 8.0, _back.position.y + _back.size.y + 6.0)
 	var hx: float = _back.position.x + _back.size.x + 8.0
 	var hw: float = minf(sr.end.x - 8.0 - hx, 300.0)
 	_head.position = Vector2(sr.end.x - 8.0 - hw, sr.position.y + 4.0)
@@ -140,16 +165,54 @@ func _place() -> void:
 	for id: String in _pin_labels:
 		var l: Label = _pin_labels[id]
 		var p: Vector2 = pin_pt(id)
-		l.size = Vector2(180.0, 22.0)
-		l.position = Vector2(p.x - 90.0, p.y + 16.0)
+		l.visible = map_ids().has(id)
+		var lbw: float = 150.0 if view == "world" else 180.0
+		l.size = Vector2(lbw, 22.0)
+		l.position = Vector2(p.x - lbw * 0.5, p.y + 16.0)
 	_update_texture()
 	_map.queue_redraw()
 
 
+## Sites affichés sur la carte courante (monde : le massif d'origine, puis les stations des autres massifs).
+func map_ids() -> Array[String]:
+	if view == "world":
+		var out: Array[String] = [ResortGroup.ORIGIN]
+		out.append_array(ResortGroup.WORLD_ORDER)
+		return out
+	return ResortGroup.ORDER
+
+
+## Change de carte (massif / monde).
+func set_view(v: String) -> void:
+	if v == view:
+		return
+	view = v
+	selected = ""
+	_tex = null
+	_built_key = -1
+	_relayout()
+
+
 ## Position d'une pastille (points, repère de l'affiche).
 func pin_pt(id: String) -> Vector2:
-	var f: Vector2 = (ResortGroup.SITES.get(id, {}) as Dictionary).get("map", Vector2(0.5, 0.5))
+	var sd: Dictionary = ResortGroup.SITES.get(id, {}) as Dictionary
+	var f: Vector2 = sd.get("map", Vector2(0.5, 0.5))
+	if view == "world":
+		f = ResortGroup.HOME_WORLD if id == ResortGroup.ORIGIN else sd.get("world", Vector2(0.5, 0.5))
 	return _offset + f * VB * _scale
+
+
+## Projection de la carte du monde (comme tools/gen_world_map.py) : (lon, lat) → fraction du cadre.
+static func world_frac(geo: Vector2) -> Vector2:
+	var r: float = WORLD_RADIUS * (90.0 - maxf(geo.y, WORLD_LAT_MIN - 2.0)) / (90.0 - WORLD_LAT_MIN)
+	var t: float = deg_to_rad(geo.x - WORLD_LON0)
+	return Vector2((WORLD_CENTER.x + r * sin(t)) / VB.x, (WORLD_CENTER.y + r * cos(t)) / VB.y)
+
+
+## Point géographique réel d'un site sur la carte du monde (points), relié à sa pastille par un trait.
+func geo_pt(id: String) -> Vector2:
+	var g: Vector2 = ResortGroup.HOME_GEO if id == ResortGroup.ORIGIN else (ResortGroup.SITES.get(id, {}) as Dictionary).get("geo", Vector2.ZERO)
+	return _offset + world_frac(g) * VB * _scale
 
 
 func _update_texture() -> void:
@@ -160,7 +223,7 @@ func _update_texture() -> void:
 	if key == _tex_key and _tex != null:
 		return
 	_tex_key = key
-	_tex = WaitingRoomView._svg_texture(MAP_SVG, "", key)
+	_tex = WaitingRoomView._svg_texture(WORLD_SVG if view == "world" else MAP_SVG, "", key)
 
 
 func _draw_map() -> void:
@@ -173,7 +236,13 @@ func _draw_map() -> void:
 	var y0: float = c.size.y - h
 	c.draw_polygon(PackedVector2Array([Vector2(0, y0), Vector2(c.size.x, y0), Vector2(c.size.x, c.size.y), Vector2(0, c.size.y)]),
 		PackedColorArray([Color(WOOD, 0.0), Color(WOOD, 0.0), Color(WOOD, 0.55), Color(WOOD, 0.55)]))
-	for id: String in ResortGroup.ORDER:
+	if view == "world":
+		for id: String in map_ids():
+			var g: Vector2 = geo_pt(id)
+			c.draw_line(g, pin_pt(id), Color(AltitudeTheme.INK, 0.55), 1.5, true)
+			c.draw_circle(g, 3.5, AltitudeTheme.ALPINE_RED if group.is_open(id) else AltitudeTheme.INK)
+			c.draw_arc(g, 3.5, 0.0, TAU, 12, AltitudeTheme.CREAM, 1.2, true)
+	for id: String in map_ids():
 		_draw_pin(c, id)
 
 
@@ -205,8 +274,11 @@ func _on_map_input(event: InputEvent) -> void:
 		pos = (event as InputEventScreenTouch).position
 	if pos == Vector2.INF:
 		return
-	for id: String in ResortGroup.ORDER:
+	for id: String in map_ids():
 		if pos.distance_to(pin_pt(id)) < 30.0:
+			if view == "world" and id == ResortGroup.ORIGIN:
+				set_view("massif")   # le massif d'origine s'ouvre sur sa propre carte
+				return
 			select(id)
 			return
 
@@ -245,7 +317,10 @@ func refresh() -> void:
 		return
 	_treasury.text = "Trésorerie du groupe · %s\u00A0€" % Hud.format_thousands(group.treasury)
 	for id: String in _pin_labels:
-		(_pin_labels[id] as Label).text = group.display_name(id)
+		var nm: String = group.display_name(id)
+		if view == "world":
+			nm = ("Ton massif" if id == ResortGroup.ORIGIN else nm) + "\n" + ResortGroup.region_of(id)
+		(_pin_labels[id] as Label).text = nm
 	for ch: Node in _list.get_children():
 		_list.remove_child(ch)
 		ch.queue_free()
@@ -258,13 +333,14 @@ func refresh() -> void:
 			tot.name = "GroupEarnings"
 			_list.add_child(tot)
 	for id: String in rank:
-		_list.add_child(_open_card(id, rank.find(id) + 1, w))
+		if view == "world" or not ResortGroup.is_world(id):
+			_list.add_child(_open_card(id, rank.find(id) + 1, w))
 	var locked: Array[String] = []
-	for id: String in ResortGroup.ORDER:
+	for id: String in map_ids():
 		if not group.is_open(id):
 			locked.append(id)
 	if not locked.is_empty():
-		_list.add_child(_section("Sites à ouvrir"))
+		_list.add_child(_section("Stations à ouvrir dans le monde" if view == "world" else "Sites à ouvrir"))
 		for id: String in locked:
 			_list.add_child(_locked_card(id, w))
 	if _map != null:
@@ -324,7 +400,7 @@ func _open_card(id: String, place: int, w: float) -> PanelContainer:
 		top.add_child(ok)
 		le.grab_focus.call_deferred()
 	else:
-		var t: Label = make_label(group.display_name(id), "StrongLabel")
+		var t: Label = make_label(group.display_name(id) + ((" · " + ResortGroup.region_of(id)) if ResortGroup.is_world(id) else ""), "StrongLabel")
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(t)
 		top.add_child(make_stars(group.station_tier(id), 15.0))
@@ -403,6 +479,10 @@ func _locked_card(id: String, w: float) -> PanelContainer:
 	v.add_child(top)
 	v.add_child(make_wrapped(String(ResortGroup.info(id).get("pitch", s.get("pitch", ""))), "BodyLabel", w - 64.0))
 	v.add_child(make_wrapped(_alt_text(id), "SoftLabel", w - 64.0))
+	if ResortGroup.is_world(id):
+		var pm: Label = make_label("%s · gains attendus %s" % [ResortGroup.region_of(id), ResortGroup.per_minute_text(group.shown_per_minute(id))], "StrongLabel")
+		pm.name = "Potential_" + id
+		v.add_child(pm)
 	var need: String = "Condition : %s à %s · prix payé par le groupe" % [group.display_name(ResortGroup.ORIGIN),
 		ResortGroup.tier_label(int(s["tier"]))]
 	v.add_child(make_wrapped(need, "SoftLabel", w - 64.0))

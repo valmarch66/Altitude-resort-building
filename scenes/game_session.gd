@@ -73,7 +73,7 @@ static func load_group() -> ResortGroup:
 	var d: Dictionary = SaveGame.read(group_path())
 	var g: ResortGroup = ResortGroup.from_dict(d.get("group", {}) as Dictionary if d.get("group", {}) is Dictionary else {})
 	# Un site dont le fichier existe compte comme ouvert (groupe perdu : jamais de station orpheline).
-	for sid: String in ResortGroup.ORDER:
+	for sid: String in ResortGroup.ORDER + ResortGroup.WORLD_ORDER:
 		if sid != ResortGroup.ORIGIN and not g.is_open(sid) and SaveGame.exists(site_path(sid)):
 			g.open.append(sid)
 	return g

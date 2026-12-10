@@ -215,6 +215,7 @@ func _ready() -> void:
 	_setup_audio()
 	_setup_hotel()
 	_setup_city()
+	_setup_gameplay()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -1050,6 +1051,7 @@ func save_data() -> Dictionary:
 		"days_completed": days_completed, "ticket_price_changed": ticket_price_changed,
 		"last_report": _last_report.duplicate(true),
 		"domain": domain.to_dict() if domain != null else {},
+		"gameplay": gameplay.to_dict() if gameplay != null else gameplay_save.duplicate(true),
 	}.merged(_mode_save_data()))
 
 
@@ -1097,6 +1099,7 @@ func apply_world(d: Dictionary) -> void:
 		domain.load_dict(dd if dd is Dictionary else {}, ski_area)
 		domain_overlay.refresh()
 	days_completed = int(d.get("days_completed", 0))
+	gameplay_save = d.get("gameplay", {}) as Dictionary if d.get("gameplay", {}) is Dictionary else {}   # étape 13
 	ticket_price_changed = bool(d.get("ticket_price_changed", false))
 	var lr: Variant = d.get("last_report", {})
 	_last_report = (lr as Dictionary).duplicate(true) if lr is Dictionary else {}
@@ -1525,3 +1528,21 @@ func _setup_city() -> void:
 	add_child(city_panel)
 	city_panel.map_toggled.connect(func(on: bool) -> void: districts.force_on = on)
 	hud.city_pressed.connect(city_panel.open_panel)
+
+
+## Étape 13 (lot U, ajout isolé) : dameuse pilotée, hélicoptère, courses, missions, gains hors ligne.
+var gameplay: GameplayHub
+var gameplay_save: Dictionary = {}
+
+
+func _setup_gameplay() -> void:
+	gameplay = GameplayHub.new()
+	gameplay.name = "Gameplay"
+	add_child(gameplay)
+	gameplay.setup({"sim": sim, "village": village, "rig": rig, "hud": hud, "toast": toast, "day_report": day_report,
+		"build": build, "hide_nodes": [build.overlay], "career": GameSession.is_career(),
+		"speed": func() -> int: return speed,
+		"title_open": func() -> bool: return title_screen != null,
+		"per_minute": func() -> float: return group.earnings_per_minute(GameSession.site_id) if group != null else 0.0,
+		"world_sites": func() -> int: return group.world_open_count() if group != null else 0}, gameplay_save)
+	gameplay.changed.connect(request_save)
