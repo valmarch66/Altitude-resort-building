@@ -51,9 +51,12 @@ func _initialize() -> void:
 		_shot("ghost")
 		print("QA ghost errors=", b.draft_building.errors if b.draft_building != null else [])
 	if steps.contains("undo"):
+		if b.tool != "village":
+			(main.get("hud") as Hud).press_tool("village")
+			await _frames(4)
 		b.select_building_type("chalet")
 		var z2: Rect2 = village.buildable_rect()
-		for i: int in 40:
+		for i: int in 200:
 			var p: Vector2 = z2.position + Vector2(randf() * z2.size.x, randf() * z2.size.y)
 			b.tap_ground(p)
 			if b.draft_building != null and b.draft_building.is_valid():

@@ -370,6 +370,11 @@ func _tick_undo() -> void:
 func _place_undo() -> void:
 	if _undo_pill == null or not is_instance_valid(_undo_pill) or not _undo_pill.visible:
 		return
+	# La largeur du bouton ne suit pas seule son libellé (boîte ancrée) : on la calcule.
+	var inner: Control = _undo_pill.get_child(0) as Control
+	var sb: StyleBox = _undo_pill.get_theme_stylebox("normal")
+	_undo_pill.custom_minimum_size.x = inner.get_combined_minimum_size().x + sb.content_margin_left \
+			+ sb.content_margin_right + 8.0
 	_undo_pill.size = Vector2.ZERO
 	_undo_pill.size = _undo_pill.get_combined_minimum_size()
 	var span: Vector2 = _free_span()
