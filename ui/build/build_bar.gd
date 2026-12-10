@@ -22,6 +22,7 @@ signal kind_selected(kind: int)   ## Lift.Kind
 signal piste_color_selected(difficulty: int)   ## outil Pistes : couleur voulue (Piste.Difficulty)
 signal rotate_pressed             ## outil Village : tourner le bâtiment de 90°
 signal building_type_selected(type_id: String)   ## outil Village : carte touchée
+signal undo_build_pressed         ## pastille « Annuler » touchée dans les 10 s suivant une construction
 
 enum Tone { INFO, ERROR, SUCCESS }
 
@@ -91,6 +92,9 @@ var _flash_until_ms: int = 0
 var _flash_text: String = ""
 var _flash_tone: Tone = Tone.SUCCESS
 var _kind_locks: Array[BuildIcon] = []
+var _undo_pill: Button             ## « ↶ Annuler · 9 s » : visible quelques secondes après une construction
+var _undo_label: Label
+var _undo_until_ms: int = 0
 
 
 func _ready() -> void:
@@ -108,6 +112,8 @@ func _ready() -> void:
 ## Les tailles minimales des conteneurs se mettent à jour en différé (textes, mesures masquées…) :
 ## on replace la barre dès que sa taille voulue ne correspond plus à sa taille réelle.
 func _process(_delta: float) -> void:
+	if _undo_until_ms != 0:
+		_tick_undo()
 	if _bar == null or not _bar.visible:
 		return
 	var settled: bool = _bar_tween == null or not _bar_tween.is_running()
@@ -308,6 +314,68 @@ func _flash(text: String, tone: Tone) -> void:
 	get_tree().create_timer(3.1).timeout.connect(func() -> void:
 		if Time.get_ticks_msec() >= _flash_until_ms:
 			show_state(_state))
+
+
+## Propose d'annuler la dernière construction pendant `seconds` (remboursement complet).
+func offer_undo(seconds: float = 10.0) -> void:
+	_undo_until_ms = Time.get_ticks_msec() + int(seconds * 1000.0)
+	if _undo_pill == null or not is_instance_valid(_undo_pill):
+		_make_undo_pill()
+	_tick_undo()
+
+
+func clear_undo() -> void:
+	_undo_until_ms = 0
+	if _undo_pill != null and is_instance_valid(_undo_pill):
+		_undo_pill.visible = false
+
+
+func undo_available() -> bool:
+	return _undo_until_ms > Time.get_ticks_msec() and _undo_pill != null and is_instance_valid(_undo_pill) \
+			and _undo_pill.visible
+
+
+func _make_undo_pill() -> void:
+	_undo_pill = _icon_button(BuildIcon.Kind.UNDO, "Annuler", "PrimaryButton", Vector2(0.0, 44.0), 18.0)
+	_undo_pill.name = "UndoBuild"
+	_undo_pill.tooltip_text = "Annuler la construction (remboursée)"
+	_undo_label = _undo_pill.get_child(0).get_child(1) as Label
+	_undo_pill.pressed.connect(func() -> void:
+		clear_undo()
+		undo_build_pressed.emit())
+	root.add_child(_undo_pill)
+
+
+func _tick_undo() -> void:
+	if _undo_pill == null or not is_instance_valid(_undo_pill):
+		_undo_until_ms = 0
+		return
+	var left: int = _undo_until_ms - Time.get_ticks_msec()
+	if left <= 0:
+		clear_undo()
+		return
+	var txt: String = "Annuler · %d s" % ceili(left / 1000.0)
+	if _undo_label.text != txt or not _undo_pill.visible:
+		_undo_label.text = txt
+		_undo_pill.visible = true
+		_place_undo()
+
+
+## Pastille d'annulation : au-dessus de la barre (ou de la barre d'outils du HUD si elle est fermée), à droite.
+func _place_undo() -> void:
+	if _undo_pill == null or not is_instance_valid(_undo_pill) or not _undo_pill.visible:
+		return
+	_undo_pill.size = Vector2.ZERO
+	_undo_pill.size = _undo_pill.get_combined_minimum_size()
+	var span: Vector2 = _free_span()
+	var top: float = _bottom_limit()
+	if _bar != null and _bar.visible:
+		top = _bar.position.y
+	if picker != null and picker.visible:
+		top = minf(top, picker.position.y)
+	if _msg != null and _msg.visible:
+		top = minf(top, _msg.position.y)
+	_undo_pill.position = Vector2(span.y - _undo_pill.size.x, top - _undo_pill.size.y - 8.0)
 
 
 ## Texte affiché dans la pastille de message (pour les tests).
@@ -1003,6 +1071,7 @@ func _place() -> void:
 		var mx: float = _bar.position.x + w * 0.5 - _msg.size.x * 0.5
 		_msg.position = Vector2(clampf(mx, span.x, maxf(span.x, span.y - _msg.size.x)),
 				top_y - _msg.size.y - (6.0 if _compact else 10.0))
+	_place_undo()
 
 
 ## Rectangles de la barre et du message (pixels du viewport), pour les tests.
@@ -1014,6 +1083,8 @@ func panel_rects() -> Dictionary:
 		out["message"] = _vp_rect(_msg)
 	if picker != null and picker.visible:
 		out["picker"] = _vp_rect(picker)
+	if undo_available():
+		out["undo"] = _vp_rect(_undo_pill)
 	return out
 
 

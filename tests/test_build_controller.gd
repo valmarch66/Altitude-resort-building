@@ -217,3 +217,30 @@ func test_color_choice_reroutes() -> void:
 	bc.tap_ground(_up(210) + Vector2(400.0, 0.0))
 	runner.check(bc.waypoints.size() >= 1, "toucher loin : nouvelle arrivée tentée sans planter")
 	_done(ctx)
+
+
+## Lot V : « Annuler » pendant 10 s après une construction, remboursement complet.
+func test_undo_last_build_refunds_fully() -> void:
+	var ctx: Dictionary = _make()
+	var bc: BuildController = ctx["bc"]
+	var area: SkiArea = ctx["area"]
+	var l: Lift = _chair(area)
+	bc.select_tool("pistes")
+	bc.tap_ground(_top(l) + Vector2(10.0, 10.0))
+	var id: int = bc.confirm()
+	runner.check(id > 0 and bc.can_undo_build(), "construction annulable juste après")
+	var refund: int = bc.undo_last_build()
+	runner.check(refund > 0 and bc.money == 60000, "remboursement complet (%d, solde %d)" % [refund, bc.money])
+	runner.check(area.get_piste(id) == null, "piste retirée")
+	runner.check(bc.undo_last_build() == -1, "pas de deuxième annulation")
+	bc.last_build = {"kind": "piste", "id": 1, "cost": 10, "until_ms": Time.get_ticks_msec() - 1}
+	runner.check(not bc.can_undo_build(), "délai de 10 s dépassé : plus annulable")
+	_done(ctx)
+
+
+func test_short_placement_reasons() -> void:
+	runner.check(BuildController.short_reason("Terrain trop pentu ici (22°) : choisis un endroit plus plat.") == "Trop raide", "pente")
+	runner.check(BuildController.short_reason("Hors de la zone du village : rapproche-toi des autres bâtiments.") == "Hors zone", "zone")
+	runner.check(BuildController.short_reason("La place est déjà prise par : Chalet.") == "Place occupée", "occupée")
+	runner.check(BuildController.short_reason("Sur la rue principale : décale le bâtiment au bord de la rue.") == "Sur la route", "route")
+	runner.check(BuildController.short_reason("Trop loin de la station : rapproche-la du village (moins de 300 m).") == "Trop loin de la station", "loin")
