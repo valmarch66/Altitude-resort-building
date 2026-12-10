@@ -327,4 +327,9 @@ static func sanitize(d: Variant) -> Dictionary:
 				list.append(str(a))
 		if not list.is_empty():
 			out[AMENITIES] = list
+	# Étape 14 : établissement d'enseigne (voir BuildingCatalog.TYPES_CHAIN).
+	if src.get("chain_outlet", null) is int or src.get("chain_outlet", null) is float:
+		out["chain_outlet"] = int(src["chain_outlet"])
+		out["chain_color"] = str(src.get("chain_color", "b52a2b")).left(8)
+		out["chain_standing"] = clampi(int(src.get("chain_standing", 0)), 0, 2)
 	return out
