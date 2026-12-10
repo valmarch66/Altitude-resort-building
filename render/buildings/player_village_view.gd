@@ -55,6 +55,8 @@ var show_pins: bool = true:
 var _views: Dictionary = {}   ## id → BuildingView
 var _preview: BuildingView = null
 var _pins: MultiMeshInstance3D = null
+var _far: MeshInstance3D = null           ## lot V : imposteur lointain du village (voir _far_block)
+const FAR_LOD: float = 700.0
 ## Lot du village : maillages fusionnés de tous les bâtiments posés et immobiles (1 appel + ombres).
 var _batch: MeshInstance3D = null
 var _batch_dirty: bool = false
@@ -94,6 +96,11 @@ func setup(hf: Heightfield, v: Village) -> void:
 	_batch = MeshInstance3D.new()
 	_batch.name = "Batch"
 	add_child(_batch)
+	_far = MeshInstance3D.new()
+	_far.name = "FarBatch"
+	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_far)
+	_set_far_range(FAR_LOD)
 	_shadow_proxy = MeshInstance3D.new()
 	_shadow_proxy.name = "ShadowProxy"
 	_shadow_proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -250,6 +257,7 @@ func rebuild_batch() -> void:
 	var cols: PackedColorArray = PackedColorArray()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var proxy: MeshKit = MeshKit.new()
+	var far: MeshKit = MeshKit.new()
 	for v: BuildingView in _views.values():
 		var m: ArrayMesh = v.batch_mesh()
 		var a: Array = m.surface_get_arrays(0) if m != null else []
@@ -267,10 +275,14 @@ func rebuild_batch() -> void:
 		# (emprise entière, 85 %) englobait parvis et bas des toits, qui se retrouvaient dans son ombre
 		# (toits et parvis bleus de près) ; le pavé réduit reste sous les toits et hors des parvis.
 		var box: AABB = m.get_aabb()
+		_far_block(far, xf, box, a[Mesh.ARRAY_VERTEX] as PackedVector3Array, a[Mesh.ARRAY_COLOR] as PackedColorArray)
 		proxy.xform = xf
 		proxy.box(Vector3(box.get_center().x, box.position.y + box.size.y * 0.275, box.get_center().z),
 				Vector3(box.size.x * 0.3, box.size.y * 0.275, box.size.z * 0.3), Color.WHITE)
 	_shadow_proxy.mesh = proxy.commit() if not verts.is_empty() else null
+	_far.mesh = far.commit() if not verts.is_empty() else null
+	if _far.mesh != null:
+		_far.mesh.surface_set_material(0, BuildingView.shared_material())
 	if verts.is_empty():
 		_batch.mesh = null
 		return
@@ -284,6 +296,59 @@ func rebuild_batch() -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, BuildingView.shared_material())
 	_batch.mesh = mesh
+
+
+## Lot V : LOD lointain (imposteur). Au-delà de FAR_LOD m, le village détaillé laisse place à un bloc
+## par bâtiment (murs + toit à deux pans, couleurs moyennes) : ~14 triangles au lieu de plusieurs centaines.
+## Bascule gérée par le moteur (visibility_range), sans script par image.
+func _set_far_range(d: float) -> void:
+	_batch.visibility_range_end = d
+	_batch.visibility_range_end_margin = 30.0
+	_far.visibility_range_begin = d
+	_far.visibility_range_begin_margin = 30.0
+
+
+static func _far_block(k: MeshKit, xf: Transform3D, box: AABB, vs: PackedVector3Array, cs: PackedColorArray) -> void:
+	var eave: float = box.position.y + box.size.y * 0.6
+	var wall: Color = Color(0, 0, 0, 0)
+	var roof: Color = Color(0, 0, 0, 0)
+	var nw: int = 0
+	var nr: int = 0
+	for i: int in range(0, vs.size(), 3):
+		if vs[i].y > eave:
+			roof += cs[i]
+			nr += 1
+		else:
+			wall += cs[i]
+			nw += 1
+	wall = wall / float(maxi(nw, 1)) if nw > 0 else Color(0.75, 0.68, 0.58)
+	roof = roof / float(maxi(nr, 1)) if nr > 0 else Color(0.92, 0.94, 0.97)
+	wall.a = 1.0
+	roof.a = 1.0
+	k.xform = xf
+	var c: Vector3 = box.get_center()
+	var hx: float = box.size.x * 0.4
+	var hz: float = box.size.z * 0.4
+	var y0: float = box.position.y
+	k.box(Vector3(c.x, (y0 + eave) * 0.5, c.z), Vector3(hx, (eave - y0) * 0.5, hz), wall)
+	# Toit à deux pans, faîtage le long du grand côté.
+	var top: float = box.end.y
+	var ex: float = box.size.x * 0.48
+	var ez: float = box.size.z * 0.48
+	if hx >= hz:
+		var r0: Vector3 = Vector3(c.x - ex, top, c.z)
+		var r1: Vector3 = Vector3(c.x + ex, top, c.z)
+		k.quad(Vector3(c.x - ex, eave, c.z - ez), Vector3(c.x + ex, eave, c.z - ez), r1, r0, roof, MeshKit.KIND_PLAIN, Vector3(0, 1, -1))
+		k.quad(Vector3(c.x - ex, eave, c.z + ez), Vector3(c.x + ex, eave, c.z + ez), r1, r0, roof, MeshKit.KIND_PLAIN, Vector3(0, 1, 1))
+		k.tri(Vector3(c.x - ex, eave, c.z - ez), Vector3(c.x - ex, eave, c.z + ez), r0, wall, MeshKit.KIND_PLAIN, Vector3.LEFT)
+		k.tri(Vector3(c.x + ex, eave, c.z - ez), Vector3(c.x + ex, eave, c.z + ez), r1, wall, MeshKit.KIND_PLAIN, Vector3.RIGHT)
+	else:
+		var r0: Vector3 = Vector3(c.x, top, c.z - ez)
+		var r1: Vector3 = Vector3(c.x, top, c.z + ez)
+		k.quad(Vector3(c.x - ex, eave, c.z - ez), Vector3(c.x - ex, eave, c.z + ez), r1, r0, roof, MeshKit.KIND_PLAIN, Vector3(-1, 1, 0))
+		k.quad(Vector3(c.x + ex, eave, c.z - ez), Vector3(c.x + ex, eave, c.z + ez), r1, r0, roof, MeshKit.KIND_PLAIN, Vector3(1, 1, 0))
+		k.tri(Vector3(c.x - ex, eave, c.z - ez), Vector3(c.x + ex, eave, c.z - ez), r0, wall, MeshKit.KIND_PLAIN, Vector3.FORWARD)
+		k.tri(Vector3(c.x - ex, eave, c.z + ez), Vector3(c.x + ex, eave, c.z + ez), r1, wall, MeshKit.KIND_PLAIN, Vector3.BACK)
 
 
 func _update_pins() -> void:
