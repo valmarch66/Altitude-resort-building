@@ -244,3 +244,16 @@ func test_short_placement_reasons() -> void:
 	runner.check(BuildController.short_reason("La place est déjà prise par : Chalet.") == "Place occupée", "occupée")
 	runner.check(BuildController.short_reason("Sur la rue principale : décale le bâtiment au bord de la rue.") == "Sur la route", "route")
 	runner.check(BuildController.short_reason("Trop loin de la station : rapproche-la du village (moins de 300 m).") == "Trop loin de la station", "loin")
+
+
+func test_feature_tips_once() -> void:
+	var t: FeatureTips = FeatureTips.new()
+	t.save_path = ""
+	(runner as SceneTree).root.add_child(t)
+	runner.check(t.show_once("city"), "astuce nouvelle")
+	runner.check(t.current() == "city" and t.was_seen("city"), "astuce affichée")
+	runner.check(not t.show_once("city"), "jamais deux fois")
+	runner.check(t.show_once("customize") and t.current() == "city", "la suivante attend son tour")
+	t.dismiss()
+	runner.check(not t.show_once("inconnue"), "astuce inconnue ignorée")
+	t.queue_free()

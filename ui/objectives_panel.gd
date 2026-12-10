@@ -11,6 +11,8 @@ extends ProgressionSheet
 
 ## Le joueur a confirmé « Nouvelle partie » (tout effacer) ; la scène appelle main.new_game().
 signal new_game_requested
+## Lot V : « Réinitialiser la carrière » confirmé deux fois (station d'origine, sites, groupe, tutoriel).
+signal reset_career_requested
 ## Lot J : « Menu principal » (écran d'accueil : scénarios, bac à sable, réglages).
 signal menu_requested
 ## Étape 10 : carte du massif (groupe de stations).
@@ -27,6 +29,9 @@ var _music_button: Button
 var _sfx_button: Button
 var _new_game_button: Button
 var _new_game_armed_ms: int = -100000
+var _reset_step: int = 0          ## carrière : 0 = repos, 1 = « Sûr ? », 2 = dernière confirmation
+## Carrière en cours : le bouton du bas réinitialise toute la carrière (double confirmation).
+var career: bool = false
 var _last_key: String = ""
 
 
@@ -162,6 +167,7 @@ func refresh() -> void:
 
 
 func _add_new_game_button() -> void:
+	_content.add_child(make_label("RÉGLAGES", "OverLabel", HORIZONTAL_ALIGNMENT_CENTER))
 	if quality != null:
 		_quality_button = make_button("", "SkipButton", Vector2(0.0, TOUCH_MIN))
 		_quality_button.name = "QualityButton"
@@ -225,7 +231,18 @@ func _update_quality() -> void:
 ## Premier toucher : arme (texte rouge « Toucher encore… ») ; second dans les 4 s : confirme.
 func _on_new_game() -> void:
 	var now: int = Time.get_ticks_msec()
-	if now - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS:
+	if career:
+		# Double confirmation : « Sûr ? » puis « Dernière confirmation », chacune valable 4 s.
+		if now - _new_game_armed_ms > NEW_GAME_CONFIRM_MS:
+			_reset_step = 0
+		_reset_step += 1
+		if _reset_step >= 3:
+			_reset_step = 0
+			_new_game_armed_ms = -100000
+			close()
+			reset_career_requested.emit()
+			return
+	elif now - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS:
 		_new_game_armed_ms = -100000
 		close()
 		new_game_requested.emit()
@@ -240,6 +257,13 @@ func _update_new_game() -> void:
 	if _new_game_button == null or not is_instance_valid(_new_game_button):
 		return
 	var armed: bool = Time.get_ticks_msec() - _new_game_armed_ms <= NEW_GAME_CONFIRM_MS
+	if career:
+		if not armed:
+			_reset_step = 0
+		_new_game_button.text = ["Réinitialiser la carrière…", "Sûr ? Toute la carrière sera effacée",
+				"Dernière confirmation : tout effacer"][_reset_step if armed else 0]
+		_new_game_button.add_theme_color_override("font_color", NEGATIVE if armed else AltitudeTheme.SLATE_SOFT)
+		return
 	_new_game_button.text = "Toucher encore pour tout effacer" if armed else "Nouvelle partie…"
 	_new_game_button.add_theme_color_override("font_color", NEGATIVE if armed else AltitudeTheme.SLATE_SOFT)
 

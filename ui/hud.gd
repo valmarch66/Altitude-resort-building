@@ -83,6 +83,11 @@ var _tool_buttons: Array[HudButton] = []
 var _tool_ids: Array[String] = []
 var _scrim: TextureRect
 var _press_timer: Timer
+## Lot V : statistiques avancées derrière un toucher sur l'argent. () -> Array de [libellé, valeur].
+var stats_provider: Callable = Callable()
+var _stats_card: PanelContainer
+var _stats_serial: int = 0
+const STATS_AUTO_HIDE_S: float = 6.0
 var _press_tween: Tween
 var _top_bottom_pt: float = 0.0
 var _bottom_top_pt: float = 0.0
@@ -317,7 +322,7 @@ func _build(compact: bool) -> void:
 
 	# Argent (appui long : panneau de performance).
 	_money_panel = _glass_panel(bar_h)
-	_money_panel.tooltip_text = "Trésorerie (appui long : performances)"
+	_money_panel.tooltip_text = "Trésorerie (toucher : en bref ; appui long : performances)"
 	_money_panel.gui_input.connect(_on_money_input)
 	_money_panel.mouse_exited.connect(func() -> void:
 		_press_timer.stop()
@@ -680,6 +685,7 @@ func _place() -> void:
 	# Performances : au-dessus de la barre d'outils, à gauche ; grandit vers le haut.
 	perf_overlay.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	perf_overlay.position = Vector2(L, _bottom_top_pt - 4.0 - perf_overlay.size.y)
+	_place_stats()
 	layout_changed.emit()
 
 
@@ -848,8 +854,74 @@ func _on_money_input(event: InputEvent) -> void:
 		_press_tween = create_tween()
 		_press_tween.tween_property(_money_panel, "modulate", Color(1.0, 0.93, 0.8), LONG_PRESS_S)
 	elif down == 0:
+		var short_tap: bool = not _press_timer.is_stopped()
 		_press_timer.stop()
 		_reset_press_feedback()
+		if short_tap:
+			toggle_stats()
+
+
+## Carte « En bref » sous la barre du haut : recettes du jour, visiteurs, satisfaction… (toucher l'argent).
+func toggle_stats() -> void:
+	if stats_visible():
+		_hide_stats()
+		return
+	if not stats_provider.is_valid() or root == null:
+		return
+	_hide_stats()
+	_stats_card = PanelContainer.new()
+	_stats_card.name = "StatsCard"
+	_stats_card.theme_type_variation = "GlassPanel"
+	_stats_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_stats_card.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and not (e as InputEventMouseButton).pressed:
+			_hide_stats())
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 2)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_card.add_child(grid)
+	for row: Variant in stats_provider.call():
+		var r: Array = row
+		var k: Label = Label.new()
+		k.text = str(r[0])
+		k.theme_type_variation = "CaptionLabel"
+		grid.add_child(k)
+		var v: Label = Label.new()
+		v.text = str(r[1])
+		v.theme_type_variation = "ToolLabel"
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(v)
+	root.add_child(_stats_card)
+	_place_stats()
+	_stats_serial += 1
+	if is_inside_tree():
+		var serial: int = _stats_serial
+		get_tree().create_timer(STATS_AUTO_HIDE_S).timeout.connect(func() -> void:
+			if serial == _stats_serial:
+				_hide_stats())
+
+
+func stats_visible() -> bool:
+	return _stats_card != null and is_instance_valid(_stats_card)
+
+
+func _hide_stats() -> void:
+	if stats_visible():
+		_stats_card.queue_free()
+	_stats_card = null
+
+
+## Sous la rangée de l'argent, par-dessus la pastille d'objectif (passagère : 6 s ou un toucher).
+func _place_stats() -> void:
+	if not stats_visible() or _money_panel == null:
+		return
+	_stats_card.size = Vector2.ZERO
+	_stats_card.size = _stats_card.get_combined_minimum_size()
+	_stats_card.size.x = maxf(_stats_card.size.x, 220.0)
+	_stats_card.position = Vector2(_money_panel.position.x, _money_panel.position.y + _money_panel.size.y + 6.0)
 
 
 func _reset_press_feedback() -> void:

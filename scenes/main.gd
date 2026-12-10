@@ -56,6 +56,7 @@ var day_report: DayReport
 var toast: RewardToast
 var event_banner: EventBanner
 var tutorial: Tutorial
+var tips: FeatureTips                     ## lot V : astuces à la première rencontre
 var quality: QualitySettings              ## qualité d'image (Auto / Haute / Économie), adaptative
 var game_audio: GameAudio                 ## ambiance sonore et sons d'interface (ui/game_audio.gd)
 ## Vitesse du jeu choisie au HUD (0 = pause, 1..3).
@@ -290,6 +291,7 @@ func _setup_hotel() -> void:
 		occupancy.refresh()
 		request_save())
 	hud.visitors_pressed.connect(func() -> void: hotel_panel.open_tab(HotelPanel.TAB_LODGING))
+	hud.stats_provider = _hud_stats   # lot V : statistiques avancées derrière un toucher sur l'argent
 	day_report.hotel_panel_requested.connect(func(t: String) -> void: hotel_panel.open_tab(t))
 	sheet.lodging_line = func(id: int) -> String:
 		for r: Dictionary in sim.lodging_overview()["rows"]:
@@ -420,6 +422,7 @@ func _setup_progression() -> void:
 	objectives = ObjectivesPanel.new()
 	objectives.quality = quality
 	objectives.audio = game_audio
+	objectives.career = GameSession.is_career()   # lot V : « Réinitialiser la carrière » (double confirmation)
 	add_child(objectives)
 	day_report = DayReport.new()
 	add_child(day_report)
@@ -452,6 +455,7 @@ func _setup_progression() -> void:
 		request_save())
 	day_report.new_game_requested.connect(new_game)
 	objectives.new_game_requested.connect(new_game)
+	objectives.reset_career_requested.connect(reset_career)
 	objectives.menu_requested.connect(go_to_menu.bind("home"))
 	objectives.group_requested.connect(func() -> void:
 		objectives.close()
@@ -505,6 +509,7 @@ func _setup_progression() -> void:
 		progression.unlock_all()
 		build.refresh()
 		_setup_mode_panel()
+	_setup_tips()
 	evaluate_progression()
 
 
@@ -1130,6 +1135,62 @@ func new_game() -> void:
 			await tree0.create_timer(0.05).timeout
 			waited += 0.05
 	_reload_scene()
+
+
+## Lot V : astuces courtes, la première fois que le joueur croise une fonctionnalité.
+func _setup_tips() -> void:
+	tips = FeatureTips.new()
+	if save_path == "":
+		tips.save_path = ""
+	tips.can_show = func() -> bool: return tutorial == null or not tutorial.is_running()
+	tips.zone_provider = tutorial_zone
+	add_child(tips)
+	hud.tool_selected.connect(func(id: String) -> void:
+		if id == "pistes":
+			tips.show_once("piste_editor"))
+	hud.city_pressed.connect(func() -> void: tips.show_once("city"))
+	build.sheet_opened.connect(func(_id: int) -> void: tips.show_once("customize"))
+	build.placement_blocked.connect(func() -> void: tips.show_once("placement"))
+	build.built.connect(func(_id: int) -> void:
+		tips.show_once("undo_build")
+		if ski_area.pistes.size() >= 2:
+			tips.show_once("piste_edit_existing"))
+	build.building_built.connect(func(id: int) -> void:
+		tips.show_once("undo_build")
+		var b: Building = village.get_building(id) if village != null else null
+		if b != null and BuildingCatalog.is_hotel(b.type_id):
+			tips.show_once("hotel_stars"))
+	tutorial.finished.connect(func(_s: bool) -> void: tips.show_once("money_stats"))
+
+
+## Lot V : carte « En bref » du HUD (toucher l'argent).
+func _hud_stats() -> Array:
+	var f: Callable = Hud.format_thousands
+	var rows: Array = [["Recettes du jour", "+" + f.call(sim.economy.income_total())],
+			["Visiteurs du jour", f.call(sim.visitors_today())],
+			["Satisfaction", "%d %%" % sim.satisfaction()],
+			["Pistes · remontées", "%d · %d" % [ski_area.pistes.size(), ski_area.lifts.size()]],
+			["Bâtiments", str(village.buildings.size()) if village != null else "0"],
+			["Forfait", "%s / jour" % f.call(sim.economy.ticket_price)]]
+	var last: Dictionary = sim.economy.last_report
+	if not last.is_empty():
+		var p: int = int(last.get("profit", 0))
+		rows.append(["Bilan d'hier", ("+" if p >= 0 else "−") + f.call(absi(p))])
+	return rows
+
+
+## Lot V : réinitialise toute la carrière (station d'origine, autres sites, groupe, tutoriel), après la
+## double confirmation des réglages. Seul chemin qui efface la carrière.
+func reset_career() -> void:
+	if save_path != "":
+		for sid: String in ResortGroup.ORDER:
+			if sid != ResortGroup.ORIGIN:
+				SaveGame.erase(GameSession.site_path(sid))
+		SaveGame.erase(GameSession.group_path())
+		save_path = GameSession.career_path()
+	GameSession.mode = GameSession.CAREER
+	GameSession.site_id = ResortGroup.ORIGIN
+	new_game()
 
 
 ## Recrée la scène principale (nouveau mode, partie effacée…) ; GameSession dit quoi charger.

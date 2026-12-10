@@ -32,6 +32,8 @@ signal building_upgraded(id: int, level: int)
 signal sheet_opened(id: int)
 ## Démolition effectuée : kind = "piste" | "lift" | "building", remboursement crédité.
 signal demolished(kind: String, id: int, refund: int)
+## Lot V : un fantôme rouge (placement refusé) vient de s'afficher avec sa raison.
+signal placement_blocked
 
 const TOOL_PISTES: String = "pistes"
 const TOOL_LIFTS: String = "lifts"
@@ -1463,7 +1465,10 @@ func _show_reason(b: Building) -> void:
 		_reason_label.outline_modulate = Color("A3262E")
 		_reason_label.render_priority = 10
 		_reason_label.outline_render_priority = 9
+		_reason_label.visible = false
 		world.add_child(_reason_label)
+	if not _reason_label.visible:
+		placement_blocked.emit()
 	_reason_label.text = "✕ " + short_reason(b.errors[0])
 	var r: Rect2 = b.rect()
 	_reason_label.position = _ground(b.xz) + Vector3(0.0, maxf(r.size.x, r.size.y) * 0.9 + 8.0, 0.0)

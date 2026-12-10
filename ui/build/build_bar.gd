@@ -358,7 +358,7 @@ func _tick_undo() -> void:
 	if _undo_label.text != txt or not _undo_pill.visible:
 		_undo_label.text = txt
 		_undo_pill.visible = true
-		_place_undo()
+	_place_undo()   # chaque image : la taille du libellé suit avec une image de retard
 
 
 ## Pastille d'annulation : au-dessus de la barre (ou de la barre d'outils du HUD si elle est fermée), à droite.
