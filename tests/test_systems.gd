@@ -153,3 +153,27 @@ func test_round_trip_and_old_save() -> void:
 	runner.check(closed == 0, "aucune piste fermée au rechargement")
 	runner.check(sim3.staff.patrollers == sim3.patrollers_needed() and sim3.staff.patrollers > 0, "pisteurs au nombre conseillé")
 	runner.check(sim3.economy.money == 23456, "argent conservé (%d)" % sim3.economy.money)
+
+
+## Étape 14 : « Annuler » (10 s) après la pose de canons : canons retirés, prix rendu.
+func test_undo_cannons() -> void:
+	var g: Dictionary = _game()
+	var sim: ResortSim = g["sim"]
+	var area: SkiArea = g["area"]
+	var p: Piste = area.pistes[0]
+	var world: Node3D = Node3D.new()
+	(runner as SceneTree).root.add_child(world)
+	var bc: BuildController = BuildController.new()
+	world.add_child(bc)
+	bc.setup(_h(), area, null, world)
+	bc.set_economy(sim.economy)
+	bc.snow_provider = sim
+	bc.select_tool("pistes")
+	bc.set_piste_color(BuildController.SNOW_CHOICE)
+	bc.snow_target = p.id
+	var money: int = sim.economy.money
+	runner.check(bc.confirm() == p.id and sim.snow.has_cannons(p.id), "canons posés : %s" % bc.last_error)
+	runner.check(bc.can_undo_build(), "pose de canons annulable")
+	runner.check(bc.undo_last_build() == SnowCover.cannon_cost(p), "prix des canons rendu")
+	runner.check(not sim.snow.has_cannons(p.id) and sim.economy.money == money, "canons retirés, solde d'origine")
+	world.queue_free()

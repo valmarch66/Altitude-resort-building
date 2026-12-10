@@ -1381,6 +1381,16 @@ func install_cannons(piste_id: int) -> bool:
 	return true
 
 
+## Étape 14 : retire les canons d'une piste (Annuler dans les 10 s ; l'appelant rembourse). Faux si aucun.
+func remove_cannons(piste_id: int) -> bool:
+	if not snow.has_cannons(piste_id):
+		return false
+	snow.cannons.erase(piste_id)
+	_topo_dirty = true
+	_demand_timer = 0.0
+	return true
+
+
 func has_school() -> bool:
 	return float(_totals["school_capacity"]) > 0.0
 

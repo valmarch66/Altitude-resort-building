@@ -164,6 +164,7 @@ const HISTORY_MAX: int = 40
 const UNDO_BUILD_S: float = 10.0
 ## Dernière construction annulable : {kind: "building"|"piste"|"lift"|"zone", id, cost, until_ms} ; {} = aucune.
 var last_build: Dictionary = {}
+var last_build_before: Piste = null     ## piste d'avant une modification, le temps d'annuler
 var _reason_label: Label3D             ## raison du refus, écrite au-dessus du fantôme rouge
 const EDIT_GRAB: float = 35.0          ## toucher à moins de 35 m de l'arrivée d'une piste : la modifier
 
@@ -1389,9 +1390,12 @@ func current_cost() -> int:
 
 
 ## Vrai si le brouillon est valide et payable.
-func _remember_build(kind: String, id: int, cost: int) -> void:
+## kind : "building", "piste", "lift", "zone", "piste_edit" (before = piste d'avant) ou "cannons".
+func _remember_build(kind: String, id: int, cost: int, before: Piste = null) -> void:
 	last_build = {"kind": kind, "id": id, "cost": cost,
 			"until_ms": Time.get_ticks_msec() + int(UNDO_BUILD_S * 1000.0)}
+	if before != null:
+		last_build["before"] = before
 	if bar != null:
 		bar.offer_undo(UNDO_BUILD_S)
 
@@ -1409,10 +1413,23 @@ func undo_last_build() -> int:
 	var kind: String = last_build["kind"]
 	var id: int = last_build["id"]
 	var cost: int = last_build["cost"]
+	last_build_before = last_build.get("before", null) as Piste
 	last_build = {}
 	if bar != null:
 		bar.clear_undo()
-	var ok: bool = village.remove(id) if kind == "building" else ski_area.remove(id)
+	var ok: bool = false
+	match kind:
+		"building":
+			ok = village.remove(id)
+		"piste_edit":
+			# Retour au tracé d'avant (remplacement : la vue est reconstruite par les signaux de SkiArea).
+			var before: Piste = last_build_before
+			ok = before != null and ski_area.replace_piste(id, before)
+		"cannons":
+			ok = snow_provider != null and snow_provider.remove_cannons(id)
+		_:
+			ok = ski_area.remove(id)
+	last_build_before = null
 	if not ok:
 		if kind == "building" and village.last_error != "":
 			_flash_error(village.last_error)
@@ -1421,7 +1438,8 @@ func undo_last_build() -> int:
 	_update_markers()
 	_refresh()
 	if bar != null:
-		bar.flash_success("Construction annulée : +%s remboursés" % Hud.format_thousands(cost))
+		var what: String = {"piste_edit": "Modification annulée", "cannons": "Canons retirés"}.get(kind, "Construction annulée")
+		bar.flash_success("%s : +%s remboursés" % [what, Hud.format_thousands(cost)])
 	demolished.emit(kind, id, cost)
 	return cost
 
@@ -1499,6 +1517,8 @@ func confirm() -> int:
 		return 0
 	var id: int = 0
 	var label: String = ""
+	# Étape 14 : la piste d'avant la modification, pour « Annuler » (10 s).
+	var before: Piste = ski_area.get_piste(editing_id) if tool == TOOL_PISTES and editing_id != 0 else null
 	_committing = true
 	if tool == TOOL_PISTES:
 		if editing_id != 0:
@@ -1538,7 +1558,9 @@ func confirm() -> int:
 	_rebuild_draft()
 	if bar != null:
 		bar.flash_success("%s : −%s" % [label, Hud.format_thousands(cost)])
-	if not label.ends_with("modifiée"):
+	if before != null:
+		_remember_build("piste_edit", id, cost, before)
+	else:
 		_remember_build("piste" if tool == TOOL_PISTES else "lift", id, cost)
 	built.emit(id)
 	return id
@@ -1557,6 +1579,7 @@ func _confirm_cannons() -> int:
 	snow_target = 0
 	if bar != null:
 		bar.flash_success("Canons à neige sur la piste %s : −%s" % [p.name, Hud.format_thousands(cost)])
+	_remember_build("cannons", p.id, cost)
 	cannons_installed.emit(p.id)
 	_refresh()
 	return p.id

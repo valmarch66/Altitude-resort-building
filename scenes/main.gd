@@ -551,6 +551,7 @@ func progression_state() -> Dictionary:
 		"visitors_today": sim.visitors_today(), "money": sim.economy.money, "satisfaction": sim.satisfaction(),
 		"day": sim.clock.day, "days_completed": days_completed,
 		"ticket_price_changed": ticket_price_changed,
+		"welcomed": tutorial == null or not tutorial.is_running() or tutorial.current_step() > 0,
 		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
 		"sectors_owned": domain.owned_count() if domain != null else 0,
 		"pistes_length_m": _linked_length(linked_list),
@@ -718,6 +719,8 @@ const TUTO_BUBBLE_CLEAR_PT: float = 290.0   ## bulle de 5 lignes (~215 pt) + cer
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
 ## (la bulle se cale en haut), avec le village et la pente au-dessus visibles, même en 375×667.
 func _on_tutorial_step(_index: int, id: String) -> void:
+	if _index >= 1:
+		evaluate_progression.call_deferred()   # étape 14 : « Billetterie prête » après l'accueil
 	# Étapes « monde » : le bandeau déjà vu s'efface et les suivants attendent, pour laisser à la bulle
 	# et à la zone d'action tout l'espace (petits écrans).
 	var world: bool = id == "place_lift" or id == "draw_piste"
