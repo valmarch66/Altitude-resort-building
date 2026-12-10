@@ -87,6 +87,7 @@ func _add_movers(d: Dictionary, sled: bool) -> void:
 		cum.append(cum[i - 1] + path[i - 1].distance_to(path[i % path.size()]))
 	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_far_cull(mmi, MOVERS_RANGE)   # lot V : figurines invisibles de loin (quelques pixels), un appel de dessin de moins
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -134,6 +135,17 @@ func _update_movers() -> void:
 			mm.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * FIGURE_SCALE), p))
 
 
+## Lot V : LOD par distance (géré par le moteur, sans script par image) avec un fondu court.
+const MOVERS_RANGE: float = 380.0
+const STEAM_RANGE: float = 520.0
+
+
+static func _far_cull(g: GeometryInstance3D, end: float) -> void:
+	g.visibility_range_end = end
+	g.visibility_range_end_margin = 40.0
+	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
 func _add_steam(d: Dictionary) -> void:
 	var p: CPUParticles3D = CPUParticles3D.new()
 	p.amount = int(d.get("amount", 12))
@@ -144,6 +156,7 @@ func _add_steam(d: Dictionary) -> void:
 	p.material_override = _steam_material()
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.position = d.get("at", Vector3.ZERO)
+	_far_cull(p, STEAM_RANGE)
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	p.emission_box_extents = d.get("extent", Vector3.ONE)
 	p.direction = Vector3.UP

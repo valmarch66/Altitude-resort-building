@@ -32,6 +32,8 @@ signal building_upgraded(id: int, level: int)
 signal sheet_opened(id: int)
 ## Démolition effectuée : kind = "piste" | "lift" | "building", remboursement crédité.
 signal demolished(kind: String, id: int, refund: int)
+## Lot V : un fantôme rouge (placement refusé) vient de s'afficher avec sa raison.
+signal placement_blocked
 
 const TOOL_PISTES: String = "pistes"
 const TOOL_LIFTS: String = "lifts"
@@ -158,6 +160,11 @@ var _move_pin: int = -1                ## épingle déplacée au doigt (-1 = auc
 var _move_from: Vector2 = Vector2.ZERO
 var _lift_link: String = ""            ## remontée : « départ raccordé à l'arrivée de la piste … » ("" = aucun)
 const HISTORY_MAX: int = 40
+## Annuler une construction : possible pendant 10 s, remboursement complet.
+const UNDO_BUILD_S: float = 10.0
+## Dernière construction annulable : {kind: "building"|"piste"|"lift"|"zone", id, cost, until_ms} ; {} = aucune.
+var last_build: Dictionary = {}
+var _reason_label: Label3D             ## raison du refus, écrite au-dessus du fantôme rouge
 const EDIT_GRAB: float = 35.0          ## toucher à moins de 35 m de l'arrivée d'une piste : la modifier
 
 
@@ -181,6 +188,7 @@ func setup(hf: Heightfield, area: SkiArea, p_rig: CameraRig, p_world: Node3D, p_
 		bar.confirm_pressed.connect(func() -> void: confirm())
 		bar.cancel_pressed.connect(_on_cancel_pressed)
 		bar.undo_pressed.connect(undo_point)
+		bar.undo_build_pressed.connect(undo_last_build)
 		bar.redo_pressed.connect(redo_point)
 		bar.width_step.connect(change_width)
 		bar.kind_selected.connect(set_lift_kind)
@@ -1381,6 +1389,92 @@ func current_cost() -> int:
 
 
 ## Vrai si le brouillon est valide et payable.
+func _remember_build(kind: String, id: int, cost: int) -> void:
+	last_build = {"kind": kind, "id": id, "cost": cost,
+			"until_ms": Time.get_ticks_msec() + int(UNDO_BUILD_S * 1000.0)}
+	if bar != null:
+		bar.offer_undo(UNDO_BUILD_S)
+
+
+func can_undo_build() -> bool:
+	return not last_build.is_empty() and Time.get_ticks_msec() < int(last_build["until_ms"])
+
+
+## Annule la dernière construction (dans les 10 s) : elle disparaît et son prix est rendu en entier.
+## Renvoie le montant remboursé, ou -1.
+func undo_last_build() -> int:
+	if not can_undo_build():
+		last_build = {}
+		return -1
+	var kind: String = last_build["kind"]
+	var id: int = last_build["id"]
+	var cost: int = last_build["cost"]
+	last_build = {}
+	if bar != null:
+		bar.clear_undo()
+	var ok: bool = village.remove(id) if kind == "building" else ski_area.remove(id)
+	if not ok:
+		if kind == "building" and village.last_error != "":
+			_flash_error(village.last_error)
+		return -1
+	_credit(cost)
+	_update_markers()
+	_refresh()
+	if bar != null:
+		bar.flash_success("Construction annulée : +%s remboursés" % Hud.format_thousands(cost))
+	demolished.emit(kind, id, cost)
+	return cost
+
+
+## Raison courte d'un refus de placement, écrite sur la carte (« Trop raide », « Hors zone »…).
+static func short_reason(err: String) -> String:
+	var e: String = err.to_lower()
+	if e.contains("pentu") or e.contains("raide"):
+		return "Trop raide"
+	if e.contains("déjà prise"):
+		return "Place occupée"
+	if e.contains("sur ") and e.contains("rue") or e.contains("route"):
+		return "Sur la route"
+	if e.contains("trop loin"):
+		return "Trop loin de la station"
+	if e.contains("hors") or e.contains("pas au village"):
+		return "Hors zone"
+	if e.contains("gare d'arrivée") and e.contains("près"):
+		return "Loin d'une gare"
+	if e.contains("trop près"):
+		return "Trop près"
+	return "Impossible ici"
+
+
+func _show_reason(b: Building) -> void:
+	var want: bool = b != null and not b.is_valid() and village_view != null
+	if not want:
+		if _reason_label != null:
+			_reason_label.visible = false
+		return
+	if _reason_label == null:
+		_reason_label = Label3D.new()
+		_reason_label.name = "PlacementReason"
+		_reason_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_reason_label.no_depth_test = true
+		_reason_label.fixed_size = true
+		_reason_label.pixel_size = 0.0011
+		_reason_label.font_size = 40
+		_reason_label.outline_size = 14
+		_reason_label.modulate = Color("FFF4EC")
+		_reason_label.outline_modulate = Color("A3262E")
+		_reason_label.render_priority = 10
+		_reason_label.outline_render_priority = 9
+		_reason_label.visible = false
+		world.add_child(_reason_label)
+	if not _reason_label.visible:
+		placement_blocked.emit()
+	_reason_label.text = "✕ " + short_reason(b.errors[0])
+	var r: Rect2 = b.rect()
+	_reason_label.position = _ground(b.xz) + Vector3(0.0, maxf(r.size.x, r.size.y) * 0.9 + 8.0, 0.0)
+	_reason_label.visible = true
+
+
 func can_build() -> bool:
 	return _route_job == null and _draft_valid() and current_cost() <= money
 
@@ -1444,6 +1538,8 @@ func confirm() -> int:
 	_rebuild_draft()
 	if bar != null:
 		bar.flash_success("%s : −%s" % [label, Hud.format_thousands(cost)])
+	if not label.ends_with("modifiée"):
+		_remember_build("piste" if tool == TOOL_PISTES else "lift", id, cost)
 	built.emit(id)
 	return id
 
@@ -1481,6 +1577,7 @@ func _confirm_zone() -> int:
 	_update_zone_preview()
 	if bar != null:
 		bar.flash_success("%s construit : −%s" % [nm, Hud.format_thousands(cost)])
+	_remember_build("zone", id, cost)
 	built.emit(id)
 	_refresh()
 	return id
@@ -1530,6 +1627,7 @@ func _confirm_building() -> int:
 	_rebuild_draft()
 	if bar != null:
 		bar.flash_success("%s construit : −%s" % [b.display_name(), Hud.format_thousands(cost)])
+	_remember_build("building", id, cost)
 	building_built.emit(id)
 	return id
 
@@ -1864,6 +1962,7 @@ func _update_preview() -> void:
 			village_view.show_preview(draft_building, draft_building.is_valid(), village.zone_ok(draft_building))
 		else:
 			village_view.clear_preview()
+	_show_reason(draft_building if tool == TOOL_VILLAGE else null)
 	var want_piste: bool = draft_piste != null and waypoints.size() >= 2
 	var want_lift: bool = draft_lift != null
 	if _preview != null and ((want_piste and not _preview is PisteView) or (want_lift and not _preview is LiftView)
