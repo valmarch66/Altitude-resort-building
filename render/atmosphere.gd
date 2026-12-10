@@ -14,46 +14,64 @@ signal window_glow_changed(value: float)
 ## La journée garde le soleil de côté (contraste des faces) et une ambiance faible et bleue : les faces
 ## à l'ombre restent nettement plus bleues et plus sombres que les faces au soleil à toute heure.
 const KEYS: Array[Dictionary] = [
-	# Matin doré : soleil chaud mais pas rouge, ambiance bleu ciel (pas lavande) un peu plus forte, brouillard
-	# crème : la neige à l'ombre reste blanche bleutée au lieu de tirer sur le mauve (retour v8).
-	{"h": 8.0, "elev": 11.0, "azim": 112.0, "sun": Color(1.0, 0.83, 0.60), "energy": 1.3,
-		"top": Color(0.22, 0.41, 0.72), "horizon": Color(0.98, 0.86, 0.68), "fog": Color(0.90, 0.87, 0.80),
-		"amb_col": Color(0.54, 0.65, 0.88), "amb": 0.54, "fog_begin": 1750.0, "exposure": 1.04},
-	{"h": 9.0, "elev": 17.0, "azim": 106.0, "sun": Color(1.0, 0.86, 0.70), "energy": 1.35,
-		"top": Color(0.20, 0.40, 0.75), "horizon": Color(0.76, 0.84, 0.94), "fog": Color(0.76, 0.82, 0.92),
-		"amb_col": Color(0.48, 0.60, 0.88), "amb": 0.48, "fog_begin": 1900.0, "exposure": 1.04},
-	{"h": 10.5, "elev": 27.0, "azim": 94.0, "sun": Color(1.0, 0.90, 0.75), "energy": 1.35,
-		"top": Color(0.15, 0.38, 0.78), "horizon": Color(0.66, 0.80, 0.95), "fog": Color(0.70, 0.80, 0.93),
-		"amb_col": Color(0.46, 0.60, 0.90), "amb": 0.42, "fog_begin": 2100.0, "exposure": 1.02},
-	{"h": 12.0, "elev": 33.0, "azim": 78.0, "sun": Color(1.0, 0.91, 0.76), "energy": 1.35,
-		"top": Color(0.13, 0.37, 0.80), "horizon": Color(0.64, 0.79, 0.95), "fog": Color(0.68, 0.79, 0.94),
-		"amb_col": Color(0.45, 0.60, 0.92), "amb": 0.40, "fog_begin": 2200.0, "exposure": 1.0},
-	{"h": 13.5, "elev": 32.0, "azim": 60.0, "sun": Color(1.0, 0.90, 0.75), "energy": 1.35,
-		"top": Color(0.13, 0.37, 0.80), "horizon": Color(0.64, 0.79, 0.95), "fog": Color(0.68, 0.79, 0.94),
-		"amb_col": Color(0.45, 0.60, 0.92), "amb": 0.40, "fog_begin": 2200.0, "exposure": 1.0},
-	{"h": 15.0, "elev": 25.0, "azim": -70.0, "sun": Color(1.0, 0.88, 0.72), "energy": 1.35,
-		"top": Color(0.16, 0.38, 0.76), "horizon": Color(0.72, 0.81, 0.93), "fog": Color(0.74, 0.80, 0.91),
-		"amb_col": Color(0.46, 0.58, 0.88), "amb": 0.42, "fog_begin": 2000.0, "exposure": 1.02},
-	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.82, 0.60), "energy": 1.28,
-		"top": Color(0.22, 0.39, 0.70), "horizon": Color(0.97, 0.83, 0.64), "fog": Color(0.90, 0.86, 0.80),
-		"amb_col": Color(0.55, 0.63, 0.86), "amb": 0.52, "fog_begin": 1800.0, "exposure": 1.04},
-	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.68, 0.42), "energy": 0.85,
-		"top": Color(0.28, 0.32, 0.56), "horizon": Color(1.0, 0.64, 0.42), "fog": Color(0.88, 0.72, 0.62),
-		"amb_col": Color(0.64, 0.64, 0.84), "amb": 0.58, "fog_begin": 1500.0, "exposure": 1.08},
-	{"h": 18.5, "elev": 18.0, "azim": -120.0, "sun": Color(0.56, 0.64, 0.95), "energy": 0.32,
-		"top": Color(0.07, 0.10, 0.24), "horizon": Color(0.26, 0.28, 0.46), "fog": Color(0.20, 0.23, 0.38),
-		"amb_col": Color(0.36, 0.44, 0.78), "amb": 0.40, "fog_begin": 1400.0, "exposure": 0.85},
+	# Étape 13 (affiche) : ciels en dégradé francs, ombres bleu-gris plus froides (ambiance plus bleue,
+	# un peu plus faible), brume réduite et repoussée (bleue, jamais grise). « glow » : lueur dorée de
+	# l'horizon côté soleil ; « stars » : ciel étoilé (nuit).
+	# Matin doré : horizon or pâle, haut du ciel bleu profond.
+	{"h": 8.0, "elev": 11.0, "azim": 112.0, "sun": Color(1.0, 0.82, 0.58), "energy": 1.35,
+		"top": Color(0.16, 0.33, 0.66), "horizon": Color(1.0, 0.84, 0.60), "fog": Color(0.93, 0.86, 0.74),
+		"amb_col": Color(0.48, 0.60, 0.86), "amb": 0.50, "fog_begin": 2100.0, "exposure": 1.04,
+		"glow": Color(1.0, 0.70, 0.40), "stars": 0.0},
+	{"h": 9.0, "elev": 17.0, "azim": 106.0, "sun": Color(1.0, 0.86, 0.68), "energy": 1.4,
+		"top": Color(0.14, 0.34, 0.70), "horizon": Color(0.98, 0.86, 0.66), "fog": Color(0.90, 0.86, 0.80),
+		"amb_col": Color(0.44, 0.57, 0.86), "amb": 0.44, "fog_begin": 2300.0, "exposure": 1.04,
+		"glow": Color(1.0, 0.74, 0.46), "stars": 0.0},
+	{"h": 10.5, "elev": 27.0, "azim": 94.0, "sun": Color(1.0, 0.91, 0.76), "energy": 1.42,
+		"top": Color(0.10, 0.33, 0.76), "horizon": Color(0.80, 0.85, 0.90), "fog": Color(0.70, 0.81, 0.95),
+		"amb_col": Color(0.42, 0.56, 0.88), "amb": 0.38, "fog_begin": 2500.0, "exposure": 1.02,
+		"glow": Color(0.92, 0.95, 1.0), "stars": 0.0},
+	# Après-midi : bleu franc, contraste maximal.
+	{"h": 12.0, "elev": 33.0, "azim": 78.0, "sun": Color(1.0, 0.93, 0.80), "energy": 1.42,
+		"top": Color(0.07, 0.30, 0.78), "horizon": Color(0.62, 0.80, 0.98), "fog": Color(0.68, 0.80, 0.96),
+		"amb_col": Color(0.41, 0.55, 0.90), "amb": 0.36, "fog_begin": 2600.0, "exposure": 1.0,
+		"glow": Color(0.90, 0.95, 1.0), "stars": 0.0},
+	{"h": 13.5, "elev": 32.0, "azim": 60.0, "sun": Color(1.0, 0.92, 0.79), "energy": 1.42,
+		"top": Color(0.07, 0.30, 0.78), "horizon": Color(0.62, 0.80, 0.98), "fog": Color(0.68, 0.80, 0.96),
+		"amb_col": Color(0.41, 0.55, 0.90), "amb": 0.36, "fog_begin": 2600.0, "exposure": 1.0,
+		"glow": Color(0.90, 0.95, 1.0), "stars": 0.0},
+	{"h": 15.0, "elev": 25.0, "azim": -70.0, "sun": Color(1.0, 0.89, 0.72), "energy": 1.4,
+		"top": Color(0.10, 0.32, 0.74), "horizon": Color(0.74, 0.83, 0.94), "fog": Color(0.76, 0.82, 0.92),
+		"amb_col": Color(0.43, 0.55, 0.86), "amb": 0.38, "fog_begin": 2400.0, "exposure": 1.02,
+		"glow": Color(1.0, 0.90, 0.72), "stars": 0.0},
+	# Fin d'après-midi dorée.
+	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.80, 0.56), "energy": 1.32,
+		"top": Color(0.17, 0.33, 0.64), "horizon": Color(1.0, 0.82, 0.58), "fog": Color(0.94, 0.85, 0.72),
+		"amb_col": Color(0.50, 0.58, 0.84), "amb": 0.48, "fog_begin": 2100.0, "exposure": 1.04,
+		"glow": Color(1.0, 0.66, 0.36), "stars": 0.0},
+	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.66, 0.40), "energy": 0.9,
+		"top": Color(0.20, 0.24, 0.50), "horizon": Color(1.0, 0.62, 0.40), "fog": Color(0.90, 0.70, 0.58),
+		"amb_col": Color(0.58, 0.58, 0.84), "amb": 0.54, "fog_begin": 1800.0, "exposure": 1.08,
+		"glow": Color(1.0, 0.50, 0.30), "stars": 0.0},
+	# Nuit bleue étoilée, lune pâle.
+	{"h": 18.5, "elev": 18.0, "azim": -120.0, "sun": Color(0.56, 0.66, 0.98), "energy": 0.34,
+		"top": Color(0.03, 0.05, 0.16), "horizon": Color(0.16, 0.22, 0.42), "fog": Color(0.14, 0.19, 0.36),
+		"amb_col": Color(0.32, 0.42, 0.80), "amb": 0.40, "fog_begin": 1700.0, "exposure": 0.85,
+		"glow": Color(0.30, 0.36, 0.62), "stars": 1.0},
 ]
 
 ## Fin du brouillard = début + FOG_SPAN (m) ; au-delà, crêtes lointaines fondues dans l'horizon.
 const FOG_SPAN: float = 4200.0
 ## Part maximale de brouillard sur les crêtes les plus lointaines (jamais un mur opaque).
-const FOG_MAX: float = 0.55
+const FOG_MAX: float = 0.30
 
 var hour: float = 16.4
 var sun: DirectionalLight3D
 var env: Environment
-var sky_mat: ProceduralSkyMaterial
+var sky_mat: ShaderMaterial
+## Couleurs du ciel affichées (après le couvert) : lues par la carte postale et les autres vues.
+var sky_top: Color = Color(0.07, 0.30, 0.78)
+var sky_horizon: Color = Color(0.62, 0.80, 0.98)
+var _glow: Color = Color(1.0, 0.8, 0.6)
 var snow: CPUParticles3D
 var _snow_root: Node3D
 var _snow_cam: Camera3D
@@ -76,9 +94,10 @@ const SHADOW_SPLIT_DISTANCE: float = 380.0
 
 
 func _ready() -> void:
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sun_angle_max = 6.0
-	sky_mat.sun_curve = 0.06
+	var sky_shader: Shader = Shader.new()
+	sky_shader.code = SKY_SHADER
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = sky_shader
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_mat
 	env = Environment.new()
@@ -95,7 +114,7 @@ func _ready() -> void:
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_curve = 1.6
 	env.fog_density = FOG_MAX
-	env.fog_aerial_perspective = 0.25
+	env.fog_aerial_perspective = 0.15
 	env.fog_sky_affect = 0.0
 	# Lueur légère, réservée aux vraies hautes lumières (fenêtres le soir, reflets) : pas sur la neige.
 	env.glow_enabled = true
@@ -111,7 +130,7 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 700.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.shadow_blur = 2.0
+	sun.shadow_blur = 1.3   # étape 13 : ombres plus franches
 	sun.shadow_bias = 0.25
 	sun.shadow_normal_bias = 3.0
 	add_child(sun)
@@ -288,10 +307,15 @@ func set_hour(h: float) -> void:
 	sun.rotation_degrees = Vector3(-maxf(elev, 2.0), azim, 0.0)
 	sun.light_color = (a["sun"] as Color).lerp(b["sun"], t)
 	sun.light_energy = lerpf(a["energy"], b["energy"], t)
-	sky_mat.sky_top_color = (a["top"] as Color).lerp(b["top"], t)
-	sky_mat.sky_horizon_color = (a["horizon"] as Color).lerp(b["horizon"], t)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.05)
-	sky_mat.ground_bottom_color = sky_mat.sky_top_color.darkened(0.3)
+	sky_top = (a["top"] as Color).lerp(b["top"], t)
+	sky_horizon = (a["horizon"] as Color).lerp(b["horizon"], t)
+	_glow = (a["glow"] as Color).lerp(b["glow"], t)
+	sky_mat.set_shader_parameter("stars", lerpf(a["stars"], b["stars"], t) * (1.0 - _overcast))
+	# Disque : soleil blanc crème de jour, lune pâle la nuit (la lumière « soleil » devient la lune).
+	var night: float = clampf(inverse_lerp(17.6, 18.4, hour), 0.0, 1.0)
+	sky_mat.set_shader_parameter("disc_color", Color(1.0, 0.97, 0.88).lerp(Color(0.95, 0.94, 0.86), night))
+	sky_mat.set_shader_parameter("disc_alpha", 1.0 - _overcast)
+	sky_mat.set_shader_parameter("disc_size", lerpf(0.9997, 0.99955, night))
 	env.fog_light_color = (a["fog"] as Color).lerp(b["fog"], t)
 	var fb: float = lerpf(a["fog_begin"], b["fog_begin"], t)
 	env.fog_depth_begin = fb
@@ -319,13 +343,14 @@ func _apply_overcast() -> void:
 	env.adjustment_saturation = lerpf(1.12, 0.92, o)
 	env.fog_density = lerpf(FOG_MAX, 0.7, o)
 	if o <= 0.001:
+		_push_sky()
 		return
 	var day: float = clampf(inverse_lerp(18.5, 17.2, hour), 0.0, 1.0)
 	var lit: float = lerpf(0.22, 1.0, day)
-	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.60, 0.64, 0.71) * lit, o)
-	sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.80, 0.82, 0.85) * lit, o)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.05)
-	sky_mat.ground_bottom_color = sky_mat.sky_top_color.darkened(0.3)
+	sky_top = sky_top.lerp(Color(0.60, 0.64, 0.71) * lit, o)
+	sky_horizon = sky_horizon.lerp(Color(0.80, 0.82, 0.85) * lit, o)
+	_glow = _glow.lerp(sky_horizon, o)
+	_push_sky()
 	env.fog_light_color = env.fog_light_color.lerp(Color(0.82, 0.84, 0.88) * lit, o)
 	# Brume qui commence juste derrière la cible de la caméra : la station reste lisible, le lointain s'efface.
 	var near_fog: float = maxf(_cam_distance * 1.05, 450.0)
@@ -335,6 +360,72 @@ func _apply_overcast() -> void:
 	sun.light_energy *= lerpf(1.0, 0.45, o)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.74, 0.78, 0.86), o * 0.7)
 	env.ambient_light_energy = lerpf(env.ambient_light_energy, env.ambient_light_energy + 0.32 * day + 0.06, o)
+
+
+func _push_sky() -> void:
+	sky_mat.set_shader_parameter("top_color", sky_top)
+	sky_mat.set_shader_parameter("horizon_color", sky_horizon)
+	sky_mat.set_shader_parameter("glow_color", _glow)
+
+
+## Ciel d'affiche (étape 13) : dégradé franc horizon → zénith en trois tons (la bande intermédiaire
+## resserre le dégradé près de l'horizon, comme un aplat sérigraphié), lueur chaude côté soleil, disque
+## net (soleil ou lune avec halo doux) et étoiles la nuit (cellules sur la sphère, scintillement lent).
+## Aucune texture ; quelques opérations par pixel de ciel (Compatibility / WebGL2).
+const SKY_SHADER: String = """
+shader_type sky;
+uniform vec3 top_color : source_color = vec3(0.07, 0.30, 0.78);
+uniform vec3 horizon_color : source_color = vec3(0.62, 0.80, 0.98);
+uniform vec3 glow_color : source_color = vec3(1.0, 0.8, 0.6);
+uniform vec3 disc_color : source_color = vec3(1.0, 0.97, 0.88);
+uniform float disc_size = 0.9997;
+uniform float disc_alpha = 1.0;
+uniform float stars = 0.0;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void sky() {
+	vec3 d = EYEDIR;
+	float y = max(d.y, 0.0);
+	// Trois tons : horizon, bande médiane (mélange), zénith ; courbe resserrée vers l'horizon.
+	float t = pow(y, 0.55);
+	vec3 mid = mix(horizon_color, top_color, 0.55);
+	vec3 col = t < 0.35 ? mix(horizon_color, mid, smoothstep(0.0, 0.35, t)) : mix(mid, top_color, smoothstep(0.35, 1.0, t));
+	// Lueur côté soleil, basse sur l'horizon.
+	vec3 ld = LIGHT0_ENABLED ? LIGHT0_DIRECTION : vec3(0.0, 0.3, 1.0);
+	float side = max(dot(normalize(d.xz + vec2(1e-4)), normalize(ld.xz + vec2(1e-4))), 0.0);
+	float g = pow(side, 3.0) * (1.0 - smoothstep(0.0, 0.45, y));
+	col = mix(col, glow_color, g * 0.55);
+	// Sous l'horizon : prolonge l'horizon (le relief lointain le cache).
+	if (d.y < 0.0) {
+		col = mix(horizon_color, horizon_color * 0.85, smoothstep(0.0, -0.3, d.y));
+	}
+	// Disque net (bord anticrénelé) et halo doux.
+	float c = dot(d, ld);
+	float fw = max(fwidth(c), 1e-5);
+	float disc = smoothstep(disc_size - fw, disc_size + fw, c);
+	float halo = pow(max(c, 0.0), 400.0) * 0.35 + pow(max(c, 0.0), 40.0) * 0.08;
+	col = mix(col, disc_color, clamp(disc + halo, 0.0, 1.0) * disc_alpha);
+	// Étoiles : grille en coordonnées sphériques, une cellule sur ~12 allumée, plus denses vers le haut.
+	if (stars > 0.01 && d.y > 0.02) {
+		vec2 sp = vec2(atan(d.x, d.z) * 70.0, asin(d.y) * 70.0);
+		vec2 cell = floor(sp);
+		float h = hash12(cell);
+		if (h > 0.92) {
+			vec2 o = fract(sp) - 0.5 - (vec2(hash12(cell + 1.7), hash12(cell + 5.3)) - 0.5) * 0.6;
+			float sz = 0.06 + 0.12 * hash12(cell + 9.1);
+			float s = 1.0 - smoothstep(sz * 0.4, sz, length(o));
+			float tw = 0.7 + 0.3 * sin(TIME * (1.0 + 2.0 * hash12(cell + 3.3)) + h * 40.0);
+			col += vec3(0.95, 0.95, 1.0) * s * tw * stars * smoothstep(0.02, 0.2, d.y) * (1.0 - disc);
+		}
+	}
+	COLOR = col;
+}
+"""
 
 
 func _flake_texture() -> GradientTexture2D:

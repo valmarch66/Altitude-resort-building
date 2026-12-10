@@ -27,7 +27,7 @@ uniform sampler2D domain_mask : hint_default_black, filter_linear, repeat_disabl
 uniform float domain_size = 2880.0;
 uniform float domain_on = 0.0;
 
-uniform float wrap = 0.55;                       // éclairage enveloppant de la neige (0 = Lambert)
+uniform float wrap = 0.45;                       // éclairage enveloppant de la neige (0 = Lambert)
 
 varying vec3 w_pos;
 varying vec3 w_nrm;
@@ -62,8 +62,20 @@ void vertex() {
 
 void fragment() {
 	vec3 col = COLOR.rgb;
-	// Part de neige : clair (linéaire) ; la roche, plus sombre, n'est pas touchée.
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
+	// Étape 13 (affiche) : limite neige / roche découpée. La couleur de sommet interpolée passe en dégradé
+	// gris d'un sommet à l'autre ; on la tranche au milieu (bord anticrénelé) : la roche redevient sombre,
+	// la neige reste blanche, comme les barres rocheuses en aplats des affiches. Sans effet sur la neige
+	// pleine (ombres de creux gardées) ni sur la roche pleine.
+	float l_rock = OUTPUT_IS_SRGB ? 0.30 : 0.074;
+	float l_snow = OUTPUT_IS_SRGB ? 0.58 : 0.30;
+	float wcut = clamp((luma - l_rock) / (l_snow - l_rock), 0.0, 1.0);
+	float aa = fwidth(wcut) + 0.03;
+	float wp = smoothstep(0.5 - aa, 0.5 + aa, wcut);
+	float lsafe = max(luma, 1e-3);
+	col = mix(col * min(1.0, l_rock * 0.9 / lsafe), col * max(1.0, l_snow / lsafe), wp);
+	luma = dot(col, vec3(0.299, 0.587, 0.114));
+	// Part de neige : clair (linéaire) ; la roche, plus sombre, n'est pas touchée.
 	float snow = OUTPUT_IS_SRGB ? smoothstep(0.50, 0.66, luma) : smoothstep(0.22, 0.40, luma);
 	vec3 n = normalize(w_nrm);
 	float ndl = dot(n, normalize(sun_dir));
@@ -72,7 +84,7 @@ void fragment() {
 	float facing = smoothstep(-0.3, 0.55, ndl);
 	// Étape 10 : côté ombre plus neutre et un peu plus clair (le ciel bleute déjà l'ombre : l'albédo
 	// bleuté doublait l'effet et dessinait des stries gris-bleu dans les couloirs du haut).
-	vec3 tint = mix(vec3(1.06, 1.05, 1.03), vec3(1.025, 1.0, 0.965), facing);
+	vec3 tint = mix(vec3(1.05, 1.05, 1.04), vec3(1.035, 1.0, 0.94), facing);   // étape 13 : crème au soleil
 	col = mix(col, col * tint, snow * sun_up);
 	// Étape 10 : couloirs et creux du haut de la montagne (couleur de sommet bleutée) : on retire la moitié
 	// du bleu et on éclaircit un peu les tons moyens ; le relief reste porté par l'éclairage et la luminance.
@@ -142,7 +154,7 @@ void light() {
 	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * d / PI;
 	// Étape 10 : lumière renvoyée par la neige alentour (teinte du soleil) dans les faces à l'ombre :
 	// les couloirs ne virent plus au gris-bleu du seul ciel ; le relief reste lisible (≤ 22 % du plein soleil).
-	DIFFUSE_LIGHT += LIGHT_COLOR * mix(ATTENUATION, 1.0, 0.5) * (1.0 - d) * 0.22 * v_snow / PI;
+	DIFFUSE_LIGHT += LIGHT_COLOR * mix(ATTENUATION, 1.0, 0.5) * (1.0 - d) * 0.17 * v_snow / PI;
 	vec3 hv = normalize(LIGHT + VIEW);
 	float sp = pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 18.0) * mix(0.04, 0.10, v_snow) * clamp(ndl * 3.0, 0.0, 1.0);
 	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * sp / PI;

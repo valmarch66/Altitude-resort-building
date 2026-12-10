@@ -3,7 +3,7 @@ extends Node3D
 ## Blocs rocheux facettés gris chaud, demi-enfouis, saupoudrés de neige sur le dessus.
 ## 3 formes (MultiMesh chacune : 3 appels de dessin), teinte par instance via INSTANCE_CUSTOM.
 
-const ROCK: Color = Color(0.46, 0.44, 0.43)
+const ROCK: Color = Color(0.32, 0.31, 0.31)
 const SNOW: Color = Color(0.94, 0.93, 0.91)
 const VARIANTS: int = 3
 
