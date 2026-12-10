@@ -35,6 +35,9 @@ var custom: bool = false                  ## le joueur a modifié le plan ce soi
 var groomers: int = DEFAULT_GROOMERS
 var last_cost: int = 0                    ## damage de la nuit dernière (€), prélevé au bilan
 var last_groomed: Array[int] = []         ## pistes damées la nuit dernière
+## Étape 13 : pistes damées à la main ce soir (dameuse pilotée) : piste_id -> qualité obtenue.
+## La nuit ne les use pas en dessous de cette valeur ; vidé au matin.
+var hand_groomed: Dictionary = {}
 
 
 func quality_of(piste_id: int) -> float:
@@ -137,6 +140,8 @@ func night(ids: Array[int], mode: int, weather: int) -> void:
 			q = 100.0 if mode >= ResortStaff.Grooming.FULL else minf(100.0, q - NIGHT_WEAR + LIGHT_GAIN)
 		else:
 			q -= wear
+		if hand_groomed.has(id):
+			q = maxf(q, float(hand_groomed[id]))
 		next[id] = clampf(q, MIN_QUALITY, 100.0)
 	# Les pistes fermées gardent leur valeur (pas de passage, pas de damage).
 	for id: Variant in quality:
@@ -146,6 +151,16 @@ func night(ids: Array[int], mode: int, weather: int) -> void:
 	last_groomed = plan.duplicate()
 	last_cost = night_cost(mode)
 	custom = false
+	hand_groomed.clear()
+
+
+## Damage à la main (dameuse pilotée, étape 13) : la qualité monte de `gain` points (plafond 100).
+## Renvoie la nouvelle qualité.
+func hand_groom(piste_id: int, gain: float) -> float:
+	var q: float = clampf(quality_of(piste_id) + maxf(gain, 0.0), MIN_QUALITY, 100.0)
+	quality[piste_id] = q
+	hand_groomed[piste_id] = maxf(q, float(hand_groomed.get(piste_id, 0.0)))
+	return q
 
 
 ## Qualité moyenne des pistes ouvertes données (DEFAULT_QUALITY sans piste).
@@ -182,7 +197,7 @@ func to_dict() -> Dictionary:
 	for id: Variant in quality:
 		qd[str(id)] = snappedf(float(quality[id]), 0.01)
 	return {"quality": qd, "plan": plan.duplicate(), "custom": custom, "groomers": groomers,
-		"last_cost": last_cost, "last_groomed": last_groomed.duplicate()}
+		"last_cost": last_cost, "last_groomed": last_groomed.duplicate(), "hand": _str_keys(hand_groomed)}
 
 
 func load_dict(d: Dictionary) -> void:
@@ -196,6 +211,18 @@ func load_dict(d: Dictionary) -> void:
 	custom = bool(d.get("custom", false))
 	set_groomers(int(d.get("groomers", DEFAULT_GROOMERS)))
 	last_cost = maxi(0, int(d.get("last_cost", 0)))
+	hand_groomed.clear()
+	var hd: Variant = d.get("hand", {})
+	if hd is Dictionary:
+		for k: Variant in hd:
+			hand_groomed[int(k)] = clampf(float(hd[k]), MIN_QUALITY, 100.0)
+
+
+static func _str_keys(src: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in src:
+		out[str(k)] = snappedf(float(src[k]), 0.01)
+	return out
 
 
 static func _ints(v: Variant) -> Array[int]:
