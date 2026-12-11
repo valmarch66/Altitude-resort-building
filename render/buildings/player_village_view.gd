@@ -60,6 +60,7 @@ const FAR_LOD: float = 700.0
 ## Lot du village : maillages fusionnés de tous les bâtiments posés et immobiles (1 appel + ombres).
 var _batch: MeshInstance3D = null
 var _batch_dirty: bool = false
+var _smoke: ChimneySmoke = null   ## étape 14 : fumée des cheminées (1 appel de dessin)
 ## Ombre lointaine du lot : un pavé par bâtiment (ombre seule), à la place des vrais maillages quand la
 ## caméra est à plus de SHADOW_PROXY_DIST m du village (l'ombre n'y fait que quelques pixels).
 var _shadow_proxy: MeshInstance3D = null
@@ -96,6 +97,8 @@ func setup(hf: Heightfield, v: Village) -> void:
 	_batch = MeshInstance3D.new()
 	_batch.name = "Batch"
 	add_child(_batch)
+	_smoke = ChimneySmoke.new()
+	add_child(_smoke)
 	_far = MeshInstance3D.new()
 	_far.name = "FarBatch"
 	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -146,6 +149,7 @@ func show_zones(on: bool, focus: String = "") -> void:
 
 func set_window_glow(t: float) -> void:
 	_glow = t
+	ChimneySmoke.set_evening(t)
 	if roads_view != null:
 		roads_view.set_window_glow(t)
 	if traffic_view != null:
@@ -258,6 +262,11 @@ func rebuild_batch() -> void:
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var proxy: MeshKit = MeshKit.new()
 	var far: MeshKit = MeshKit.new()
+	if _smoke != null:
+		var pts: PackedVector3Array = PackedVector3Array()
+		for sv: BuildingView in _views.values():
+			pts.append_array(sv.smoke_points)
+		_smoke.set_points(pts)
 	for v: BuildingView in _views.values():
 		var m: ArrayMesh = v.batch_mesh()
 		var a: Array = m.surface_get_arrays(0) if m != null else []

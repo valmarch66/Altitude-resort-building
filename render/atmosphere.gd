@@ -39,18 +39,20 @@ const KEYS: Array[Dictionary] = [
 		"top": Color(0.07, 0.30, 0.78), "horizon": Color(0.62, 0.80, 0.98), "fog": Color(0.68, 0.80, 0.96),
 		"amb_col": Color(0.41, 0.55, 0.90), "amb": 0.36, "fog_begin": 2600.0, "exposure": 1.0,
 		"glow": Color(0.90, 0.95, 1.0), "stars": 0.0},
-	{"h": 15.0, "elev": 25.0, "azim": -70.0, "sun": Color(1.0, 0.89, 0.72), "energy": 1.4,
+	{"h": 15.0, "elev": 24.0, "azim": -70.0, "sun": Color(1.0, 0.86, 0.66), "energy": 1.42,
 		"top": Color(0.10, 0.32, 0.74), "horizon": Color(0.74, 0.83, 0.94), "fog": Color(0.76, 0.82, 0.92),
 		"amb_col": Color(0.43, 0.55, 0.86), "amb": 0.38, "fog_begin": 2400.0, "exposure": 1.02,
 		"glow": Color(1.0, 0.90, 0.72), "stars": 0.0},
 	# Fin d'après-midi dorée.
-	{"h": 16.5, "elev": 13.0, "azim": -90.0, "sun": Color(1.0, 0.80, 0.56), "energy": 1.32,
+	# Étape 14 (réalisme) : heure dorée plus marquée, soleil rasant plus chaud et plus fort, ambiance plus
+	# bleue et plus faible : faces au soleil dorées, longues ombres bleues (la vue de dessus montre peu le ciel).
+	{"h": 16.5, "elev": 10.5, "azim": -90.0, "sun": Color(1.0, 0.80, 0.50), "energy": 1.5,
 		"top": Color(0.17, 0.33, 0.64), "horizon": Color(1.0, 0.82, 0.58), "fog": Color(0.94, 0.85, 0.72),
-		"amb_col": Color(0.50, 0.58, 0.84), "amb": 0.48, "fog_begin": 2100.0, "exposure": 1.04,
+		"amb_col": Color(0.40, 0.51, 0.90), "amb": 0.40, "fog_begin": 2100.0, "exposure": 1.03,
 		"glow": Color(1.0, 0.66, 0.36), "stars": 0.0},
-	{"h": 17.5, "elev": 5.0, "azim": -102.0, "sun": Color(1.0, 0.66, 0.40), "energy": 0.9,
+	{"h": 17.5, "elev": 4.5, "azim": -102.0, "sun": Color(1.0, 0.74, 0.40), "energy": 1.25,
 		"top": Color(0.20, 0.24, 0.50), "horizon": Color(1.0, 0.62, 0.40), "fog": Color(0.90, 0.70, 0.58),
-		"amb_col": Color(0.58, 0.58, 0.84), "amb": 0.54, "fog_begin": 1800.0, "exposure": 1.08,
+		"amb_col": Color(0.40, 0.48, 0.86), "amb": 0.40, "fog_begin": 1800.0, "exposure": 1.06,
 		"glow": Color(1.0, 0.50, 0.30), "stars": 0.0},
 	# Nuit bleue étoilée, lune pâle.
 	{"h": 18.5, "elev": 18.0, "azim": -120.0, "sun": Color(0.56, 0.66, 0.98), "energy": 0.34,
