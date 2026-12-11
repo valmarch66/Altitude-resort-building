@@ -5,6 +5,8 @@ extends SceneTree
 ## SCENARIO : ride (montée en télésiège, 11 h) · ride_gondola (télécabine) · walkers (piétons, 16 h 30) ·
 ## night (lumières du soir, nuit tombée) · fireworks (feu d'artifice d'un soir d'événement).
 ## IMM_T : secondes de montée avant la capture (ride).
+## Étape 14 (lot X, réalisme) : village_day (village, 11 h) · village_evening (village, soir tombant) ·
+## wide (vue large de la montagne, 10 h). IMM_HOUR / IMM_DIST remplacent l'heure et la distance.
 
 var main: Node
 
@@ -45,6 +47,12 @@ func _initialize() -> void:
 			hour = 16.6
 		"night", "fireworks":
 			night = true
+		"village_evening":
+			hour = 17.4
+		"wide":
+			hour = 10.0
+	if OS.get_environment("IMM_HOUR") != "":
+		hour = float(OS.get_environment("IMM_HOUR"))
 	var guard: int = 0
 	while (sim.clock.is_night() or sim.clock.minute_of_day() > int(hour * 60.0)) and guard < 80000:
 		sim.step(1.0)
@@ -77,6 +85,12 @@ func _initialize() -> void:
 		rig.focus_on(vc, 170.0, 0.0)
 	elif scenario == "night":
 		rig.focus_on(vc, 260.0, 0.0)
+	elif scenario.begins_with("village"):
+		var vd: float = float(OS.get_environment("IMM_DIST")) if OS.get_environment("IMM_DIST") != "" else 240.0
+		rig.focus_on(vc, vd, 0.0)
+	elif scenario == "wide":
+		var wd: float = float(OS.get_environment("IMM_DIST")) if OS.get_environment("IMM_DIST") != "" else 1500.0
+		rig.focus_on(vc + Vector3(0, 250, -500), wd, 0.0)
 	await _frames(10)
 	atmo.settle_weather()
 	if scenario.begins_with("ride"):

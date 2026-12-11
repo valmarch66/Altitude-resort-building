@@ -328,6 +328,11 @@ func set_hour(h: float) -> void:
 	SnowSurface.set_sun(sun.transform.basis.z, sun.light_color,
 			clampf(inverse_lerp(17.9, 17.0, hour), 0.0, 1.0) * (1.0 - 0.85 * _overcast))
 	ForestView.set_sun(sun.transform.basis.z)
+	# Étape 14 : brume de vallée, épaisse le matin, reprise au soir tombant, légère le reste du jour.
+	var morning: float = 1.0 - smoothstep(9.2, 11.8, hour)
+	var dusk: float = smoothstep(16.2, 17.6, hour) * 0.4
+	var mist: float = maxf(0.10, maxf(morning * 0.5, dusk)) * (1.0 - 0.6 * _overcast)
+	SnowSurface.set_mist(mist, env.fog_light_color.lerp(Color(0.95, 0.96, 1.0), 0.45))
 	# Les fenêtres s'allument quand le soleil descend.
 	var glow: float = clampf(inverse_lerp(16.6, 18.0, hour), 0.0, 1.0)
 	if not is_equal_approx(glow, window_glow):

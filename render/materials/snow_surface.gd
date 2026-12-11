@@ -9,7 +9,15 @@ extends RefCounted
 ## - paillettes : rares points brillants au soleil, qui scintillent quand la caméra bouge (le tirage dépend
 ##   de la direction de vue), estompés au loin et à l'ombre ; jamais sur la roche.
 ## - ombres de nuages légers qui glissent lentement sur le relief (bruit animé, ±12 %).
-## Coût : quelques opérations par fragment, aucune texture (WebGL2 / Compatibility).
+## Étape 14 (lot X, réalisme, esprit carte postale) :
+## - congères : rides de neige soufflée allongées en travers du vent, côté abrité bleuté (plaques, pentes douces,
+##   estompées au loin et dès qu'elles deviendraient plus fines qu'un pixel) ;
+## - sous-bois : masque de densité de la forêt (ForestView) ; la neige sous les massifs passe en bleu-gris
+##   froid, les forêts se lisent en masses et la lisière naturelle se dessine ;
+## - ombres de nuages en aplats (bord net, teinte bleutée), deux couches qui glissent à des vitesses différentes ;
+## - brume de vallée : voile clair au fond de la vallée, au-delà de la station (jamais sur le premier plan),
+##   dosé par Atmosphere selon l'heure (matin surtout).
+## Coût : quelques opérations par fragment, une seule petite texture (masque forêt), aucun appel de dessin.
 ## Le soleil est fourni par Atmosphere.set_hour → set_sun().
 
 const SHADER_CODE: String = """
@@ -26,6 +34,16 @@ uniform float cloud = 1.0;                       // ombres de nuages (0 = ciel d
 uniform sampler2D domain_mask : hint_default_black, filter_linear, repeat_disable;
 uniform float domain_size = 2880.0;
 uniform float domain_on = 0.0;
+
+// Étape 14 : masque du sous-bois (R = densité d'arbres), brume de vallée, congères.
+uniform sampler2D forest_mask : hint_default_black, filter_linear, repeat_disable;
+uniform float forest_size = 2880.0;
+uniform float forest_on = 0.0;
+uniform float drift = 1.0;
+uniform float mist = 0.0;
+uniform vec3 mist_color : source_color = vec3(0.93, 0.94, 0.97);
+uniform float valley_y = 0.0;
+uniform float mist_depth = 150.0;
 
 uniform float wrap = 0.45;                       // éclairage enveloppant de la neige (0 = Lambert)
 
@@ -106,10 +124,44 @@ void fragment() {
 		float ledge = smoothstep(0.42, 0.62, n.y) * smoothstep(0.45, 0.7, vnoise(vec2(q.x / 9.0, w_pos.y / 1.6)));
 		col = mix(col, vec3(0.80, 0.81, 0.84), ledge * rk * 0.8);
 	}
-	// Ombres de nuages légers, très douces, qui glissent lentement (de jour seulement).
+	// Étape 14 : congères (rides allongées en travers du vent de nord-ouest, côté abrité bleuté, crête claire).
+	if (drift > 0.0 && dist < 900.0) {
+		vec2 wd = vec2(0.8, 0.6);
+		vec2 wq = vec2(dot(q, wd), dot(q, vec2(-wd.y, wd.x)));
+		float ph = (wq.x + vnoise(wq / vec2(60.0, 22.0)) * 16.0) / 11.0;
+		float r = fract(ph);
+		float lee = smoothstep(0.66, 0.76, r) * (1.0 - smoothstep(0.90, 1.0, r));
+		float crest = smoothstep(0.50, 0.64, r) * (1.0 - smoothstep(0.64, 0.68, r));
+		float pch = smoothstep(0.42, 0.72, vnoise(wq / vec2(110.0, 45.0) + 2.7)) * smoothstep(0.80, 0.94, n.y);
+		pch *= smoothstep(0.35, 0.65, vnoise(wq / vec2(13.0, 34.0) + 5.3));   // rides en tronçons, pas en courbes de niveau
+		float dk = drift * pch * snow * (1.0 - smoothstep(350.0, 900.0, dist)) * (1.0 - smoothstep(0.06, 0.22, fwidth(ph)));
+		col = mix(col, col * vec3(0.89, 0.93, 1.0), lee * dk * 0.65);
+		col = mix(col, col * vec3(1.03, 1.025, 1.0), crest * dk * 0.6);
+	}
+	// Étape 14 : sous-bois froid sous les massifs (masque ForestView), sur la neige seulement.
+	if (forest_on > 0.5) {
+		vec2 fuv = w_pos.xz / forest_size;
+		if (fuv.x > 0.0 && fuv.y > 0.0 && fuv.x < 1.0 && fuv.y < 1.0) {
+			float fm = texture(forest_mask, fuv).r;
+			col = mix(col, col * vec3(0.72, 0.80, 0.92), smoothstep(0.08, 0.6, fm) * snow * 0.72);
+		}
+	}
+	// Ombres de nuages en aplats (étape 14) : bord net, teinte bleutée ; deux couches à vitesses différentes.
 	vec2 cq = (q + TIME * vec2(5.0, 1.8)) / 330.0;
-	float cl = smoothstep(0.58, 0.86, vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3);
-	col *= 1.0 - cloud * 0.12 * cl * sun_up;
+	float c1 = vnoise(cq) * 0.7 + vnoise(cq * 2.3 + 4.1) * 0.3;
+	vec2 cq2 = (q + TIME * vec2(-2.4, 3.6)) / 560.0 + 11.0;
+	float c2 = vnoise(cq2) * 0.75 + vnoise(cq2 * 2.1 + 1.7) * 0.25;
+	float e1 = fwidth(c1) + 0.012;
+	float e2 = fwidth(c2) + 0.012;
+	float cl = max(smoothstep(0.66 - e1, 0.66 + e1, c1), smoothstep(0.70 - e2, 0.70 + e2, c2) * 0.6);
+	col = mix(col, col * vec3(0.80, 0.85, 0.96), cloud * 0.62 * cl * sun_up);
+	// Brume de vallée (étape 14) : au fond de la vallée et au-delà de la station seulement.
+	if (mist > 0.001) {
+		float mh = 1.0 - smoothstep(valley_y + mist_depth * 0.15, valley_y + mist_depth * 0.8, w_pos.y);
+		float md = smoothstep(280.0, 950.0, dist);
+		float mw = 0.72 + 0.28 * vnoise(q / 210.0 + TIME * 0.004);
+		col = mix(col, mist_color, clamp(mist * mh * md * mw, 0.0, 0.85));
+	}
 	// Terrain hors domaine : voile gris-bleu léger, frontière nette (liseré laiton d'environ 2 px).
 	float locked = 0.0;
 	if (domain_on > 0.5) {
@@ -187,6 +239,32 @@ static func set_domain_mask(mask: Texture2D, world_size: float) -> void:
 	m.set_shader_parameter("domain_mask", mask)
 	m.set_shader_parameter("domain_size", world_size)
 	m.set_shader_parameter("domain_on", 1.0 if mask != null else 0.0)
+
+
+## Étape 14 : masque du sous-bois (Image L8 couvrant la carte, 1 = forêt dense), ou null pour l'ôter.
+static func set_forest_mask(mask: Texture2D, world_size: float) -> void:
+	var m: ShaderMaterial = terrain_material()
+	m.set_shader_parameter("forest_mask", mask)
+	m.set_shader_parameter("forest_size", world_size)
+	m.set_shader_parameter("forest_on", 1.0 if mask != null else 0.0)
+
+
+## Étape 14 : fond de vallée (hauteur monde) et épaisseur de la brume (m).
+static func set_valley(floor_y: float, depth: float) -> void:
+	var m: ShaderMaterial = terrain_material()
+	m.set_shader_parameter("valley_y", floor_y)
+	m.set_shader_parameter("mist_depth", depth)
+	ForestView.tree_material().set_shader_parameter("valley_y", floor_y)
+	ForestView.tree_material().set_shader_parameter("mist_depth", depth)
+
+
+## Étape 14 : brume de vallée (0..1) et sa teinte, partagées avec les sapins.
+static func set_mist(amount: float, color: Color) -> void:
+	var m: ShaderMaterial = terrain_material()
+	m.set_shader_parameter("mist", amount)
+	m.set_shader_parameter("mist_color", color)
+	ForestView.tree_material().set_shader_parameter("mist", amount)
+	ForestView.tree_material().set_shader_parameter("mist_color", color)
 
 
 static func set_sun(to_sun: Vector3, color: Color, up: float) -> void:
