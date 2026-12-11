@@ -46,7 +46,10 @@ func _ready() -> void:
 	rig.tapped.connect(_on_tap)
 	layer = CanvasLayer.new()
 	add_child(layer)
+	var snd: Sound = Sound.new()
+	add_child(snd)
 	hud = Hud.new()
+	hud.sound = snd
 	layer.add_child(hud)
 	hud.size = get_viewport().get_visible_rect().size
 	hud.setup(game)

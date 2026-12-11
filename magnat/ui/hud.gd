@@ -42,6 +42,7 @@ var _dirty: bool = false
 var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
+var sound: Sound
 
 
 func setup(g: Game) -> void:
@@ -239,6 +240,15 @@ func _build_toasts() -> void:
 
 
 func _on_news(text: String, kind: String) -> void:
+	if sound != null:
+		if kind == "goal":
+			sound.play("objective")
+		elif text.begins_with("Acte signé") or text.begins_with("Adjugé") or text.begins_with("Vendu"):
+			sound.play("purchase")
+		elif text.begins_with("Chantier lancé") or text.begins_with("Permis") or text.begins_with("Travaux terminés"):
+			sound.play("build", 0.8)
+		elif kind == "good":
+			sound.play("coins", 0.8)
 	if kind == "info" and _stack.size() > 0:
 		return
 	toast(text, kind)
@@ -526,6 +536,8 @@ func _scroll_touched() -> bool:
 # =============================================================================================
 
 func _on_month(report: Dictionary) -> void:
+	if sound != null and int(report.get("rent", 0)) > 0:
+		sound.play("coins")
 	show_report(report)
 
 

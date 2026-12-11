@@ -435,6 +435,17 @@ func _station(body: VBoxContainer) -> Dictionary:
 		h.add_child(Kit.label(Catalog.money(now), "H2"))
 		v2.add_child(h)
 	body.add_child(card)
+	if hud.sound != null:
+		body.add_child(Kit.section("Réglages"))
+		var sh: HBoxContainer = Kit.hbox(8)
+		var snd: Sound = hud.sound
+		sh.add_child(_toggle("Sons : " + ("oui" if snd.enabled else "non"), snd.enabled, func() -> void:
+			snd.set_enabled(not snd.enabled)
+			hud.rerender()))
+		sh.add_child(_toggle("Musique : " + ("oui" if snd.music_on else "non"), snd.music_on, func() -> void:
+			snd.set_music(not snd.music_on)
+			hud.rerender()))
+		body.add_child(sh)
 	body.add_child(Kit.section("Classement des investisseurs"))
 	var board: Array[Array] = [["Vous", game.net_worth(), game.my_lots().size()]]
 	for i2: int in Catalog.RIVALS.size():
@@ -1189,3 +1200,11 @@ func _player_bid_in_auction() -> bool:
 		if int((e as Dictionary)["who"]) == 0:
 			return true
 	return false
+
+
+func _toggle(text: String, on: bool, cb: Callable) -> Button:
+	var b: Button = Kit.button(text, "Seg", cb)
+	b.toggle_mode = true
+	b.set_pressed_no_signal(on)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return b
