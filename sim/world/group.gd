@@ -78,6 +78,8 @@ var earnings: Dictionary = {}
 
 ## Étape 14 (lot W) : enseignes et établissements (clé facultative « chains » ; absente = aucune enseigne).
 var chains: ChainNetwork = ChainNetwork.new()
+## Étape 15 : lignes de train du massif et aéroport (clés facultatives « rail_links » et « airport »).
+var transport: GroupTransport = GroupTransport.new()
 
 const EARNINGS_DAYS: int = 5
 ## Minutes de jeu d'une journée complète (horloge de 24 h) : base des gains « par minute ».
@@ -322,6 +324,8 @@ func to_dict() -> Dictionary:
 		"transfers": transfers.duplicate(), "earnings": earnings.duplicate(true)}
 	if not chains.is_empty():
 		d["chains"] = chains.to_dict()
+	if not transport.links.is_empty():
+		d["rail_links"] = transport.links_to_array()
 	return d
 
 
@@ -360,6 +364,7 @@ static func from_dict(d: Dictionary) -> ResortGroup:
 	var ch: Variant = d.get("chains", {})   # facultatif (étape 14)
 	if ch is Dictionary:
 		g.chains = ChainNetwork.from_dict(ch as Dictionary)
+	g.transport.load_links(d.get("rail_links", []), g)   # facultatif (étape 15)
 	var lp: String = String(d.get("last_played", ORIGIN))
 	g.last_played = lp if g.open.has(lp) else ORIGIN
 	return g

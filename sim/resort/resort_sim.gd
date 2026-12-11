@@ -87,6 +87,7 @@ var season: SeasonCalendar             ## dates, vacances, bilan de saison (éta
 var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
 var groom: PisteGrooming = PisteGrooming.new()   ## qualité de neige et damage du soir (étape 11)
 var city: CitySim = CitySim.new()      ## ville vivante : population, emplois, besoins, quartiers (étape 12)
+var transport: StationTransport = StationTransport.new()   ## gare, navettes, part modale, aéroport (étape 15)
 ## Étape 13 : raisons de satisfaction des activités (secours en hélicoptère…) : Callable() -> Array.
 var activity_reasons: Callable = Callable()
 var _city_snap: Dictionary = {}
@@ -239,7 +240,7 @@ func _spawn(dt: float) -> void:
 
 
 func _access_cap() -> float:
-	return float(_totals["parking"]) * 2.5 + float(_totals["beds"]) + float(_totals["shuttle"])
+	return float(_totals["parking"]) * 2.5 + float(_totals["beds"]) + float(_totals["shuttle"]) + transport.access_bonus(clock.day)
 
 
 func _spawn_one(w: float) -> void:
@@ -742,6 +743,8 @@ func _on_day_ended(d: int) -> void:
 	costs["staff"] = staff.wages()
 	if not night.is_empty():
 		costs["hotel"] = int(night["costs"])
+	costs["transport"] = transport.daily_costs() + int(transport.air.get("costs", 0))
+	var access: Dictionary = _close_access(d, visitors, cs, costs)   # recette des billets encaissée avant clôture
 	var sat: int = satisfaction()
 	var report: Dictionary = economy.close_day(d, costs, visitors, sat, top_complaints(5))
 	report["guests"] = guests
@@ -752,6 +755,8 @@ func _on_day_ended(d: int) -> void:
 	if not cs.is_empty():
 		report["city"] = city.end_day(cs, float(visitors), float(guests))
 		_city_key = ""
+	if not access.is_empty():
+		report["access"] = access
 	var mk: Dictionary = hotel.marketing_info()
 	report["marketing"] = {"demand_pct": mk["demand_pct"], "lodging_pct": mk["lodging_pct"]}
 	hotel.end_day()
@@ -911,6 +916,7 @@ func _raw_demand() -> float:
 	d *= hotel.demand_factor()    # publicité et offres (étape 8)
 	d *= SeasonCalendar.demand_factor(clock.day)   # vacances scolaires
 	d *= float(cs.get("demand_factor", 1.0))       # palier de la ville, bouchons (étape 12)
+	d *= transport.demand_factor()                 # gare, lignes du massif, aéroport (étape 15)
 	return d
 
 
@@ -1204,7 +1210,7 @@ func to_dict() -> Dictionary:
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
 		"hotel": hotel.to_dict(), "groom": groom.to_dict(), "lift_ops": ops.to_dict(),
 		"city": city.to_dict(),
-	}
+	}.merged({} if transport.is_empty() else {"transport": transport.to_dict()})
 
 
 ## Recharge un état (à appeler après setup, le domaine étant déjà rechargé).
@@ -1246,6 +1252,7 @@ func load_dict(d: Dictionary) -> void:
 	groom.load_dict(d.get("groom", {}) as Dictionary if d.get("groom", {}) is Dictionary else {})   # facultatif (étape 11)
 	ops.load_dict(d.get("lift_ops", {}) as Dictionary if d.get("lift_ops", {}) is Dictionary else {})   # facultatif (étape 11)
 	city.load_dict(d.get("city", {}) as Dictionary if d.get("city", {}) is Dictionary else {})   # facultatif (étape 12)
+	transport.load_dict(d.get("transport", {}) as Dictionary if d.get("transport", {}) is Dictionary else {})   # facultatif (étape 15)
 	_city_key = ""
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
@@ -1645,9 +1652,10 @@ func city_info() -> Dictionary:
 	for b: Building in village.buildings:
 		parts.append("%d%s%d" % [b.id, b.type_id, b.level])
 	var visitors: float = city.last_visitors if city.last_visitors >= 0.0 else (_demand if _demand > 0.0 else 50.0 * float(ski_area.lifts.size()))
-	var key: String = "%s|%d|%d|%d|%d|%d|%d|%d|%d" % [",".join(parts), ski_area.lifts.size(), ski_area.pistes.size(),
+	var key: String = "%s|%d|%d|%d|%d|%d|%d|%d|%d|%s" % [",".join(parts), ski_area.lifts.size(), ski_area.pistes.size(),
 		staff.instructors, staff.patrollers, events.weather_today, int(visitors), int(city.last_guests),
-		int(round(float(city.pop.get("residents", -1.0)) * 10.0 + float(city.pop.get("seasonal", -1.0))))]
+		int(round(float(city.pop.get("residents", -1.0)) * 10.0 + float(city.pop.get("seasonal", -1.0)))),
+		"%d.%d.%s.%d.%s" % [transport.level, transport.shuttle, transport.gondola, transport.rail_links, transport.air.get("share", 0.0)]]
 	if key == _city_key:
 		return _city_snap
 	_city_key = key
@@ -1656,10 +1664,63 @@ func city_info() -> Dictionary:
 	var beds: float = float(t["beds"])
 	var car: float = 1.0 if p <= 0.0 else clampf(p / (p + beds + float(t["shuttle"])), 0.25, 1.0)
 	var guests: float = city.last_guests if city.last_guests >= 0.0 else float(mini(int(beds), int(round(visitors * LODGING_SHARE))))
+	var snowy: bool = _snowy_road()
+	# Étape 15 : les voyageurs du train (et de l'avion) ne prennent pas la route.
+	car *= 1.0 - transport.train_share(snowy) - float(transport.air.get("share", 0.0))
 	_city_snap = city.compute({
 		"hf": ski_area.heightfield, "buildings": village.buildings, "lifts": ski_area.lifts.size(),
 		"pistes": ski_area.pistes.size(), "instructors": staff.instructors, "patrollers": staff.patrollers,
 		"visitors": visitors, "guests": guests, "car_share": car,
-		"snowy": events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD,
+		"snowy": snowy,
 	})
 	return _city_snap
+
+
+func _snowy_road() -> bool:
+	return events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD
+
+
+# ---------------------------------------------------------------------------------------------
+# Accès et transports (étape 15, voir StationTransport)
+# ---------------------------------------------------------------------------------------------
+
+## Bilan de l'accès du jour : part modale, voyageurs du train et de l'avion, recette des billets (encaissée ici ;
+## les coûts sont déjà dans `costs`).
+func _close_access(d: int, visitors: int, cs: Dictionary, costs: Dictionary) -> Dictionary:
+	if transport.level <= 0 and transport.air.is_empty():
+		return {}
+	var acc: Dictionary = transport.close_day(d, visitors, _snowy_road(), float(cs.get("congestion", 0.0)))
+	acc["costs"] = int(costs.get("transport", 0))
+	if int(acc["revenue"]) > 0:
+		economy.earn("transport", int(acc["revenue"]), village_point(), "", false)
+		acc["revenue_booked"] = true
+	_city_key = ""
+	return acc
+
+
+## Vue d'ensemble pour le panneau « Accès et transports ».
+func access_info() -> Dictionary:
+	var cs: Dictionary = city_info()
+	var snowy: bool = _snowy_road()
+	return {"level": transport.level, "name": StationTransport.LEVEL_NAMES[transport.level],
+		"train_share": transport.train_share(snowy, float(cs.get("congestion", 0.0))), "snowy": snowy,
+		"air_share": float(transport.air.get("share", 0.0)),
+		"travel_min": transport.travel_minutes(), "link": transport.link_label(), "costs": transport.daily_costs(),
+		"schedule": transport.schedule(clock.day), "seats": transport.seats(clock.day) if transport.level > 0 else 0,
+		"cars": float(cs.get("cars", 0.0)), "road_cap": float(cs.get("road_cap", 0.0)),
+		"congestion": float(cs.get("congestion", 0.0)), "last": transport.last, "rail_links": transport.rail_links,
+		"air": transport.air}
+
+
+## Change la gare ou sa liaison (« build », « shuttle:N », « gondola »). Vrai si fait (et payé).
+func transport_action(what: String) -> bool:
+	var ok: bool = false
+	if what == "build":
+		ok = transport.upgrade(economy)
+	elif what == "gondola":
+		ok = transport.buy_gondola(economy)
+	elif what.begins_with("shuttle:"):
+		ok = transport.set_shuttle(int(what.get_slice(":", 1)), economy)
+	if ok:
+		_city_key = ""
+	return ok

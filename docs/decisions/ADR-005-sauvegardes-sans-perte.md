@@ -111,3 +111,10 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   `chain_outlet` / `chain_color` / `chain_standing` (gardés par `BuildingStyle.sanitize`). Accordés au chargement
   (`ChainNetwork.sync_village`) : posés s'ils manquent, retirés si l'établissement a été fermé ailleurs.
 - Tests : `tests/test_chains.gd` (ancien group.json `tests/fixtures/group_v13.json`, `save_v1_advanced.json`).
+
+## Étape 15 (accès et transports, lot Y) : clés facultatives, sans changement de version
+- `resort.transport` (StationTransport : niveau de la gare, navettes, télécabine, dernier bilan d'accès) ; écrite
+  seulement si une gare ou une liaison existe. Absente = aucune gare, tout le monde vient en voiture.
+- `group.json` : `rail_links` (paires de stations du massif reliées par le train). Absente ou invalide = aucune ligne.
+- Tests : `tests/test_transport.gd::test_resort_integration_and_old_save` (save_v1_advanced.json : pas de gare, clé
+  absente, puis aller-retour) et `::test_massif_lines_and_chain_bonus` (group_v13.json : aucune ligne).
