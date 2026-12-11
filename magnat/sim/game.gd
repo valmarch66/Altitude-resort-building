@@ -567,10 +567,12 @@ func _finish_works(l: Lot) -> void:
 	if String(w["id"]) == "extend":
 		l.surface = int(round(float(l.surface) * 1.25))
 		l.extended = true
+		flags["extend_done"] = true
 		mairie = maxf(0.0, mairie - 2.0)
 	var twin: Lot = null
 	if String(w["id"]) == "split":
 		twin = _split_lot(l)
+		flags["split_done"] = true
 	l.invested += l.work_cost
 	var extra: String = ""
 	if l.work_cost > works_cost(l, w, l.work_artisan):
@@ -1177,6 +1179,7 @@ func _close_month() -> void:
 			principal += pr
 			if l.loan_left <= 0:
 				l.loan_monthly = 0
+				flags["loan_paid"] = true
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
 	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) - charges - interest
 	var tax: int = maxi(0, int(float(taxable) * Catalog.RENT_TAX))
@@ -1328,6 +1331,62 @@ const OBJECTIVES: Array[Dictionary] = [
 ]
 
 
+## Défis libres, en parallèle des objectifs : chacun rapporte une prime une seule fois.
+const MISSIONS: Array[Dictionary] = [
+	{"id": "auction", "text": "Remportez une vente aux enchères", "reward": 12000},
+	{"id": "split", "text": "Divisez un grand appartement ou une ferme", "reward": 15000},
+	{"id": "extend", "text": "Agrandissez un chalet", "reward": 20000},
+	{"id": "spa", "text": "Offrez un spa à un chalet", "reward": 10000},
+	{"id": "luxe", "text": "Confiez un bien à la conciergerie de luxe", "reward": 8000},
+	{"id": "five", "text": "Obtenez 5 étoiles de vos locataires", "reward": 6000},
+	{"id": "districts", "text": "Possédez un bien dans 4 quartiers", "reward": 25000},
+	{"id": "debtfree", "text": "Remboursez entièrement un prêt", "reward": 10000},
+	{"id": "mairie", "text": "Atteignez 80 de relation avec la mairie", "reward": 15000},
+]
+
+
+func mission_met(id: String) -> bool:
+	match id:
+		"auction":
+			return flags.has("auction_won")
+		"split":
+			return flags.has("split_done")
+		"extend":
+			return flags.has("extend_done")
+		"debtfree":
+			return flags.has("loan_paid")
+		"mairie":
+			return mairie >= 80.0
+	var ds: Dictionary = {}
+	for l: Lot in my_lots():
+		match id:
+			"spa":
+				if l.has_spa:
+					return true
+			"luxe":
+				if l.rent_mode == "luxe":
+					return true
+			"five":
+				if l.rent_mode != "" and l.rating >= 4.75:
+					return true
+		ds[building_of(l).district] = true
+	return id == "districts" and ds.size() >= 4
+
+
+func mission_done(id: String) -> bool:
+	return flags.has("m_" + id)
+
+
+func _check_missions() -> void:
+	for m: Dictionary in MISSIONS:
+		var id: String = String(m["id"])
+		if mission_done(id) or not mission_met(id):
+			continue
+		flags["m_" + id] = true
+		cash += int(m["reward"])
+		push_news("Défi réussi : %s. Prime de %s." % [String(m["text"]), Catalog.money(int(m["reward"]))], "goal")
+
+
 func objective_met(i: int) -> bool:
 	match i:
 		0:
@@ -1360,6 +1419,7 @@ func objective_met(i: int) -> bool:
 
 
 func _check_objectives() -> void:
+	_check_missions()
 	while objective < OBJECTIVES.size() and objective_met(objective):
 		var reward: int = int(OBJECTIVES[objective]["reward"])
 		cash += reward

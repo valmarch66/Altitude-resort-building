@@ -34,6 +34,8 @@ func _initialize() -> void:
 		main.call("capture_setup", opts)
 	for i: int in int(opts.get("frames", "30")):
 		await process_frame
+		if opts.has("scroll") and i == 10:
+			((main.get("hud") as Hud).get("_scroll") as ScrollContainer).scroll_vertical = int(opts["scroll"])
 	await RenderingServer.frame_post_draw
 	var img: Image = root.get_viewport().get_texture().get_image()
 	print("pitch %.1f view %.1f dist %.0f fov %.1f" % [rig.pitch_deg, rig.view_pitch_deg, rig.distance, rig.vertical_fov()])

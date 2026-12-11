@@ -435,6 +435,26 @@ func _station(body: VBoxContainer) -> Dictionary:
 		h.add_child(Kit.label(Catalog.money(now), "H2"))
 		v2.add_child(h)
 	body.add_child(card)
+	var ndone: int = 0
+	for m0: Dictionary in Game.MISSIONS:
+		if game.mission_done(String(m0["id"])):
+			ndone += 1
+	body.add_child(Kit.section("Défis · %d / %d" % [ndone, Game.MISSIONS.size()]))
+	var mc: PanelContainer = Kit.card()
+	var mv: VBoxContainer = Kit.vbox(6)
+	mc.add_child(mv)
+	for m: Dictionary in Game.MISSIONS:
+		var done: bool = game.mission_done(String(m["id"]))
+		var mh: HBoxContainer = Kit.hbox(8)
+		mh.add_child(Icon.make("star" if done else "star_empty", Kit.GOLD if done else Kit.SLATE_SOFT, 18.0))
+		var ml: Label = Kit.label(String(m["text"]), "Small", true)
+		ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if done:
+			ml.add_theme_color_override("font_color", Kit.SLATE_SOFT)
+		mh.add_child(ml)
+		mh.add_child(Kit.label("fait" if done else "+" + Kit.short_money(int(m["reward"])), "Caption"))
+		mv.add_child(mh)
+	body.add_child(mc)
 	if hud.sound != null:
 		body.add_child(Kit.section("Réglages"))
 		var sh: HBoxContainer = Kit.hbox(8)
