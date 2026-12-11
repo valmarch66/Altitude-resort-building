@@ -1,9 +1,9 @@
+# Statut — reprise de session
+
 **Étape 14 (nuit du 10 au 11 déc.) sur la branche etape14 (partie d'etape13). Démo publiée (artifact version 18). main = 0060783 (étape 12).**
 
 Étape 14 (docs/STEP14_BRIEF.md) : enseignes de salons de thé et restaurants sur plusieurs stations (sim/business, ui/chains_panel.gd, clé optionnelle `chains` dans user://group.json), Annuler après modification de piste et pose de canons, « Billetterie prête » après l'accueil du tutoriel ; rendu : congères, neige sous forêt, ombres de nuages, brume de vallée, fumée des cheminées (bug des points de cheminée corrigé), lumière dorée du soir. 272 tests. Banc economy : 94 appels de dessin.
 Restes : gares/pylônes plus fins, corniches et falaises, placement manuel des établissements d'enseigne, équilibrage des enseignes.
-
-# Statut — reprise de session
 
 **Étape 13 (esprit carte postale, jeu complet) sur la branche etape13, 10 déc. 2026. Démo publiée (artifact version 17). main = 0060783 (étape 12) ; etape13 sera fusionné dans main après l'accord de Valentin.**
 
