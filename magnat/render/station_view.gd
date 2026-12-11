@@ -1,0 +1,845 @@
+class_name StationView
+extends Node3D
+## Carte 3D de Val Sorbier, esprit carte postale : relief enneigé à facettes, forêts en strates, pistes
+## damées, télécabine rouge animée, routes, chapelle, et les bâtiments du jeu (un maillage par bâtiment,
+## reconstruit quand son état change). Lit la simulation, ne l'écrit jamais.
+
+const BUILDING_SHADER: String = """
+shader_type spatial;
+render_mode cull_back, diffuse_burley;
+uniform float glow = 0.35;
+uniform float summer = 0.0;
+uniform vec3 glow_color : source_color = vec3(1.0, 0.64, 0.32);
+varying float kind;
+void vertex() { kind = UV.y; }
+void fragment() {
+	vec3 c = COLOR.rgb;
+	if (kind > 1.5 && kind < 2.5) {
+		c = mix(c, vec3(0.38, 0.30, 0.24), summer * 0.85);
+	}
+	ALBEDO = c;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.25;
+	if (kind > 2.5) {
+		ALBEDO = c * 0.5;
+		ROUGHNESS = 0.2;
+		EMISSION = glow_color * glow * 2.0;
+	}
+}
+"""
+
+const TERRAIN_SHADER: String = """
+shader_type spatial;
+render_mode cull_back, diffuse_burley;
+uniform float snowline = -9999.0;
+uniform vec3 snow_col : source_color = vec3(0.90, 0.885, 0.86);
+uniform vec3 rock_col : source_color = vec3(0.50, 0.47, 0.45);
+uniform vec3 grass_col : source_color = vec3(0.47, 0.56, 0.33);
+uniform vec3 forest_floor : source_color = vec3(0.86, 0.86, 0.85);
+varying vec3 wpos;
+varying vec3 wn;
+float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	float slope = 1.0 - wn.y;
+	float n = hsh(floor(wpos.xz / 9.0));
+	float rock = smoothstep(0.36, 0.46, slope + (n - 0.5) * 0.08);
+	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (n - 0.5) * 30.0);
+	vec3 ground = mix(grass_col * (0.9 + n * 0.15), snow_col * (0.985 + n * 0.02), snow);
+	vec3 c = mix(ground, rock_col * (0.85 + n * 0.25), rock * (1.0 - 0.35 * snow));
+	c *= COLOR.rgb;
+	ALBEDO = c;
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.2;
+}
+"""
+
+const PISTES: Array[Dictionary] = [
+	{"col": Color(0.25, 0.62, 0.30), "w": 30.0, "pts": [Vector2(-60, -960), Vector2(110, -830), Vector2(215, -650), Vector2(175, -460), Vector2(90, -310), Vector2(38, -228)]},
+	{"col": Color(0.20, 0.42, 0.78), "w": 34.0, "pts": [Vector2(-82, -955), Vector2(-40, -770), Vector2(-118, -570), Vector2(-62, -390), Vector2(-28, -232)]},
+	{"col": Color(0.80, 0.18, 0.18), "w": 30.0, "pts": [Vector2(-120, -940), Vector2(-262, -770), Vector2(-226, -545), Vector2(-160, -365), Vector2(-112, -238)]},
+	{"col": Color(0.10, 0.10, 0.12), "w": 26.0, "pts": [Vector2(-30, -985), Vector2(30, -760), Vector2(64, -540), Vector2(70, -380), Vector2(66, -236)]},
+]
+
+const ROADS: Array[Array] = [
+	[Vector2(60, 1150), Vector2(30, 700), Vector2(6, 360), Vector2(0, 150), Vector2(0, 30)],
+	[Vector2(-150, -128), Vector2(150, -128), Vector2(150, 30), Vector2(-150, 30), Vector2(-150, -128)],
+	[Vector2(150, -40), Vector2(232, -88), Vector2(282, -6), Vector2(270, 96)],
+	[Vector2(-150, 30), Vector2(-218, 96), Vector2(-246, 170), Vector2(-228, 262)],
+	[Vector2(0, 100), Vector2(120, 140), Vector2(200, 200), Vector2(272, 132)],
+	[Vector2(0, -128), Vector2(0, -212)],
+	[Vector2(0, 30), Vector2(0, -128)],
+]
+
+const GONDOLA_BOTTOM: Vector2 = Vector2(-8.0, -236.0)
+const GONDOLA_TOP: Vector2 = Vector2(-70.0, -965.0)
+const PLAZA: Vector2 = Vector2(0.0, -48.0)
+
+var game: Game
+var building_mat: ShaderMaterial
+var terrain_mat: ShaderMaterial
+var _nodes: Dictionary = {}        ## id bâtiment -> MeshInstance3D
+var _sig: Dictionary = {}          ## id bâtiment -> signature de l'état affiché
+var _ring: MeshInstance3D
+var _ring_t: float = 0.0
+var _cabins: Array[Node3D] = []
+var _cable: PackedVector3Array = PackedVector3Array()
+var _cable_len: float = 0.0
+var _gondola_t: float = 0.0
+var _skiers: MultiMeshInstance3D
+var _skier_paths: Array[PackedVector3Array] = []
+var _skier_state: PackedFloat32Array = PackedFloat32Array()
+var selected: int = -1
+var _decor: PackedVector2Array = PackedVector2Array()
+var summer: float = 0.0
+var sun: DirectionalLight3D
+var env: Environment
+
+
+func setup(g: Game) -> void:
+	game = g
+	building_mat = ShaderMaterial.new()
+	var sh: Shader = Shader.new()
+	sh.code = BUILDING_SHADER
+	building_mat.shader = sh
+	_build_environment()
+	_build_terrain()
+	_build_roads()
+	_build_pistes()
+	_build_decor_chalets()
+	_build_forest()
+	_build_gondola()
+	_build_plaza()
+	_build_skiers()
+	_ring = MeshInstance3D.new()
+	_ring.mesh = _ring_mesh()
+	var rm: StandardMaterial3D = StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.albedo_color = Color(0.95, 0.76, 0.36, 0.9)
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.no_depth_test = false
+	_ring.material_override = rm
+	_ring.visible = false
+	add_child(_ring)
+	refresh()
+
+
+func ground(x: float, z: float) -> float:
+	return Terrain.height(x, z)
+
+
+# =============================================================================================
+# Lumière et ciel
+# =============================================================================================
+
+func _build_environment() -> void:
+	var we: WorldEnvironment = WorldEnvironment.new()
+	env = Environment.new()
+	var sky: Sky = Sky.new()
+	var psm: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+	psm.sky_top_color = Color(0.22, 0.42, 0.70)
+	psm.sky_horizon_color = Color(0.93, 0.84, 0.72)
+	psm.ground_horizon_color = Color(0.90, 0.84, 0.76)
+	psm.ground_bottom_color = Color(0.62, 0.66, 0.72)
+	psm.sun_angle_max = 20.0
+	psm.sky_curve = 0.12
+	sky.sky_material = psm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.50, 0.60, 0.86)
+	env.ambient_light_energy = 0.42
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = 1.0
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.86, 0.85, 0.86)
+	env.fog_density = 0.00032
+	env.fog_sky_affect = 0.25
+	env.fog_aerial_perspective = 0.3
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.86, 0.68)
+	sun.light_energy = 0.42
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.2
+	sun.directional_shadow_max_distance = 700.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.shadow_blur = 1.2
+	add_child(sun)
+	sun.look_at_from_position(Vector3.ZERO, Vector3(0.82, -0.36, -0.44), Vector3.UP)
+
+
+func set_summer(v: float) -> void:
+	summer = clampf(v, 0.0, 1.0)
+	building_mat.set_shader_parameter("summer", summer)
+	terrain_mat.set_shader_parameter("snowline", lerpf(-9999.0, 260.0, summer))
+	if _skiers != null:
+		_skiers.visible = summer < 0.5
+
+
+# =============================================================================================
+# Relief
+# =============================================================================================
+
+func _build_terrain() -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var x0: float = -1500.0
+	var z0: float = -1600.0
+	var x1: float = 1500.0
+	var z1: float = 1300.0
+	# Maille fine au village, plus large au loin.
+	var xs: PackedFloat32Array = _axis(x0, x1, 420.0, 12.0, 34.0)
+	var zs: PackedFloat32Array = _axis(z0, z1, 420.0, 12.0, 34.0, -60.0)
+	var hgt: Array[PackedFloat32Array] = []
+	for zi: int in zs.size():
+		var row: PackedFloat32Array = PackedFloat32Array()
+		row.resize(xs.size())
+		for xi: int in xs.size():
+			row[xi] = Terrain.height(xs[xi], zs[zi])
+		hgt.append(row)
+	for zi: int in zs.size() - 1:
+		for xi: int in xs.size() - 1:
+			var a: Vector3 = Vector3(xs[xi], hgt[zi][xi], zs[zi])
+			var b: Vector3 = Vector3(xs[xi + 1], hgt[zi][xi + 1], zs[zi])
+			var c: Vector3 = Vector3(xs[xi + 1], hgt[zi + 1][xi + 1], zs[zi + 1])
+			var d: Vector3 = Vector3(xs[xi], hgt[zi + 1][xi], zs[zi + 1])
+			if (xi + zi) % 2 == 0:
+				_tri(st, a, c, b)
+				_tri(st, a, d, c)
+			else:
+				_tri(st, a, d, b)
+				_tri(st, b, d, c)
+	var mesh: ArrayMesh = st.commit()
+	terrain_mat = ShaderMaterial.new()
+	var sh: Shader = Shader.new()
+	sh.code = TERRAIN_SHADER
+	terrain_mat.shader = sh
+	mesh.surface_set_material(0, terrain_mat)
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _axis(a: float, b: float, near: float, fine: float, coarse: float, centre: float = 0.0) -> PackedFloat32Array:
+	var out: PackedFloat32Array = PackedFloat32Array()
+	var v: float = a
+	while v < b:
+		out.append(v)
+		var dd: float = absf(v - centre)
+		v += fine if dd < near else lerpf(fine, coarse, clampf((dd - near) / 500.0, 0.0, 1.0))
+	out.append(b)
+	return out
+
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var n: Vector3 = (b - a).cross(c - a).normalized()
+	if n.y < 0.0:
+		n = -n
+		var t: Vector3 = b
+		b = c
+		c = t
+	st.set_normal(n)
+	st.set_color(Color.WHITE)
+	st.add_vertex(a)
+	st.add_vertex(c)
+	st.add_vertex(b)
+
+
+# =============================================================================================
+# Routes, pistes, place
+# =============================================================================================
+
+static func catmull(pts: Array, step: float) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	var n: int = pts.size()
+	for i: int in n - 1:
+		var p0: Vector2 = pts[maxi(i - 1, 0)]
+		var p1: Vector2 = pts[i]
+		var p2: Vector2 = pts[i + 1]
+		var p3: Vector2 = pts[mini(i + 2, n - 1)]
+		var seg: int = maxi(1, int(p1.distance_to(p2) / step))
+		for s: int in seg:
+			var t: float = float(s) / float(seg)
+			var t2: float = t * t
+			var t3: float = t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(pts[n - 1])
+	return out
+
+
+func _ribbon(k: MeshKit, path: PackedVector2Array, width: float, lift: float, col: Color, kind: float, edge: Color = Color(0, 0, 0, 0)) -> void:
+	var prev_l: Vector3
+	var prev_r: Vector3
+	for i: int in path.size():
+		var p: Vector2 = path[i]
+		var dir: Vector2 = (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+		var nrm: Vector2 = Vector2(-dir.y, dir.x)
+		var lp: Vector2 = p + nrm * width * 0.5
+		var rp: Vector2 = p - nrm * width * 0.5
+		var l: Vector3 = Vector3(lp.x, Terrain.height(lp.x, lp.y) + lift, lp.y)
+		var r: Vector3 = Vector3(rp.x, Terrain.height(rp.x, rp.y) + lift, rp.y)
+		if i > 0:
+			k.quad(prev_l, l, r, prev_r, col, kind, Vector3.UP)
+			if edge.a > 0.0:
+				var el0: Vector3 = prev_l.lerp(prev_r, 0.04)
+				var el1: Vector3 = l.lerp(r, 0.04)
+				k.quad(prev_l + Vector3.UP * 0.05, l + Vector3.UP * 0.05, el1 + Vector3.UP * 0.05, el0 + Vector3.UP * 0.05, edge, MeshKit.KIND_PLAIN, Vector3.UP)
+				var er0: Vector3 = prev_r.lerp(prev_l, 0.04)
+				var er1: Vector3 = r.lerp(l, 0.04)
+				k.quad(er0 + Vector3.UP * 0.05, er1 + Vector3.UP * 0.05, r + Vector3.UP * 0.05, prev_r + Vector3.UP * 0.05, edge, MeshKit.KIND_PLAIN, Vector3.UP)
+		prev_l = l
+		prev_r = r
+
+
+func _add_mesh(k: MeshKit, shadows: bool) -> MeshInstance3D:
+	var mesh: ArrayMesh = k.commit()
+	mesh.surface_set_material(0, building_mat)
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _build_roads() -> void:
+	var k: MeshKit = MeshKit.new()
+	for r: Array in ROADS:
+		var path: PackedVector2Array = catmull(r, 6.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]])
+		if r.size() == 2:
+			path = _densify(path, 6.0)
+		_ribbon(k, path, 11.0, 0.35, Color(0.90, 0.89, 0.87), MeshKit.KIND_SNOW)
+		_ribbon(k, path, 7.0, 0.45, Color(0.66, 0.63, 0.60), MeshKit.KIND_PLAIN)
+		# Lampadaires.
+		var acc: float = 0.0
+		for i: int in range(1, path.size()):
+			acc += path[i].distance_to(path[i - 1])
+			if acc > 46.0:
+				acc = 0.0
+				var dir: Vector2 = (path[i] - path[i - 1]).normalized()
+				var p: Vector2 = path[i] + Vector2(-dir.y, dir.x) * 5.6
+				var y: float = Terrain.height(p.x, p.y)
+				k.box(Vector3(p.x, y + 2.2, p.y), Vector3(0.09, 2.2, 0.09), Color(0.2, 0.22, 0.24))
+				k.box(Vector3(p.x, y + 4.5, p.y), Vector3(0.22, 0.25, 0.22), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+				k.box(Vector3(p.x, y + 4.82, p.y), Vector3(0.3, 0.07, 0.3), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	_add_mesh(k, false)
+
+
+func _densify(path: PackedVector2Array, step: float) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for i: int in path.size() - 1:
+		var n: int = maxi(1, int(path[i].distance_to(path[i + 1]) / step))
+		for s: int in n:
+			out.append(path[i].lerp(path[i + 1], float(s) / float(n)))
+	out.append(path[path.size() - 1])
+	return out
+
+
+func _build_pistes() -> void:
+	var k: MeshKit = MeshKit.new()
+	for p: Dictionary in PISTES:
+		var path: PackedVector2Array = catmull(p["pts"] as Array, 9.0)
+		_ribbon(k, path, float(p["w"]), 0.5, Color(0.93, 0.925, 0.915), MeshKit.KIND_SNOW, p["col"] as Color)
+	_add_mesh(k, false)
+
+
+func _build_plaza() -> void:
+	var k: MeshKit = MeshKit.new()
+	var y: float = Terrain.height(PLAZA.x, PLAZA.y)
+	# Place pavée enneigée.
+	var n: int = 24
+	for i: int in n:
+		var a0: float = TAU * float(i) / float(n)
+		var a1: float = TAU * float(i + 1) / float(n)
+		var c: Vector3 = Vector3(PLAZA.x, y + 0.4, PLAZA.y)
+		k.tri(c, c + Vector3(cos(a0), 0.0, sin(a0)) * 24.0, c + Vector3(cos(a1), 0.0, sin(a1)) * 24.0, Color(0.80, 0.77, 0.73), MeshKit.KIND_PLAIN, Vector3.UP)
+	# Chapelle : nef en pierre, toit enneigé, clocher à bulbe.
+	var base: Vector3 = Vector3(PLAZA.x - 6.0, y, PLAZA.y - 6.0)
+	k.box(base + Vector3(0.0, 2.0, 0.0), Vector3(4.5, 5.0, 8.0), Color(0.93, 0.90, 0.84))
+	k.quad(base + Vector3(-5.2, 7.0, -8.6), base + Vector3(0.0, 10.5, -8.6), base + Vector3(0.0, 10.5, 8.6), base + Vector3(-5.2, 7.0, 8.6), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(-1, 1, 0))
+	k.quad(base + Vector3(5.2, 7.0, -8.6), base + Vector3(0.0, 10.5, -8.6), base + Vector3(0.0, 10.5, 8.6), base + Vector3(5.2, 7.0, 8.6), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(1, 1, 0))
+	k.tri(base + Vector3(-4.5, 7.0, 8.0), base + Vector3(4.5, 7.0, 8.0), base + Vector3(0.0, 10.4, 8.0), Color(0.93, 0.90, 0.84), MeshKit.KIND_PLAIN, Vector3.BACK)
+	k.tri(base + Vector3(-4.5, 7.0, -8.0), base + Vector3(4.5, 7.0, -8.0), base + Vector3(0.0, 10.4, -8.0), Color(0.93, 0.90, 0.84), MeshKit.KIND_PLAIN, Vector3.FORWARD)
+	var tower: Vector3 = base + Vector3(0.0, 0.0, 10.5)
+	k.box(tower + Vector3(0.0, 7.0, 0.0), Vector3(2.4, 7.0, 2.4), Color(0.93, 0.90, 0.84))
+	k.box(tower + Vector3(0.0, 12.0, 2.42), Vector3(0.9, 0.9, 0.04), Color(0.25, 0.22, 0.2))
+	k.box(tower + Vector3(0.0, 14.6, 0.0), Vector3(2.7, 0.6, 2.7), Color(0.30, 0.38, 0.32))
+	k.box(tower + Vector3(0.0, 16.4, 0.0), Vector3(1.7, 1.4, 1.7), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 18.4, 0.0), Vector3(0.7, 0.9, 0.7), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 20.2, 0.0), Vector3(0.08, 1.0, 0.08), BuildingMesh.BRASS)
+	k.box(tower + Vector3(0.0, 17.9, 0.0), Vector3(1.75, 0.12, 1.75), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.box(base + Vector3(0.0, 1.6, 8.05), Vector3(1.0, 1.6, 0.05), Color(0.36, 0.22, 0.14))
+	# Sapin de Noël et fontaine.
+	var tree: Vector3 = Vector3(PLAZA.x + 9.0, y + 0.4, PLAZA.y + 6.0)
+	for i2: int in 4:
+		var r: float = 3.2 - float(i2) * 0.7
+		k.box(tree + Vector3(0.0, 1.5 + float(i2) * 1.9, 0.0), Vector3(r, 1.0, r), Color(0.12, 0.28, 0.20))
+		k.box(tree + Vector3(0.0, 2.6 + float(i2) * 1.9, 0.0), Vector3(r * 0.8, 0.12, r * 0.8), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.box(tree + Vector3(0.0, 9.8, 0.0), Vector3(0.35, 0.35, 0.35), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+	for j: int in 10:
+		var a: float = float(j) * 2.4
+		k.box(tree + Vector3(cos(a) * 2.2, 1.2 + float(j) * 0.75, sin(a) * 2.2) * Vector3(1.0 - float(j) * 0.07, 1.0, 1.0 - float(j) * 0.07), Vector3(0.14, 0.14, 0.14), Color(1.0, 0.5, 0.3), MeshKit.KIND_GLOW)
+	_add_mesh(k, true)
+
+
+# =============================================================================================
+# Chalets d'ambiance (non achetables) qui remplissent le village
+# =============================================================================================
+
+func _build_decor_chalets() -> void:
+	var rng: SimRng = SimRng.new(9090)
+	var k: MeshKit = MeshKit.new()
+	var road_paths: Array[PackedVector2Array] = []
+	for r: Array in ROADS:
+		road_paths.append(_densify(catmull(r, 12.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]]), 8.0))
+	var tries: int = 0
+	while _decor.size() < 46 and tries < 3000:
+		tries += 1
+		var p: Vector2 = Vector2(rng.range_float(-340.0, 330.0), rng.range_float(-200.0, 300.0))
+		if p.x > 100.0 and p.y > 110.0 and p.x < 300.0:
+			continue  # clairières constructibles des Bois
+		if _near_roads(p, road_paths, 13.0) or p.distance_to(PLAZA) < 36.0:
+			continue
+		var bad: bool = false
+		for b: Building in game.buildings:
+			var r2: float = maxf(b.w, b.d) * 0.6 + 16.0
+			if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+				r2 = 26.0
+			if Vector2(b.x, b.z).distance_to(p) < r2:
+				bad = true
+				break
+		for q: Vector2 in _decor:
+			if q.distance_to(p) < 26.0:
+				bad = true
+				break
+		if bad:
+			continue
+		# Proche d'une route : les chalets se serrent le long des rues.
+		if not _near_roads(p, road_paths, 48.0):
+			continue
+		_decor.append(p)
+		var c: Chalet = Chalet.random(rng, rng.range_int(0, 1))
+		c.foundation = 3.0
+		var y: float = Terrain.height(p.x, p.y)
+		for o: Vector2 in [Vector2(6, 0), Vector2(-6, 0), Vector2(0, 6), Vector2(0, -6)]:
+			y = minf(y, Terrain.height(p.x + o.x, p.y + o.y))
+		var face: float = _face_road(p, road_paths)
+		c.emit(k, Transform3D(Basis(Vector3.UP, face), Vector3(p.x, y + 0.3, p.y)))
+	_add_mesh(k, true)
+
+
+func _face_road(p: Vector2, paths: Array[PackedVector2Array]) -> float:
+	var best: Vector2 = p + Vector2(0, 1)
+	var bd: float = INF
+	for path: PackedVector2Array in paths:
+		for j: int in path.size() - 1:
+			var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, path[j], path[j + 1])
+			var dd: float = q.distance_to(p)
+			if dd < bd:
+				bd = dd
+				best = q
+	var dir: Vector2 = best - p
+	return atan2(dir.x, dir.y)
+
+
+# =============================================================================================
+# Forêt
+# =============================================================================================
+
+func _tree_mesh() -> ArrayMesh:
+	var k: MeshKit = MeshKit.new()
+	k.box(Vector3(0.0, 0.8, 0.0), Vector3(0.25, 0.8, 0.25), Color(0.32, 0.22, 0.15))
+	var green: Color = Color(0.10, 0.25, 0.19)
+	var tiers: int = 3
+	for t: int in tiers:
+		var y0: float = 1.2 + float(t) * 2.6
+		var r: float = 3.0 - float(t) * 0.75
+		var hgt: float = 3.6 - float(t) * 0.4
+		var sides: int = 6
+		for s: int in sides:
+			var a0: float = TAU * float(s) / float(sides)
+			var a1: float = TAU * float(s + 1) / float(sides)
+			var p0: Vector3 = Vector3(cos(a0) * r, y0, sin(a0) * r)
+			var p1: Vector3 = Vector3(cos(a1) * r, y0, sin(a1) * r)
+			var top: Vector3 = Vector3(0.0, y0 + hgt, 0.0)
+			var m0: Vector3 = p0.lerp(top, 0.45)
+			var m1: Vector3 = p1.lerp(top, 0.45)
+			var gc: Color = green * (0.85 + 0.25 * float(s % 2))
+			gc.a = 1.0
+			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, Vector3((p0 + p1).x, 0.4, (p0 + p1).z))
+			k.tri(m0, m1, top, Color(0.95, 0.95, 0.94), MeshKit.KIND_SNOW, Vector3((p0 + p1).x, 1.2, (p0 + p1).z))
+	return k.commit()
+
+
+func _build_forest() -> void:
+	var rng: SimRng = SimRng.new(4242)
+	var xf: Array[Transform3D] = []
+	var piste_paths: Array[PackedVector2Array] = []
+	var piste_w: Array[float] = []
+	for p: Dictionary in PISTES:
+		piste_paths.append(catmull(p["pts"] as Array, 20.0))
+		piste_w.append(float(p["w"]))
+	var road_paths: Array[PackedVector2Array] = []
+	for r: Array in ROADS:
+		road_paths.append(_densify(catmull(r, 12.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]]), 12.0))
+	var spacing: float = 15.0
+	var z: float = -1250.0
+	while z < 1000.0:
+		var x: float = -1250.0
+		while x < 1250.0:
+			var px: float = x + rng.range_float(-6.0, 6.0)
+			var pz: float = z + rng.range_float(-6.0, 6.0)
+			x += spacing
+			var dens: float = 0.5 + Terrain.noise(px, pz, 140.0, 21) * 0.6 + Terrain.noise(px, pz, 45.0, 22) * 0.25
+			var in_village: bool = px > -350.0 and px < 345.0 and pz > -222.0 and pz < 290.0
+			if in_village:
+				var bois: bool = px > 90.0 and pz > 105.0
+				var lisiere: bool = px < -300.0 or px > 320.0 or pz > 270.0
+				var core: bool = absf(px) < 175.0 and pz < 70.0
+				if core:
+					continue
+				if not bois and not lisiere:
+					dens -= 0.28
+			if dens < 0.42:
+				continue
+			var h: float = Terrain.height(px, pz)
+			if h > 470.0 + Terrain.noise(px, pz, 80.0, 23) * 60.0:
+				continue
+			var n: Vector3 = Terrain.normal(px, pz)
+			if n.y < 0.64:
+				continue
+			var p2: Vector2 = Vector2(px, pz)
+			if _near_paths(p2, piste_paths, piste_w, 7.0):
+				continue
+			if _near_roads(p2, road_paths, 9.0):
+				continue
+			if _near_buildings(p2):
+				continue
+			if p2.distance_to(PLAZA) < 34.0 or _near_gondola(p2):
+				continue
+			var s: float = rng.range_float(1.5, 2.4) * (1.1 if h > 200.0 else 1.0)
+			var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(s, s * rng.range_float(0.95, 1.2), s))
+			xf.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
+		z += spacing
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _tree_mesh()
+	mm.instance_count = xf.size()
+	for i: int in xf.size():
+		mm.set_instance_transform(i, xf[i])
+	(mm.mesh as ArrayMesh).surface_set_material(0, building_mat)
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _near_paths(p: Vector2, paths: Array[PackedVector2Array], widths: Array[float], margin: float) -> bool:
+	for i: int in paths.size():
+		var path: PackedVector2Array = paths[i]
+		var lim: float = widths[i] * 0.5 + margin
+		for j: int in path.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, path[j], path[j + 1]).distance_to(p) < lim:
+				return true
+	return false
+
+
+func _near_roads(p: Vector2, paths: Array[PackedVector2Array], lim: float) -> bool:
+	for path: PackedVector2Array in paths:
+		for j: int in path.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, path[j], path[j + 1]).distance_to(p) < lim:
+				return true
+	return false
+
+
+func _near_buildings(p: Vector2) -> bool:
+	for dc: Vector2 in _decor:
+		if dc.distance_to(p) < 16.0:
+			return true
+	for b: Building in game.buildings:
+		var r: float = maxf(b.w, b.d) * 0.5 + 12.0
+		if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+			r = 22.0
+		if Vector2(b.x, b.z).distance_to(p) < r:
+			return true
+	return false
+
+
+func _near_gondola(p: Vector2) -> bool:
+	return Geometry2D.get_closest_point_to_segment(p, GONDOLA_BOTTOM, GONDOLA_TOP).distance_to(p) < 14.0
+
+
+# =============================================================================================
+# Télécabine
+# =============================================================================================
+
+func _build_gondola() -> void:
+	var k: MeshKit = MeshKit.new()
+	var a: Vector3 = Vector3(GONDOLA_BOTTOM.x, Terrain.height(GONDOLA_BOTTOM.x, GONDOLA_BOTTOM.y), GONDOLA_BOTTOM.y)
+	var b: Vector3 = Vector3(GONDOLA_TOP.x, Terrain.height(GONDOLA_TOP.x, GONDOLA_TOP.y), GONDOLA_TOP.y)
+	_lift_station(k, a, 0.0)
+	_lift_station(k, b, PI)
+	var dir: Vector2 = (GONDOLA_TOP - GONDOLA_BOTTOM).normalized()
+	var side: Vector2 = Vector2(-dir.y, dir.x) * 3.2
+	var length: float = GONDOLA_BOTTOM.distance_to(GONDOLA_TOP)
+	var n: int = int(length / 105.0)
+	var tops_up: PackedVector3Array = PackedVector3Array()
+	var tops_down: PackedVector3Array = PackedVector3Array()
+	tops_up.append(a + Vector3(side.x, 9.0, side.y))
+	tops_down.append(a + Vector3(-side.x, 9.0, -side.y))
+	for i: int in range(1, n):
+		var p: Vector2 = GONDOLA_BOTTOM.lerp(GONDOLA_TOP, float(i) / float(n))
+		var y: float = Terrain.height(p.x, p.y)
+		var hgt: float = 16.0
+		k.box(Vector3(p.x, y + hgt * 0.5, p.y), Vector3(0.45, hgt * 0.5, 0.45), Color(0.55, 0.57, 0.6))
+		k.box(Vector3(p.x, y + hgt, p.y), Vector3(absf(side.x) + 0.6, 0.25, absf(side.y) + 0.6), Color(0.45, 0.47, 0.5))
+		tops_up.append(Vector3(p.x + side.x, y + hgt - 0.3, p.y + side.y))
+		tops_down.append(Vector3(p.x - side.x, y + hgt - 0.3, p.y - side.y))
+	tops_up.append(b + Vector3(side.x, 9.0, side.y))
+	tops_down.append(b + Vector3(-side.x, 9.0, -side.y))
+	for path: PackedVector3Array in [tops_up, tops_down]:
+		for i2: int in path.size() - 1:
+			var m: Vector3 = (path[i2] + path[i2 + 1]) * 0.5
+			var seg: Vector3 = path[i2 + 1] - path[i2]
+			var mi: Basis = Basis.looking_at(seg.normalized(), Vector3.UP)
+			var saved: Transform3D = k.xform
+			k.xform = Transform3D(mi, m)
+			k.box(Vector3.ZERO, Vector3(0.06, 0.06, seg.length() * 0.5), Color(0.18, 0.18, 0.2))
+			k.xform = saved
+	_add_mesh(k, true)
+	# Trajet des cabines : montée puis descente.
+	_cable = PackedVector3Array()
+	for p3: Vector3 in tops_up:
+		_cable.append(p3)
+	for i3: int in range(tops_down.size() - 1, -1, -1):
+		_cable.append(tops_down[i3])
+	_cable_len = 0.0
+	for i4: int in _cable.size() - 1:
+		_cable_len += _cable[i4].distance_to(_cable[i4 + 1])
+	var ck: MeshKit = MeshKit.new()
+	ck.box(Vector3(0.0, -2.6, 0.0), Vector3(1.1, 1.0, 1.4), Color(0.70, 0.13, 0.15))
+	ck.box(Vector3(0.0, -2.35, 0.0), Vector3(1.12, 0.38, 1.0), Color(0.85, 0.88, 0.9), MeshKit.KIND_PLAIN)
+	ck.box(Vector3(0.0, -1.5, 0.0), Vector3(1.0, 0.1, 1.3), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	ck.box(Vector3(0.0, -0.8, 0.0), Vector3(0.06, 0.8, 0.06), Color(0.2, 0.2, 0.22))
+	var cm: ArrayMesh = ck.commit()
+	cm.surface_set_material(0, building_mat)
+	for c: int in 18:
+		var mi2: MeshInstance3D = MeshInstance3D.new()
+		mi2.mesh = cm
+		add_child(mi2)
+		_cabins.append(mi2)
+
+
+func _lift_station(k: MeshKit, at: Vector3, rot: float) -> void:
+	var saved: Transform3D = k.xform
+	k.xform = Transform3D(Basis(Vector3.UP, rot), at)
+	k.box(Vector3(0.0, 3.0, 0.0), Vector3(7.0, 4.5, 9.0), Color(0.88, 0.84, 0.76))
+	k.box(Vector3(0.0, 0.0, 0.0), Vector3(7.4, 1.5, 9.4), BuildingMesh.STONE)
+	k.quad(Vector3(-8.0, 7.5, -10.0), Vector3(8.0, 7.5, -10.0), Vector3(8.0, 10.0, 0.0), Vector3(-8.0, 10.0, 0.0), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(0, 1, -1))
+	k.quad(Vector3(-8.0, 7.5, 10.0), Vector3(8.0, 7.5, 10.0), Vector3(8.0, 10.0, 0.0), Vector3(-8.0, 10.0, 0.0), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(0, 1, 1))
+	k.box(Vector3(0.0, 3.6, 9.05), Vector3(5.0, 1.6, 0.05), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+	k.box(Vector3(0.0, 6.4, 9.1), Vector3(3.2, 0.5, 0.05), BuildingMesh.RED)
+	k.xform = saved
+
+
+# =============================================================================================
+# Skieurs (petites silhouettes qui descendent les pistes)
+# =============================================================================================
+
+func _build_skiers() -> void:
+	for p: Dictionary in PISTES:
+		var path2: PackedVector2Array = catmull(p["pts"] as Array, 6.0)
+		var path3: PackedVector3Array = PackedVector3Array()
+		for q: Vector2 in path2:
+			path3.append(Vector3(q.x, Terrain.height(q.x, q.y) + 1.2, q.y))
+		_skier_paths.append(path3)
+	var k: MeshKit = MeshKit.new()
+	k.box(Vector3(0.0, 0.0, 0.0), Vector3(0.45, 0.85, 0.35), Color.WHITE, MeshKit.KIND_TINT)
+	k.box(Vector3(0.0, 1.05, 0.0), Vector3(0.26, 0.26, 0.26), Color(0.95, 0.80, 0.66))
+	var mesh: ArrayMesh = k.commit()
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.9
+	mesh.surface_set_material(0, mat)
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	var count: int = 90
+	mm.instance_count = count
+	var palette: Array[Color] = [Color(0.66, 0.14, 0.17), Color(0.15, 0.25, 0.42), Color(0.85, 0.62, 0.2), Color(0.2, 0.45, 0.35),
+		Color(0.9, 0.9, 0.88), Color(0.35, 0.3, 0.5), Color(0.2, 0.55, 0.75), Color(0.12, 0.12, 0.14)]
+	_skier_state.resize(count * 3)
+	var rng: SimRng = SimRng.new(77)
+	for i: int in count:
+		_skier_state[i * 3] = float(rng.range_int(0, _skier_paths.size() - 1))
+		_skier_state[i * 3 + 1] = rng.next_float()
+		_skier_state[i * 3 + 2] = rng.range_float(-0.4, 0.4)
+		mm.set_instance_color(i, palette[i % palette.size()])
+	_skiers = MultiMeshInstance3D.new()
+	_skiers.multimesh = mm
+	_skiers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_skiers)
+
+
+func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
+	var f: float = clampf(t, 0.0, 0.9999) * float(path.size() - 1)
+	var i: int = int(f)
+	return path[i].lerp(path[mini(i + 1, path.size() - 1)], f - float(i))
+
+
+func _process(delta: float) -> void:
+	# Cabines.
+	_gondola_t = fmod(_gondola_t + delta * 5.0, maxf(_cable_len, 1.0))
+	if _cable_len > 0.0:
+		for c: int in _cabins.size():
+			var d: float = fmod(_gondola_t + _cable_len * float(c) / float(_cabins.size()), _cable_len)
+			var p: Vector3 = _cable_at(d)
+			_cabins[c].position = p
+	# Skieurs : godilles le long des pistes.
+	if _skiers != null and _skiers.visible:
+		var mm: MultiMesh = _skiers.multimesh
+		for i: int in mm.instance_count:
+			var pi: int = int(_skier_state[i * 3])
+			var path: PackedVector3Array = _skier_paths[pi]
+			var t: float = _skier_state[i * 3 + 1] + delta * 0.012 * (0.7 + 0.6 * absf(_skier_state[i * 3 + 2]))
+			if t > 1.0:
+				t = 0.0
+			_skier_state[i * 3 + 1] = t
+			var p2: Vector3 = _sample_path(path, t)
+			var ahead: Vector3 = _sample_path(path, t + 0.004)
+			var dir: Vector3 = (ahead - p2)
+			dir.y = 0.0
+			dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
+			var lat: float = _skier_state[i * 3 + 2] * 22.0 * float(PISTES[pi]["w"]) / 30.0 + sin(t * 180.0 + float(i)) * 3.0
+			var pos: Vector3 = p2 + side * lat
+			pos.y = Terrain.height(pos.x, pos.z) + 1.1
+			mm.set_instance_transform(i, Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1.4, 1.4, 1.4)), pos))
+	# Anneau de sélection.
+	if _ring.visible:
+		_ring_t += delta
+		var s: float = 1.0 + 0.04 * sin(_ring_t * 4.0)
+		_ring.scale = Vector3(s, 1.0, s) * _ring.get_meta("r", 10.0)
+
+
+func _cable_at(d: float) -> Vector3:
+	var acc: float = 0.0
+	for i: int in _cable.size() - 1:
+		var l: float = _cable[i].distance_to(_cable[i + 1])
+		if acc + l >= d:
+			var p: Vector3 = _cable[i].lerp(_cable[i + 1], (d - acc) / maxf(l, 0.001))
+			# Légère flèche du câble entre deux pylônes.
+			var t: float = (d - acc) / maxf(l, 0.001)
+			p.y -= sin(t * PI) * l * 0.025
+			return p
+		acc += l
+	return _cable[_cable.size() - 1]
+
+
+# =============================================================================================
+# Bâtiments du jeu
+# =============================================================================================
+
+func _signature(b: Building) -> String:
+	var s: String = "%s|%d|%s|%d" % [b.kind, b.floors, b.phase, int(b.progress() * 6.0)]
+	for id: int in b.lots:
+		var l: Lot = game.lots[id]
+		s += "|%d,%d,%d" % [l.standing, int(l.condition / 20.0), 1 if l.in_works() else 0]
+	return s
+
+
+## Met à jour les maillages des bâtiments dont l'état visible a changé.
+func refresh() -> void:
+	for b: Building in game.buildings:
+		var sig: String = _signature(b)
+		if _sig.get(b.id, "") == sig:
+			continue
+		_sig[b.id] = sig
+		var st: float = 0.0
+		var cond: float = 0.0
+		var works: bool = false
+		for id: int in b.lots:
+			var l: Lot = game.lots[id]
+			st += float(l.standing)
+			cond += l.condition
+			works = works or l.in_works()
+		var n: float = maxf(1.0, float(b.lots.size()))
+		var mesh: ArrayMesh = BuildingMesh.build(b, st / n if not b.lots.is_empty() else 3.0, cond / n if not b.lots.is_empty() else 80.0, works)
+		mesh.surface_set_material(0, building_mat)
+		var mi: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
+		if mi == null:
+			mi = MeshInstance3D.new()
+			add_child(mi)
+			_nodes[b.id] = mi
+		mi.mesh = mesh
+		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+	_place_ring()
+
+
+func _pad_height(b: Building) -> float:
+	var r: float = maxf(b.w, b.d) * 0.4
+	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+		r = 6.0
+	var lo: float = Terrain.height(b.x, b.z)
+	for o: Vector2 in [Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
+		lo = minf(lo, Terrain.height(b.x + o.x, b.z + o.y))
+	return lo + 0.3
+
+
+## Point haut d'un bâtiment (pour poser les étiquettes à l'écran).
+func top_of(b: Building) -> Vector3:
+	var h: float = 12.0
+	match b.kind:
+		"plot":
+			h = 4.0
+		"site":
+			h = 30.0
+		"chalet", "ferme":
+			h = 13.0
+		"chalet_luxe":
+			h = 16.0
+		_:
+			h = 3.8 + 3.0 * float(b.floors) + 6.0
+	return Vector3(b.x, _pad_height(b) + h, b.z)
+
+
+func select(id: int) -> void:
+	selected = id
+	_place_ring()
+
+
+func _place_ring() -> void:
+	if selected < 0 or selected >= game.buildings.size():
+		_ring.visible = false
+		return
+	var b: Building = game.buildings[selected]
+	var r: float = maxf(b.w, b.d) * 0.62 + 4.0
+	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+		r = 15.0
+	_ring.set_meta("r", r)
+	_ring.position = Vector3(b.x, Terrain.height(b.x, b.z) + 0.9, b.z)
+	_ring.visible = true
+
+
+func _ring_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n: int = 48
+	for i: int in n:
+		var a0: float = TAU * float(i) / float(n)
+		var a1: float = TAU * float(i + 1) / float(n)
+		var i0: Vector3 = Vector3(cos(a0), 0.0, sin(a0)) * 0.9
+		var o0: Vector3 = Vector3(cos(a0), 0.0, sin(a0))
+		var i1: Vector3 = Vector3(cos(a1), 0.0, sin(a1)) * 0.9
+		var o1: Vector3 = Vector3(cos(a1), 0.0, sin(a1))
+		for v: Vector3 in [i0, o1, o0, i0, i1, o1]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	return st.commit()
