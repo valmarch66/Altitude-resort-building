@@ -416,7 +416,7 @@ func to_dict() -> Dictionary:
 		(c["last"] as Dictionary).erase("slots")   # courbe du jour : recalculée, pas sauvegardée
 		ol.append(c)
 	return {"brands": bl, "outlets": ol, "next_id": next_id, "total_net": total_net,
-		"last_day": {"day": int(last_day.get("day", 0)), "net": int(last_day.get("net", 0))}}
+		"last_day": {"day": int(last_day.get("day", 0)), "net": int(last_day.get("net", 0)), "site": String(last_day.get("site", ""))}}
 
 
 ## Lecture tolérante : tout champ absent ou invalide reprend sa valeur par défaut.

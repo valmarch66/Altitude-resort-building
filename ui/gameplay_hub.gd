@@ -10,6 +10,7 @@ extends Node
 ## L'état persistant est GameplayState (clé facultative « gameplay » de la sauvegarde).
 
 signal changed                          ## état modifié : sauvegarde à prévoir
+signal chains_requested                 ## étape 14 : ouvrir le panneau « Enseignes » (main)
 
 const CUP_HOUR: float = 13.0
 const MISSION_REFRESH: float = 1.0
@@ -27,6 +28,7 @@ var speed_source: Callable = Callable()       ## () -> int
 var title_open: Callable = Callable()         ## () -> bool
 var per_minute_source: Callable = Callable()  ## () -> float (€/min récents de la station)
 var world_sites_source: Callable = Callable() ## () -> int
+var chains_source: Callable = Callable()      ## () -> {brands, outlets, net} (étape 14, enseignes du groupe)
 var career: bool = true
 
 var activities: ActivitiesPanel
@@ -66,6 +68,7 @@ func setup(p: Dictionary, saved: Dictionary) -> void:
 	title_open = p.get("title_open", Callable())
 	per_minute_source = p.get("per_minute", Callable())
 	world_sites_source = p.get("world_sites", Callable())
+	chains_source = p.get("chains", Callable())
 	career = bool(p.get("career", true))
 	for n: Variant in p.get("hide_nodes", []):
 		if n is Node3D:
@@ -92,6 +95,7 @@ func setup(p: Dictionary, saved: Dictionary) -> void:
 	activities.build_pad_requested.connect(build_pad)
 	activities.heliski_requested.connect(start_heliski)
 	activities.race_requested.connect(func() -> void: start_race(false))
+	activities.chains_requested.connect(func() -> void: chains_requested.emit())
 	race_panel = RacePanel.new()
 	add_child(race_panel)
 	race_panel.closed.connect(_restore_camera)
@@ -201,14 +205,28 @@ func _stadium() -> SpecialZone:
 
 
 func _roll_missions() -> void:
-	state.missions.roll(sim.clock.day, _station_size(), {"has_pad": state.heli.has_pad, "has_stadium": _has_stadium()})
+	state.missions.roll(sim.clock.day, _station_size(), {"has_pad": state.heli.has_pad, "has_stadium": _has_stadium(),
+		"has_brand": int(_chains().get("brands", 0)) > 0})
 
 
 func _facts() -> Dictionary:
 	var ws: int = int(world_sites_source.call()) if world_sites_source.is_valid() else 0
 	return state.facts({"visitors_today": sim.visitors_today(), "income_today": sim.economy.income_total(),
 		"satisfaction": sim.satisfaction() if sim.visitors_today() > 0 else 0, "has_stadium": _has_stadium(),
-		"days": sim.clock.day, "world_sites": ws, "built_today": int(state.today.get("built_today", 0))})
+		"days": sim.clock.day, "world_sites": ws, "built_today": int(state.today.get("built_today", 0)),
+		"chain_outlets": int(_chains().get("outlets", 0))})
+
+
+func _chains() -> Dictionary:
+	return chains_source.call() if chains_source.is_valid() else {}
+
+
+## Étape 14 : une enseigne a ouvert un établissement ("opened") ou acheté une amélioration ("upgraded").
+func note_chain(kind: String) -> void:
+	state.note("chain_%s_today" % kind)
+	_evaluate_missions()
+	activities.refresh()
+	changed.emit()
 
 
 func note_built() -> void:
@@ -257,7 +275,7 @@ func activity_data() -> Dictionary:
 		"heli": {"has_pad": state.heli.has_pad, "pad_cost": HelicopterOps.PAD_COST, "heliski_block": state.heli.can_heliski(),
 			"heliski_income": HelicopterOps.heliski_income(), "rescues": state.heli.total_rescues},
 		"race": {"block": _race_block(cup), "cup": cup, "cost": Competition.CLUB_COST, "best": state.race.best_time},
-		"groom": {"evening": _is_evening(), "pistes": gp}}
+		"groom": {"evening": _is_evening(), "pistes": gp}, "chains": _chains() if career else {}}
 
 
 func _is_evening() -> bool:

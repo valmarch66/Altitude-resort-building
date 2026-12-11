@@ -60,6 +60,11 @@ static func _generate(type_id: String, level: int, foundation: float, seed_value
 	var glyph: String = BuildingCatalog.glyph_of(type_id)
 	var size: Vector2 = BuildingCatalog.size_of(type_id)
 	var lv: int = clampi(level, 1, 3)
+	# Étape 14 (lot W) : établissement d'enseigne = modèle du bar après-ski ou du restaurant, peint à la couleur
+	# de l'enseigne (enseigne, auvents), plus riche selon le standing.
+	if BuildingCatalog.is_chain(type_id):
+		col = Color.html(str(custom.get("chain_color", col.to_html(false))))
+		lv = clampi(int(custom.get("chain_standing", 0)) + 1, 1, 3)
 	var pad_col: Color = BuildingKit.SNOW * 0.97 if BuildingCatalog.category_of(type_id) == BuildingCatalog.CAT_DECOR else BuildingKit.TRODDEN
 	BuildingKit.pad(k, size.x - 0.8, size.y - 0.8, 0.0, foundation, pad_col)
 	match type_id:
@@ -67,8 +72,10 @@ static func _generate(type_id: String, level: int, foundation: float, seed_value
 			_tickets(k, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.RENTAL:
 			_rental(k, lv, foundation, seed_value, col, glyph, info)
-		BuildingCatalog.RESTAURANT:
+		BuildingCatalog.RESTAURANT, BuildingCatalog.CHAIN_RESTAURANT:
 			_restaurant(k, lv, foundation, seed_value, col, glyph, info)
+		BuildingCatalog.CHAIN_TEAROOM:
+			ResortModels.build(k, BuildingCatalog.APRES_SKI, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.PARKING:
 			_parking(k, lv, foundation, seed_value, col, glyph, info)
 		BuildingCatalog.SCHOOL:
