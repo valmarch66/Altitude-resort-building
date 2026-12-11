@@ -14,8 +14,11 @@ varying float kind;
 void vertex() { kind = UV.y; }
 void fragment() {
 	vec3 c = COLOR.rgb;
-	if (kind > 1.5 && kind < 2.5) {
+	if (kind > 1.5 && kind < 2.15) {
 		c = mix(c, vec3(0.38, 0.30, 0.24), summer * 0.85);
+	} else if (kind >= 2.15 && kind < 2.5) {
+		// Neige au sol (pistes, bas-côtés) : devient prairie l'été, un peu plus claire que l'herbe.
+		c = mix(c, vec3(0.52, 0.60, 0.36), summer * 0.95);
 	}
 	ALBEDO = c;
 	ROUGHNESS = 0.92;
@@ -68,6 +71,8 @@ void fragment() {
 
 ## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
 const TREE_LOD_DIST: float = 720.0
+## Neige posée au sol (pistes, bas-côtés des routes) : prairie l'été.
+const KIND_GROUND_SNOW: float = 2.25
 
 const PISTES: Array[Dictionary] = [
 	{"col": Color(0.25, 0.62, 0.30), "w": 30.0, "pts": [Vector2(-60, -960), Vector2(110, -830), Vector2(215, -650), Vector2(175, -460), Vector2(90, -310), Vector2(38, -228)]},
@@ -331,7 +336,7 @@ func _build_roads() -> void:
 		var path: PackedVector2Array = catmull(r, 6.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]])
 		if r.size() == 2:
 			path = _densify(path, 6.0)
-		_ribbon(k, path, 11.0, 0.35, Color(0.90, 0.89, 0.87), MeshKit.KIND_SNOW)
+		_ribbon(k, path, 11.0, 0.35, Color(0.90, 0.89, 0.87), KIND_GROUND_SNOW)
 		_ribbon(k, path, 7.0, 0.45, Color(0.72, 0.68, 0.64), MeshKit.KIND_PLAIN)
 		# Lampadaires.
 		var acc: float = 0.0
@@ -362,7 +367,7 @@ func _build_pistes() -> void:
 	var k: MeshKit = MeshKit.new()
 	for p: Dictionary in PISTES:
 		var path: PackedVector2Array = catmull(p["pts"] as Array, 9.0)
-		_ribbon(k, path, float(p["w"]), 0.5, Color(0.93, 0.925, 0.915), MeshKit.KIND_SNOW, p["col"] as Color)
+		_ribbon(k, path, float(p["w"]), 0.5, Color(0.93, 0.925, 0.915), KIND_GROUND_SNOW, p["col"] as Color)
 	_add_mesh(k, false)
 
 
