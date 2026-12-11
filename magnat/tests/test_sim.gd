@@ -175,3 +175,24 @@ func test_renegotiate_and_repay() -> void:
 	check(l.loan_rate < g.loan_rate(20) + 0.01 and not g.can_renegotiate(l), "taux du marché appliqué")
 	check(g.repay_loan(l) == "" and l.loan_left == 0 and l.loan_monthly == 0, "prêt soldé")
 	check(m0 > 0, "mensualité initiale")
+
+
+## Une sauvegarde de la toute première version (sans les clés ajoutées ensuite) doit toujours se charger.
+func test_old_save_still_loads() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	g.buy(l, l.ask, 0.2, 20)
+	var d: Dictionary = JSON.parse_string(JSON.stringify(g.to_dict())) as Dictionary
+	d.erase("auction")
+	d.erase("next_auction_day")
+	for ld: Variant in (d["lots"] as Array):
+		for k: String in ["review", "review_by", "extended", "agency"]:
+			(ld as Dictionary).erase(k)
+	for bd: Variant in (d["buildings"] as Array):
+		(bd as Dictionary).erase("restored")
+	var g2: Game = Game.new()
+	check(g2.from_dict(d), "ancienne sauvegarde chargée")
+	check(g2.lot(l.id).owner == 0 and g2.cash == g.cash, "biens et trésorerie conservés")
+	for i: int in 60:
+		g2.step_day()
+	check(g2.day == g.day + 60, "la partie continue")
