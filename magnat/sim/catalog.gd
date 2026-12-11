@@ -48,6 +48,10 @@ const WORKS: Array[Dictionary] = [
 		"blurb": "Matériaux nobles, domotique, sauna. Deux crans de standing."},
 	{"id": "spa", "name": "Spa et piscine", "cost": 0, "flat": 240000, "days": 45, "cond": 0, "standing": 1, "dpe": 0,
 		"blurb": "Réservé aux chalets. Les clientèles aisées en raffolent.", "only": ["chalet", "chalet_luxe", "ferme"]},
+	{"id": "extend", "name": "Extension et surélévation", "cost": 1100, "days": 90, "cond": 100, "standing": 0, "dpe": -1,
+		"blurb": "+25 % de surface habitable. Permis nécessaire : la mairie doit vous apprécier.", "only": ["chalet", "chalet_luxe", "ferme"]},
+	{"id": "split", "name": "Division en deux lots", "cost": 900, "days": 60, "cond": 100, "standing": 0, "dpe": -1,
+		"blurb": "Deux logements plus petits, plus faciles à louer et à revendre, au plan optimisé.", "only": ["t3", "duplex", "penthouse", "ferme"]},
 ]
 
 ## Artisans : coût, délai, risque d'aléa de chantier (retard + surcoût).

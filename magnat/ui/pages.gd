@@ -845,8 +845,16 @@ func _renovate(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 			eff.append("DPE %s → %s" % [l.dpe_letter(), Catalog.DPE_LETTERS[clampi(l.dpe + int(w["dpe"]), 0, 6)]])
 		if int(w["cond"]) > 0:
 			eff.append("état → %d %%" % (100 if int(w["cond"]) >= 100 else mini(100, int(l.condition) + int(w["cond"]))))
+		if String(w["id"]) == "extend":
+			eff.append("surface %d → %d m²" % [l.surface, int(round(float(l.surface) * 1.25))])
+		if String(w["id"]) == "split":
+			eff.append("2 logements de %d m²" % (l.surface / 2))
 		eff.append("%d jours" % game.works_days(w, art))
 		v.add_child(Kit.label(", ".join(eff), "Caption"))
+		var after: int = game.value_after(l, String(w["id"]))
+		var gain: int = after - game.value_of(l) - game.works_cost(l, w, art)
+		v.add_child(Kit.kv("Estimation après travaux", Catalog.money(after), Kit.INK, true))
+		v.add_child(Kit.kv("Gain net de valeur (travaux payés)", ("+" if gain >= 0 else "") + Catalog.money(gain), Kit.GREEN if gain >= 0 else Kit.RED))
 		var wid: String = String(w["id"])
 		v.add_child(Kit.button("Lancer (acompte 40 %)", "Primary", func() -> void:
 			var err: String = game.start_works(l, wid, int(state.get("artisan", 1)))

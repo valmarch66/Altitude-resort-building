@@ -137,3 +137,27 @@ func test_auction_rival_outbids() -> void:
 	var text: String = JSON.stringify(g.to_dict())
 	var g2: Game = Game.new()
 	check(g2.from_dict(JSON.parse_string(text) as Dictionary), "sauvegarde relue")
+
+
+func test_split_creates_twin_lot() -> void:
+	var g: Game = _game()
+	g.cash = 5000000
+	var l: Lot = null
+	for x: Lot in g.lots:
+		if x.kind in ["t3", "duplex", "ferme"] and x.surface >= 60:
+			l = x
+			break
+	l.listed = true
+	l.ask = g.value_of(l)
+	check(g.buy(l, l.ask, 1.0, 20) == "", "achat comptant")
+	var n0: int = g.lots.size()
+	var s0: int = l.surface
+	var v0: int = g.value_of(l)
+	check(g.start_works(l, "split", 1) == "", "division lancée")
+	for i: int in 120:
+		g.step_day()
+	check(g.lots.size() == n0 + 1, "un lot de plus")
+	var twin: Lot = g.lots[n0]
+	check(twin.owner == 0 and l.surface + twin.surface >= s0 - 1, "surfaces conservées")
+	check(g.building_of(l).lots.has(twin.id), "lot rattaché au bâtiment")
+	check(g.value_of(l) + g.value_of(twin) > v0, "valeur totale en hausse")

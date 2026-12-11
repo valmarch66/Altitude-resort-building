@@ -500,6 +500,10 @@ func works_for(l: Lot) -> Array[Dictionary]:
 			continue
 		if String(w["id"]) == "energy" and l.dpe <= 1:
 			continue
+		if String(w["id"]) == "split" and l.surface < 60:
+			continue
+		if String(w["id"]) == "extend" and l.extended:
+			continue
 		out.append(w)
 	return out
 
@@ -521,6 +525,8 @@ func start_works(l: Lot, wid: String, artisan: int) -> String:
 	if l.in_works():
 		return "Un chantier est déjà en cours."
 	var w: Dictionary = Catalog.work(wid)
+	if wid == "extend" and mairie < 35.0:
+		return "Permis refusé : la mairie vous boude (relation %d / 100, il faut 35)." % int(mairie)
 	var cost: int = works_cost(l, w, artisan)
 	var upfront: int = int(float(cost) * 0.4)
 	if cash - upfront < Catalog.OVERDRAFT_LIMIT:
@@ -558,15 +564,75 @@ func _finish_works(l: Lot) -> void:
 		l.has_spa = true
 	if l.kind == "ferme" and String(w["id"]) in ["full", "luxe"]:
 		mairie = minf(100.0, mairie + 3.0)
+	if String(w["id"]) == "extend":
+		l.surface = int(round(float(l.surface) * 1.25))
+		l.extended = true
+		mairie = maxf(0.0, mairie - 2.0)
+	var twin: Lot = null
+	if String(w["id"]) == "split":
+		twin = _split_lot(l)
 	l.invested += l.work_cost
 	var extra: String = ""
 	if l.work_cost > works_cost(l, w, l.work_artisan):
 		extra = " Mauvaise surprise sur le chantier : facture plus lourde que prévu."
-	push_news("Travaux terminés : %s, %s. Nouvelle estimation %s.%s" % [String(w["name"]).to_lower(), building_of(l).name,
-		Catalog.money(value_of(l)), extra], "good")
+	if twin != null:
+		push_news("Division terminée : %s et %s, %s. Estimation totale %s.%s" % [l.title(), twin.title(), building_of(l).name,
+			Catalog.money(value_of(l) + value_of(twin)), extra], "good")
+	else:
+		push_news("Travaux terminés : %s, %s. Nouvelle estimation %s.%s" % [String(w["name"]).to_lower(), building_of(l).name,
+			Catalog.money(value_of(l)), extra], "good")
 	l.work_id = ""
 	l.work_days_left = 0
 	flags["works_done"] = true
+
+
+## Estimation (totale) du bien une fois les travaux finis, pour aider à choisir.
+func value_after(l: Lot, wid: String) -> int:
+	var w: Dictionary = Catalog.work(wid)
+	var c: Lot = Lot.from_dict(l.to_dict())
+	var cd: int = int(w["cond"])
+	c.condition = 100.0 if cd >= 100 else minf(100.0, c.condition + float(cd))
+	c.standing = clampi(c.standing + int(w["standing"]), 1, 5)
+	c.dpe = clampi(c.dpe + int(w["dpe"]), 0, 6)
+	if wid == "spa":
+		c.has_spa = true
+	if wid == "extend":
+		c.surface = int(round(float(c.surface) * 1.25))
+	if wid == "split":
+		var half: int = c.surface / 2
+		c.kind = "studio" if half < 30 else ("t2" if half < 50 else "t3")
+		c.surface = half
+		c.quality *= 1.08
+		return value_of(c) * 2
+	return value_of(c)
+
+
+## Coupe un lot en deux logements (plan optimisé : +8 % de qualité). Le prêt reste sur le premier lot.
+func _split_lot(l: Lot) -> Lot:
+	var half: int = l.surface / 2
+	var k: String = "studio" if half < 30 else ("t2" if half < 50 else "t3")
+	var twin: Lot = Lot.from_dict(l.to_dict())
+	twin.id = lots.size()
+	twin.label = l.label + " bis"
+	twin.loan_left = 0
+	twin.loan_monthly = 0
+	twin.rent_mode = ""
+	twin.rent_price = 0
+	twin.tenant = false
+	twin.review = ""
+	twin.work_id = ""
+	twin.work_days_left = 0
+	twin.has_spa = false
+	for x: Lot in [l, twin]:
+		x.kind = k
+		x.surface = half
+		x.quality *= 1.08
+		x.buy_price = l.buy_price / 2
+		# Le coût du chantier est ajouté ensuite au premier lot : on le répartit à parts égales.
+		x.invested = (l.invested + l.work_cost) / 2 if x == twin else (l.invested - l.work_cost) / 2
+	lots.append(twin)
+	building_of(l).lots.append(twin.id)
+	return twin
 
 
 # =============================================================================================
