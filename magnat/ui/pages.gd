@@ -524,7 +524,7 @@ func _lot(id: int, body: VBoxContainer) -> Dictionary:
 		h.add_child(ask_v)
 		h.add_child(_deal_chip(l))
 		v.add_child(h)
-		var why: String = "Vendu par %s." % _owner_name(l.owner).to_lower() if l.owner < 0 else "Vendu par %s." % _owner_name(l.owner)
+		var why: String = "Vendu par un particulier." if l.owner < 0 else "Vendu par %s." % _owner_name(l.owner)
 		if l.motive == "succession":
 			why = "Succession : les héritiers veulent conclure vite, mais tiennent à un prix plancher."
 		elif l.motive == "pressé":

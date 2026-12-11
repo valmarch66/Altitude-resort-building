@@ -16,12 +16,17 @@ var _save_cd: float = 25.0
 var _focused: int = -1
 var _orbit: bool = true
 var _summer: float = 0.0
+var _saved_at: float = 0.0
+## Absence : 2 jours de jeu par heure réelle, plafonnés à un mois.
+const OFFLINE_DAYS_PER_HOUR: float = 2.0
+const OFFLINE_MAX_DAYS: int = 30
 
 
 func _ready() -> void:
 	game = Game.new()
 	var data: Dictionary = SaveStore.read()
 	var loaded: bool = not data.is_empty() and game.from_dict(data)
+	_saved_at = float(data.get("saved_at", 0.0)) if loaded else 0.0
 	if not loaded:
 		game.new_game()
 	view = StationView.new()
@@ -267,7 +272,46 @@ func _start_game(fresh: bool) -> void:
 		_welcome()
 	else:
 		hud.set_speed(1)
+		_catch_up()
 	SaveStore.write(game)
+
+
+## Rattrapage de l'absence : la station a vécu pendant que le joueur était parti (loyers, marché, chantiers).
+func _catch_up() -> void:
+	if _saved_at <= 0.0:
+		return
+	var hours: float = (Time.get_unix_time_from_system() - _saved_at) / 3600.0
+	var days: int = mini(OFFLINE_MAX_DAYS, int(hours * OFFLINE_DAYS_PER_HOUR))
+	_saved_at = 0.0
+	if days < 1:
+		return
+	var cash0: int = game.cash
+	var worth0: int = game.net_worth()
+	var news0: int = game.news.size()
+	for i: int in days:
+		game.step_day()
+	view.refresh()
+	hud.close_modal()
+	hud.clear_toasts()
+	hud.set_speed(0)
+	var v: VBoxContainer = Kit.vbox(8)
+	var t: Label = Kit.label("Pendant votre absence", "Title")
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub: Label = Kit.label("%s à Val Sorbier · nous sommes le %s" % [Catalog.days(days), game.date_label()], "Caption")
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var dc: int = game.cash - cash0
+	var dw: int = game.net_worth() - worth0
+	v.add_child(Kit.kv("Trésorerie", "%s (%s%s)" % [Catalog.money(game.cash), "+" if dc >= 0 else "", Catalog.money(dc)], Kit.GREEN if dc >= 0 else Kit.RED, true))
+	v.add_child(Kit.kv("Patrimoine net", "%s (%s%s)" % [Catalog.money(game.net_worth()), "+" if dw >= 0 else "", Catalog.money(dw)], Kit.GREEN if dw >= 0 else Kit.RED, true))
+	var fresh_news: int = mini(4, game.news.size() - news0)
+	for i2: int in fresh_news:
+		v.add_child(Kit.label("· " + String(game.news[i2]["text"]), "Small", true))
+	v.add_child(Kit.button("Reprendre", "Primary", func() -> void:
+		hud.close_modal()
+		hud.set_speed(1)))
+	hud.show_modal(v)
 
 
 func _welcome() -> void:
@@ -293,6 +337,13 @@ func capture_setup(opts: Dictionary) -> void:
 		var p: String = String(opts["page"])
 		if p == "title":
 			_show_title(true)
+			return
+		if p == "offline":
+			var l0: Lot = game.listings()[0]
+			game.buy(l0, l0.ask, 0.2, 20)
+			game.set_rent(l0, "saison", game.fair_week(l0))
+			_saved_at = Time.get_unix_time_from_system() - 9.0 * 3600.0
+			_catch_up()
 			return
 		if p == "report":
 			for i: int in 31:
