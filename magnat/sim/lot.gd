@@ -7,7 +7,7 @@ const FIELDS: Array[String] = ["id", "building", "kind", "label", "surface", "st
 	"owner", "listed", "ask", "seller_min", "motive", "listed_day", "refusals", "sell_ask", "selling", "buy_price", "buy_day",
 	"invested", "loan_left", "loan_rate", "loan_monthly", "rent_mode", "rent_price", "tenant", "rating", "work_id",
 	"work_days_left", "work_days_total", "work_cost", "work_artisan", "has_spa", "is_new", "month_income", "month_nights",
-	"presold", "presale_price"]
+	"presold", "presale_price", "review", "review_by"]
 
 var id: int = 0
 var building: int = 0
@@ -38,6 +38,9 @@ var loan_rate: float = 0.0
 var loan_monthly: int = 0
 # Location : "" (libre), "saison", "annee", "luxe"
 var rent_mode: String = ""
+# Dernier avis laissé par des locataires (texte, et type de clientèle)
+var review: String = ""
+var review_by: String = ""
 var rent_price: int = 0
 var tenant: bool = false
 var rating: float = 4.0

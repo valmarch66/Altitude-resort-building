@@ -563,6 +563,11 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 		v.add_child(Kit.kv(Game.mode_name(l.rent_mode), Catalog.money(l.rent_price) + unit))
 		v.add_child(Kit.kv("Encaissé ce mois-ci", Catalog.money(l.month_income), Kit.GREEN))
 		v.add_child(Kit.kv("Moyenne annuelle estimée", Catalog.money(game.est_month_rent(l)) + " / mois net"))
+		v.add_child(Kit.kv("Clientèle", game.clientele(l)))
+		if l.review != "":
+			var rv: Label = Kit.label("Dernier avis : « %s »" % l.review, "Small", true)
+			rv.add_theme_color_override("font_color", Kit.SLATE)
+			v.add_child(rv)
 	if not l.in_works():
 		v.add_child(Kit.button("Gérer la location", "", func() -> void: hud.open_page("rent", lid, {})))
 	body.add_child(c)
@@ -760,6 +765,7 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 		"luxe": "Une conciergerie haut de gamme gère tout (30 %) et attire une clientèle aisée qui paie plus cher.",
 	}[mode]
 	body.add_child(_note(blurb))
+	body.add_child(_note("Clientèle attendue : " + game.clientele(l, mode).to_lower() + "."))
 	if l.dpe >= 6:
 		body.add_child(_note("DPE G : location interdite. Lancez d'abord des travaux d'isolation.", Kit.RED))
 	var c: PanelContainer = Kit.card()

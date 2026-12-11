@@ -216,6 +216,45 @@ func rent_modes(l: Lot) -> Array[String]:
 	return out
 
 
+## Clientèle attirée par un bien selon le mode de location, le standing, la taille et le quartier.
+func clientele(l: Lot, mode: String = "") -> String:
+	var m: String = mode if mode != "" else l.rent_mode
+	if l.kind == "commerce" or l.kind == "hotel":
+		return "Commerçants et exploitants"
+	match m:
+		"annee":
+			return "Saisonniers et habitants"
+		"luxe":
+			return "Clientèle internationale fortunée"
+	if l.standing >= 4 or l.has_spa:
+		return "Clientèle aisée"
+	if l.surface >= 45:
+		return "Familles"
+	if float(Catalog.district(building_of(l).district)["ski"]) >= 0.8:
+		return "Groupes d'amis skieurs"
+	return "Couples et petits budgets"
+
+
+const REVIEWS_GOOD: Array[String] = ["Emplacement parfait, on reviendra l'hiver prochain.", "Impeccable, chaleureux, la vue est magique.",
+	"Hôte réactif et logement très propre : rien à redire.", "Ski aux pieds ou presque, un vrai bonheur."]
+const REVIEWS_MID: Array[String] = ["Bon séjour, mais la déco commence à dater.", "Correct pour le prix, literie à revoir.",
+	"Agréable, un peu bruyant le soir.", "Bien situé, quelques petites réparations à faire."]
+const REVIEWS_BAD: Array[String] = ["Trop cher pour ce que c'est.", "Logement fatigué : chauffage capricieux, moquette usée.",
+	"Déçus : rien ne correspond aux photos.", "Propreté insuffisante, nous ne reviendrons pas."]
+
+
+func _write_review(l: Lot) -> void:
+	var pool: Array[String] = REVIEWS_GOOD if l.rating >= 4.0 else (REVIEWS_MID if l.rating >= 2.8 else REVIEWS_BAD)
+	var p: float = float(l.rent_price) / maxf(1.0, float(fair_month(l) if l.rent_mode == "annee" else fair_week(l, l.rent_mode)))
+	var text: String = pool[rng.range_int(0, pool.size() - 1)]
+	if l.rating < 2.8 and p > 1.15:
+		text = REVIEWS_BAD[0]
+	elif l.rating < 4.0 and l.condition < 50.0:
+		text = REVIEWS_BAD[1]
+	l.review = text
+	l.review_by = clientele(l)
+
+
 static func mode_name(mode: String) -> String:
 	match mode:
 		"saison":
@@ -1104,6 +1143,8 @@ func _close_month() -> void:
 	if int(acc["rent"]) > 0:
 		flags["rent_month"] = true
 	for l2: Lot in lots:
+		if l2.owner == 0 and l2.rent_mode != "" and l2.month_nights >= 2.0:
+			_write_review(l2)
 		l2.month_income = 0
 		l2.month_nights = 0.0
 	_reset_acc()
