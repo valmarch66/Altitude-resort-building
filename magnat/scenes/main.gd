@@ -401,7 +401,8 @@ func capture_setup(opts: Dictionary) -> void:
 				hud.open_page("lot", pick.id)
 				return
 			if p == "auction" or p == "auction_market":
-				if game.auction.is_empty():
+				if game.auction_days_left() < 6:
+					game.auction = {}
 					for l4: Lot in game.lots:
 						if l4.owner < 0 and not l4.listed and l4.kind == "t2":
 							game.start_auction(l4)
