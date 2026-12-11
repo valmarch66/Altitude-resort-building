@@ -216,6 +216,25 @@ func rent_modes(l: Lot) -> Array[String]:
 	return out
 
 
+## Frais de l'agence de gestion (part des loyers encaissés).
+const AGENCY_FEE: float = 0.07
+
+
+## L'agence remet le loyer au prix du marché et soigne la note : prix juste, jamais au-delà.
+func _agency_adjust(l: Lot) -> void:
+	var fair: int = fair_month(l) if l.rent_mode == "annee" else fair_week(l, l.rent_mode)
+	if l.rent_mode == "annee" and l.tenant:
+		return  # bail en cours : on ne touche pas au loyer
+	l.rent_price = int(round(float(fair) * 0.98 / 10.0)) * 10
+
+
+func set_agency(l: Lot, on: bool) -> void:
+	l.agency = on
+	if on and l.rent_mode != "":
+		_agency_adjust(l)
+	changed.emit()
+
+
 ## Clientèle attirée par un bien selon le mode de location, le standing, la taille et le quartier.
 func clientele(l: Lot, mode: String = "") -> String:
 	var m: String = mode if mode != "" else l.rent_mode
@@ -962,6 +981,8 @@ func _step_rentals() -> void:
 					push_news("Nouveau locataire à l'année : %s, %s, %s par mois." % [l.title(), building_of(l).name, Catalog.money(l.rent_price)], "info")
 			else:
 				income = float(l.rent_price) / 30.0
+				if l.agency:
+					cost = income * AGENCY_FEE
 				l.month_nights += 1.0
 				l.condition = maxf(0.0, l.condition - 0.012)
 				if rng.next_float() < 0.0018:
@@ -973,6 +994,8 @@ func _step_rentals() -> void:
 			var fee: float = Catalog.CONCIERGE_FEE if l.rent_mode == "luxe" else Catalog.SEASON_COSTS
 			if law_days > 0:
 				fee += 0.06
+			if l.agency:
+				fee += AGENCY_FEE
 			cost = income * fee
 			l.month_nights += occ
 			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ))
@@ -1260,6 +1283,8 @@ func _close_month() -> void:
 	for l2: Lot in lots:
 		if l2.owner == 0 and l2.rent_mode != "" and l2.month_nights >= 2.0:
 			_write_review(l2)
+		if l2.owner == 0 and l2.agency and l2.rent_mode != "":
+			_agency_adjust(l2)
 		l2.month_income = 0
 		l2.month_nights = 0.0
 	_reset_acc()

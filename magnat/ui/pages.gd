@@ -614,6 +614,7 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 		v.add_child(Kit.kv("Encaissé ce mois-ci", Catalog.money(l.month_income), Kit.GREEN))
 		v.add_child(Kit.kv("Moyenne annuelle estimée", Catalog.money(game.est_month_rent(l)) + " / mois net"))
 		v.add_child(Kit.kv("Clientèle", game.clientele(l)))
+		v.add_child(Kit.kv("Gestion", "agence (prix ajusté chaque mois)" if l.agency else "en direct"))
 		if l.review != "":
 			var rv: Label = Kit.label("Dernier avis : « %s »" % l.review, "Small", true)
 			rv.add_theme_color_override("font_color", Kit.SLATE)
@@ -857,6 +858,11 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 		hud.toast("%s : %s." % [Game.mode_name(String(state["mode"])), l.title()], "good")
 		hud.back()))
 	if l.rent_mode != "":
+		var ag: Button = _toggle("Gestion par une agence : " + ("oui" if l.agency else "non"), l.agency, func() -> void:
+			game.set_agency(l, not l.agency)
+			hud.rerender())
+		body.add_child(ag)
+		body.add_child(_note("L'agence remet votre prix au niveau du marché chaque mois et gère les locataires, contre 7 % des loyers."))
 		body.add_child(Kit.button("Arrêter la location", "", func() -> void:
 			game.set_rent(l, "", 0)
 			hud.back()))
