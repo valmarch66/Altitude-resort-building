@@ -79,8 +79,37 @@ func _draw() -> void:
 		var dist: float = cam_pos.distance_to(top)
 		far = dist > 900.0
 		items.append([dist, b, st, p, is_sel])
-	items.sort_custom(func(a: Array, c: Array) -> bool: return float(a[0]) > float(c[0]))
+	# Priorité : sélection, puis mes biens et chantiers, puis annonces ; à priorité égale, le plus proche.
+	items.sort_custom(func(a: Array, c: Array) -> bool:
+		var pa: int = _prio(a)
+		var pc: int = _prio(c)
+		return pa < pc if pa != pc else float(a[0]) < float(c[0]))
+	# Placement sans chevauchement : décalage vers le haut, sinon simple point.
+	var placed: Array[Rect2] = []
+	var plan: Array[Array] = []
 	for it: Array in items:
+		var b0: Building = it[1]
+		var st0: Dictionary = it[2]
+		var txt0: String = b0.name if bool(it[4]) else String(st0.get("text", b0.name))
+		var k0: String = String(st0.get("kind", "sel"))
+		var w0: float = font.get_string_size(txt0, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 + (14.0 if k0 in ["mine", "works", "site"] else 0.0)
+		var p0: Vector2 = it[3]
+		var r0: Rect2 = Rect2(p0 - Vector2(w0 * 0.5, 29.0), Vector2(w0, 22.0))
+		var mode: int = 0
+		if _hits(r0, placed):
+			var r1: Rect2 = Rect2(r0.position - Vector2(0, 25.0), r0.size)
+			if not _hits(r1, placed):
+				r0 = r1
+				mode = 1
+			else:
+				mode = 2
+		if mode != 2:
+			placed.append(r0)
+		plan.append([it, mode, r0])
+	plan.reverse()
+	for pl: Array in plan:
+		var it: Array = pl[0]
+		var mode2: int = int(pl[1])
 		var b2: Building = it[1]
 		var st2: Dictionary = it[2]
 		var p2: Vector2 = it[3]
@@ -109,7 +138,7 @@ func _draw() -> void:
 			bg = Kit.RED
 			fg = Kit.PAPER
 			edge = Kit.PAPER
-		if far and not is_sel2:
+		if (far or mode2 == 2) and not is_sel2:
 			draw_circle(p2, 6.5, edge)
 			draw_circle(p2, 4.5, bg)
 			_rects.append(Rect2(p2 - Vector2(16, 16), Vector2(32, 32)))
@@ -117,9 +146,10 @@ func _draw() -> void:
 			continue
 		var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var icon_w: float = 14.0 if kind in ["mine", "works", "site"] else 0.0
-		var w: float = tw + 16.0 + icon_w
 		var h: float = 22.0
-		var r: Rect2 = Rect2(p2 - Vector2(w * 0.5, h + 7.0), Vector2(w, h))
+		var r: Rect2 = pl[2]
+		if mode2 == 1:
+			draw_line(p2, Vector2(p2.x, r.end.y), edge, 1.5, true)
 		# Ombre, pilule, pointe.
 		draw_style_box(_pill(Color(0, 0, 0, 0.18), Color(0, 0, 0, 0)), Rect2(r.position + Vector2(0, 2), r.size))
 		draw_colored_polygon(PackedVector2Array([p2 + Vector2(-5, -8), p2 + Vector2(5, -8), p2]), edge)
@@ -139,6 +169,20 @@ func _draw() -> void:
 		draw_string(font, Vector2(tx, r.position.y + h * 0.5 + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)
 		_rects.append(r.grow(6.0))
 		_ids.append(b2.id)
+
+
+func _prio(it: Array) -> int:
+	if bool(it[4]):
+		return 0
+	var k: String = String((it[2] as Dictionary).get("kind", ""))
+	return 1 if k in ["mine", "works", "site"] else 2
+
+
+func _hits(r: Rect2, placed: Array[Rect2]) -> bool:
+	for q: Rect2 in placed:
+		if q.grow(2.0).intersects(r):
+			return true
+	return false
 
 
 func _pill(bg: Color, edge: Color) -> StyleBoxFlat:

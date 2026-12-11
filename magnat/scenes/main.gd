@@ -144,18 +144,36 @@ func open_building(id: int) -> void:
 
 func _on_focus(id: int) -> void:
 	view.select(id)
-	if id < 0 or id == _focused:
-		if id < 0:
+	var dist: float = clampf(rig.distance, 160.0, 380.0)
+	var yaw: float = deg_to_rad(rig.yaw_deg)
+	var toward_cam: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))
+	if id < 0:
+		# Feuille ouverte sans bâtiment (onglet) : on cadre le village au-dessus de la feuille.
+		var open: bool = not hud.current_page().is_empty()
+		if open and _focused == -1:
+			_focused = -2
+			rig.focus_on(_village_center() + toward_cam * dist * 0.40, dist, 0.7)
+		elif not open:
 			_focused = -1
+		return
+	if id == _focused:
 		return
 	_focused = id
 	var b: Building = game.building(id)
 	# La feuille couvre le bas de l'écran : on décale la cible vers la caméra pour que le bâtiment
-	# apparaisse dans le tiers haut.
-	var dist: float = clampf(rig.distance, 160.0, 320.0)
-	var yaw: float = deg_to_rad(rig.yaw_deg)
-	var toward_cam: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))
-	rig.focus_on(Vector3(b.x, 0.0, b.z) + toward_cam * dist * 0.42, dist, 0.7)
+	# apparaisse dans la bande visible au-dessus.
+	dist = clampf(rig.distance, 160.0, 320.0)
+	rig.focus_on(Vector3(b.x, 0.0, b.z) + toward_cam * dist * 0.58, dist, 0.7)
+
+
+func _village_center() -> Vector3:
+	var c: Vector3 = Vector3.ZERO
+	var n: int = 0
+	for b: Building in game.buildings:
+		if b.kind != "plot":
+			c += Vector3(b.x, 0.0, b.z)
+			n += 1
+	return c / maxf(1.0, float(n))
 
 
 # =============================================================================================
@@ -301,4 +319,38 @@ func capture_setup(opts: Dictionary) -> void:
 			view.refresh()
 			hud.open_page("lot", l.id)
 			return
+		if p.begins_with("mid_"):
+			for d: int in 420:
+				if d % 10 == 0:
+					AutoPlayer.play(game)
+				game.step_day()
+			view.refresh()
+			hud.close_modal()
+			hud.clear_toasts()
+			p = p.substr(4)
+			var pick: Lot = game.my_lots()[0]
+			for l3: Lot in game.my_lots():
+				if not l3.in_works() and not l3.selling:
+					pick = l3
+					break
+			if p == "lot":
+				hud.open_page("lot", pick.id)
+				return
+			if p in ["rent", "renovate", "sell"]:
+				hud.open_page("lot", pick.id)
+				hud.open_page(p, pick.id, {"artisan": 1} if p == "renovate" else {})
+				return
+			if p == "plot" or p == "program" or p == "site":
+				var pl: Building = game.plot_listings()[0]
+				game.cash += pl.plot_price + 2000000
+				game.buy_plot(pl)
+				if p == "site":
+					game.start_program(pl, "chalet", 4)
+					for d2: int in 30:
+						game.step_day()
+					view.refresh()
+				hud.open_page("plot", pl.id)
+				if p == "program":
+					hud.open_page("program", pl.id, {"standing": 4})
+				return
 		hud.open_page(p, -1)

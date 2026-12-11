@@ -80,7 +80,7 @@ func _layout() -> void:
 	var tab_h: float = 62.0 + safe_bottom
 	_tabbar.position = Vector2(0.0, size.y - tab_h)
 	_tabbar.size = Vector2(size.x, tab_h)
-	var sh_h: float = clampf(size.y * 0.6, 380.0, size.y - 150.0)
+	var sh_h: float = clampf(size.y * 0.52, 360.0, size.y - 150.0)
 	_sheet.size = Vector2(size.x, sh_h)
 	if _sheet.visible and (_sheet_tween == null or not _sheet_tween.is_running()):
 		_sheet.position = Vector2(0.0, size.y - tab_h - sh_h + 4.0)
@@ -225,6 +225,11 @@ func _on_news(text: String, kind: String) -> void:
 	if kind == "info" and _stack.size() > 0:
 		return
 	toast(text, kind)
+
+
+func clear_toasts() -> void:
+	for c: Node in _toasts.get_children():
+		c.queue_free()
 
 
 func toast(text: String, kind: String = "info") -> void:
