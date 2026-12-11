@@ -41,6 +41,7 @@ var _modal: Control
 var _dirty: bool = false
 var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
+var _layer_btn: Button
 
 
 func setup(g: Game) -> void:
@@ -57,6 +58,7 @@ func setup(g: Game) -> void:
 	_build_toasts()
 	_build_sheet()
 	_build_tabbar()
+	_build_layer_btn()
 	g.changed.connect(_on_changed)
 	g.news_added.connect(_on_news)
 	g.month_closed.connect(_on_month)
@@ -80,10 +82,25 @@ func _layout() -> void:
 	var tab_h: float = 62.0 + safe_bottom
 	_tabbar.position = Vector2(0.0, size.y - tab_h)
 	_tabbar.size = Vector2(size.x, tab_h)
+	_layer_btn.position = Vector2(size.x - 12.0 - _layer_btn.size.x, size.y - tab_h - 12.0 - _layer_btn.size.y)
 	var sh_h: float = clampf(size.y * 0.52, 360.0, size.y - 150.0)
 	_sheet.size = Vector2(size.x, sh_h)
 	if _sheet.visible and (_sheet_tween == null or not _sheet_tween.is_running()):
 		_sheet.position = Vector2(0.0, size.y - tab_h - sh_h + 4.0)
+
+
+func _build_layer_btn() -> void:
+	_layer_btn = Kit.button("Prix au m²", "Ghost")
+	_layer_btn.toggle_mode = true
+	_layer_btn.custom_minimum_size = Vector2(118, 44)
+	var sb: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.96), 22, Kit.BRASS, 1, 10.0)
+	sb.shadow_color = Color(0, 0, 0, 0.18)
+	sb.shadow_size = 5
+	_layer_btn.add_theme_stylebox_override("normal", sb)
+	_layer_btn.add_theme_stylebox_override("hover", sb)
+	_layer_btn.toggled.connect(func(on: bool) -> void: markers.price_layer = on)
+	add_child(_layer_btn)
+	move_child(_layer_btn, markers.get_index() + 1)
 
 
 func _notification(what: int) -> void:

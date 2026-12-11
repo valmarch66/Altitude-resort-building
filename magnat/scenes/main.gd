@@ -338,6 +338,15 @@ func capture_setup(opts: Dictionary) -> void:
 		if p == "title":
 			_show_title(true)
 			return
+		if p == "prices" or p == "map":
+			for d4: int in 200:
+				game.step_day()
+			view.refresh()
+			hud.close_modal()
+			hud.clear_toasts()
+			if p == "prices":
+				hud._layer_btn.button_pressed = true
+			return
 		if p == "offline":
 			var l0: Lot = game.listings()[0]
 			game.buy(l0, l0.ask, 0.2, 20)

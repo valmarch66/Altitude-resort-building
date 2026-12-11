@@ -7,6 +7,8 @@ var game: Game
 var view: StationView
 var camera: Camera3D
 var selected: int = -1
+## Calque « prix au m² » : une étiquette par quartier à la place des pastilles de bâtiments.
+var price_layer: bool = false
 var _rects: Array[Rect2] = []
 var _ids: Array[int] = []
 
@@ -65,6 +67,9 @@ func _draw() -> void:
 		return
 	var font: Font = Kit.base_font()
 	var fs: int = 12
+	if price_layer:
+		_draw_prices(font)
+		return
 	var cam_pos: Vector3 = camera.global_position
 	var far: bool = false
 	var items: Array[Array] = []
@@ -222,3 +227,37 @@ func pick(pos: Vector2, ground: Variant) -> int:
 			bd = d
 			best = b.id
 	return best
+
+
+func _draw_prices(font: Font) -> void:
+	var hist: Array[Array] = game.price_history
+	var ref: Array = hist[maxi(0, hist.size() - 13)] if not hist.is_empty() else []
+	for i: int in Catalog.DISTRICTS.size():
+		var did: String = String(Catalog.DISTRICTS[i]["id"])
+		var c: Vector3 = Vector3.ZERO
+		var n: int = 0
+		for b: Building in game.buildings:
+			if b.district == did:
+				c += view.top_of(b)
+				n += 1
+		if n == 0:
+			continue
+		c /= float(n)
+		if camera.is_position_behind(c):
+			continue
+		var p: Vector2 = camera.unproject_position(c)
+		var now: int = game.district_price(did)
+		var l1: String = String(Catalog.DISTRICTS[i]["name"])
+		var l2: String = Catalog.money(now) + "/m²"
+		if not ref.is_empty():
+			var ch: float = float(now - int(ref[i])) / maxf(1.0, float(ref[i]))
+			l2 += "  " + ("+" if ch >= 0.0 else "") + Catalog.pct(ch, 1) + " /an"
+		var w: float = maxf(font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, font.get_string_size(l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 26.0
+		var r: Rect2 = Rect2(p - Vector2(w * 0.5, 22.0), Vector2(w, 44.0))
+		var col: Color = Kit.DISTRICT_COLORS[i]
+		draw_style_box(_pill(Color(0, 0, 0, 0.2), Color(0, 0, 0, 0)), Rect2(r.position + Vector2(0, 3), r.size))
+		var sb: StyleBoxFlat = _pill(Kit.PAPER, col)
+		sb.border_width_left = 6
+		draw_style_box(sb, r)
+		draw_string(font, Vector2(r.position.x + 14.0, r.position.y + 17.0), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Kit.SLATE)
+		draw_string(font, Vector2(r.position.x + 14.0, r.position.y + 35.0), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Kit.INK)
