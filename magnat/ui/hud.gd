@@ -1,0 +1,593 @@
+class_name Hud
+extends Control
+## Interface en portrait : barre du haut (trésorerie, patrimoine, date, vitesse), objectif, barre d'onglets
+## (Marché, Mes biens, Banque, Chantiers, Station), feuille coulissante pour les fiches, bandeaux d'actualité,
+## bilan mensuel. Les fiches sont construites par Pages.
+
+signal speed_changed(speed: int)
+signal focus_building(id: int)
+
+const TABS: Array[Array] = [["market", "Marché", "market"], ["mine", "Mes biens", "keys"], ["bank", "Banque", "bank"],
+	["works", "Chantiers", "crane"], ["station", "Station", "mountain"]]
+
+var game: Game
+var pages: Pages
+var markers: Markers
+var safe_top: float = 0.0
+var safe_bottom: float = 0.0
+var speed: int = 1
+
+var _top: PanelContainer
+var _cash: Label
+var _worth: Label
+var _date: Label
+var _season: Label
+var _rank: Label
+var _speed_btns: Array[Button] = []
+var _objective: PanelContainer
+var _obj_label: Label
+var _obj_hint: Label
+var _tabbar: PanelContainer
+var _tab_btns: Array[Button] = []
+var _sheet: PanelContainer
+var _sheet_title: Label
+var _sheet_sub: Label
+var _back_btn: Button
+var _scroll: ScrollContainer
+var _body: VBoxContainer
+var _stack: Array[Dictionary] = []
+var _toasts: VBoxContainer
+var _modal: Control
+var _dirty: bool = false
+var _refresh_cd: float = 0.0
+var _sheet_tween: Tween
+
+
+func setup(g: Game) -> void:
+	game = g
+	theme = Kit.build_theme()
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pages = Pages.new(self, g)
+	markers = Markers.new()
+	markers.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(markers)
+	_build_top()
+	_build_objective()
+	_build_toasts()
+	_build_sheet()
+	_build_tabbar()
+	g.changed.connect(_on_changed)
+	g.news_added.connect(_on_news)
+	g.month_closed.connect(_on_month)
+	refresh_bar()
+
+
+func set_safe(top: float, bottom: float) -> void:
+	safe_top = top
+	safe_bottom = bottom
+	_layout()
+
+
+func _layout() -> void:
+	_top.position = Vector2(10.0, safe_top + 8.0)
+	_top.size = Vector2(size.x - 20.0, 0.0)
+	_objective.position = Vector2(10.0, _top.position.y + _top.size.y + 6.0)
+	_obj_hint.custom_minimum_size.x = size.x - 46.0
+	_objective.size = Vector2(size.x - 20.0, 0.0)
+	_toasts.position = Vector2(14.0, _objective.position.y + _objective.size.y + 6.0)
+	_toasts.size = Vector2(size.x - 28.0, 0.0)
+	var tab_h: float = 62.0 + safe_bottom
+	_tabbar.position = Vector2(0.0, size.y - tab_h)
+	_tabbar.size = Vector2(size.x, tab_h)
+	var sh_h: float = clampf(size.y * 0.6, 380.0, size.y - 150.0)
+	_sheet.size = Vector2(size.x, sh_h)
+	if _sheet.visible and (_sheet_tween == null or not _sheet_tween.is_running()):
+		_sheet.position = Vector2(0.0, size.y - tab_h - sh_h + 4.0)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _top != null:
+		_layout()
+
+
+func sheet_top() -> float:
+	return _sheet.position.y if _sheet.visible else _tabbar.position.y
+
+
+# =============================================================================================
+# Barre du haut
+# =============================================================================================
+
+func _build_top() -> void:
+	_top = Kit.card("Bar")
+	add_child(_top)
+	var v: VBoxContainer = Kit.vbox(2)
+	_top.add_child(v)
+	var row: HBoxContainer = Kit.hbox(10)
+	v.add_child(row)
+	var c1: VBoxContainer = Kit.vbox(0)
+	c1.add_child(Kit.label("TRÉSORERIE", "Caption"))
+	_cash = Kit.label("", "Value")
+	c1.add_child(_cash)
+	row.add_child(c1)
+	var c2: VBoxContainer = Kit.vbox(0)
+	c2.add_child(Kit.label("PATRIMOINE NET", "Caption"))
+	_worth = Kit.label("", "Value")
+	_worth.add_theme_color_override("font_color", Kit.INK)
+	c2.add_child(_worth)
+	row.add_child(c2)
+	row.add_child(Kit.spacer())
+	var speeds: HBoxContainer = Kit.hbox(2)
+	for i: int in 3:
+		var b: Button = Button.new()
+		b.theme_type_variation = "Ghost"
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(34, 34)
+		b.focus_mode = Control.FOCUS_NONE
+		var ic: Icon = Icon.make(["pause", "play", "fast"][i], Kit.INK, 18.0)
+		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		b.add_child(ic)
+		var idx: int = [0, 1, 2][i]
+		b.pressed.connect(func() -> void: set_speed(idx))
+		speeds.add_child(b)
+		_speed_btns.append(b)
+	row.add_child(speeds)
+	var row2: HBoxContainer = Kit.hbox(6)
+	v.add_child(row2)
+	_date = Kit.label("", "Small")
+	_date.add_theme_color_override("font_color", Kit.INK)
+	row2.add_child(_date)
+	_season = Kit.label("", "Caption")
+	row2.add_child(_season)
+	row2.add_child(Kit.spacer())
+	_rank = Kit.label("", "Brass")
+	row2.add_child(_rank)
+	_top.gui_input.connect(func(e: InputEvent) -> void: pass)
+
+
+func set_speed(s: int) -> void:
+	speed = s
+	for i: int in _speed_btns.size():
+		_speed_btns[i].set_pressed_no_signal(i == s)
+		(_speed_btns[i].get_child(0) as Icon).set_icon(["pause", "play", "fast"][i], Kit.BRASS_LIGHT if i == s else Kit.INK)
+	speed_changed.emit(s)
+
+
+func refresh_bar() -> void:
+	_cash.text = Catalog.money(game.cash)
+	_cash.add_theme_color_override("font_color", Kit.RED if game.cash < 0 else Kit.SLATE)
+	_worth.text = Catalog.money(game.net_worth())
+	_date.text = game.date_label()
+	_season.text = "· " + game.season_label()
+	_rank.text = game.rank_name().to_upper()
+	if game.objective < Game.OBJECTIVES.size():
+		_obj_label.text = String(Game.OBJECTIVES[game.objective]["text"])
+		_obj_hint.text = String(Game.OBJECTIVES[game.objective]["hint"])
+	else:
+		_obj_label.text = "Val Sorbier est à vous. Continuez à bâtir votre empire."
+		_obj_hint.text = ""
+
+
+# =============================================================================================
+# Objectif
+# =============================================================================================
+
+func _build_objective() -> void:
+	_objective = Kit.card("Ink")
+	var st: StyleBoxFlat = Kit.flat(Color(Kit.INK, 0.92), 12, Kit.BRASS, 1, 8.0)
+	st.content_margin_left = 12.0
+	_objective.add_theme_stylebox_override("panel", st)
+	_objective.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_objective)
+	var v: VBoxContainer = Kit.vbox(2)
+	_objective.add_child(v)
+	var h: HBoxContainer = Kit.hbox(8)
+	v.add_child(h)
+	h.add_child(Icon.make("star", Kit.BRASS, 16.0))
+	_obj_label = Kit.label("", "Light")
+	_obj_label.clip_text = true
+	_obj_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_obj_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(_obj_label)
+	h.add_child(Icon.make("info", Kit.BRASS_LIGHT, 16.0))
+	_obj_hint = Kit.label("", "Caption", true)
+	_obj_hint.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
+	_obj_hint.visible = false
+	v.add_child(_obj_hint)
+	_objective.gui_input.connect(func(e: InputEvent) -> void:
+		if _is_tap(e):
+			_obj_hint.visible = not _obj_hint.visible
+			_objective.reset_size()
+			call_deferred("_layout"))
+
+
+func _is_tap(e: InputEvent) -> bool:
+	if e is InputEventMouseButton:
+		var mb: InputEventMouseButton = e
+		return mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed
+	if e is InputEventScreenTouch:
+		return not (e as InputEventScreenTouch).pressed
+	return false
+
+
+# =============================================================================================
+# Bandeaux d'actualité
+# =============================================================================================
+
+func _build_toasts() -> void:
+	_toasts = Kit.vbox(6)
+	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_toasts)
+
+
+func _on_news(text: String, kind: String) -> void:
+	if kind == "info" and _stack.size() > 0:
+		return
+	toast(text, kind)
+
+
+func toast(text: String, kind: String = "info") -> void:
+	while _toasts.get_child_count() >= 3:
+		var old: Node = _toasts.get_child(0)
+		_toasts.remove_child(old)
+		old.queue_free()
+	var p: PanelContainer = PanelContainer.new()
+	var col: Color = Kit.PAPER
+	var edge: Color = Kit.BRASS
+	match kind:
+		"good", "goal":
+			edge = Kit.GREEN
+		"bad":
+			edge = Kit.RED
+		"rival":
+			edge = Kit.SLATE_SOFT
+		"deal":
+			edge = Kit.GOLD
+		"event":
+			edge = Kit.SKY
+	var s: StyleBoxFlat = Kit.flat(Color(col, 0.97), 10, edge, 0, 8.0)
+	s.border_width_left = 5
+	s.border_color = edge
+	s.content_margin_left = 12.0
+	s.shadow_color = Color(0, 0, 0, 0.15)
+	s.shadow_size = 6
+	p.add_theme_stylebox_override("panel", s)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l: Label = Kit.label(text, "Small", true)
+	l.custom_minimum_size.x = size.x - 54.0
+	p.add_child(l)
+	_toasts.add_child(p)
+	p.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.tween_property(p, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(4.2 if kind != "goal" else 6.0)
+	tw.tween_property(p, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(p.queue_free)
+
+
+# =============================================================================================
+# Onglets
+# =============================================================================================
+
+func _build_tabbar() -> void:
+	_tabbar = PanelContainer.new()
+	var st: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.98), 0, Kit.BRASS, 0, 4.0)
+	st.border_width_top = 1
+	st.border_color = Kit.BRASS
+	st.shadow_color = Color(0, 0, 0, 0.12)
+	st.shadow_size = 10
+	_tabbar.add_theme_stylebox_override("panel", st)
+	add_child(_tabbar)
+	var h: HBoxContainer = Kit.hbox(0)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tabbar.add_child(h)
+	for t: Array in TABS:
+		var b: Button = Button.new()
+		b.theme_type_variation = "Ghost"
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 54)
+		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var v: VBoxContainer = Kit.vbox(1)
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ic: Icon = Icon.make(String(t[2]), Kit.INK, 22.0)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(ic)
+		var l: Label = Kit.label(String(t[1]), "Caption")
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+		b.add_child(v)
+		var key: String = String(t[0])
+		b.pressed.connect(func() -> void: _tab_pressed(key))
+		h.add_child(b)
+		_tab_btns.append(b)
+
+
+func _tab_pressed(key: String) -> void:
+	if not _stack.is_empty() and String(_stack[0]["kind"]) == key and _sheet.visible:
+		close_sheet()
+		return
+	_stack.clear()
+	open_page(key, -1)
+
+
+func _sync_tabs() -> void:
+	var root: String = String(_stack[0]["kind"]) if not _stack.is_empty() else ""
+	for i: int in TABS.size():
+		var on: bool = String(TABS[i][0]) == root
+		_tab_btns[i].set_pressed_no_signal(on)
+		var v: VBoxContainer = _tab_btns[i].get_child(0) as VBoxContainer
+		(v.get_child(0) as Icon).set_icon(String(TABS[i][2]), Kit.BRASS_LIGHT if on else Kit.INK)
+		(v.get_child(1) as Label).add_theme_color_override("font_color", Kit.BRASS_LIGHT if on else Kit.SLATE_SOFT)
+
+
+# =============================================================================================
+# Feuille coulissante
+# =============================================================================================
+
+func _build_sheet() -> void:
+	_sheet = Kit.card("Sheet")
+	_sheet.visible = false
+	_sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_sheet)
+	var v: VBoxContainer = Kit.vbox(0)
+	_sheet.add_child(v)
+	var grip: ColorRect = ColorRect.new()
+	grip.color = Color(Kit.BRASS, 0.6)
+	grip.custom_minimum_size = Vector2(44, 4)
+	grip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var gm: MarginContainer = MarginContainer.new()
+	gm.add_theme_constant_override("margin_top", 7)
+	gm.add_child(grip)
+	v.add_child(gm)
+	var hm: MarginContainer = MarginContainer.new()
+	hm.add_theme_constant_override("margin_left", 10)
+	hm.add_theme_constant_override("margin_right", 8)
+	hm.add_theme_constant_override("margin_top", 2)
+	hm.add_theme_constant_override("margin_bottom", 6)
+	v.add_child(hm)
+	var head: HBoxContainer = Kit.hbox(6)
+	hm.add_child(head)
+	_back_btn = Button.new()
+	_back_btn.theme_type_variation = "Ghost"
+	_back_btn.custom_minimum_size = Vector2(40, 40)
+	_back_btn.focus_mode = Control.FOCUS_NONE
+	var bi: Icon = Icon.make("back", Kit.INK, 20.0)
+	bi.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_back_btn.add_child(bi)
+	_back_btn.pressed.connect(back)
+	head.add_child(_back_btn)
+	var tv: VBoxContainer = Kit.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_title = Kit.label("", "Title")
+	_sheet_title.clip_text = true
+	_sheet_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tv.add_child(_sheet_title)
+	_sheet_sub = Kit.label("", "Caption")
+	_sheet_sub.clip_text = true
+	_sheet_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tv.add_child(_sheet_sub)
+	head.add_child(tv)
+	var close: Button = Button.new()
+	close.theme_type_variation = "Ghost"
+	close.custom_minimum_size = Vector2(40, 40)
+	close.focus_mode = Control.FOCUS_NONE
+	var ci: Icon = Icon.make("close", Kit.SLATE_SOFT, 18.0)
+	ci.set_anchors_preset(Control.PRESET_FULL_RECT)
+	close.add_child(ci)
+	close.pressed.connect(close_sheet)
+	head.add_child(close)
+	v.add_child(Kit.separator())
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.scroll_deadzone = 8
+	v.add_child(_scroll)
+	var m: MarginContainer = MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side: String in ["margin_left", "margin_right"]:
+		m.add_theme_constant_override(side, 14)
+	m.add_theme_constant_override("margin_top", 10)
+	m.add_theme_constant_override("margin_bottom", 18)
+	_scroll.add_child(m)
+	_body = Kit.vbox(10)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.add_child(_body)
+
+
+func open_page(kind: String, id: int, state: Dictionary = {}) -> void:
+	_stack.append({"kind": kind, "id": id, "state": state})
+	_render(true)
+	_show_sheet()
+
+
+func replace_page(kind: String, id: int, state: Dictionary = {}) -> void:
+	if not _stack.is_empty():
+		_stack.pop_back()
+	open_page(kind, id, state)
+
+
+func back() -> void:
+	if _stack.size() <= 1:
+		close_sheet()
+		return
+	_stack.pop_back()
+	_render(true)
+
+
+func close_sheet() -> void:
+	_stack.clear()
+	_sync_tabs()
+	markers.selected = -1
+	focus_building.emit(-1)
+	if not _sheet.visible:
+		return
+	if _sheet_tween != null:
+		_sheet_tween.kill()
+	_sheet_tween = create_tween()
+	_sheet_tween.tween_property(_sheet, "position:y", size.y, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_sheet_tween.tween_callback(func() -> void: _sheet.visible = false)
+
+
+func _show_sheet() -> void:
+	var target: float = size.y - (62.0 + safe_bottom) - _sheet.size.y + 4.0
+	if _sheet.visible and absf(_sheet.position.y - target) < 1.0:
+		return
+	if not _sheet.visible:
+		_sheet.position.y = size.y
+	_sheet.visible = true
+	if _sheet_tween != null:
+		_sheet_tween.kill()
+	_sheet_tween = create_tween()
+	_sheet_tween.tween_property(_sheet, "position:y", target, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func current_page() -> Dictionary:
+	return _stack[_stack.size() - 1] if not _stack.is_empty() else {}
+
+
+func _render(reset_scroll: bool) -> void:
+	if _stack.is_empty():
+		return
+	var keep: int = _scroll.scroll_vertical
+	for c: Node in _body.get_children():
+		_body.remove_child(c)
+		c.queue_free()
+	var pg: Dictionary = current_page()
+	var info: Dictionary = pages.build(String(pg["kind"]), int(pg["id"]), pg["state"] as Dictionary, _body)
+	_sheet_title.text = String(info.get("title", ""))
+	_sheet_sub.text = String(info.get("sub", ""))
+	pg["live"] = bool(info.get("live", false))
+	_back_btn.visible = _stack.size() > 1
+	_sync_tabs()
+	var bid: int = int(info.get("building", -1))
+	markers.selected = bid
+	focus_building.emit(bid)
+	if reset_scroll:
+		_scroll.scroll_vertical = 0
+	else:
+		_scroll.set_deferred("scroll_vertical", keep)
+
+
+## Re-dessine la fiche courante (après une action du joueur).
+func rerender() -> void:
+	_render(false)
+
+
+func _on_changed() -> void:
+	_dirty = true
+
+
+func _process(delta: float) -> void:
+	_refresh_cd -= delta
+	if _dirty and _refresh_cd <= 0.0:
+		_dirty = false
+		_refresh_cd = 0.4
+		refresh_bar()
+		var pg: Dictionary = current_page()
+		if _sheet.visible and not pg.is_empty() and bool(pg.get("live", false)) and not _scroll_touched():
+			_render(false)
+
+
+func _scroll_touched() -> bool:
+	var vp: Viewport = get_viewport()
+	var c: Control = vp.gui_get_focus_owner() if vp != null else null
+	return c is Slider
+
+
+# =============================================================================================
+# Fenêtres modales (bilan, accueil)
+# =============================================================================================
+
+func _on_month(report: Dictionary) -> void:
+	show_report(report)
+
+
+func show_modal(content: Control, on_close: Callable = Callable()) -> void:
+	close_modal()
+	_modal = Control.new()
+	_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_modal)
+	_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.06, 0.09, 0.13, 0.45)
+	_modal.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center: CenterContainer = CenterContainer.new()
+	_modal.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var p: PanelContainer = Kit.card("Card")
+	var st: StyleBoxFlat = Kit.flat(Kit.PAPER, 16, Kit.BRASS, 2, 18.0)
+	st.shadow_color = Color(0, 0, 0, 0.3)
+	st.shadow_size = 18
+	p.add_theme_stylebox_override("panel", st)
+	p.custom_minimum_size = Vector2(minf(size.x - 32.0, 360.0), 0)
+	center.add_child(p)
+	p.add_child(content)
+	_modal.set_meta("on_close", on_close)
+	p.scale = Vector2(0.94, 0.94)
+	p.pivot_offset = p.custom_minimum_size * 0.5
+	_modal.modulate.a = 0.0
+	var tw: Tween = create_tween().set_parallel(true)
+	tw.tween_property(_modal, "modulate:a", 1.0, 0.2)
+	tw.tween_property(p, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func close_modal() -> void:
+	if _modal == null:
+		return
+	var cb: Callable = _modal.get_meta("on_close", Callable())
+	_modal.queue_free()
+	_modal = null
+	if cb.is_valid():
+		cb.call()
+
+
+func has_modal() -> bool:
+	return _modal != null
+
+
+func show_report(r: Dictionary) -> void:
+	var v: VBoxContainer = Kit.vbox(6)
+	var t: Label = Kit.label(String(r.get("title", "Bilan du mois")), "Title")
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub: Label = Kit.label(game.date_label() + " · " + String(r.get("rank", "")), "Caption")
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	v.add_child(Kit.separator())
+	v.add_child(Kit.section("Entrées"))
+	v.add_child(Kit.kv("Loyers encaissés", Catalog.money(int(r["rent"])), Kit.GREEN))
+	v.add_child(Kit.kv("Revenus d'activité", Catalog.money(int(r["salary"])), Kit.GREEN))
+	if int(r["sales"]) > 0:
+		v.add_child(Kit.kv("Ventes (net)", Catalog.money(int(r["sales"])), Kit.GREEN))
+	v.add_child(Kit.section("Sorties"))
+	v.add_child(Kit.kv("Ménage, conciergerie", Catalog.neg(int(r["rent_costs"]))))
+	v.add_child(Kit.kv("Charges et taxe foncière", Catalog.neg(int(r["charges"]))))
+	v.add_child(Kit.kv("Mensualités (intérêts + capital)", Catalog.neg(int(r["interest"]) + int(r["principal"]))))
+	if int(r["tax"]) > 0:
+		v.add_child(Kit.kv("Impôt sur les loyers", Catalog.neg(int(r["tax"]))))
+	if int(r["works"]) > 0:
+		v.add_child(Kit.kv("Travaux", Catalog.neg(int(r["works"]))))
+	if int(r["build"]) > 0:
+		v.add_child(Kit.kv("Chantiers neufs", Catalog.neg(int(r["build"]))))
+	if int(r["purchases"]) > 0:
+		v.add_child(Kit.kv("Achats (apports et frais)", Catalog.neg(int(r["purchases"]))))
+	if int(r["overdraft"]) > 0:
+		v.add_child(Kit.kv("Agios du découvert", Catalog.neg(int(r["overdraft"])), Kit.RED))
+	v.add_child(Kit.separator())
+	v.add_child(Kit.kv("Trésorerie", Catalog.money(int(r["cash"])), Kit.RED if int(r["cash"]) < 0 else Kit.INK, true))
+	var dw: int = int(r["worth_delta"])
+	v.add_child(Kit.kv("Patrimoine net", "%s  (%s%s)" % [Catalog.money(int(r["worth"])), "+" if dw >= 0 else "", Catalog.money(dw)],
+		Kit.GREEN if dw >= 0 else Kit.RED, true))
+	for e: Variant in (r.get("events", []) as Array):
+		var ev: PanelContainer = Kit.card("Ink")
+		ev.add_child(Kit.label(String(e), "Light", true))
+		v.add_child(ev)
+	var b: Button = Kit.button("Continuer", "Primary", close_modal)
+	v.add_child(b)
+	show_modal(v)

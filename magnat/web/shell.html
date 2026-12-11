@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14202c">
+<title>Pierre &amp; Poudreuse</title>
+<style>
+:root { --sat: env(safe-area-inset-top); --sab: env(safe-area-inset-bottom); }
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #14202c; overflow: hidden; touch-action: none; color: #f6f1e6; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#status { position: fixed; inset: 0; z-index: 10; transition: opacity .7s ease; overflow: hidden;
+  background: linear-gradient(180deg, #14202c 0%, #24384f 38%, #b98a6a 70%, #e9c79b 100%); }
+#status.gone { opacity: 0; pointer-events: none; }
+#scene { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 62%; }
+#brand { position: absolute; left: 0; right: 0; top: 15%; text-align: center; font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; }
+#brand .k { font: 600 11px/1 -apple-system, "Segoe UI", sans-serif; letter-spacing: .32em; color: #c8a15a; }
+#brand .t1 { font-size: 46px; font-weight: 700; color: #fbf8f1; margin-top: 14px; letter-spacing: .01em; }
+#brand .t2 { font-size: 46px; font-weight: 700; color: #e9d3a1; margin-top: -4px; }
+#brand .s { font: 400 14px/1.4 -apple-system, "Segoe UI", sans-serif; color: #e7dcc6; margin: 12px auto 0; max-width: 300px; }
+#bar { position: absolute; left: 50%; bottom: calc(9% + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 230px; }
+#track { height: 3px; background: rgba(251,248,241,.28); border-radius: 2px; overflow: hidden; }
+#fill { height: 100%; width: 0; background: #e9d3a1; transition: width .3s ease; }
+#step { margin-top: 10px; text-align: center; font: 500 12px -apple-system, "Segoe UI", sans-serif; letter-spacing: .08em; color: #1d3447; }
+#notice { position: absolute; left: 24px; right: 24px; bottom: 22%; display: none; padding: 14px 16px; text-align: center;
+  font: 15px/1.35 -apple-system, "Segoe UI", sans-serif; color: #1f2a33; background: #fbf8f1; border: 1px solid #a8232c; border-radius: 10px; }
+.win { animation: glow 3.2s ease-in-out infinite alternate; }
+@keyframes glow { from { opacity: .55; } to { opacity: 1; } }
+.flake { position: absolute; top: -10px; width: 3px; height: 3px; border-radius: 50%; background: #fff; opacity: .8; animation: fall linear infinite; }
+@keyframes fall { to { transform: translate3d(20px, 105vh, 0); } }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Votre navigateur n'affiche pas le jeu.</canvas>
+<noscript>JavaScript est nécessaire pour jouer.</noscript>
+<div id="status">
+  <div id="brand">
+    <div class="k">VAL SORBIER 1850 · ALPES</div>
+    <div class="t1">Pierre</div>
+    <div class="t2">&amp; Poudreuse</div>
+    <div class="s">Le magnat de l'immobilier des stations de ski</div>
+  </div>
+  <svg id="scene" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+    <path d="M-20 170 L40 120 L70 140 L120 70 L160 118 L200 60 L245 110 L280 85 L330 132 L370 100 L420 150 L420 300 L-20 300Z" fill="#d9d3c8"/>
+    <path d="M120 70 L134 92 L126 90 L118 100 L110 88Z M200 60 L216 84 L206 80 L198 92 L190 80Z M280 85 L292 102 L284 100 L276 108Z" fill="#fbf8f1"/>
+    <path d="M-20 190 L60 160 L140 175 L220 150 L300 170 L420 155 L420 300 L-20 300Z" fill="#f2ece0"/>
+    <g fill="#24463a">
+      <path d="M30 205 l8-22 8 22z M44 208 l9-26 9 26z M300 200 l8-24 8 24z M318 206 l9-27 9 27z M350 203 l7-20 7 20z M10 210 l7-18 7 18z"/>
+    </g>
+    <path d="M-20 228 Q200 205 420 226 L420 300 L-20 300Z" fill="#fbf8f1"/>
+    <g>
+      <rect x="120" y="214" width="40" height="22" fill="#8a5d3b"/><path d="M114 216 L140 198 L166 216Z" fill="#fbf8f1"/>
+      <rect class="win" x="127" y="221" width="7" height="7" fill="#ffc27a"/><rect class="win" x="146" y="221" width="7" height="7" fill="#ffc27a"/>
+      <rect x="176" y="206" width="54" height="30" fill="#7a5034"/><path d="M168 208 L203 186 L238 208Z" fill="#fbf8f1"/>
+      <rect class="win" x="183" y="214" width="8" height="8" fill="#ffc27a"/><rect class="win" x="199" y="214" width="8" height="8" fill="#ffc27a"/><rect class="win" x="215" y="214" width="8" height="8" fill="#ffc27a"/>
+      <rect x="196" y="226" width="10" height="10" fill="#a8232c"/>
+      <rect x="244" y="216" width="34" height="20" fill="#8a5d3b"/><path d="M239 218 L261 202 L283 218Z" fill="#fbf8f1"/>
+      <rect class="win" x="252" y="222" width="6" height="6" fill="#ffc27a"/><rect class="win" x="265" y="222" width="6" height="6" fill="#ffc27a"/>
+    </g>
+  </svg>
+  <div id="bar"><div id="track"><div id="fill"></div></div><div id="step">Visite des chalets</div></div>
+  <div id="notice"></div>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const status = $('status');
+  for (let i = 0; i < 26; i++) {
+    const f = document.createElement('div');
+    f.className = 'flake';
+    f.style.left = (Math.random() * 100) + '%';
+    f.style.animationDuration = (6 + Math.random() * 8) + 's';
+    f.style.animationDelay = (-Math.random() * 10) + 's';
+    f.style.opacity = (0.35 + Math.random() * 0.5).toFixed(2);
+    status.appendChild(f);
+  }
+  let done = false, stepName = 'Visite des chalets', lastMove = Date.now(), lastPct = -1;
+  function setGauge(r, label) {
+    r = Math.max(0, Math.min(1, r));
+    $('fill').style.width = (r * 100).toFixed(1) + '%';
+    if (label && label !== stepName) { stepName = label; $('step').textContent = label; lastMove = Date.now(); }
+    const pct = Math.round(r * 100);
+    if (pct !== lastPct) { lastPct = pct; lastMove = Date.now(); }
+  }
+  const showNote = (txt) => {
+    const n = $('notice');
+    n.textContent = txt;
+    const b = document.createElement('button');
+    b.textContent = 'Réessayer';
+    b.style.cssText = 'display:block;margin:10px auto 0;padding:8px 22px;font:600 15px -apple-system,sans-serif;color:#f6f1e6;background:#1d3447;border:0;border-radius:8px';
+    b.onclick = () => location.reload();
+    n.appendChild(b);
+    n.style.display = 'block';
+  };
+  addEventListener('error', (e) => { if (!done) showNote('Erreur pendant le chargement : ' + (e.message || e)); });
+  const watchdog = setInterval(() => {
+    if (done) { clearInterval(watchdog); return; }
+    if (Date.now() - lastMove > 45000) { showNote('Le chargement semble bloqué (' + Math.max(0, lastPct) + ' %). Vérifiez la connexion puis réessayez.'); clearInterval(watchdog); }
+  }, 5000);
+  function hide() {
+    if (done) return;
+    done = true;
+    status.classList.add('gone');
+    setTimeout(() => status.remove(), 750);
+  }
+  window.ppHandoff = hide;
+  const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+  if (missing.length !== 0) { showNote('Navigateur incompatible : ' + missing.join(', ')); return; }
+  window.altitudeDownload = (r) => setGauge(0.7 * r, r < 0.5 ? 'Visite des chalets' : 'Signature chez le notaire');
+  engine.startGame({
+    onProgress: (current, total) => { if (current > 0 && total > 0 && !window.altitudeDownloadActive) setGauge(0.7 * current / total); },
+  }).then(() => { setGauge(0.85, 'Remise des clés'); setTimeout(hide, 12000); }, (err) => showNote('Le jeu ne peut pas démarrer : ' + (err && err.message ? err.message : String(err))));
+}());
+</script>
+</body>
+</html>

@@ -169,6 +169,21 @@ static func monthly_payment(principal: int, rate_pct: float, years: int) -> int:
 
 
 ## Montant lisible : « 1,25 M€ », « 245 000 € ».
+## « 1 jour », « 3 jours ».
+static func days(n: int) -> String:
+	return "%d jour" % n if n <= 1 else "%d jours" % n
+
+
+## « depuis aujourd'hui », « depuis 3 jours ».
+static func days_ago(n: int) -> String:
+	return "depuis aujourd'hui" if n <= 0 else "depuis " + days(n)
+
+
+## Montant en sortie : « −1 200 € », ou « 0 € » si nul.
+static func neg(v: int) -> String:
+	return "0 €" if v == 0 else "−" + money(v)
+
+
 static func money(v: int) -> String:
 	var neg: bool = v < 0
 	var a: int = absi(v)
