@@ -142,6 +142,8 @@ func _status_chip(l: Lot) -> PanelContainer:
 			return Kit.chip("Saisonnier", Kit.SKY)
 		"luxe":
 			return Kit.chip("Conciergerie", Kit.INK, Kit.BRASS_LIGHT)
+		"hotel":
+			return Kit.chip("Hôtel exploité", Kit.INK, Kit.BRASS_LIGHT)
 		"annee":
 			return Kit.chip("Loué à l'année" if l.tenant else "Cherche locataire", Kit.GREEN if l.tenant else Kit.SLATE_SOFT)
 	return Kit.chip("Libre", Kit.SLATE_SOFT)
@@ -645,7 +647,10 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 		v.add_child(_note("Bien libre : il ne rapporte rien et coûte ses charges."))
 	else:
 		var unit: String = " / mois" if l.rent_mode == "annee" else " / semaine (pleine saison)"
-		v.add_child(Kit.kv(Game.mode_name(l.rent_mode), Catalog.money(l.rent_price) + unit))
+		if l.rent_mode == "hotel":
+			v.add_child(Kit.kv(Game.mode_name(l.rent_mode), "%s / nuit · %d chambres" % [Catalog.money(int(round(float(l.rent_price) / 7.0 / float(Game.hotel_rooms(l))))), Game.hotel_rooms(l)]))
+		else:
+			v.add_child(Kit.kv(Game.mode_name(l.rent_mode), Catalog.money(l.rent_price) + unit))
 		v.add_child(Kit.kv("Encaissé ce mois-ci", Catalog.money(l.month_income), Kit.GREEN))
 		v.add_child(Kit.kv("Moyenne annuelle estimée", Catalog.money(game.est_month_rent(l)) + " / mois net"))
 		v.add_child(Kit.kv("Clientèle", game.clientele(l)))
@@ -835,20 +840,18 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 		state["price"] = l.rent_price if (l.rent_mode == mode and l.rent_price > 0) else fair
 		state["price_mode_fair"] = fair
 	var opts: Array = []
-	for m: String in ["saison", "annee", "luxe"]:
-		opts.append([m, {"saison": "Saisonnier", "annee": "À l'année", "luxe": "Conciergerie"}[m]])
-	var disabled: Array = []
-	for m2: String in ["saison", "annee", "luxe"]:
-		if not modes.has(m2):
-			disabled.append(m2)
+	var names: Dictionary = {"saison": "Saisonnier", "annee": "À l'année", "luxe": "Conciergerie", "hotel": "Exploiter l'hôtel"}
+	for m: String in modes:
+		opts.append([m, names[m]])
 	body.add_child(_seg(opts, mode, func(k: Variant) -> void:
 		state["mode"] = String(k)
 		state.erase("price")
-		hud.rerender(), disabled))
+		hud.rerender()))
 	var blurb: String = {
 		"saison": "À la semaine, au rythme des vacances : très rentable l'hiver, creux en intersaison. Ménage et plateformes : 22 %.",
 		"annee": "Un bail à l'année : revenu stable, sans saisonnalité, mais plus faible. Idéal pour les saisonniers et les commerces.",
 		"luxe": "Une conciergerie haut de gamme gère tout (30 %) et attire une clientèle aisée qui paie plus cher.",
+		"hotel": "Vous exploitez l'hôtel : personnel, restaurant et linge coûtent 55 % des recettes, mais séminaires et groupes remplissent l'intersaison.",
 	}[mode]
 	body.add_child(_note(blurb))
 	body.add_child(_note("Clientèle attendue : " + game.clientele(l, mode).to_lower() + "."))
@@ -858,10 +861,15 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var v: VBoxContainer = Kit.vbox(6)
 	c.add_child(v)
 	var ph: HBoxContainer = Kit.hbox(6)
-	var pl: Label = Kit.label("Loyer par mois" if mode == "annee" else "Prix de la semaine en février", "Small")
+	var rooms: int = Game.hotel_rooms(l)
+	var shown: Callable = func(wk: int) -> String:
+		if mode == "hotel":
+			return Catalog.money(int(round(float(wk) / 7.0 / float(rooms)))) + " / nuit"
+		return Catalog.money(wk)
+	var pl: Label = Kit.label("Loyer par mois" if mode == "annee" else ("Chambre en février (%d chambres)" % rooms if mode == "hotel" else "Prix de la semaine en février"), "Small")
 	pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ph.add_child(pl)
-	var pv: Label = Kit.label(Catalog.money(int(state["price"])), "Value")
+	var pv: Label = Kit.label(shown.call(int(state["price"])), "Value")
 	ph.add_child(pv)
 	v.add_child(ph)
 	var est: VBoxContainer = Kit.vbox(4)
@@ -871,7 +879,7 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 			ch.queue_free()
 		var p: int = int(state["price"])
 		var r: float = float(p) / maxf(1.0, float(fair))
-		est.add_child(Kit.kv("Prix conseillé", Catalog.money(fair) + ("  (vous : %s)" % Catalog.pct(r))))
+		est.add_child(Kit.kv("Prix conseillé", String(shown.call(fair)) + ("  (vous : %s)" % Catalog.pct(r))))
 		est.add_child(Kit.kv("Revenu net moyen estimé", Catalog.money(game.est_month_rent(l, mode, p)) + " / mois", Kit.GREEN, true))
 		if r > 1.15:
 			est.add_child(_note("Trop cher : les réservations vont fondre et les avis baisser.", Kit.RED))
@@ -879,7 +887,7 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 			est.add_child(_note("Très bon marché : complet, mais vous laissez de l'argent sur la table.", Kit.GOLD))
 	v.add_child(_slider(float(fair) * 0.6, float(fair) * 1.5, 10.0, float(state["price"]), func(x: float) -> void:
 		state["price"] = int(x)
-		pv.text = Catalog.money(int(x))
+		pv.text = String(shown.call(int(x)))
 		update_est.call()))
 	v.add_child(est)
 	update_est.call()

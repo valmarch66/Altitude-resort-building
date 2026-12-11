@@ -196,3 +196,21 @@ func test_old_save_still_loads() -> void:
 	for i: int in 60:
 		g2.step_day()
 	check(g2.day == g.day + 60, "la partie continue")
+
+
+func test_hotel_operation() -> void:
+	var g: Game = _game()
+	var h: Lot = null
+	for l: Lot in g.lots:
+		if l.kind == "hotel":
+			h = l
+			break
+	check(h != null, "un hôtel existe")
+	h.owner = 0
+	check(g.rent_modes(h).has("hotel"), "mode exploitation proposé")
+	check(g.set_rent(h, "hotel", g.fair_week(h, "hotel")) == "", "exploitation lancée")
+	var c0: int = g.cash
+	for i: int in 90:
+		g.step_day()
+	check(int(g.stats.get("bought", 0)) == 0 and g.cash != c0, "l'hôtel tourne")
+	check(g.est_month_rent(h) > g.fair_month(h) * 0.5, "recette mensuelle plausible (%s)" % Catalog.money(g.est_month_rent(h)))

@@ -198,7 +198,27 @@ func fair_week(l: Lot, mode: String = "saison") -> int:
 	f *= 0.85 + 0.15 * float(Catalog.district(b.district)["ski"])
 	if mode == "luxe":
 		f *= 1.35
+	elif mode == "hotel":
+		f *= 1.2
 	return int(round(f / 10.0)) * 10
+
+
+## Frais d'exploitation selon le mode (part des recettes).
+static func mode_fee(mode: String) -> float:
+	if mode == "luxe":
+		return Catalog.CONCIERGE_FEE
+	if mode == "hotel":
+		return HOTEL_COSTS
+	return Catalog.SEASON_COSTS
+
+
+## Exploitation hôtelière : personnel, restaurant, linge, commissions.
+const HOTEL_COSTS: float = 0.55
+
+
+## Nombre de chambres d'un hôtel (une chambre pour 32 m²).
+static func hotel_rooms(l: Lot) -> int:
+	return maxi(1, l.surface / 32)
 
 
 ## Loyer mensuel de référence à l'année (bail commercial pour les locaux et l'hôtel).
@@ -208,8 +228,10 @@ func fair_month(l: Lot) -> int:
 
 
 func rent_modes(l: Lot) -> Array[String]:
-	if l.kind == "commerce" or l.kind == "hotel":
+	if l.kind == "commerce":
 		return ["annee"]
+	if l.kind == "hotel":
+		return ["annee", "hotel"]
 	var out: Array[String] = ["saison", "annee"]
 	if l.standing >= 4:
 		out.append("luxe")
@@ -238,6 +260,8 @@ func set_agency(l: Lot, on: bool) -> void:
 ## Clientèle attirée par un bien selon le mode de location, le standing, la taille et le quartier.
 func clientele(l: Lot, mode: String = "") -> String:
 	var m: String = mode if mode != "" else l.rent_mode
+	if m == "hotel":
+		return "Touristes, familles et séminaires"
 	if l.kind == "commerce" or l.kind == "hotel":
 		return "Commerçants et exploitants"
 	match m:
@@ -282,6 +306,8 @@ static func mode_name(mode: String) -> String:
 			return "Location à l'année"
 		"luxe":
 			return "Conciergerie de luxe"
+		"hotel":
+			return "Exploitation hôtelière"
 	return "Libre"
 
 
@@ -298,14 +324,15 @@ func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
 	for mi: int in 12:
 		occ_year += _occupancy(l, m, wk, mi, 1.0)
 	var gross: float = float(wk) / 7.0 * 30.0 * occ_year / 12.0
-	var fee: float = Catalog.CONCIERGE_FEE if m == "luxe" else Catalog.SEASON_COSTS
-	return int(gross * (1.0 - fee))
+	return int(gross * (1.0 - mode_fee(m)))
 
 
 func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) -> float:
 	var b: Building = building_of(l)
 	var dist: Dictionary = Catalog.district(b.district)
 	var demand: float = Catalog.SEASON_DEMAND[mi] * boost * (0.7 + attract / 200.0)
+	if mode == "hotel":
+		demand = maxf(demand, 0.38)  # séminaires et groupes remplissent l'intersaison
 	var appeal: float = 0.72 + 0.22 * float(dist["ski"]) + 0.1 * float(dist["view"]) + 0.07 * float(l.standing - 3)
 	if l.has_spa:
 		appeal += 0.1
@@ -1035,8 +1062,8 @@ func _step_rentals() -> void:
 		else:
 			var occ: float = _occupancy(l, l.rent_mode, l.rent_price, mi, demand_boost)
 			income = occ * float(l.rent_price) / 7.0
-			var fee: float = Catalog.CONCIERGE_FEE if l.rent_mode == "luxe" else Catalog.SEASON_COSTS
-			if law_days > 0:
+			var fee: float = mode_fee(l.rent_mode)
+			if law_days > 0 and l.rent_mode != "hotel":
 				fee += 0.06
 			if l.agency:
 				fee += AGENCY_FEE

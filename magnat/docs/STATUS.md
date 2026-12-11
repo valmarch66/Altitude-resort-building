@@ -27,6 +27,8 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Calque « Prix au m² » sur la carte (prix et évolution sur un an par quartier).
 - Banque : renégociation quand les taux baissent (1 % + 1 500 €), remboursement anticipé (2 %).
 - Gestion locative par une agence (7 %) : loyer remis au prix du marché chaque mois.
+- Hôtel : bail commercial ou exploitation en direct (65 chambres, prix à la nuit, 55 % de frais, séminaires en intersaison).
+- Village vivant : voitures sur les routes, skieurs ; l'été, pistes et bas-côtés verdissent.
 - 9 défis à primes en parallèle des objectifs (onglet Station).
 - Musique, vent et sons d'interface repris d'Altitude ; réglages Sons / Musique (user://pp_settings.cfg).
 
@@ -42,5 +44,4 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 ## Pistes suivantes
 - Types de clientèle (familles, aisés, internationaux) et avis détaillés ; agence de gestion.
 - Calque d'occupation sur la carte.
-- Extension, surélévation, division en lots ; hôtel exploitable.
 - Autres stations, scénarios, sons.
