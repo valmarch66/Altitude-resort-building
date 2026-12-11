@@ -87,6 +87,10 @@ var _state: Dictionary = {}
 var _msg_text: String = ""
 var _title_text: String = ""
 var _msg_tone: Tone = Tone.INFO
+## Étape 15 (retour iPhone) : une consigne longue s'affiche en une ligne (première phrase) ; toucher la
+## pastille (icône ⓘ) déplie le texte complet, toucher encore le replie.
+var _msg_expanded: bool = false
+var _cannon_pill: Control = null   ## portrait : pilule « Canons » sur la ligne d'actions (suit l'outil Pistes)
 var _was_buildable: bool = false
 var _flash_until_ms: int = 0
 var _flash_text: String = ""
@@ -169,6 +173,8 @@ func _apply_mode() -> void:
 		return
 	_kind_box.visible = mode == "lifts"
 	_color_box.visible = mode == "pistes"
+	if _cannon_pill != null:
+		_cannon_pill.visible = mode == "pistes"
 	_undo_button.visible = mode == "pistes" or mode == "lifts"
 	_redo_button.visible = mode == "pistes"
 	_rotate_button.visible = mode == "village"
@@ -260,6 +266,8 @@ func show_state(state: Dictionary) -> void:
 	(_redo_button.get_child(0) as BuildIcon).color = Color(AltitudeTheme.SLATE, 1.0 if not _redo_button.disabled else 0.3)
 	var wdt: float = float(state.get("width", -1.0))
 	_width_box.visible = wdt > 0.0 and mode == "pistes"
+	if _narrow:
+		(_width_box.get_parent() as Control).visible = _width_box.visible
 	if _width_box.visible:
 		_width_label.text = "%d m%s" % [int(round(wdt)), "" if _compact else (" · " + String(state.get("width_scope", "")))]
 		_width_label.tooltip_text = "Largeur : %s" % String(state.get("width_scope", ""))
@@ -516,7 +524,9 @@ func _build(compact: bool) -> void:
 	# Largeur du tronçon choisi (ou de toute la piste) : rétrécir · « 28 m » · élargir.
 	var wrow: HBoxContainer = _hbox(6)
 	wrow.alignment = BoxContainer.ALIGNMENT_BEGIN
-	wrow.add_child(spanel)
+	# Étape 15 : portrait, les canons passent sur la ligne d'actions (une ligne de moins, la carte reste visible).
+	if not _narrow:
+		wrow.add_child(spanel)
 	_width_box = PanelContainer.new()
 	_width_box.theme_type_variation = "KindPill"
 	_width_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -553,6 +563,8 @@ func _build(compact: bool) -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _narrow:
 		narrow_info.add_child(info)
+		_cannon_pill = spanel
+		row.add_child(spanel)
 		var fill: Control = Control.new()
 		fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -653,6 +665,7 @@ func _build(compact: bool) -> void:
 	_msg_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_msg_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mh.add_child(_msg_label)
+	_msg.gui_input.connect(_on_msg_input)
 	root.add_child(_msg)
 	_msg.visible = false
 
@@ -678,7 +691,7 @@ func _extend_theme(t: Theme, compact: bool) -> void:
 	t.set_stylebox("panel", "KindPill", kp)
 
 	# Titres de la barre : Caladea (police d'affichage du thème), encre alpine.
-	_label_type(t, "BuildTitle", AltitudeTheme.display_font(), (17 if _narrow else 15) if compact else 19, AltitudeTheme.INK, 0)
+	_label_type(t, "BuildTitle", AltitudeTheme.display_font(), (15 if _narrow else 15) if compact else 19, AltitudeTheme.INK, 0)
 	_label_type(t, "StatLabel", semi, 11 if compact else 13, AltitudeTheme.SLATE_SOFT, 0)
 	_label_type(t, "StatStrong", semi, 12 if compact else 14, AltitudeTheme.SLATE, 1)
 	_label_type(t, "GoalLabel", semi, 13 if compact else 14, AltitudeTheme.SLATE, 1)
@@ -886,6 +899,8 @@ func _show_message(text: String, tone: Tone) -> void:
 	if text == _msg_text and tone == _msg_tone:
 		return
 	var was_visible: bool = _msg_text != ""
+	if text != _msg_text:
+		_msg_expanded = false
 	_msg_text = text
 	_msg_tone = tone
 	if _msg_tween != null and _msg_tween.is_valid():
@@ -898,7 +913,7 @@ func _show_message(text: String, tone: Tone) -> void:
 		_msg_tween.tween_property(_msg, "modulate:a", 0.0, 0.15)
 		_msg_tween.tween_callback(func() -> void: _msg.visible = false)
 		return
-	_msg_label.text = text
+	_msg_label.text = _msg_shown()
 	var sb: StyleBoxFlat = (root.theme.get_stylebox("panel", "MessagePill") as StyleBoxFlat).duplicate() as StyleBoxFlat
 	match tone:
 		Tone.ERROR:
@@ -915,10 +930,12 @@ func _show_message(text: String, tone: Tone) -> void:
 			sb.bg_color = Color(AltitudeTheme.CREAM, 0.95)
 			sb.border_color = Color(AltitudeTheme.BRASS, 0.85)
 			# Aimant seulement pour un point accroché à une gare ; sinon une simple info.
-			_msg_icon.kind = BuildIcon.Kind.MAGNET if text.contains("ccroch") else BuildIcon.Kind.HINT
+			_msg_icon.kind = BuildIcon.Kind.MAGNET if text.contains("ccroch") else (
+					BuildIcon.Kind.HINT)
 			_msg_icon.color = AltitudeTheme.SLATE
 			_set_msg_color(AltitudeTheme.SLATE)
 	_msg.add_theme_stylebox_override("panel", sb)
+	_msg.mouse_filter = Control.MOUSE_FILTER_STOP if _msg_collapsible() else Control.MOUSE_FILTER_IGNORE
 	_msg.visible = true
 	_place()
 	if not is_inside_tree():
@@ -938,6 +955,45 @@ func _show_message(text: String, tone: Tone) -> void:
 		_msg_tween.parallel().tween_property(_msg, "position:x", x0 + 5.0, 0.05)
 		_msg_tween.tween_property(_msg, "position:x", x0 - 4.0, 0.07)
 		_msg_tween.tween_property(_msg, "position:x", x0, 0.08)
+
+
+## Première phrase d'une consigne (texte entier s'il n'y en a qu'une).
+static func short_text(text: String) -> String:
+	var i: int = text.find(". ")
+	return text.substr(0, i + 1) if i > 0 else text
+
+
+func _msg_collapsible() -> bool:
+	return _msg_tone == Tone.INFO and short_text(_msg_text) != _msg_text
+
+
+## Texte affiché par la pastille : la première phrase, ou tout le texte une fois dépliée.
+func _msg_shown() -> String:
+	return _msg_text if _msg_expanded or not _msg_collapsible() else short_text(_msg_text)
+
+
+func is_message_expanded() -> bool:
+	return _msg_expanded
+
+
+func toggle_message() -> void:
+	if not _msg_collapsible():
+		return
+	_msg_expanded = not _msg_expanded
+	_msg_label.text = _msg_shown()
+	_place()
+
+
+func _on_msg_input(event: InputEvent) -> void:
+	var released: bool = false
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		released = mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed
+	elif event is InputEventScreenTouch:
+		released = not (event as InputEventScreenTouch).pressed
+	if released:
+		toggle_message()
+		_msg.accept_event()
 
 
 func _set_msg_color(c: Color) -> void:
@@ -1075,7 +1131,7 @@ func _place() -> void:
 		var msb: StyleBox = _msg.get_theme_stylebox("panel")
 		var icon_w: float = _msg_icon.custom_minimum_size.x + (6.0 if _compact else 8.0)
 		var max_text: float = avail - msb.content_margin_left - msb.content_margin_right - icon_w
-		_wrap_into(_msg_label, _msg_text, max_text)
+		_wrap_into(_msg_label, _msg_shown(), max_text)
 		_msg.size = Vector2.ZERO
 		_msg.size = _msg.get_combined_minimum_size()
 		var mx: float = _bar.position.x + w * 0.5 - _msg.size.x * 0.5
@@ -1114,7 +1170,7 @@ func _lines_fit(label: Label, panel: Control) -> bool:
 	for line: String in label.text.split("\n"):
 		if _text_w(label, line) - 2.0 > room + 0.5:
 			return false
-	var want: String = _title_text if label == _title else (_goal_text if label == _goal_label else _msg_text)
+	var want: String = _title_text if label == _title else (_goal_text if label == _goal_label else _msg_shown())
 	return label.text.replace("\n", " ").strip_edges() == want.strip_edges()
 
 

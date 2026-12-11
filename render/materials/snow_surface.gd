@@ -46,6 +46,10 @@ uniform float valley_y = 0.0;
 uniform float mist_depth = 150.0;
 
 uniform float wrap = 0.45;                       // éclairage enveloppant de la neige (0 = Lambert)
+// Étape 15 (retour iPhone) : ombrage de relief « cuit » dans la couleur, indépendant des ombres temps réel
+// et de la qualité graphique : faces tournées vers le soleil chaudes, faces opposées bleu froid.
+uniform float hillshade = 1.0;
+uniform float hillshade_elev = 0.62;              // sinus de la hauteur du soleil fictif (≈ 38°)
 
 varying vec3 w_pos;
 varying vec3 w_nrm;
@@ -114,6 +118,23 @@ void fragment() {
 	float g = vnoise(q / vec2(9.0, 5.0)) * 0.55 + vnoise(q / 31.0 + 7.3) * 0.45;
 	float g_k = grain * (1.0 - smoothstep(900.0, 2200.0, dist));
 	col *= 1.0 + (g - 0.5) * 0.10 * snow * g_k;
+	// Étape 15 : ombrage de relief (hillshade) d'un soleil fictif dans l'azimut du vrai, à hauteur fixe :
+	// lisible même sans ombres temps réel (téléphone), sous ciel couvert et vu de dessus. Le sol plat n'est
+	// pas touché ; versants à contre-jour bleu froid, versants au soleil crème chaud.
+	if (hillshade > 0.001) {
+		vec2 az = sun_dir.xz;
+		az = length(az) > 1e-3 ? normalize(az) : vec2(0.6, 0.8);
+		float ce = sqrt(1.0 - hillshade_elev * hillshade_elev);
+		vec3 hl = vec3(az.x * ce, hillshade_elev, az.y * ce);
+		float hs = (dot(n, hl) - hillshade_elev) * 2.4;
+		float shade = clamp(-hs, 0.0, 1.0);
+		float lit = clamp(hs, 0.0, 1.0);
+		float hk = hillshade * (1.0 - smoothstep(2600.0, 5200.0, dist) * 0.5);
+		col *= mix(vec3(1.0), mix(vec3(0.70, 0.78, 0.94), vec3(0.62, 0.66, 0.78), 1.0 - snow), shade * hk);
+		col *= mix(vec3(1.0), vec3(1.035, 1.0, 0.93), lit * hk * snow);
+		// Creux et pentes soutenues un peu plus soutenus (relief lisible à plat).
+		col *= 1.0 - 0.10 * hk * smoothstep(0.97, 0.70, n.y);
+	}
 	// Barres rocheuses (étape 9) : strates horizontales et vires enneigées sur la roche ; la neige n'est
 	// pas touchée (aucune strie sur les pistes).
 	float rk = 1.0 - snow;

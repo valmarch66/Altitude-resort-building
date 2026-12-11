@@ -10,19 +10,19 @@ signal tip_shown(id: String)
 
 const TIPS: Dictionary = {
 	"piste_editor": ["ÉDITEUR DE PISTES",
-		"Glisse le doigt pour tracer. Déplace une épingle pour corriger, « ↔ » élargit le tronçon choisi, ↶ et ↷ annulent ou rétablissent."],
+		"Glisse pour tracer ; déplace une épingle pour corriger."],
 	"piste_edit_existing": ["MODIFIER UNE PISTE",
-		"Touche l'arrivée d'une piste existante pour la reprendre : épingles, largeur, puis « Construire »."],
+		"Touche l'arrivée d'une piste pour la reprendre."],
 	"undo_build": ["UNE ERREUR ?",
-		"« Annuler », à gauche au-dessus de la barre, rembourse tout pendant 10 s."],
+		"« Annuler » rembourse tout pendant 10 s."],
 	"city": ["LA VILLE",
-		"Habitants, emplois et besoins. Logements et services la font grandir ; elle paie des taxes chaque soir."],
+		"Logements et services font grandir la Ville."],
 	"hotel_stars": ["ÉTOILES D'HÔTEL",
-		"Équipements et service font monter les étoiles : la nuit se vend plus cher et attire une clientèle aisée."],
+		"Équipements et service font monter les étoiles."],
 	"customize": ["PERSONNALISER",
-		"Style, façade, toit : chaque option change l'allure, et parfois l'attrait ou l'entretien. L'essai est gratuit."],
+		"Chaque option change l'allure ; l'essai est gratuit."],
 	"money_stats": ["EN BREF",
-		"Touche ton argent pour les chiffres du jour : recettes, visiteurs, satisfaction."],
+		"Touche ton argent pour les chiffres du jour."],
 }
 const SHOW_S: float = 9.0
 const TIP_MAX_W: float = 330.0

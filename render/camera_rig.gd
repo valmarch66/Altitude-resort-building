@@ -30,7 +30,7 @@ const CLEARANCE_RATIO: float = 0.12
 const BOTTOM_RAY_RATIO: float = 0.45
 ## Objectif : angle vertical en paysage, angle horizontal en portrait (KEEP_WIDTH).
 const FOV_LANDSCAPE: float = 40.0
-const FOV_PORTRAIT_H: float = 46.0
+const FOV_PORTRAIT_H: float = 34.0
 ## Zoom molette par cran (< 1 = rapprocher). Pincement 1:1 (exposant 1) : la carte suit les doigts.
 const WHEEL_STEP: float = 0.9
 const PINCH_GAIN: float = 1.0

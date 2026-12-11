@@ -56,7 +56,7 @@ var _views: Dictionary = {}   ## id → BuildingView
 var _preview: BuildingView = null
 var _pins: MultiMeshInstance3D = null
 var _far: MeshInstance3D = null           ## lot V : imposteur lointain du village (voir _far_block)
-const FAR_LOD: float = 700.0
+const FAR_LOD: float = 1000.0   ## étape 15 : objectif portrait plus serré (34°), bâtiments plus grands à l'écran
 ## Lot du village : maillages fusionnés de tous les bâtiments posés et immobiles (1 appel + ombres).
 var _batch: MeshInstance3D = null
 var _batch_dirty: bool = false

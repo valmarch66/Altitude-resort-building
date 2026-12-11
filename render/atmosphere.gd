@@ -346,7 +346,7 @@ func set_hour(h: float) -> void:
 ## ambiance plus forte et neutre. La nuit, les gris restent sombres (facteur de jour).
 func _apply_overcast() -> void:
 	var o: float = _overcast
-	sun.shadow_opacity = lerpf(1.0, 0.3, o)
+	sun.shadow_opacity = lerpf(1.0, 0.55, o)   # étape 15 : ombres gardées (relief lisible sous la neige)
 	env.adjustment_saturation = lerpf(1.12, 0.92, o)
 	env.fog_density = lerpf(FOG_MAX, 0.7, o)
 	if o <= 0.001:
@@ -363,10 +363,10 @@ func _apply_overcast() -> void:
 	var near_fog: float = maxf(_cam_distance * 1.05, 450.0)
 	env.fog_depth_begin = lerpf(env.fog_depth_begin, near_fog, o)
 	env.fog_depth_end = lerpf(env.fog_depth_end, near_fog + 2400.0, o)
-	env.tonemap_exposure *= lerpf(1.0, 0.8, o)
-	sun.light_energy *= lerpf(1.0, 0.45, o)
-	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.74, 0.78, 0.86), o * 0.7)
-	env.ambient_light_energy = lerpf(env.ambient_light_energy, env.ambient_light_energy + 0.32 * day + 0.06, o)
+	env.tonemap_exposure *= lerpf(1.0, 0.86, o)
+	sun.light_energy *= lerpf(1.0, 0.7, o)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.62, 0.68, 0.82), o * 0.6)
+	env.ambient_light_energy = lerpf(env.ambient_light_energy, env.ambient_light_energy + 0.14 * day + 0.04, o)
 
 
 func _push_sky() -> void:

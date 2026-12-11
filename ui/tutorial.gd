@@ -28,29 +28,29 @@ signal finished(skipped: bool)
 
 const STEPS: Array[Dictionary] = [
 	{"id": "welcome", "title": "LA VALLÉE EST À TOI",
-		"text": "Une route, quelques chalets, de la neige jusqu'aux sommets. Objectif : une station cinq étoiles. Première étape, une remontée.",
+		"text": "Objectif : une station cinq étoiles. Une route, quelques chalets, de la neige jusqu'aux sommets : première étape, une remontée.",
 		"target": "", "button": "Commencer"},
 	{"id": "open_lifts", "title": "REMONTÉES",
 		"text": "Touche « Remontées » en bas de l'écran.",
 		"target": "tool:lifts",
-		"alt": "Ce n'est pas le bon outil. « Remontées », en bas."},
+		"alt": "Ce n'est pas le bon outil : « Remontées », en bas."},
 	{"id": "place_lift", "title": "LE PREMIER TÉLÉSKI",
-		"text": "Pose la gare de départ au pied de la pente, près du village, puis la gare d'arrivée plus haut. Valide avec « Construire ».",
+		"text": "Pose la gare du bas près du village, puis celle du haut. La gare de départ va au pied de la pente, l'arrivée plus haut ; valide avec « Construire ».",
 		"target": "world:lift_spot", "need_tool": "lifts",
 		"alt": "Le téléski d'abord : rouvre « Remontées ».", "alt_target": "tool:lifts"},
 	{"id": "open_pistes", "title": "TÉLÉSKI EN SERVICE",
-		"text": "Il faut maintenant une descente. Touche « Pistes ».",
+		"text": "Touche « Pistes » : il faut une descente.",
 		"target": "tool:pistes"},
 	{"id": "draw_piste", "title": "LA PREMIÈRE PISTE",
-		"text": "Choisis une couleur (la verte pour les débutants), puis touche le cercle doré en haut du téléski : la piste se trace jusqu'en bas. Pour la dessiner toi-même, glisse le doigt depuis le cercle.",
-		"unlinked": "Cette piste ne part pas du haut du téléski : personne n'y accède. Fais-la partir de la gare d'arrivée.",
+		"text": "Touche le cercle doré en haut du téléski. La piste se trace jusqu'en bas ; choisis d'abord une couleur (la verte pour les débutants), ou glisse le doigt depuis le cercle pour la dessiner toi-même.",
+		"unlinked": "Fais partir la piste du haut du téléski. Celle-ci ne part pas de la gare d'arrivée : personne n'y accède.",
 		"target": "world:lift_top", "need_tool": "pistes",
 		"alt": "Rouvre « Pistes ».", "alt_target": "tool:pistes"},
 	{"id": "speed", "title": "OUVERTURE",
 		"text": "Lance l'horloge. Les remontées ouvrent à 8 h 30, les premiers skieurs arrivent.",
 		"target": "hud:speed"},
 	{"id": "objectives", "title": "LE CAHIER DES CHARGES",
-		"text": "Chaque palier d'objectifs rempli vaut une étoile à la station. La liste est ici.",
+		"text": "La liste des objectifs est ici. Chaque palier rempli vaut une étoile à la station.",
 		"target": "hud:objectives", "button": "Fermer"},
 ]
 const BUBBLE_MAX_W: float = 330.0
@@ -78,6 +78,8 @@ var _target_point: Vector2 = Vector2.ZERO
 var _zone_provider: Callable = Callable()
 var _world_side: int = 0           ## cible « monde » : 0 bulle en haut de la zone libre, 1 en bas
 var _place_key: String = ""
+var _more: Button                  ## étape 15 : ⓘ, déplie le texte complet (la bulle montre une phrase)
+var _expanded: bool = false
 var _shown_off: int = -1           ## dernier affichage : 0 texte normal, 1 reformulé (alt)
 ## Faits du jeu, tenus à jour par notify().
 var _tool: String = ""
@@ -252,6 +254,7 @@ func _save_done() -> void:
 
 
 func _go(index: int) -> void:
+	_expanded = false
 	if index >= STEPS.size():
 		_finish(false)
 		return
@@ -312,8 +315,24 @@ func _build_content(_c: bool) -> void:
 	_skip.pressed.connect(skip)
 	th.add_child(_skip)
 	v.add_child(th)
+	# Texte (une phrase) et ⓘ à droite : le reste du texte se déplie au toucher.
+	var tr: HBoxContainer = make_hbox(4)
 	_text = make_label("", "BubbleLabel")
-	v.add_child(_text)
+	_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.add_child(_text)
+	_more = make_button("", "SkipButton")
+	_more.name = "MoreButton"
+	_more.tooltip_text = "Plus de détails"
+	_more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var mi: BuildIcon = BuildIcon.new(BuildIcon.Kind.HINT, 20.0)
+	mi.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mi.position = Vector2(12.0, 12.0)
+	_more.add_child(mi)
+	_more.pressed.connect(func() -> void:
+		_expanded = not _expanded
+		_show_step(false))
+	tr.add_child(_more)
+	v.add_child(tr)
 	var bh: HBoxContainer = make_hbox(8, BoxContainer.ALIGNMENT_END)
 	_next = make_button("", "BrassButton")
 	_next.name = "NextButton"
@@ -343,8 +362,13 @@ func _show_step(animate: bool = true) -> void:
 		txt = String(s["alt"])
 	elif _shown_off == 2:
 		txt = String(s["unlinked"])
+	# Étape 15 : une phrase ; le reste derrière ⓘ.
+	var short: String = BuildBar.short_text(txt)
+	_more.visible = short != txt
+	if not _expanded:
+		txt = short
 	_text.text = AltitudeTheme.wrap_text(txt, _text.get_theme_font("font"),
-			_text.get_theme_font_size("font_size"), inner)
+			_text.get_theme_font_size("font_size"), inner - (TOUCH_MIN + 4.0 if _more.visible else 0.0))
 	_text.visible = true
 	_next.visible = s.has("button")
 	(_next.get_parent() as Control).visible = s.has("button")
@@ -425,6 +449,7 @@ func _place() -> void:
 	var zone: Vector2 = zone_pt()
 	_overlay.position = Vector2.ZERO
 	_overlay.size = root.size
+	(_text.get_parent() as Control).visible = true
 	_text.visible = true   # taille mesurée avec le texte (la bulle réduite est décidée plus bas)
 	_bubble.size = Vector2.ZERO
 	var bs: Vector2 = _bubble.get_combined_minimum_size()
@@ -468,8 +493,8 @@ func _place() -> void:
 		if compact:
 			# Hauteur retirée calculée à la main : la taille minimale mise en cache ne suit pas
 			# toujours tout de suite un changement de visibilité.
-			bs.y -= _text.get_combined_minimum_size().y + 2.0
-			_text.visible = false
+			bs.y -= (_text.get_parent() as Control).get_combined_minimum_size().y + 2.0
+			(_text.get_parent() as Control).visible = false
 			_bubble.size = bs
 			hi = maxf(zone.x, zone.y - bs.y)
 		pos.y = lo if _world_side == 0 else hi

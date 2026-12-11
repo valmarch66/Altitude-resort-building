@@ -115,10 +115,15 @@ void fragment() {
 	col = mix(col, col * vec3(0.86, 0.9, 0.98), flank * 0.7);
 	// Liseré de difficulté au pied intérieur du bourrelet : fin et net de près, plus présent au loin.
 	// Liseré fin : ~0,22 m de près, jamais plus d'environ 1,5 px au loin (bords plus fins qu'avant).
-	float bw = (max(0.3, v_dist * 0.0014) * (1.0 + glow * 1.6)) / v_half;
+	float bw = (max(0.35, v_dist * 0.0022) * (1.0 + glow * 1.6)) / v_half;
 	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.92 - bw * 0.5)));
 	float edge_k = mix(0.55, 0.85, smoothstep(150.0, 900.0, v_dist));
 	edge_k = mix(edge_k, 1.0, glow);
+	// Étape 15 (retour iPhone) : aplat doux de la couleur de difficulté sur toute la largeur (la piste se lit
+	// comme une bande colorée, pas comme deux traits sur du blanc) ; plus franc au loin, velours gardé.
+	float wash = mix(0.20, 0.42, smoothstep(200.0, 1100.0, v_dist)) + glow * 0.1;
+	vec3 wash_col = col * mix(vec3(1.0), tint * 1.6 + vec3(0.18), 0.85);
+	col = mix(col, wash_col, wash * (1.0 - smoothstep(0.9, 0.97, e)) * (1.0 - preview) * (1.0 - dim * 0.7));
 	col = mix(col, tint, edge * edge_k * (1.0 - preview) * (1.0 - dim * 0.8));
 	float alpha = (1.0 - smoothstep(0.985, 1.03, e)) * COLOR.a * (1.0 - dim * 0.55);
 	if (preview > 0.5) {

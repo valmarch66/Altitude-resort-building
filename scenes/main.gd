@@ -171,11 +171,11 @@ func _ready() -> void:
 	add_child(rig)
 	rig.set_height_sampler(heightfield.height_at)
 	# Ensemble : tout le domaine (≈ 1 900 × 2 100 m) tient à l'écran au plus loin.
-	rig.max_distance = 2300.0
+	rig.max_distance = 2900.0
 	# Portrait : vue plongeante au loin (la combe se lit de bas en haut), un peu plus basse au plus près.
 	# Le relief peut encore relever l'angle (CameraRig.view_is_clear) : jamais de facettes au premier plan.
-	rig.pitch_far_deg = 44.0
-	rig.pitch_near_deg = 32.0
+	rig.pitch_far_deg = 24.0
+	rig.pitch_near_deg = 14.0
 	# Cible de caméra : le domaine skiable (trois secteurs) et le village, sans aller voir les bords.
 	var dom: Rect2 = heightfield.ski_domain_rect()
 	rig.bounds_min = Vector3(dom.position.x + 80.0, -100.0, dom.position.y + 60.0)
@@ -956,7 +956,7 @@ func _next_frame() -> void:
 
 
 ## Vue de départ (portrait) : distance caméra (m) et hauteur du village à l'écran (fraction, 0 = haut).
-const START_DISTANCE: float = 820.0
+const START_DISTANCE: float = 900.0
 const START_VILLAGE_Y: float = 0.70
 
 

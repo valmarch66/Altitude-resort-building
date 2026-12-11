@@ -13,6 +13,7 @@ extends Node3D
 ## par la caméra ; contours puis textes, groupés par taille : quelques appels au lieu de 2 par Label3D.
 
 const LINE_PX: float = 3.0
+const BOTTOM_LABEL_MAX_DIST: float = 700.0   ## étape 15 : étiquette de gare du bas masquée au-delà (m)
 const LINE_FOCUS_PX: float = 5.0
 const LINE_COL: Color = Color(0.16, 0.17, 0.21)
 const FOCUS_COL: Color = Color(0.784, 0.196, 0.235)     ## rouge alpin #C8323C
@@ -371,7 +372,9 @@ func declutter(cam: Camera3D) -> void:
 		if is_piste:
 			_update_one(lb)
 		else:
-			lb.visible = true
+			# Étape 15 : au loin, la gare du bas ne répète pas le nom déjà porté par la gare du haut.
+			lb.visible = i < n_top or lb.focus > 0 \
+					or cam.global_position.distance_to(to_global(lb.position) if is_inside_tree() else lb.position) < BOTTOM_LABEL_MAX_DIST
 		lb.offset_y = 0.0
 		if not lb.visible:
 			continue
