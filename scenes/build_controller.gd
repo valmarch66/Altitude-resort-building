@@ -1707,8 +1707,8 @@ func status() -> Dictionary:
 			if ski_area.lifts.is_empty():
 				st["title"] = "Construis d'abord une remontée : les pistes partent de son sommet"
 			else:
-				st["title"] = "Piste %s : touche le cercle de départ d'une gare du haut" % cname
-				info = "Le tracé se fait seul jusqu'au pied d'une remontée. Ou glisse le doigt depuis le cercle vers le bas. Touche l'arrivée d'une piste pour la modifier ou la prolonger."
+				st["title"] = "Piste %s : touche un cercle de départ" % cname
+				info = "Tracé automatique vers une remontée. Ou glisse le doigt depuis le cercle vers le bas ; touche l'arrivée d'une piste pour la modifier ou la prolonger."
 		elif _route_job != null:
 			st["title"] = "Tracé… (piste %s)" % cname
 			st["busy"] = true
@@ -1793,7 +1793,7 @@ func status() -> Dictionary:
 		st["can_undo"] = building_pos != null
 		if building_type == "":
 			st["title"] = "Choisis un bâtiment dans les cartes"
-			info = "Touche un bâtiment existant pour voir sa fiche et l'améliorer."
+			info = "Touche un bâtiment pour sa fiche."
 		else:
 			var nm: String = BuildingCatalog.display_name(building_type)
 			st["cost"] = BuildingCatalog.build_cost(building_type)

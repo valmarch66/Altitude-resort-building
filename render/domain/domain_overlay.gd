@@ -322,7 +322,7 @@ func _update_altitude_chip(_cam: Camera3D, tool_id: String) -> void:
 		if g is Vector3:
 			var gp: Vector3 = g
 			var s: int = domain.sector_at(Vector2(gp.x, gp.z))
-			txt = "Altitude %s · %s" % [Domain.altitude_text(Domain.display_altitude(heightfield, gp.y)), domain.name_of(s)]
+			txt = "%s · %s" % [Domain.altitude_text(Domain.display_altitude(heightfield, gp.y)), domain.name_of(s)]
 			if not domain.is_sector_open(s):
 				txt += " (à acheter)"
 	_alt_chip.visible = txt != ""

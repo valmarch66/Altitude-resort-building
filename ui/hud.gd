@@ -215,7 +215,7 @@ func set_visitors(n: int) -> void:
 ## Pastille d'objectif compacte : une ligne (titre court + avancement) ; un toucher la déplie (consigne
 ## détaillée) ou la replie. Un nouvel objectif se déplie seul quelques secondes, puis se replie pour
 ## laisser la vue libre. title = "" : seul le texte est connu (il sert alors de titre).
-const HINT_AUTO_COLLAPSE_S: float = 7.0
+const HINT_AUTO_COLLAPSE_S: float = 4.0   ## étape 15 : la consigne dépliée s'efface vite (carte visible)
 
 
 ## key : identifiant de l'objectif (le titre change avec l'avancement, pas l'identifiant).
@@ -658,7 +658,7 @@ func _place() -> void:
 		_hint_label.custom_minimum_size = Vector2.ZERO
 		_hint_desc.visible = _hint_expanded and _hint_title != ""
 		if _hint_desc.visible:
-			_hint_desc.text = AltitudeTheme.wrap_text(_hint + "\nTouche pour replier.", _hint_desc.get_theme_font("font"),
+			_hint_desc.text = AltitudeTheme.wrap_text(_hint, _hint_desc.get_theme_font("font"),
 					_hint_desc.get_theme_font_size("font_size"), max_text)
 		# Repliée / dépliée : la taille minimale mise en cache ne suit pas tout de suite la visibilité.
 		(_hint_desc.get_parent() as Control).update_minimum_size()
