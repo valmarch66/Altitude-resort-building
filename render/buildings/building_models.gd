@@ -271,7 +271,11 @@ static func _half_timber(k: MeshKit, wl: Array, base_h: float, floors: int) -> v
 static func _add_smoke(info: Dictionary, b: Dictionary) -> void:
 	var s: Vector3 = b["smoke"]
 	if s != Vector3.INF:
-		(info["smoke"] as PackedVector3Array).append(s)
+		# Étape 14 : un PackedVector3Array est copié par valeur ; on réécrit le tableau dans `info`
+		# (l'ancien append sur la copie castée ne gardait aucun point).
+		var arr: PackedVector3Array = info["smoke"]
+		arr.append(s)
+		info["smoke"] = arr
 
 
 ## Enseigne posée sur le faîtage (deux jambes), face vers +z ; renvoie le sommet.

@@ -114,6 +114,13 @@ func _initialize() -> void:
 	var pv: PedestrianView = main.find_child("Pedestrians", true, false) as PedestrianView
 	var nl: NightLights = main.find_child("NightLights", true, false) as NightLights
 	print("IMM heure=%.2f pietons=%d halos=%d" % [atmo.hour, pv.visible_walkers, nl.halo_count])
+	var smoke: ChimneySmoke = main.find_child("ChimneySmoke", true, false) as ChimneySmoke
+	var tot: int = 0
+	var nv: int = 0
+	for bv: Node in main.find_children("*", "BuildingView", true, false):
+		tot += (bv as BuildingView).smoke_points.size()
+		nv += 1
+	print("IMM cheminees=%d (vues %d, points %d)" % [smoke.chimney_count if smoke != null else -1, nv, tot])
 	await _frames(2)
 	await RenderingServer.frame_post_draw
 	root.get_viewport().get_texture().get_image().save_png(out)
