@@ -509,6 +509,25 @@ func _building(id: int, body: VBoxContainer) -> Dictionary:
 	body.add_child(Kit.section("%s · %d lots" % [kind_name, b.lots.size()]))
 	for lid: int in b.lots:
 		body.add_child(_lot_row(game.lots[lid], false))
+	if b.lots.size() >= 2:
+		var share: float = game.owner_share(b)
+		var c: PanelContainer = Kit.card()
+		var v: VBoxContainer = Kit.vbox(6)
+		c.add_child(v)
+		v.add_child(Kit.section("Copropriété"))
+		v.add_child(Kit.kv("Vos lots", "%s de l'immeuble" % Catalog.pct(share)))
+		if b.restored:
+			v.add_child(_note("Ravalement réalisé : façades, toiture et parties communes à neuf."))
+		elif share >= 0.5:
+			v.add_child(_note("Majoritaire, vous pouvez faire voter un ravalement : +20 % d'état et +6 % de valeur pour tous les lots."))
+			var bid: int = b.id
+			v.add_child(Kit.button("Voter le ravalement · %s" % Kit.short_money(game.restore_cost(b)), "Accent", func() -> void:
+				var err: String = game.restore_building(game.building(bid))
+				if err != "":
+					_err(err)))
+		else:
+			v.add_child(_note("Détenez la moitié des lots pour décider des gros travaux de l'immeuble."))
+		body.add_child(c)
 	return {"title": b.name, "sub": String(d["name"]) + " · " + str(Terrain.altitude(Terrain.height(b.x, b.z))) + " m", "live": true, "building": b.id}
 
 

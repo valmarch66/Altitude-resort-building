@@ -588,6 +588,52 @@ func _finish_works(l: Lot) -> void:
 	flags["works_done"] = true
 
 
+# --- Copropriété : ravalement de l'immeuble ------------------------------------------------------
+
+## Part des lots détenus par le joueur dans un immeuble (0 à 1).
+func owner_share(b: Building) -> float:
+	if b.lots.size() < 2:
+		return 0.0
+	var n: int = 0
+	for id: int in b.lots:
+		if lots[id].owner == 0:
+			n += 1
+	return float(n) / float(b.lots.size())
+
+
+func restore_cost(b: Building) -> int:
+	var s: int = 0
+	for id: int in b.lots:
+		s += lots[id].surface
+	return int(round(float(s) * 160.0 / 1000.0)) * 1000
+
+
+## Ravalement : majoritaire, le joueur fait voter les travaux et en paie la totalité (simplification).
+func restore_building(b: Building) -> String:
+	if b.restored:
+		return "Le ravalement est déjà fait."
+	if owner_share(b) < 0.5:
+		return "Il faut détenir au moins la moitié des lots pour faire voter le ravalement."
+	var cost: int = restore_cost(b)
+	if cash - cost < Catalog.OVERDRAFT_LIMIT:
+		return "Trésorerie insuffisante (%s)." % Catalog.money(cost)
+	cash -= cost
+	acc["works"] = int(acc["works"]) + cost
+	for id: int in b.lots:
+		var l: Lot = lots[id]
+		l.condition = minf(100.0, l.condition + 20.0)
+		l.quality *= 1.06
+		if l.owner == 0:
+			l.invested += int(float(cost) / float(b.lots.size()))
+	b.restored = true
+	mairie = minf(100.0, mairie + 2.0)
+	flags["restored"] = true
+	push_news("Ravalement voté et réalisé : %s a retrouvé sa superbe (+6 %% sur chaque lot)." % b.name, "good")
+	_check_objectives()
+	changed.emit()
+	return ""
+
+
 ## Estimation (totale) du bien une fois les travaux finis, pour aider à choisir.
 func value_after(l: Lot, wid: String) -> int:
 	var w: Dictionary = Catalog.work(wid)

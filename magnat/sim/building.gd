@@ -5,7 +5,7 @@ extends RefCounted
 
 const FIELDS: Array[String] = ["id", "name", "district", "x", "z", "rot", "kind", "floors", "w", "d", "style_seed", "plot_area",
 	"sdp_max", "plot_price", "plot_owner", "plot_listed", "program", "prog_standing", "phase", "days_left", "days_total",
-	"cost_total", "cost_paid", "permit_tries", "facade", "presold", "presale_unit"]
+	"cost_total", "cost_paid", "permit_tries", "facade", "presold", "presale_unit", "restored"]
 
 var id: int = 0
 var name: String = ""
@@ -35,6 +35,7 @@ var cost_total: int = 0
 var cost_paid: int = 0
 var permit_tries: int = 0
 var facade: int = 0   ## variante de façade (rendu)
+var restored: bool = false  ## ravalement voté par la copropriété (une fois)
 var presold: int = 0       ## lots vendus sur plan
 var presale_unit: int = 0  ## prix unitaire de la vente sur plan
 

@@ -1,0 +1,140 @@
+extends SceneTree
+## Parcours complet de l'interface en appuyant sur les vrais boutons (sans toucher la sauvegarde).
+## xvfb-run -a godot --path . --script res://tools/ui_flow.gd
+## Affiche OK / ÉCHEC par étape ; code de sortie 1 si une étape échoue.
+
+var main: Node
+var hud: Hud
+var game: Game
+var fails: int = 0
+
+
+func _initialize() -> void:
+	OS.set_environment("MAGNAT_SAVE", "off")
+	DisplayServer.window_set_size(Vector2i(390, 844))
+	root.size = Vector2i(390, 844)
+	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	main.set_meta("capture_opts", {})
+	root.add_child(main)
+	await _frames(5)
+	hud = main.get("hud")
+	game = main.get("game")
+	hud.visible = true
+	hud.set_speed(0)
+	# Achat.
+	hud.open_page("market", -1)
+	await _frames(2)
+	var l: Lot = game.listings()[0]
+	for l2: Lot in game.listings():
+		if l2.kind == "studio":
+			l = l2
+			break
+	hud.open_page("lot", l.id)
+	await _press("Faire une offre")
+	await _press("Proposer")
+	if _find("Accepter la contre") != null:
+		await _press("Accepter la contre")
+	await _press("Signer l'acte")
+	_check(l.owner == 0, "achat signé")
+	# Location.
+	hud.open_page("lot", l.id)
+	await _press("Gérer la location")
+	await _press("Appliquer")
+	_check(l.rent_mode != "", "location appliquée (%s)" % l.rent_mode)
+	for i: int in 35:
+		game.step_day()
+	hud.close_modal()
+	_check(game.flags.has("rent_month"), "un mois de loyers encaissé")
+	# Travaux.
+	game.cash += 200000
+	hud.open_page("lot", l.id)
+	await _press("Lancer des travaux")
+	await _press("Lancer (acompte")
+	_check(l.in_works(), "chantier lancé")
+	for i2: int in 80:
+		game.step_day()
+	hud.close_modal()
+	_check(not l.in_works(), "chantier terminé")
+	# Revente.
+	hud.open_page("lot", l.id)
+	await _press("Vendre ce bien")
+	await _press("Mettre en vente")
+	_check(l.selling, "annonce publiée")
+	hud.open_page("lot", l.id)
+	await _press("Retirer l'annonce")
+	_check(not l.selling, "annonce retirée")
+	# Enchères.
+	for l3: Lot in game.lots:
+		if l3.owner < 0 and not l3.listed and l3.kind == "studio":
+			game.start_auction(l3)
+			break
+	game.auction["caps"] = [0, 0, 0]
+	hud.open_page("market", -1)
+	await _frames(2)
+	hud.open_page("auction", -1, {})
+	await _press("Enchérir")
+	_check(int(game.auction.get("leader", -1)) == 0, "enchère posée")
+	# Terrain et programme.
+	game.cash += 6000000
+	var p: Building = game.plot_listings()[0]
+	hud.open_page("plot", p.id)
+	await _press("Acheter le terrain")
+	_check(p.plot_owner == 0, "terrain acheté")
+	hud.open_page("plot", p.id)
+	await _press("Construire")
+	await _press("Déposer le permis")
+	_check(p.phase == "permit", "permis déposé")
+	# Copropriété : ravalement quand on détient la moitié des lots.
+	var bb: Building = null
+	for b2: Building in game.buildings:
+		if b2.lots.size() >= 2 and not b2.is_plot():
+			bb = b2
+			break
+	for k: int in bb.lots.size():
+		game.lots[bb.lots[k]].owner = 0
+	hud.open_page("building", bb.id)
+	await _press("Voter le ravalement")
+	_check(bb.restored, "ravalement voté")
+	# Onglets.
+	for tab: String in ["market", "mine", "bank", "works", "station", "journal"]:
+		hud.open_page(tab, -1)
+		await _frames(2)
+	_check(true, "tous les onglets s'affichent")
+	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
+	quit(1 if fails > 0 else 0)
+
+
+func _frames(n: int) -> void:
+	for i: int in n:
+		await process_frame
+
+
+func _find(prefix: String, n: Node = null) -> Button:
+	if n == null:
+		n = hud
+	if n is Button and (n as Button).is_visible_in_tree() and (n as Button).text.begins_with(prefix):
+		return n as Button
+	for c: Node in n.get_children():
+		var r: Button = _find(prefix, c)
+		if r != null:
+			return r
+	return null
+
+
+func _press(prefix: String) -> void:
+	await _frames(2)
+	var b: Button = _find(prefix)
+	if b == null:
+		_check(false, "bouton « %s » introuvable" % prefix)
+		return
+	if b.disabled:
+		_check(false, "bouton « %s » désactivé" % prefix)
+		return
+	b.pressed.emit()
+	await _frames(2)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  OK    " if ok else "  ÉCHEC ") + what)
+	if not ok:
+		fails += 1

@@ -20,17 +20,25 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - 3 investisseurs rivaux, événements (taux, neige, star, loi, train...), bilans mensuels, 5 rangs, 13 objectifs guidés.
 - Sauvegarde automatique (user://pierre_poudreuse.json + localStorage `pierre_poudreuse_save_v1`).
 - Absence : 2 jours de jeu par heure réelle, 30 jours maximum, avec un résumé au retour.
+- Travaux en plus : extension/surélévation (chalets, fermes ; une fois, mairie ≥ 35), division en deux lots ;
+  chaque devis affiche l'estimation après travaux et le gain net.
+- Copropriété : majoritaire dans un immeuble, on vote un ravalement (+20 % d'état, +6 % de valeur pour tous les lots).
+- Clientèle par bien (familles, aisés, internationaux...) et dernier avis des locataires.
+- Calque « Prix au m² » sur la carte (prix et évolution sur un an par quartier).
+- 9 défis à primes en parallèle des objectifs (onglet Station).
+- Musique, vent et sons d'interface repris d'Altitude ; réglages Sons / Musique (user://pp_settings.cfg).
 
 ## Commandes (depuis `magnat/`)
 - Tests : `godot --headless --path . --script res://tests/run_tests.gd`
 - Capture téléphone : `xvfb-run -a -s "-screen 0 1200x2600x24" godot --path . --script res://tools/capture.gd -- out/x.png --page=market`
   (pages : title, report, market, mine, bank, works, station, offer, lot_mine, offline, et `mid_<page>` après ~14 mois
   de jeu automatique : mid_rent, mid_renovate, mid_sell, mid_plot, mid_program, mid_site, mid_auction...)
+- Parcours complet de l'interface (vrais boutons) : `xvfb-run -a godot --path . --script res://tools/ui_flow.gd`
 - Équilibrage : `godot --headless --path . --script res://tools/balance.gd`
 - Web : `godot --headless --path . --export-release "Web" build/web/index.html && python3 tools/pack_web.py build/web`
 
 ## Pistes suivantes
 - Types de clientèle (familles, aisés, internationaux) et avis détaillés ; agence de gestion.
-- Calques de lecture sur la carte (prix au m², occupation).
+- Calque d'occupation sur la carte.
 - Extension, surélévation, division en lots ; hôtel exploitable.
 - Autres stations, scénarios, sons.
