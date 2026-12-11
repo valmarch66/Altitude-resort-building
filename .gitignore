@@ -2,3 +2,6 @@
 /build/
 out/
 *.tmp
+magnat/.godot/
+magnat/build/
+magnat/out/

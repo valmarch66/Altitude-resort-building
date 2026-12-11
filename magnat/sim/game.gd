@@ -1,0 +1,1233 @@
+class_name Game
+extends RefCounted
+## État complet d'une partie de « Pierre et Poudreuse » et toutes les règles : marché, achats à crédit,
+## location, travaux, reventes, terrains et programmes neufs, rivaux, événements, rapport mensuel.
+## Simulation pure : pas de Node, pas d'horloge réelle, hasard via SimRng. Une unité de temps = un jour.
+
+signal news_added(text: String, kind: String)
+signal month_closed(report: Dictionary)
+signal objective_done(index: int)
+signal changed
+
+const SAVE_VERSION: int = 1
+const TARGET_LISTINGS: int = 9
+
+var rng: SimRng = SimRng.new(20261211)
+var day: int = 0                     ## 0 = 1er novembre de l'an 1
+var cash: int = Catalog.START_CASH
+var rate: float = Catalog.START_RATE ## taux d'emprunt de référence à 20 ans (%)
+var attract: float = 62.0            ## attractivité de la station (0-100)
+var mairie: float = 50.0             ## relation avec la mairie (0-100)
+var district_idx: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0]
+var district_boost: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
+var demand_boost: float = 1.0
+var demand_boost_days: int = 0
+var law_days: int = 0
+var overdraft_months: int = 0
+var buildings: Array[Building] = []
+var lots: Array[Lot] = []
+var rival_cash: Array[int] = []
+var flags: Dictionary = {}
+var objective: int = 0
+var news: Array[Dictionary] = []
+var worth_history: Array[int] = []
+var price_history: Array[Array] = []   ## par mois : prix au m² de chaque quartier
+var acc: Dictionary = {}               ## cumuls du mois en cours
+var last_report: Dictionary = {}
+var events_done: Dictionary = {}
+var stats: Dictionary = {"bought": 0, "sold": 0, "gains": 0, "works": 0, "programs": 0}
+
+
+# =============================================================================================
+# Création, temps
+# =============================================================================================
+
+func new_game(seed_value: int = 20261211) -> void:
+	rng = SimRng.new(seed_value)
+	day = 0
+	cash = Catalog.START_CASH
+	rate = Catalog.START_RATE
+	attract = 62.0
+	mairie = 50.0
+	rival_cash.clear()
+	for r: Dictionary in Catalog.RIVALS:
+		rival_cash.append(int(r["cash"]))
+	WorldGen.populate(self)
+	_reset_acc()
+	worth_history = [net_worth()]
+	price_history = [district_prices()]
+	push_news("Bienvenue à %s. Votre conseiller bancaire vous attend : premier objectif, un studio au centre." % WorldGen.STATION_NAME, "info")
+
+
+func month_index() -> int:
+	return (10 + day / Catalog.DAYS_PER_MONTH) % 12
+
+
+func year() -> int:
+	return 1 + (10 + day / Catalog.DAYS_PER_MONTH) / 12
+
+
+func day_of_month() -> int:
+	return day % Catalog.DAYS_PER_MONTH + 1
+
+
+func date_label() -> String:
+	return "%d %s · an %d" % [day_of_month(), Catalog.MONTH_SHORT[month_index()], year()]
+
+
+func season_label() -> String:
+	var m: int = month_index()
+	if m == 11 or m <= 2:
+		return "Haute saison d'hiver"
+	if m == 3:
+		return "Fin de saison"
+	if m == 6 or m == 7:
+		return "Saison d'été"
+	return "Intersaison"
+
+
+func is_winter() -> bool:
+	var m: int = month_index()
+	return m == 11 or m <= 3 or m == 10
+
+
+# =============================================================================================
+# Accès
+# =============================================================================================
+
+func building_of(l: Lot) -> Building:
+	return buildings[l.building]
+
+
+func lot(id: int) -> Lot:
+	return lots[id] if id >= 0 and id < lots.size() else null
+
+
+func building(id: int) -> Building:
+	return buildings[id] if id >= 0 and id < buildings.size() else null
+
+
+func my_lots() -> Array[Lot]:
+	var out: Array[Lot] = []
+	for l: Lot in lots:
+		if l.owner == 0:
+			out.append(l)
+	return out
+
+
+func my_plots() -> Array[Building]:
+	var out: Array[Building] = []
+	for b: Building in buildings:
+		if b.is_plot() and b.plot_owner == 0:
+			out.append(b)
+	return out
+
+
+func listings() -> Array[Lot]:
+	var out: Array[Lot] = []
+	for l: Lot in lots:
+		if l.listed and l.owner != 0:
+			out.append(l)
+	out.sort_custom(func(a: Lot, b: Lot) -> bool: return a.ask < b.ask)
+	return out
+
+
+func plot_listings() -> Array[Building]:
+	var out: Array[Building] = []
+	for b: Building in buildings:
+		if b.kind == "plot" and b.plot_listed and b.plot_owner != 0:
+			out.append(b)
+	return out
+
+
+func rank() -> int:
+	return Catalog.rank_for(net_worth())
+
+
+func rank_name() -> String:
+	return String(Catalog.RANKS[rank()]["name"])
+
+
+# =============================================================================================
+# Valeurs
+# =============================================================================================
+
+func station_factor() -> float:
+	return 0.84 + attract * 0.0026
+
+
+func district_price(did: String) -> int:
+	var i: int = Catalog.district_index(did)
+	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor())
+
+
+func district_prices() -> Array[int]:
+	var out: Array[int] = []
+	for d: Dictionary in Catalog.DISTRICTS:
+		out.append(district_price(String(d["id"])))
+	return out
+
+
+func value_of(l: Lot) -> int:
+	var b: Building = building_of(l)
+	var k: Dictionary = Catalog.LOT_KINDS[l.kind]
+	var v: float = float(l.surface) * float(district_price(b.district)) * float(k["mult"])
+	v *= Catalog.STANDING_MULT[clampi(l.standing, 1, 5)]
+	v *= 0.8 + 0.2 * clampf(l.condition, 0.0, 100.0) / 100.0
+	v *= Catalog.DPE_MULT[clampi(l.dpe, 0, 6)]
+	v *= l.quality
+	if l.has_spa:
+		v *= 1.07
+	if l.is_new:
+		v *= 1.04
+	return int(round(v / 1000.0)) * 1000
+
+
+func plot_value(b: Building) -> int:
+	return int(round(float(b.sdp_max) * float(district_price(b.district)) * 0.36 / 1000.0)) * 1000
+
+
+## Loyer hebdomadaire de référence en haute saison (février).
+func fair_week(l: Lot, mode: String = "saison") -> int:
+	var f: float = float(value_of(l)) * 0.0041
+	var b: Building = building_of(l)
+	f *= 0.85 + 0.15 * float(Catalog.district(b.district)["ski"])
+	if mode == "luxe":
+		f *= 1.35
+	return int(round(f / 10.0)) * 10
+
+
+## Loyer mensuel de référence à l'année (bail commercial pour les locaux et l'hôtel).
+func fair_month(l: Lot) -> int:
+	var f: float = float(value_of(l)) * (0.0052 if l.kind == "commerce" or l.kind == "hotel" else 0.0033)
+	return int(round(f / 10.0)) * 10
+
+
+func rent_modes(l: Lot) -> Array[String]:
+	if l.kind == "commerce" or l.kind == "hotel":
+		return ["annee"]
+	var out: Array[String] = ["saison", "annee"]
+	if l.standing >= 4:
+		out.append("luxe")
+	return out
+
+
+static func mode_name(mode: String) -> String:
+	match mode:
+		"saison":
+			return "Location saisonnière"
+		"annee":
+			return "Location à l'année"
+		"luxe":
+			return "Conciergerie de luxe"
+	return "Libre"
+
+
+## Estimation du loyer mensuel moyen sur l'année (pour la banque et les fiches).
+func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
+	var m: String = mode if mode != "" else l.rent_mode
+	if m == "":
+		m = rent_modes(l)[0]
+	if m == "annee":
+		var p: int = price if price >= 0 else (l.rent_price if l.rent_mode == "annee" else fair_month(l))
+		return int(float(p) * 0.92)
+	var wk: int = price if price >= 0 else (l.rent_price if l.rent_mode == m else fair_week(l, m))
+	var occ_year: float = 0.0
+	for mi: int in 12:
+		occ_year += _occupancy(l, m, wk, mi, 1.0)
+	var gross: float = float(wk) / 7.0 * 30.0 * occ_year / 12.0
+	var fee: float = Catalog.CONCIERGE_FEE if m == "luxe" else Catalog.SEASON_COSTS
+	return int(gross * (1.0 - fee))
+
+
+func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) -> float:
+	var b: Building = building_of(l)
+	var dist: Dictionary = Catalog.district(b.district)
+	var demand: float = Catalog.SEASON_DEMAND[mi] * boost * (0.7 + attract / 200.0)
+	var appeal: float = 0.72 + 0.22 * float(dist["ski"]) + 0.1 * float(dist["view"]) + 0.07 * float(l.standing - 3)
+	if l.has_spa:
+		appeal += 0.1
+	if l.condition < 50.0:
+		appeal -= (50.0 - l.condition) / 90.0
+	var fair: float = maxf(1.0, float(fair_week(l, mode)))
+	var p: float = float(week_price) / fair
+	var pf: float = clampf(1.0 - 1.5 * (p - 1.0), 0.0, 1.35)
+	var occ: float = demand * appeal * pf * (1.1 if mode == "luxe" else 1.0)
+	return clampf(occ, 0.0, 0.97)
+
+
+func net_worth() -> int:
+	var w: int = cash
+	for l: Lot in lots:
+		if l.owner == 0:
+			w += value_of(l) - l.loan_left
+	for b: Building in buildings:
+		if b.is_plot() and b.plot_owner == 0:
+			w += plot_value(b) + b.cost_paid
+	return w
+
+
+func rival_worth(i: int) -> int:
+	var w: int = rival_cash[i]
+	for l: Lot in lots:
+		if l.owner == i + 1:
+			w += value_of(l)
+	return w
+
+
+func rival_count(i: int) -> int:
+	var n: int = 0
+	for l: Lot in lots:
+		if l.owner == i + 1:
+			n += 1
+	return n
+
+
+# =============================================================================================
+# Banque
+# =============================================================================================
+
+func monthly_income() -> int:
+	var inc: int = Catalog.SALARY
+	for l: Lot in lots:
+		if l.owner == 0 and l.rent_mode != "":
+			inc += int(float(est_month_rent(l)) * 0.8)
+	return inc
+
+
+func monthly_debt() -> int:
+	var s: int = 0
+	for l: Lot in lots:
+		if l.owner == 0:
+			s += l.loan_monthly
+	return s
+
+
+func total_debt() -> int:
+	var s: int = 0
+	for l: Lot in lots:
+		if l.owner == 0:
+			s += l.loan_left
+	return s
+
+
+func loan_rate(years: int) -> float:
+	match years:
+		15:
+			return rate - 0.25
+		25:
+			return rate + 0.3
+	return rate
+
+
+## Devis d'achat : prix, frais, apport, prêt, mensualité, accord de la banque.
+func quote(l: Lot, price: int, down_pct: float, years: int) -> Dictionary:
+	var notary: int = int(float(price) * (Catalog.NOTARY_NEW if l.is_new else Catalog.NOTARY_OLD))
+	var dp: float = clampf(down_pct, Catalog.DOWN_MIN, 1.0)
+	var down: int = int(float(price) * dp)
+	var loan: int = price - down
+	var r: float = loan_rate(years)
+	var monthly: int = Catalog.monthly_payment(loan, r, years)
+	var income: int = monthly_income() + int(float(est_month_rent(l)) * 0.8)
+	var max_pay: int = int(float(income) * Catalog.DEBT_RATIO)
+	var need: int = down + notary
+	var reason: String = ""
+	if need > cash:
+		reason = "Apport et frais de notaire : il manque %s." % Catalog.money(need - cash)
+	elif monthly_debt() + monthly > max_pay:
+		reason = "La banque refuse : mensualités au-delà de %s de vos revenus." % Catalog.pct(Catalog.DEBT_RATIO)
+	return {"price": price, "notary": notary, "down": down, "loan": loan, "rate": r, "years": years, "monthly": monthly,
+		"need": need, "max_pay": max_pay, "ok": reason == "", "reason": reason}
+
+
+## Plus grosse mensualité encore acceptée par la banque.
+func room_monthly() -> int:
+	return maxi(0, int(float(monthly_income()) * Catalog.DEBT_RATIO) - monthly_debt())
+
+
+# =============================================================================================
+# Achat
+# =============================================================================================
+
+## Offre au vendeur : "accepted", "counter" (contre-proposition dans "counter") ou "refused".
+func make_offer(l: Lot, offer: int) -> Dictionary:
+	if not l.listed or l.owner == 0:
+		return {"result": "refused", "text": "Ce bien n'est plus à vendre."}
+	if offer >= l.seller_min:
+		return {"result": "accepted", "price": offer, "text": "Le vendeur accepte votre offre."}
+	var gap: float = float(l.seller_min - offer) / float(l.ask)
+	l.refusals += 1
+	if gap < 0.07 and l.refusals <= 2:
+		var counter: int = int(round(float(offer + l.ask) * 0.5 / 1000.0)) * 1000
+		counter = maxi(counter, l.seller_min)
+		l.ask = counter
+		return {"result": "counter", "price": counter, "text": "Le vendeur fait une contre-proposition à %s." % Catalog.money(counter)}
+	l.seller_min = mini(l.ask, int(float(l.seller_min) * 1.02))
+	return {"result": "refused", "text": "Offre refusée : le vendeur la juge trop basse."}
+
+
+## Signature chez le notaire. Renvoie "" si tout va bien, sinon la raison du refus.
+func buy(l: Lot, price: int, down_pct: float, years: int) -> String:
+	if l.owner == 0:
+		return "Vous possédez déjà ce bien."
+	if not l.listed:
+		return "Ce bien n'est plus à vendre."
+	var q: Dictionary = quote(l, price, down_pct, years)
+	if not bool(q["ok"]):
+		return String(q["reason"])
+	cash -= int(q["need"])
+	if l.owner > 0:
+		rival_cash[l.owner - 1] += price
+	l.owner = 0
+	l.listed = false
+	l.buy_price = price + int(q["notary"])
+	l.buy_day = day
+	l.invested = 0
+	l.loan_left = int(q["loan"])
+	l.loan_rate = float(q["rate"])
+	l.loan_monthly = int(q["monthly"])
+	l.rent_mode = ""
+	l.tenant = false
+	l.selling = false
+	acc["purchases"] = int(acc["purchases"]) + int(q["need"])
+	stats["bought"] = int(stats["bought"]) + 1
+	flags["bought"] = true
+	push_news("Acte signé : %s, %s, pour %s." % [l.title(), building_of(l).name, Catalog.money(price)], "good")
+	_check_objectives()
+	changed.emit()
+	return ""
+
+
+func buy_plot(b: Building) -> String:
+	if b.plot_owner == 0:
+		return "Ce terrain est déjà à vous."
+	if not b.plot_listed:
+		return "Ce terrain n'est pas à vendre."
+	var price: int = plot_value(b)
+	var total: int = price + int(float(price) * Catalog.NOTARY_OLD)
+	if total > cash:
+		return "Paiement comptant exigé pour du foncier nu : il manque %s." % Catalog.money(total - cash)
+	cash -= total
+	b.plot_owner = 0
+	b.plot_listed = false
+	b.plot_price = total
+	acc["purchases"] = int(acc["purchases"]) + total
+	flags["plot"] = true
+	push_news("Vous achetez le %s (%s m², %s m² constructibles)." % [b.name, Catalog.group(b.plot_area), Catalog.group(b.sdp_max)], "good")
+	_check_objectives()
+	changed.emit()
+	return ""
+
+
+# =============================================================================================
+# Location
+# =============================================================================================
+
+func set_rent(l: Lot, mode: String, price: int) -> String:
+	if l.owner != 0:
+		return "Ce bien n'est pas à vous."
+	if mode != "" and l.dpe >= 6:
+		return "DPE G : la location est interdite. Faites des travaux d'isolation."
+	if mode != "" and not rent_modes(l).has(mode):
+		return "Ce mode de location n'est pas possible pour ce bien."
+	if l.selling and mode != "":
+		l.selling = false
+	l.rent_mode = mode
+	l.rent_price = maxi(0, price)
+	l.tenant = false
+	if mode != "":
+		flags["rented"] = true
+		_check_objectives()
+	changed.emit()
+	return ""
+
+
+# =============================================================================================
+# Travaux
+# =============================================================================================
+
+func works_for(l: Lot) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for w: Dictionary in Catalog.WORKS:
+		if w.has("only") and not (w["only"] as Array).has(l.kind):
+			continue
+		if String(w["id"]) == "spa" and l.has_spa:
+			continue
+		if String(w["id"]) == "luxe" and l.standing >= 5:
+			continue
+		if String(w["id"]) == "energy" and l.dpe <= 1:
+			continue
+		out.append(w)
+	return out
+
+
+func works_cost(l: Lot, w: Dictionary, artisan: int) -> int:
+	var base: float = float(l.surface) * float(w["cost"]) + float(w.get("flat", 0))
+	if l.kind == "hotel":
+		base *= 0.6
+	return int(round(base * float(Catalog.ARTISANS[artisan]["cost"]) / 100.0)) * 100
+
+
+func works_days(w: Dictionary, artisan: int) -> int:
+	return maxi(5, int(round(float(w["days"]) * float(Catalog.ARTISANS[artisan]["time"]))))
+
+
+func start_works(l: Lot, wid: String, artisan: int) -> String:
+	if l.owner != 0:
+		return "Ce bien n'est pas à vous."
+	if l.in_works():
+		return "Un chantier est déjà en cours."
+	var w: Dictionary = Catalog.work(wid)
+	var cost: int = works_cost(l, w, artisan)
+	var upfront: int = int(float(cost) * 0.4)
+	if cash - upfront < Catalog.OVERDRAFT_LIMIT:
+		return "Trésorerie insuffisante pour l'acompte de %s." % Catalog.money(upfront)
+	cash -= upfront
+	acc["works"] = int(acc["works"]) + upfront
+	l.work_id = wid
+	l.work_artisan = artisan
+	l.work_cost = cost
+	l.work_days_total = works_days(w, artisan)
+	if rng.next_float() < float(Catalog.ARTISANS[artisan]["risk"]):
+		l.work_days_total = int(float(l.work_days_total) * rng.range_float(1.25, 1.6))
+		l.work_cost = int(float(l.work_cost) * rng.range_float(1.12, 1.3))
+	l.work_days_left = l.work_days_total
+	l.tenant = false
+	l.selling = false
+	flags["works"] = true
+	stats["works"] = int(stats["works"]) + 1
+	push_news("Chantier lancé : %s, %s (%d jours)." % [String(w["name"]).to_lower(), building_of(l).name, l.work_days_total], "info")
+	_check_objectives()
+	changed.emit()
+	return ""
+
+
+func _finish_works(l: Lot) -> void:
+	var w: Dictionary = Catalog.work(l.work_id)
+	var rest: int = l.work_cost - int(float(works_cost(l, w, l.work_artisan)) * 0.4)
+	cash -= rest
+	acc["works"] = int(acc["works"]) + rest
+	var c: int = int(w["cond"])
+	l.condition = 100.0 if c >= 100 else minf(100.0, l.condition + float(c))
+	l.standing = clampi(l.standing + int(w["standing"]), 1, 5)
+	l.dpe = clampi(l.dpe + int(w["dpe"]), 0, 6)
+	if String(w["id"]) == "spa":
+		l.has_spa = true
+	if l.kind == "ferme" and String(w["id"]) in ["full", "luxe"]:
+		mairie = minf(100.0, mairie + 3.0)
+	l.invested += l.work_cost
+	var extra: String = ""
+	if l.work_cost > works_cost(l, w, l.work_artisan):
+		extra = " Mauvaise surprise sur le chantier : facture plus lourde que prévu."
+	push_news("Travaux terminés : %s, %s. Nouvelle estimation %s.%s" % [String(w["name"]).to_lower(), building_of(l).name,
+		Catalog.money(value_of(l)), extra], "good")
+	l.work_id = ""
+	l.work_days_left = 0
+	flags["works_done"] = true
+
+
+# =============================================================================================
+# Revente
+# =============================================================================================
+
+func list_for_sale(l: Lot, price: int) -> String:
+	if l.owner != 0:
+		return "Ce bien n'est pas à vous."
+	if l.in_works():
+		return "Attendez la fin du chantier pour vendre."
+	l.selling = true
+	l.sell_ask = price
+	l.rent_mode = ""
+	l.tenant = false
+	push_news("Mis en vente : %s, %s, à %s." % [l.title(), building_of(l).name, Catalog.money(price)], "info")
+	changed.emit()
+	return ""
+
+
+func cancel_sale(l: Lot) -> void:
+	l.selling = false
+	changed.emit()
+
+
+## Simulation de la vente : impôt sur la plus-value, remboursement du prêt, frais d'agence.
+func sale_breakdown(l: Lot, price: int) -> Dictionary:
+	var agency: int = int(float(price) * Catalog.AGENCY_SALE)
+	var cost_basis: int = l.buy_price + l.invested
+	var gain: int = price - agency - cost_basis
+	var years_held: float = float(day - l.buy_day) / 360.0
+	var abate: float = clampf(years_held * Catalog.GAIN_ABATE_PER_YEAR, 0.0, 1.0)
+	var tax: int = int(float(maxi(0, gain)) * Catalog.GAIN_TAX * (1.0 - abate))
+	var penalty: int = int(float(l.loan_left) * 0.02)
+	var net: int = price - agency - tax - l.loan_left - penalty
+	return {"price": price, "agency": agency, "gain": gain, "tax": tax, "loan": l.loan_left, "penalty": penalty, "net": net, "abate": abate}
+
+
+func _complete_sale(l: Lot, price: int, express: bool) -> void:
+	var s: Dictionary = sale_breakdown(l, price)
+	cash += int(s["net"])
+	acc["sales"] = int(acc["sales"]) + int(s["net"])
+	stats["sold"] = int(stats["sold"]) + 1
+	stats["gains"] = int(stats["gains"]) + int(s["gain"])
+	if int(s["gain"]) > 0:
+		flags["sold_gain"] = true
+	var who: String = "un marchand de biens" if express else "un acquéreur"
+	push_news("Vendu à %s : %s, %s, %s. Plus-value %s, net encaissé %s." % [who, l.title(), building_of(l).name,
+		Catalog.money(price), Catalog.money(int(s["gain"])), Catalog.money(int(s["net"]))], "good" if int(s["gain"]) >= 0 else "bad")
+	l.owner = -1
+	l.selling = false
+	l.rent_mode = ""
+	l.tenant = false
+	l.loan_left = 0
+	l.loan_monthly = 0
+	l.invested = 0
+	l.buy_price = 0
+	l.listed = false
+	_check_objectives()
+	changed.emit()
+
+
+func sell_express(l: Lot) -> String:
+	if l.owner != 0 or l.in_works():
+		return "Vente impossible pour l'instant."
+	_complete_sale(l, int(float(value_of(l)) * 0.86 / 1000.0) * 1000, true)
+	return ""
+
+
+# =============================================================================================
+# Terrains et programmes neufs
+# =============================================================================================
+
+func programs_for(b: Building) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p: Dictionary in Catalog.PROGRAMS:
+		if int(p["sdp"]) <= b.sdp_max:
+			out.append(p)
+	return out
+
+
+func program_cost(p: Dictionary, standing: int) -> int:
+	return int(round(float(p["sdp"]) * float(Catalog.BUILD_COST[standing]) * 1.08 / 1000.0)) * 1000
+
+
+func program_unit_value(b: Building, p: Dictionary, standing: int) -> int:
+	var unit_m2: float = float(p["sdp"]) / float(p["lots"]) * 0.88
+	var k: Dictionary = Catalog.LOT_KINDS[String(p["kind"])]
+	var v: float = unit_m2 * float(district_price(b.district)) * float(k["mult"]) * Catalog.STANDING_MULT[standing] * 1.04 * 1.05
+	return int(round(v / 1000.0)) * 1000
+
+
+func permit_chance(b: Building, p: Dictionary) -> float:
+	return clampf(0.45 + mairie / 220.0 + float(p["mairie"]) / 60.0 + 0.1 * float(b.permit_tries), 0.1, 0.97)
+
+
+func start_program(b: Building, pid: String, standing: int) -> String:
+	if b.plot_owner != 0 or b.kind != "plot":
+		return "Il faut posséder un terrain libre."
+	var p: Dictionary = Catalog.program(pid)
+	if rank() < int(p["rank"]):
+		return "Programme réservé au rang %s." % String(Catalog.RANKS[int(p["rank"])]["name"])
+	if int(p["sdp"]) > b.sdp_max:
+		return "Le plan d'urbanisme limite ce terrain à %s m²." % Catalog.group(b.sdp_max)
+	var st: int = mini(standing, int(p.get("max_standing", 5)))
+	var fee: int = int(float(program_cost(p, st)) * 0.02)
+	if cash - fee < Catalog.OVERDRAFT_LIMIT:
+		return "Il faut %s pour l'architecte et le dossier de permis." % Catalog.money(fee)
+	cash -= fee
+	acc["build"] = int(acc["build"]) + fee
+	b.program = pid
+	b.prog_standing = st
+	b.phase = "permit"
+	b.days_total = 20
+	b.days_left = 20
+	b.cost_total = program_cost(p, st)
+	b.cost_paid = fee
+	b.presold = 0
+	flags["permit_asked"] = true
+	push_news("Permis de construire déposé : %s sur le %s. Réponse de la mairie dans 20 jours." % [String(p["name"]).to_lower(), b.name], "info")
+	changed.emit()
+	return ""
+
+
+func presell(b: Building, count: int) -> String:
+	if b.phase != "build":
+		return "La vente sur plan s'ouvre une fois le permis obtenu."
+	var p: Dictionary = Catalog.program(b.program)
+	var n: int = mini(count, int(p["lots"]) - b.presold)
+	if n <= 0:
+		return "Tous les lots sont déjà vendus."
+	var unit: int = int(float(program_unit_value(b, p, b.prog_standing)) * 0.92)
+	b.presale_unit = unit
+	b.presold += n
+	var now: int = int(float(unit) * 0.35) * n
+	cash += now
+	acc["sales"] = int(acc["sales"]) + now
+	push_news("Vente sur plan : %d lot(s) à %s chacun. Acompte de 35 %% encaissé (%s)." % [n, Catalog.money(unit), Catalog.money(now)], "good")
+	changed.emit()
+	return ""
+
+
+func _step_program(b: Building) -> void:
+	var p: Dictionary = Catalog.program(b.program)
+	b.days_left -= 1
+	if b.phase == "permit":
+		if b.days_left > 0:
+			return
+		if rng.next_float() < permit_chance(b, p):
+			b.phase = "build"
+			b.kind = "site"
+			b.days_total = int(p["days"])
+			b.days_left = b.days_total
+			mairie = clampf(mairie + float(p["mairie"]) * 0.5, 0.0, 100.0)
+			flags["permit"] = true
+			push_news("Permis accordé pour le %s ! Les grues arrivent. Vente sur plan ouverte." % b.name, "good")
+			_check_objectives()
+		else:
+			b.phase = ""
+			b.permit_tries += 1
+			b.program = ""
+			push_news("Permis refusé pour le %s. Retravaillez le dossier : la prochaine demande aura plus de chances." % b.name, "bad")
+		return
+	# Chantier : coût étalé jour après jour.
+	var daily: int = int(float(b.cost_total) / float(maxi(1, b.days_total)))
+	cash -= daily
+	b.cost_paid += daily
+	acc["build"] = int(acc["build"]) + daily
+	if b.days_left <= 0:
+		_deliver(b, p)
+
+
+func _deliver(b: Building, p: Dictionary) -> void:
+	var n: int = int(p["lots"])
+	var kind: String = String(p["kind"])
+	b.kind = "chalet_luxe" if kind == "chalet_luxe" else ("chalet" if kind == "chalet" else ("residence" if b.program == "residence" else "immeuble"))
+	b.floors = int(p["floors"])
+	if b.kind == "immeuble" or b.kind == "residence":
+		b.w = clampf(sqrt(float(p["sdp"]) / float(b.floors)) * 1.5, 16.0, 36.0)
+		b.d = clampf(float(p["sdp"]) / float(b.floors) / b.w, 11.0, 18.0)
+	b.phase = "done"
+	var unit_surface: int = int(float(p["sdp"]) / float(n) * 0.88)
+	var unit_value: int = program_unit_value(b, p, b.prog_standing)
+	var presale_rest: int = 0
+	for i: int in n:
+		var l: Lot = Lot.new()
+		l.id = lots.size()
+		l.building = b.id
+		l.kind = kind
+		l.label = ("Chalet entier" if n == 1 else "Lot %d" % (i + 1))
+		l.surface = unit_surface
+		l.standing = b.prog_standing
+		l.condition = 100.0
+		l.dpe = 0
+		l.quality = 1.0
+		l.is_new = true
+		if i < b.presold:
+			l.owner = -1
+			presale_rest += int(float(b.presale_unit) * 0.65)
+		else:
+			l.owner = 0
+			l.buy_price = int(float(b.plot_price + b.cost_paid) / float(n))
+			l.buy_day = day
+		lots.append(l)
+		b.lots.append(l.id)
+	cash += presale_rest
+	acc["sales"] = int(acc["sales"]) + presale_rest
+	b.cost_paid = 0
+	b.plot_owner = -1
+	stats["programs"] = int(stats["programs"]) + 1
+	flags["delivered"] = true
+	var msg: String = "Livraison du %s : %d lot(s) neufs" % [b.name, n]
+	if presale_rest > 0:
+		msg += ", solde des ventes sur plan encaissé (%s)" % Catalog.money(presale_rest)
+	push_news(msg + ". Valeur estimée par lot : %s." % Catalog.money(unit_value), "good")
+	b.name = _program_name(b, p)
+	_check_objectives()
+
+
+func _program_name(b: Building, p: Dictionary) -> String:
+	var names: Array[String] = ["Les Hauts du Sorbier", "Le Clos des Mélèzes", "Les Terrasses du Lac Blanc", "Le Domaine de l'Ourson",
+		"Les Balcons d'Argent", "La Résidence du Torrent"]
+	if String(p["kind"]).begins_with("chalet"):
+		return "Chalet " + ["l'Étoile", "le Refuge d'Or", "les Cimes", "le Grand Bois", "l'Arolle Blanc"][b.id % 5]
+	return names[b.id % names.size()]
+
+
+# =============================================================================================
+# Pas de temps
+# =============================================================================================
+
+func step_day() -> void:
+	day += 1
+	_step_market()
+	_step_rentals()
+	for l: Lot in lots:
+		if l.owner == 0 and l.in_works():
+			l.work_days_left -= 1
+			if l.work_days_left <= 0:
+				_finish_works(l)
+	for b: Building in buildings:
+		if b.plot_owner == 0 and (b.phase == "permit" or b.phase == "build"):
+			_step_program(b)
+	_step_player_sales()
+	_step_listings()
+	if demand_boost_days > 0:
+		demand_boost_days -= 1
+		if demand_boost_days == 0:
+			demand_boost = 1.0
+	if law_days > 0:
+		law_days -= 1
+	if day % Catalog.DAYS_PER_MONTH == 0:
+		_close_month()
+	changed.emit()
+
+
+func _step_market() -> void:
+	for i: int in district_idx.size():
+		var trend: float = 0.034 + (attract - 62.0) * 0.002 - (rate - Catalog.START_RATE) * 0.035 + district_boost[i] * 0.6
+		var noise: float = (rng.next_float() - 0.5) * 0.003
+		district_idx[i] = clampf(district_idx[i] * (1.0 + trend / 360.0 + noise), 0.6, 3.0)
+		district_boost[i] *= 0.996
+
+
+func _step_rentals() -> void:
+	var mi: int = month_index()
+	for l: Lot in lots:
+		if l.owner != 0 or l.rent_mode == "" or l.in_works():
+			continue
+		var income: float = 0.0
+		var cost: float = 0.0
+		if l.rent_mode == "annee":
+			if not l.tenant:
+				var p: float = float(l.rent_price) / maxf(1.0, float(fair_month(l)))
+				var chance: float = 0.07 * clampf(1.0 - 2.5 * (p - 1.0), 0.0, 1.6)
+				if rng.next_float() < chance:
+					l.tenant = true
+					push_news("Nouveau locataire à l'année : %s, %s, %s par mois." % [l.title(), building_of(l).name, Catalog.money(l.rent_price)], "info")
+			else:
+				income = float(l.rent_price) / 30.0
+				l.month_nights += 1.0
+				l.condition = maxf(0.0, l.condition - 0.012)
+				if rng.next_float() < 0.0018:
+					l.tenant = false
+					push_news("Votre locataire quitte %s (%s). Le bien est à relouer." % [l.title(), building_of(l).name], "info")
+		else:
+			var occ: float = _occupancy(l, l.rent_mode, l.rent_price, mi, demand_boost)
+			income = occ * float(l.rent_price) / 7.0
+			var fee: float = Catalog.CONCIERGE_FEE if l.rent_mode == "luxe" else Catalog.SEASON_COSTS
+			if law_days > 0:
+				fee += 0.06
+			cost = income * fee
+			l.month_nights += occ
+			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ))
+		var p2: float = float(l.rent_price) / maxf(1.0, float(fair_week(l, l.rent_mode) if l.rent_mode != "annee" else fair_month(l)))
+		l.rating = clampf(2.4 + float(l.standing) * 0.38 + (l.condition - 60.0) / 40.0 - maxf(0.0, p2 - 1.0) * 2.5 + (0.3 if l.has_spa else 0.0), 1.0, 5.0)
+		l.month_income += int(income)
+		acc["rent"] = int(acc["rent"]) + int(income)
+		acc["rent_costs"] = int(acc["rent_costs"]) + int(cost)
+		cash += int(income) - int(cost)
+
+
+func _step_player_sales() -> void:
+	var heat: float = (0.75 + 0.5 * Catalog.SEASON_DEMAND[month_index()]) * clampf(1.0 - (rate - Catalog.START_RATE) * 0.15, 0.5, 1.3)
+	for l: Lot in lots:
+		if l.owner != 0 or not l.selling:
+			continue
+		var ratio: float = float(l.sell_ask) / maxf(1.0, float(value_of(l)))
+		var chance: float = 0.042 * heat * clampf(1.0 - 4.0 * (ratio - 1.0), 0.03, 2.0)
+		if rng.next_float() < chance:
+			_complete_sale(l, l.sell_ask, false)
+
+
+func list_private(l: Lot, motive: String = "") -> void:
+	var v: float = float(value_of(l))
+	var ask_k: float
+	var min_k: float
+	match motive:
+		"pressé":
+			ask_k = rng.range_float(0.9, 0.97)
+			min_k = rng.range_float(0.86, 0.92)
+		"succession":
+			ask_k = rng.range_float(0.78, 0.87)
+			min_k = rng.range_float(0.92, 0.97)
+		_:
+			ask_k = rng.range_float(0.99, 1.12)
+			min_k = rng.range_float(0.9, 0.96)
+	l.ask = int(round(v * ask_k / 1000.0)) * 1000
+	l.seller_min = int(round(float(l.ask) * min_k / 1000.0)) * 1000
+	l.motive = motive
+	l.listed = true
+	l.listed_day = day
+	l.refusals = 0
+
+
+func _step_listings() -> void:
+	var listed: Array[Lot] = listings()
+	# Nouvelles annonces.
+	if listed.size() < TARGET_LISTINGS and rng.next_float() < 0.22:
+		var pool: Array[Lot] = []
+		for l: Lot in lots:
+			if l.owner != 0 and not l.listed and l.kind != "hotel":
+				pool.append(l)
+		if not pool.is_empty():
+			var pick: Lot = pool[rng.range_int(0, pool.size() - 1)]
+			var r: float = rng.next_float()
+			var motive: String = "succession" if r < 0.08 else ("pressé" if r < 0.24 else "")
+			list_private(pick, motive)
+			if motive == "succession":
+				push_news("Bonne affaire : %s, %s, mis en vente dans le cadre d'une succession (%s)." % [pick.title(),
+					building_of(pick).name, Catalog.money(pick.ask)], "deal")
+	# Annonces expirées et achats des rivaux.
+	for l2: Lot in listed:
+		var age: int = day - l2.listed_day
+		if age > 80:
+			l2.listed = false
+			continue
+		if age < 5:
+			continue
+		for ri: int in Catalog.RIVALS.size():
+			if l2.owner == ri + 1:
+				continue
+			if rng.next_float() > 0.014:
+				continue
+			if _rival_wants(ri, l2):
+				rival_cash[ri] -= l2.ask
+				if l2.owner > 0:
+					rival_cash[l2.owner - 1] += l2.ask
+				l2.owner = ri + 1
+				l2.listed = false
+				push_news("%s rachète %s, %s, pour %s." % [String(Catalog.RIVALS[ri]["name"]), l2.title(), building_of(l2).name,
+					Catalog.money(l2.ask)], "rival")
+				break
+	# Les rivaux revendent parfois.
+	if rng.next_float() < 0.03:
+		var ri2: int = rng.range_int(0, Catalog.RIVALS.size() - 1)
+		for l3: Lot in lots:
+			if l3.owner == ri2 + 1 and not l3.listed and l3.kind != "hotel" and rng.next_float() < 0.3:
+				list_private(l3, "")
+				break
+
+
+func _rival_wants(ri: int, l: Lot) -> bool:
+	var r: Dictionary = Catalog.RIVALS[ri]
+	var v: float = float(value_of(l))
+	if float(l.ask) > v * float(r["cap"]) or rival_cash[ri] < l.ask:
+		return false
+	match String(r["taste"]):
+		"luxe":
+			return l.standing >= 4 or l.kind in ["chalet_luxe", "penthouse", "chalet"]
+		"deal":
+			return float(l.ask) <= v * 0.93
+		_:
+			return l.kind in ["studio", "t2", "commerce", "t3"]
+
+
+# =============================================================================================
+# Fin de mois
+# =============================================================================================
+
+func _reset_acc() -> void:
+	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0}
+
+
+func _close_month() -> void:
+	var start_cash: int = cash
+	var charges: int = 0
+	var interest: int = 0
+	var principal: int = 0
+	for l: Lot in lots:
+		if l.owner != 0:
+			l.month_income = 0
+			l.month_nights = 0.0
+			continue
+		charges += int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else 1.0))
+		if l.loan_left > 0:
+			var it: int = int(float(l.loan_left) * l.loan_rate / 1200.0)
+			var pr: int = mini(l.loan_left, l.loan_monthly - it)
+			l.loan_left -= pr
+			interest += it
+			principal += pr
+			if l.loan_left <= 0:
+				l.loan_monthly = 0
+				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
+	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) - charges - interest
+	var tax: int = maxi(0, int(float(taxable) * Catalog.RENT_TAX))
+	var overdraft: int = 0
+	if cash < 0:
+		overdraft = int(float(-cash) * Catalog.OVERDRAFT_RATE / 12.0)
+	cash += Catalog.SALARY - charges - interest - principal - tax - overdraft
+	if cash < Catalog.OVERDRAFT_LIMIT:
+		overdraft_months += 1
+		if overdraft_months >= 3:
+			_forced_sale()
+		else:
+			push_news("Votre banquier s'inquiète : découvert au-delà de %s. Vendez ou louez vite." % Catalog.money(-Catalog.OVERDRAFT_LIMIT), "bad")
+	else:
+		overdraft_months = 0
+	var events: Array[String] = _monthly_events()
+	var worth: int = net_worth()
+	var prev: int = worth_history[worth_history.size() - 1] if not worth_history.is_empty() else worth
+	worth_history.append(worth)
+	price_history.append(district_prices())
+	var mi: int = (month_index() + 11) % 12
+	last_report = {
+		"title": "Bilan de %s" % Catalog.MONTH_NAMES[mi],
+		"rent": int(acc["rent"]), "rent_costs": int(acc["rent_costs"]), "salary": Catalog.SALARY, "charges": charges,
+		"interest": interest, "principal": principal, "tax": tax, "overdraft": overdraft, "works": int(acc["works"]),
+		"build": int(acc["build"]), "sales": int(acc["sales"]), "purchases": int(acc["purchases"]),
+		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
+		"cash_delta": cash - start_cash,
+	}
+	if int(acc["rent"]) > 0:
+		flags["rent_month"] = true
+	for l2: Lot in lots:
+		l2.month_income = 0
+		l2.month_nights = 0.0
+	_reset_acc()
+	_check_objectives()
+	month_closed.emit(last_report)
+
+
+func _forced_sale() -> void:
+	var best: Lot = null
+	for l: Lot in lots:
+		if l.owner == 0 and not l.in_works() and (best == null or value_of(l) > value_of(best)):
+			best = l
+	overdraft_months = 0
+	if best == null:
+		return
+	push_news("Vente forcée par la banque : %s, %s, cédé à 80 %% de sa valeur." % [best.title(), building_of(best).name], "bad")
+	_complete_sale(best, int(float(value_of(best)) * 0.8), true)
+
+
+const EVENTS: Array[Dictionary] = [
+	{"id": "telecabine", "once": true, "text": "La télécabine du Sorbier est inaugurée : le Front de neige et le centre s'envolent."},
+	{"id": "worldcup", "once": true, "text": "Val Sorbier décroche une étape de Coupe du monde : la demande explose ce mois-ci."},
+	{"id": "badsnow", "once": false, "text": "Neige en retard : les réservations chutent pour quelques semaines."},
+	{"id": "rateup", "once": false, "text": "La banque centrale relève ses taux : crédit plus cher, marché plus calme."},
+	{"id": "ratedown", "once": false, "text": "Baisse des taux : les acheteurs reviennent, le crédit est moins cher."},
+	{"id": "star", "once": true, "text": "Une star de cinéma s'offre un chalet à l'Adret : le quartier devient le plus prisé."},
+	{"id": "law", "once": true, "text": "Nouvelle loi sur les meublés de tourisme : six mois de fiscalité plus lourde sur le saisonnier."},
+	{"id": "train", "once": true, "text": "Nouvelle liaison ferroviaire directe depuis la ville : la station gagne en attractivité."},
+	{"id": "water", "once": false, "text": "Dégât des eaux dans un de vos biens."},
+	{"id": "plan", "once": true, "text": "La mairie révise son plan d'urbanisme : +20 % de constructibilité aux Bois."},
+	{"id": "festival", "once": true, "text": "Un festival de musique s'installe l'été : la saison estivale s'étoffe."},
+]
+
+
+func _monthly_events() -> Array[String]:
+	var out: Array[String] = []
+	if day < 60 or rng.next_float() > 0.55:
+		return out
+	var pool: Array[Dictionary] = []
+	for e: Dictionary in EVENTS:
+		if bool(e["once"]) and events_done.has(e["id"]):
+			continue
+		pool.append(e)
+	if pool.is_empty():
+		return out
+	var ev: Dictionary = pool[rng.range_int(0, pool.size() - 1)]
+	var text: String = String(ev["text"])
+	match String(ev["id"]):
+		"telecabine":
+			attract += 5.0
+			district_boost[0] += 0.09
+			district_boost[1] += 0.05
+		"worldcup":
+			attract += 3.0
+			demand_boost = 1.35
+			demand_boost_days = 30
+		"badsnow":
+			if not is_winter():
+				return out
+			demand_boost = 0.6
+			demand_boost_days = 20
+		"rateup":
+			rate = minf(6.5, rate + 0.35)
+			text += " Taux à 20 ans : %s." % Catalog.pct(rate / 100.0, 2)
+		"ratedown":
+			rate = maxf(1.5, rate - 0.3)
+			text += " Taux à 20 ans : %s." % Catalog.pct(rate / 100.0, 2)
+		"star":
+			district_boost[2] += 0.1
+			attract += 1.0
+		"law":
+			law_days = 180
+		"train":
+			attract += 4.0
+		"water":
+			var mine: Array[Lot] = my_lots()
+			if mine.is_empty():
+				return out
+			var victim: Lot = mine[rng.range_int(0, mine.size() - 1)]
+			var cost: int = rng.range_int(3, 14) * 1000
+			cash -= cost
+			victim.condition = maxf(0.0, victim.condition - 12.0)
+			text = "Dégât des eaux : %s, %s. Réparations %s, état dégradé." % [victim.title(), building_of(victim).name, Catalog.money(cost)]
+		"plan":
+			for b: Building in buildings:
+				if b.district == "bois" and b.kind == "plot":
+					b.sdp_max = int(float(b.sdp_max) * 1.2)
+		"festival":
+			attract += 1.5
+	attract = clampf(attract, 0.0, 100.0)
+	events_done[ev["id"]] = true
+	push_news(text, "event")
+	out.append(text)
+	return out
+
+
+# =============================================================================================
+# Objectifs
+# =============================================================================================
+
+const OBJECTIVES: Array[Dictionary] = [
+	{"text": "Achetez votre premier bien", "hint": "Touchez Marché, puis le studio du centre-village.", "reward": 5000},
+	{"text": "Mettez-le en location", "hint": "Mes biens → votre studio → Louer. La saison d'hiver approche.", "reward": 3000},
+	{"text": "Encaissez un mois de loyers", "hint": "Laissez filer le temps : le bilan arrive en fin de mois.", "reward": 4000},
+	{"text": "Lancez des travaux", "hint": "Un bien rénové se loue plus cher et se revend mieux.", "reward": 6000},
+	{"text": "Revendez un bien avec une plus-value", "hint": "Achetez bien, rénovez, puis Vendre au bon prix.", "reward": 15000},
+	{"text": "Devenez Investisseur (300 000 € de patrimoine)", "hint": "Empruntez, louez, rénovez : l'effet de levier fait le reste.", "reward": 20000},
+	{"text": "Achetez un terrain", "hint": "Marché → Terrains. Paiement comptant.", "reward": 0},
+	{"text": "Obtenez un permis de construire", "hint": "Sur votre terrain : Construire. La mairie décide en 20 jours.", "reward": 25000},
+	{"text": "Livrez votre premier programme neuf", "hint": "Vendez sur plan pour financer le chantier.", "reward": 40000},
+	{"text": "Devenez Marchand de biens (1 M€)", "hint": "Bonnes affaires, successions, montées en gamme.", "reward": 50000},
+	{"text": "Possédez 12 lots", "hint": "Un immeuble entier, pourquoi pas ?", "reward": 80000},
+	{"text": "Devenez Promoteur (3 M€)", "hint": "Les résidences de standing se débloquent.", "reward": 150000},
+	{"text": "Devenez Magnat des cimes (10 M€)", "hint": "Val Sorbier est à vous.", "reward": 0},
+]
+
+
+func objective_met(i: int) -> bool:
+	match i:
+		0:
+			return flags.has("bought")
+		1:
+			return flags.has("rented")
+		2:
+			return flags.has("rent_month")
+		3:
+			return flags.has("works")
+		4:
+			return flags.has("sold_gain")
+		5:
+			return rank() >= 1
+		6:
+			return flags.has("plot")
+		7:
+			return flags.has("permit")
+		8:
+			return flags.has("delivered")
+		9:
+			return rank() >= 2
+		10:
+			return my_lots().size() >= 12
+		11:
+			return rank() >= 3
+		12:
+			return rank() >= 4
+	return false
+
+
+func _check_objectives() -> void:
+	while objective < OBJECTIVES.size() and objective_met(objective):
+		var reward: int = int(OBJECTIVES[objective]["reward"])
+		cash += reward
+		var txt: String = "Objectif atteint : %s." % String(OBJECTIVES[objective]["text"])
+		if reward > 0:
+			txt += " Prime de %s." % Catalog.money(reward)
+		push_news(txt, "goal")
+		objective += 1
+		objective_done.emit(objective - 1)
+
+
+# =============================================================================================
+# Journal
+# =============================================================================================
+
+func push_news(text: String, kind: String) -> void:
+	news.push_front({"day": day, "text": text, "kind": kind})
+	if news.size() > 60:
+		news.resize(60)
+	news_added.emit(text, kind)
+
+
+# =============================================================================================
+# Sauvegarde
+# =============================================================================================
+
+func to_dict() -> Dictionary:
+	var ls: Array = []
+	for l: Lot in lots:
+		ls.append(l.to_dict())
+	var bs: Array = []
+	for b: Building in buildings:
+		bs.append(b.to_dict())
+	return {
+		"version": SAVE_VERSION, "rng": rng.state, "day": day, "cash": cash, "rate": rate, "attract": attract, "mairie": mairie,
+		"district_idx": district_idx.duplicate(), "district_boost": district_boost.duplicate(), "demand_boost": demand_boost,
+		"demand_boost_days": demand_boost_days, "law_days": law_days, "overdraft_months": overdraft_months,
+		"rival_cash": rival_cash.duplicate(), "flags": flags.duplicate(), "objective": objective, "news": news.duplicate(true),
+		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
+		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
+		"lots": ls, "buildings": bs,
+	}
+
+
+func from_dict(d: Dictionary) -> bool:
+	if not d.has("lots") or not d.has("buildings"):
+		return false
+	rng = SimRng.new(int(d.get("rng", 1)))
+	day = int(d.get("day", 0))
+	cash = int(d.get("cash", Catalog.START_CASH))
+	rate = float(d.get("rate", Catalog.START_RATE))
+	attract = float(d.get("attract", 62.0))
+	mairie = float(d.get("mairie", 50.0))
+	district_idx.clear()
+	for v: Variant in (d.get("district_idx", [1, 1, 1, 1, 1]) as Array):
+		district_idx.append(float(v))
+	district_boost.clear()
+	for v2: Variant in (d.get("district_boost", [0, 0, 0, 0, 0]) as Array):
+		district_boost.append(float(v2))
+	while district_idx.size() < Catalog.DISTRICTS.size():
+		district_idx.append(1.0)
+	while district_boost.size() < Catalog.DISTRICTS.size():
+		district_boost.append(0.0)
+	demand_boost = float(d.get("demand_boost", 1.0))
+	demand_boost_days = int(d.get("demand_boost_days", 0))
+	law_days = int(d.get("law_days", 0))
+	overdraft_months = int(d.get("overdraft_months", 0))
+	rival_cash.clear()
+	for v3: Variant in (d.get("rival_cash", []) as Array):
+		rival_cash.append(int(v3))
+	while rival_cash.size() < Catalog.RIVALS.size():
+		rival_cash.append(int(Catalog.RIVALS[rival_cash.size()]["cash"]))
+	flags = (d.get("flags", {}) as Dictionary).duplicate()
+	objective = int(d.get("objective", 0))
+	news.clear()
+	for n: Variant in (d.get("news", []) as Array):
+		news.append((n as Dictionary).duplicate())
+	worth_history.clear()
+	for w: Variant in (d.get("worth_history", []) as Array):
+		worth_history.append(int(w))
+	price_history.clear()
+	for row: Variant in (d.get("price_history", []) as Array):
+		var arr: Array[int] = []
+		for x: Variant in (row as Array):
+			arr.append(int(x))
+		price_history.append(arr)
+	acc = (d.get("acc", {}) as Dictionary).duplicate()
+	for k: String in ["rent", "rent_costs", "works", "build", "sales", "purchases"]:
+		acc[k] = int(acc.get(k, 0))
+	last_report = (d.get("last_report", {}) as Dictionary).duplicate(true)
+	events_done = (d.get("events_done", {}) as Dictionary).duplicate()
+	var st: Dictionary = d.get("stats", {}) as Dictionary
+	for k2: String in stats.keys():
+		stats[k2] = int(st.get(k2, 0))
+	lots.clear()
+	for ld: Variant in (d["lots"] as Array):
+		lots.append(Lot.from_dict(ld as Dictionary))
+	buildings.clear()
+	for bd: Variant in (d["buildings"] as Array):
+		buildings.append(Building.from_dict(bd as Dictionary))
+	if worth_history.is_empty():
+		worth_history.append(net_worth())
+	return true

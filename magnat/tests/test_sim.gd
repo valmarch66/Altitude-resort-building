@@ -1,0 +1,102 @@
+extends RefCounted
+## Simulation : marché, achat à crédit, location, travaux, revente, programme neuf, sauvegarde.
+
+var runner: Object
+
+
+func check(cond: bool, msg: String) -> void:
+	runner.call("check", cond, msg)
+
+
+func _game() -> Game:
+	var g: Game = Game.new()
+	g.new_game(7)
+	return g
+
+
+func _starter(g: Game) -> Lot:
+	for l: Lot in g.listings():
+		if l.kind == "studio" and g.building_of(l).district == "centre":
+			return l
+	return null
+
+
+func test_new_game_has_listings_and_plots() -> void:
+	var g: Game = _game()
+	check(g.lots.size() > 50, "assez de lots (%d)" % g.lots.size())
+	check(g.listings().size() >= 6, "des annonces au départ")
+	check(g.plot_listings().size() >= 3, "des terrains à vendre")
+	check(_starter(g) != null, "un studio au centre à vendre")
+
+
+func test_starter_studio_is_affordable() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	var q: Dictionary = g.quote(l, l.ask, 0.15, 20)
+	check(bool(q["ok"]), "studio finançable au départ : " + String(q["reason"]))
+
+
+func test_buy_rent_month_cycle() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	check(g.buy(l, l.ask, 0.15, 20) == "", "achat")
+	check(l.owner == 0 and l.loan_left > 0, "prêt en cours")
+	check(g.set_rent(l, "saison", g.fair_week(l)) == "", "location")
+	for i: int in 70:
+		g.step_day()
+	check(not g.last_report.is_empty(), "bilan mensuel")
+	check(g.objective >= 2, "objectifs avancent (%d)" % g.objective)
+
+
+func test_offer_logic() -> void:
+	var g: Game = _game()
+	var l: Lot = g.listings()[0]
+	var r: Dictionary = g.make_offer(l, int(float(l.ask) * 0.5))
+	check(String(r["result"]) == "refused", "offre à 50 % refusée")
+	var r2: Dictionary = g.make_offer(l, l.ask)
+	check(String(r2["result"]) == "accepted", "offre au prix accepté")
+
+
+func test_works_raise_value() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	g.cash = 2000000
+	g.buy(l, l.ask, 1.0, 20)
+	var before: int = g.value_of(l)
+	check(g.start_works(l, "full", 1) == "", "travaux lancés")
+	for i: int in 90:
+		g.step_day()
+	check(not l.in_works(), "travaux finis")
+	check(g.value_of(l) > before, "valeur en hausse après rénovation")
+
+
+func test_program_delivers_lots() -> void:
+	var g: Game = _game()
+	g.cash = 9000000
+	g.mairie = 100.0
+	var p: Building = g.plot_listings()[0]
+	check(g.buy_plot(p) == "", "terrain acheté")
+	check(g.start_program(p, "chalet", 4) == "", "permis déposé")
+	var n0: int = g.lots.size()
+	for i: int in 400:
+		g.step_day()
+		if p.phase == "" and p.kind == "plot":
+			g.start_program(p, "chalet", 4)
+	check(p.phase == "done", "programme livré (phase %s)" % p.phase)
+	check(g.lots.size() == n0 + 1, "un lot neuf")
+
+
+func test_save_roundtrip() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	g.buy(l, l.ask, 0.2, 20)
+	for i: int in 40:
+		g.step_day()
+	var text: String = JSON.stringify(g.to_dict())
+	var g2: Game = Game.new()
+	check(g2.from_dict(JSON.parse_string(text) as Dictionary), "chargement")
+	check(g2.cash == g.cash and g2.day == g.day, "trésorerie et date conservées")
+	check(g2.net_worth() == g.net_worth(), "patrimoine identique")
+	g.step_day()
+	g2.step_day()
+	check(g2.cash == g.cash, "même suite après chargement (déterminisme)")
