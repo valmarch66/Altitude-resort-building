@@ -18,6 +18,7 @@ signal close_pressed
 signal wind_mode_pressed(lift_id: int, slow: bool)
 signal new_piste_pressed(lift_id: int)
 signal ride_pressed(lift_id: int)   ## étape 11 : « Monter » (caméra embarquée)
+signal access_road_pressed(lift_id: int)   ## étape 15 : route d'accès + parking jusqu'au pied
 
 const TRACKS: Array[String] = ["speed", "capacity"]
 
@@ -33,6 +34,8 @@ var _queue: Label
 var _wind: Label
 var _wind_buttons: Array[Button] = []   ## [Lent, Normal]
 var _comfort: Label
+var _access: Label          ## étape 15 : accès depuis le front de neige et fréquentation
+var _road: Button
 var _new_piste: Button
 var _ride: Button
 ## Étape 11 : func(lift_id) -> bool, vrai si « Monter » est proposé (remontées aériennes).
@@ -185,6 +188,17 @@ func _build_ops(col: VBoxContainer, pn: StyleBoxFlat, pp: StyleBoxFlat) -> void:
 	_comfort.theme_type_variation = "CaptionLabel"
 	_comfort.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_comfort)
+	_access = Label.new()
+	_access.name = "Access"
+	_access.theme_type_variation = "CaptionLabel"
+	_access.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_access)
+	_road = Button.new()
+	_road.name = "AccessRoad"
+	_road.focus_mode = Control.FOCUS_NONE
+	_road.custom_minimum_size = Vector2(0.0, 44.0)
+	_road.pressed.connect(func() -> void: access_road_pressed.emit(lift_id))
+	col.add_child(_road)
 	_new_piste = Button.new()
 	_new_piste.text = "Nouvelle piste depuis le sommet"
 	_new_piste.focus_mode = Control.FOCUS_NONE
@@ -220,7 +234,7 @@ func _build_ops(col: VBoxContainer, pn: StyleBoxFlat, pp: StyleBoxFlat) -> void:
 func _fill_ops() -> void:
 	var o: Dictionary = _info.get("ops", {})
 	var has: bool = not o.is_empty()
-	for c: Control in [_queue, _wind.get_parent() as Control, _comfort]:
+	for c: Control in [_queue, _wind.get_parent() as Control, _comfort, _access, _road]:
 		c.visible = has
 	if not has:
 		return
@@ -235,6 +249,13 @@ func _fill_ops() -> void:
 	var slow: bool = bool(o.get("slow", false))
 	_wind_buttons[0].set_pressed_no_signal(slow)
 	_wind_buttons[1].set_pressed_no_signal(not slow)
+	var ac: Dictionary = o.get("access", {})
+	_access.visible = not ac.is_empty()
+	_road.visible = not ac.is_empty() and bool(ac.get("far", false)) and not bool(ac.get("road", false))
+	if not ac.is_empty():
+		_access.text = "%s\nAujourd'hui : %d passages · %d %% de la station" % [String(ac["text"]), int(ac["rides"]), int(round(float(ac["share"]) * 100.0))]
+		_road.text = "Route d'accès et parking : %s €" % Hud.format_thousands(int(ac["road_cost"]))
+		_road.disabled = not bool(ac.get("can_afford", false))
 	var cf: Dictionary = o.get("comfort", {})
 	_comfort.visible = not cf.is_empty()
 	if not cf.is_empty():
@@ -248,7 +269,8 @@ static func _comfort_word(d: Dictionary) -> String:
 
 ## Textes des lignes d'exploitation (tests).
 func ops_texts() -> Dictionary:
-	return {"queue": _queue.text, "wind": _wind.text, "comfort": _comfort.text, "slow": _wind_buttons[0].button_pressed}
+	return {"queue": _queue.text, "wind": _wind.text, "comfort": _comfort.text, "slow": _wind_buttons[0].button_pressed,
+		"access": _access.text, "road": _road.visible}
 
 
 ## Appuie sur un bouton de la fiche (tests) : "slow", "normal", "new_piste" ou "ride".

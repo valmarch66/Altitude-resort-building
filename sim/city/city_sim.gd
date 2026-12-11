@@ -25,7 +25,7 @@ const BASE_SERVE: Dictionary = {"admin": 260.0, "commerce": 80.0, "health": 60.0
 const NEED_HINT: Dictionary = {
 	"admin": "une mairie", "commerce": "des commerces de proximité",
 	"health": "un poste de secours ou un cabinet médical", "safety": "une gendarmerie",
-	"leisure": "des loisirs (patinoire, piscine…)", "transport": "navettes, gare routière ou déneigement",
+	"leisure": "des loisirs (patinoire, piscine…)", "transport": "navettes, gare routière, gare ferroviaire ou déneigement",
 }
 const NEED_LACK: Dictionary = {
 	"admin": "services publics", "commerce": "commerces", "health": "soins", "safety": "sécurité", "leisure": "loisirs",

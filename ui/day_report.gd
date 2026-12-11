@@ -31,11 +31,12 @@ signal hotel_panel_requested(tab: String)
 ## Étape 13 : « Prendre le volant » d'une dameuse sur une piste (GameplayHub).
 signal drive_requested(piste_id: int)
 signal chains_requested                 ## étape 14 : panneau « Enseignes »
+signal transport_requested              ## étape 15 : panneau « Accès et transports »
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
-const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs et boutiques"], ["events", "Événement"], ["taxes", "Taxes locales"]]
-const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"], ["hotel", "Services hôteliers"], ["marketing", "Publicité"]]
+const REVENUE_ROWS: Array[Array] = [["tickets", "Forfaits"], ["rental", "Location"], ["food", "Restauration"], ["lodging", "Hébergement"], ["leisure", "Loisirs et boutiques"], ["events", "Événement"], ["taxes", "Taxes locales"], ["transport", "Billets de train"]]
+const EXPENSE_ROWS: Array[Array] = [["lifts", "Remontées"], ["pistes", "Damage"], ["village", "Village"], ["snow", "Neige de culture"], ["staff", "Personnel"], ["hotel", "Services hôteliers"], ["marketing", "Publicité"], ["transport", "Transports"]]
 
 var report: Dictionary = {}
 var options: Dictionary = {}
@@ -179,6 +180,7 @@ func _rebuild() -> void:
 	_add_station_blocks(w)
 	_add_hotel_block(w)
 	_add_chains_block(w)
+	_add_access_block(w)
 
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
@@ -275,7 +277,7 @@ func _money_block(title: String, rows: Array[Array], values: Variant, total: int
 	v.add_child(line)
 	for r: Array in rows:
 		var amount: int = int(vals.get(String(r[0]), 0))
-		if amount == 0 and (not income or String(r[0]) == "events"):
+		if amount == 0 and (not income or String(r[0]) == "events" or String(r[0]) == "transport"):
 			continue
 		var h: HBoxContainer = make_hbox(8)
 		var l: Label = make_label(String(r[1]), "SoftLabel")
@@ -795,5 +797,42 @@ func _add_chains_block(w: float) -> void:
 	var b: Button = make_button("Enseignes", "GhostButton")
 	b.name = "OpenChains"
 	b.pressed.connect(func() -> void: chains_requested.emit())
+	v.add_child(b)
+	_content.add_child(card)
+
+
+## Étape 15 : ligne « Accès » (voiture / train / avion, voyageurs, recette et coûts des transports).
+func _add_access_block(w: float) -> void:
+	var a: Dictionary = report.get("access", {})
+	if a.is_empty():
+		return
+	var card: PanelContainer = PanelContainer.new()
+	card.name = "AccessBlock"
+	card.theme_type_variation = "SoftPanel"
+	var v: VBoxContainer = make_vbox(4)
+	card.add_child(v)
+	var row: HBoxContainer = make_hbox(8)
+	var l: Label = make_label("Accès", "StrongLabel")
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	var net: int = int(a.get("revenue", 0)) - int(a.get("costs", 0))
+	row.add_child(make_label(signed_money(net), "PositiveLabel" if net >= 0 else "NegativeLabel"))
+	v.add_child(row)
+	var parts: PackedStringArray = PackedStringArray(["■ voiture %d %%" % int(round(float(a.get("car_share", 1.0)) * 100.0))])
+	if int(a.get("rail", 0)) > 0 or int(a.get("level", 0)) > 0:
+		parts.append("● %s en train" % Hud.format_thousands(int(a.get("rail", 0))))
+	if int(a.get("air", 0)) > 0:
+		parts.append("▲ %s en avion (%d vols)" % [Hud.format_thousands(int(a.get("air", 0))), int(a.get("flights", 0))])
+	var al: Label = make_wrapped(" · ".join(parts), "BodyLabel", w - 24.0)
+	al.name = "AccessLine"
+	v.add_child(al)
+	var sub: String = "%s · %d min de la gare à la station" % [String(a.get("link", "")), int(a.get("travel_min", 0))] if int(a.get("level", 0)) > 0 else ""
+	if bool(a.get("snowy", false)) and int(a.get("level", 0)) > 0:
+		sub += " · route enneigée : le train a fait le plein"
+	if sub != "":
+		v.add_child(make_wrapped(sub, "SoftLabel", w - 24.0))
+	var b: Button = make_button("Accès et transports", "GhostButton")
+	b.name = "OpenTransport"
+	b.pressed.connect(func() -> void: transport_requested.emit())
 	v.add_child(b)
 	_content.add_child(card)

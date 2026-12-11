@@ -38,6 +38,8 @@ const FIXED_US: int = 100000            ## même pas en microsecondes : cumul en
 const MAX_SKIERS: int = 150             ## plafond de skieurs simulés (mobile)
 const CROWD_TARGET: float = 130.0       ## au-delà de ~130 visiteurs/jour, un skieur en représente plusieurs
 const WALK_SPEED: float = 5.0
+const WALK_SOFT_FROM: float = 150.0     ## étape 15 : au-delà, la marche depuis le front de neige pèse moins…
+const WALK_SOFT: float = 0.6            ## … (×0,6) dans le choix de la remontée
 const QUEUE_SHUFFLE_SPEED: float = 2.5
 const SKI_SPEED: Array[float] = [9.0, 14.0, 19.0]          ## par niveau
 const DIFF_SPEED: Array[float] = [0.85, 1.0, 1.12, 1.2]    ## par difficulté de piste
@@ -87,6 +89,7 @@ var season: SeasonCalendar             ## dates, vacances, bilan de saison (éta
 var hotel: Hospitality                 ## hébergements, prix des nuits, marketing (étape 8)
 var groom: PisteGrooming = PisteGrooming.new()   ## qualité de neige et damage du soir (étape 11)
 var city: CitySim = CitySim.new()      ## ville vivante : population, emplois, besoins, quartiers (étape 12)
+var transport: StationTransport = StationTransport.new()   ## gare, navettes, part modale, aéroport (étape 15)
 ## Étape 13 : raisons de satisfaction des activités (secours en hélicoptère…) : Callable() -> Array.
 var activity_reasons: Callable = Callable()
 var _city_snap: Dictionary = {}
@@ -116,6 +119,10 @@ var _today: Dictionary = {}
 var _topo_dirty: bool = true
 var _from_lift: Dictionary = {}         ## lift_id -> Array[Piste] partant de sa gare amont
 var _piste_cum: Dictionary = {}         ## piste_id -> PackedFloat32Array (abscisse xz cumulée)
+## Accès de chaque remontée depuis le front de neige (étape 15) : lift_id -> {t (s), via (id de la 1re remontée),
+## mode ("walk", "bus", "piste"), dist (m)}. Recalculé avec la topologie.
+var _access: Dictionary = {}
+var _pick_mode: String = "walk"         ## mode d'accès du dernier choix (_pick_lift)
 
 
 func _init() -> void:
@@ -239,7 +246,8 @@ func _spawn(dt: float) -> void:
 
 
 func _access_cap() -> float:
-	return float(_totals["parking"]) * 2.5 + float(_totals["beds"]) + float(_totals["shuttle"])
+	return float(_totals["parking"]) * 2.5 + float(_totals["beds"]) + float(_totals["shuttle"]) + transport.access_bonus(clock.day) \
+			+ float(transport.roads.size() * StationTransport.PARKING_CARS) * 2.5
 
 
 func _spawn_one(w: float) -> void:
@@ -249,7 +257,7 @@ func _spawn_one(w: float) -> void:
 	var level: int = ResortSkier.Level.BEGINNER
 	if lv_roll >= share_beg:
 		level = ResortSkier.Level.INTERMEDIATE if lv_roll < share_beg + LEVEL_SHARE[1] else ResortSkier.Level.EXPERT
-	var pos: Vector3 = _front_point()
+	var pos: Vector3 = _arrival_point()
 	var lift: Lift = _pick_lift(pos, level)
 	if lift == null:
 		# Rien à skier à son niveau : il repart sans acheter de forfait (déception comptée).
@@ -276,6 +284,7 @@ func _spawn_one(w: float) -> void:
 	sk.wants_lunch = rng.next_float() < LUNCH_SHARE
 	sk.lunch_minute = rng.range_float(690.0, 810.0)
 	_pay_arrival(w, level, pos)
+	_board_bus(sk, lift)
 	_go_queue(sk, lift)
 
 
@@ -360,14 +369,148 @@ func _pick_lift(from: Vector3, level: int, exclude_id: int = -1) -> Lift:
 		_refresh_topology()
 	var best: Lift = null
 	var best_score: float = INF
+	var best_mode: String = "walk"
+	var at_front: bool = _near_front(from)
 	for l: Lift in ski_area.lifts:
 		if pistes_for(l, level).is_empty() or l.id == exclude_id or ops.is_closed(l, clock.minutes):
 			continue
 		var d: float = Vector2(from.x - l.bottom.x, from.z - l.bottom.z).length()
-		var score: float = d / WALK_SPEED + _queue_wait_sim(l) + rng.range_float(0.0, 12.0)
+		var t: float = d / WALK_SPEED
+		var mode: String = "walk"
+		var target: Lift = l
+		if at_front and _access.has(l.id):
+			# Étape 15 : depuis le front de neige, l'accès compte (skibus, piste depuis une autre remontée).
+			var a: Dictionary = _access[l.id]
+			if float(a["t"]) < t:
+				t = float(a["t"])
+				mode = String(a["mode"])
+				target = ski_area.get_lift(int(a["via"]))
+				if target == null or ops.is_closed(target, clock.minutes):
+					target = l
+		var score: float = t + _queue_wait_sim(l) + rng.range_float(0.0, 12.0)
 		if score < best_score:
 			best_score = score
-			best = l
+			best = target
+			best_mode = mode
+	_pick_mode = best_mode
+	return best
+
+
+## Près du front de neige (arrivée, retour du repas) : l'accès précalculé s'applique.
+func _near_front(p: Vector3) -> bool:
+	var r: Rect2 = ski_area.heightfield.village_rect()
+	return Vector2(p.x, p.z).distance_to(Vector2(r.get_center().x, r.position.y + 12.0)) < r.size.x * 0.5 + 40.0
+
+
+## Point d'arrivée d'un visiteur : front de neige, ou parking d'une remontée reliée par la route.
+func _arrival_point() -> Vector3:
+	if transport.roads.is_empty():
+		return _front_point()
+	var lifts: Array[Lift] = []
+	for id: int in transport.roads:
+		var l: Lift = ski_area.get_lift(id)
+		if l != null:
+			lifts.append(l)
+	var total: float = 1.0 + StationTransport.ROAD_ARRIVALS * float(lifts.size())
+	var roll: float = rng.next_float() * total
+	if roll < 1.0 or lifts.is_empty():
+		return _front_point()
+	var pick: Lift = lifts[mini(lifts.size() - 1, int((roll - 1.0) / StationTransport.ROAD_ARRIVALS))]
+	return parking_point(pick)
+
+
+## Parking au bout de la route d'accès d'une remontée (35 m en aval de la gare, vers le village).
+func parking_point(l: Lift) -> Vector3:
+	var to: Vector2 = Vector2(village_point().x - l.bottom.x, village_point().z - l.bottom.z)
+	var p: Vector2 = Vector2(l.bottom.x, l.bottom.z) + (to.normalized() * 35.0 if to.length() > 1.0 else Vector2(0, 35))
+	return Vector3(p.x, ski_area.heightfield.height_at(p.x, p.y), p.y)
+
+
+## Skibus : le skieur monte au front de neige et descend à l'arrêt de sa remontée.
+func _board_bus(sk: ResortSkier, l: Lift) -> void:
+	if _pick_mode != "bus":
+		return
+	var stop: Vector3 = parking_point(l)
+	sk.pos = stop
+	sk.prev_pos = stop
+
+
+## Accès depuis le front de neige : marche, skibus (remontées éloignées), ou une autre remontée dont une piste
+## arrive en bas de celle-ci (traversées entre secteurs).
+func _refresh_access() -> void:
+	_access.clear()
+	if ski_area == null:
+		return
+	var f: Vector3 = village_point()
+	for l: Lift in ski_area.lifts:
+		var d: float = Vector2(f.x - l.bottom.x, f.z - l.bottom.z).length()
+		# Marche adoucie au-delà de 150 m : un secteur un peu plus loin mais sans file reste tentant.
+		var tw: float = d / WALK_SPEED if d <= WALK_SOFT_FROM else (WALK_SOFT_FROM + (d - WALK_SOFT_FROM) * WALK_SOFT) / WALK_SPEED
+		var a: Dictionary = {"t": tw, "via": l.id, "mode": "walk", "dist": d}
+		if transport.skibus > 0 and d >= StationTransport.SKIBUS_MIN_M:
+			var tb: float = StationTransport.SKIBUS_WAIT_S[transport.skibus] + d / StationTransport.SKIBUS_SPEED
+			if tb < float(a["t"]):
+				a["t"] = tb
+				a["mode"] = "bus"
+		if transport.roads.has(l.id) and String(a["mode"]) == "walk":
+			a["mode"] = "road"
+		_access[l.id] = a
+	# Pistes qui finissent en bas d'une autre remontée : l'accès passe par la première (3 relaxations).
+	for pass_i: int in 3:
+		for l2: Lift in ski_area.lifts:
+			for p: Piste in _from_lift.get(l2.id, []):
+				var e: Vector3 = p.finish()
+				for l3: Lift in ski_area.lifts:
+					if l3.id == l2.id or Vector2(e.x - l3.bottom.x, e.z - l3.bottom.z).length() > 80.0:
+						continue
+					var a2: Dictionary = _access[l2.id]
+					var t2: float = float(a2["t"]) + ride_time(l2) + p.length / SKI_SPEED[1] + 30.0
+					if t2 < float((_access[l3.id] as Dictionary)["t"]):
+						_access[l3.id] = {"t": t2, "via": int(a2["via"]) if String(a2["mode"]) != "bus" else l2.id,
+							"mode": "piste" if String(a2["mode"]) != "bus" else "bus", "dist": float((_access[l3.id] as Dictionary)["dist"]),
+							"from": l2.name}
+
+
+## Accès d'une remontée (fiche, panneau) : mode, minutes affichées, distance, route, passages du jour.
+func lift_access_info(lift_id: int) -> Dictionary:
+	if _topo_dirty:
+		_refresh_topology()
+	var l: Lift = ski_area.get_lift(lift_id) if ski_area != null else null
+	if l == null or not _access.has(lift_id):
+		return {}
+	var a: Dictionary = _access[lift_id]
+	var rides: Dictionary = _today.get("rides", {})
+	var total: float = 0.0
+	for k: Variant in rides:
+		total += float(rides[k])
+	var mine: float = float(rides.get(str(lift_id), 0.0))
+	var dist: float = float(a["dist"])
+	var mode: String = String(a["mode"])
+	var minutes: int = int(round(dist / 70.0))   # à pied, ~4 km/h
+	var text: String = "À pied depuis le front de neige : %d min" % maxi(1, minutes)
+	match mode:
+		"bus":
+			minutes = int(round(30.0 / float(StationTransport.SKIBUS_PER_HOUR[transport.skibus]) + dist / 350.0))
+			text = "Skibus depuis le front de neige : %d min" % maxi(1, minutes)
+		"piste":
+			text = "Par les pistes depuis %s" % String(a.get("from", "une autre remontée"))
+		"road":
+			text = "À pied : %d min, ou en voiture jusqu'au parking" % maxi(1, minutes)
+	if transport.has_road(lift_id) and mode != "road":
+		text += " · parking au pied"
+	var road_len: float = road_length(l)
+	return {"mode": mode, "text": text, "dist": dist, "road": transport.has_road(lift_id),
+		"road_cost": StationTransport.road_cost(road_len), "road_len": road_len,
+		"can_afford": economy.money >= StationTransport.road_cost(road_len),
+		"rides": int(round(mine)), "share": mine / maxf(1.0, total), "far": dist >= StationTransport.SKIBUS_MIN_M}
+
+
+## Longueur de la route à construire depuis le réseau du village jusqu'au parking d'une remontée.
+func road_length(l: Lift) -> float:
+	var p: Vector3 = parking_point(l)
+	var best: float = Vector2(p.x - village_point().x, p.z - village_point().z).length()
+	if village != null and village.roads != null:
+		best = minf(best, village.roads.distance_to_road(Vector2(p.x, p.z)))
 	return best
 
 
@@ -396,6 +539,7 @@ func _next_activity(sk: ResortSkier) -> void:
 	if l == null:
 		_go_village(sk, ResortSkier.Goal.LEAVE)
 		return
+	_board_bus(sk, l)
 	_go_queue(sk, l)
 
 
@@ -501,6 +645,8 @@ func _board(dt: float) -> void:
 			var counts: Dictionary = _today["wait_n"]
 			waits[key] = float(waits.get(key, 0.0)) + maxf(0.0, clock.minutes - sk.queue_since) * sk.weight
 			counts[key] = float(counts.get(key, 0.0)) + sk.weight
+			var rides: Dictionary = _today["rides"]
+			rides[key] = float(rides.get(key, 0.0)) + sk.weight
 			sk.state = ResortSkier.State.RIDE
 			sk.ride_down = false
 			sk.timer = ride_time(l)
@@ -742,6 +888,8 @@ func _on_day_ended(d: int) -> void:
 	costs["staff"] = staff.wages()
 	if not night.is_empty():
 		costs["hotel"] = int(night["costs"])
+	costs["transport"] = transport.daily_costs() + int(transport.air.get("costs", 0))
+	var access: Dictionary = _close_access(d, visitors, cs, costs)   # recette des billets encaissée avant clôture
 	var sat: int = satisfaction()
 	var report: Dictionary = economy.close_day(d, costs, visitors, sat, top_complaints(5))
 	report["guests"] = guests
@@ -752,6 +900,8 @@ func _on_day_ended(d: int) -> void:
 	if not cs.is_empty():
 		report["city"] = city.end_day(cs, float(visitors), float(guests))
 		_city_key = ""
+	if not access.is_empty():
+		report["access"] = access
 	var mk: Dictionary = hotel.marketing_info()
 	report["marketing"] = {"demand_pct": mk["demand_pct"], "lodging_pct": mk["lodging_pct"]}
 	hotel.end_day()
@@ -803,7 +953,7 @@ func _reset_today() -> void:
 		"visitors": 0.0, "turned_ticket": 0.0, "turned_parking": 0.0, "turned_back": 0.0,
 		"rental_wanted": 0.0, "rentals": 0.0, "rental_refused": 0.0,
 		"lunch_wanted": 0.0, "meals": 0.0, "meals_refused": 0.0,
-		"wait_sum": {}, "wait_n": {}, "stranded": {}, "abandons": {},
+		"wait_sum": {}, "wait_n": {}, "stranded": {}, "abandons": {}, "rides": {},
 	}
 
 
@@ -830,6 +980,11 @@ func _refresh_topology() -> void:
 			if not _from_lift.has(l.id):
 				_from_lift[l.id] = [] as Array[Piste]
 			(_from_lift[l.id] as Array[Piste]).append(p)
+	var ids: Array[int] = []
+	for l: Lift in ski_area.lifts:
+		ids.append(l.id)
+	transport.prune_roads(ids)
+	_refresh_access()
 	for lid: int in queues.keys():
 		if ski_area.get_lift(lid) == null:
 			for slot: int in queues[lid]:
@@ -911,6 +1066,7 @@ func _raw_demand() -> float:
 	d *= hotel.demand_factor()    # publicité et offres (étape 8)
 	d *= SeasonCalendar.demand_factor(clock.day)   # vacances scolaires
 	d *= float(cs.get("demand_factor", 1.0))       # palier de la ville, bouchons (étape 12)
+	d *= transport.demand_factor()                 # gare, lignes du massif, aéroport (étape 15)
 	return d
 
 
@@ -1179,7 +1335,7 @@ func lift_ops_info(lift_id: int) -> Dictionary:
 	return {"people": queue_people(lift_id), "wait_min": queue_wait_minutes(lift_id), "abandons": int(round(abandons_today(lift_id))),
 		"wind_kmh": ops.wind_at(clock.minutes), "status": st, "status_text": LiftOps.status_text(st), "slow": l.wind_slow,
 		"slow_from": float(lim["slow"]), "close_from": float(lim["close"]),
-		"comfort": LiftOps.comfort(l, village.buildings) if village != null else {}}
+		"comfort": LiftOps.comfort(l, village.buildings) if village != null else {}, "access": lift_access_info(lift_id)}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1204,7 +1360,7 @@ func to_dict() -> Dictionary:
 		"snow": snow.to_dict(), "staff": staff.to_dict(), "season": season.to_dict(),
 		"hotel": hotel.to_dict(), "groom": groom.to_dict(), "lift_ops": ops.to_dict(),
 		"city": city.to_dict(),
-	}
+	}.merged({} if transport.is_empty() else {"transport": transport.to_dict()})
 
 
 ## Recharge un état (à appeler après setup, le domaine étant déjà rechargé).
@@ -1246,6 +1402,7 @@ func load_dict(d: Dictionary) -> void:
 	groom.load_dict(d.get("groom", {}) as Dictionary if d.get("groom", {}) is Dictionary else {})   # facultatif (étape 11)
 	ops.load_dict(d.get("lift_ops", {}) as Dictionary if d.get("lift_ops", {}) is Dictionary else {})   # facultatif (étape 11)
 	city.load_dict(d.get("city", {}) as Dictionary if d.get("city", {}) is Dictionary else {})   # facultatif (étape 12)
+	transport.load_dict(d.get("transport", {}) as Dictionary if d.get("transport", {}) is Dictionary else {})   # facultatif (étape 15)
 	_city_key = ""
 	_reset_today()
 	var td: Dictionary = d.get("today", {})
@@ -1645,9 +1802,10 @@ func city_info() -> Dictionary:
 	for b: Building in village.buildings:
 		parts.append("%d%s%d" % [b.id, b.type_id, b.level])
 	var visitors: float = city.last_visitors if city.last_visitors >= 0.0 else (_demand if _demand > 0.0 else 50.0 * float(ski_area.lifts.size()))
-	var key: String = "%s|%d|%d|%d|%d|%d|%d|%d|%d" % [",".join(parts), ski_area.lifts.size(), ski_area.pistes.size(),
+	var key: String = "%s|%d|%d|%d|%d|%d|%d|%d|%d|%s" % [",".join(parts), ski_area.lifts.size(), ski_area.pistes.size(),
 		staff.instructors, staff.patrollers, events.weather_today, int(visitors), int(city.last_guests),
-		int(round(float(city.pop.get("residents", -1.0)) * 10.0 + float(city.pop.get("seasonal", -1.0))))]
+		int(round(float(city.pop.get("residents", -1.0)) * 10.0 + float(city.pop.get("seasonal", -1.0)))),
+		"%d.%d.%s.%d.%s" % [transport.level, transport.shuttle, transport.gondola, transport.rail_links, transport.air.get("share", 0.0)]]
 	if key == _city_key:
 		return _city_snap
 	_city_key = key
@@ -1656,10 +1814,69 @@ func city_info() -> Dictionary:
 	var beds: float = float(t["beds"])
 	var car: float = 1.0 if p <= 0.0 else clampf(p / (p + beds + float(t["shuttle"])), 0.25, 1.0)
 	var guests: float = city.last_guests if city.last_guests >= 0.0 else float(mini(int(beds), int(round(visitors * LODGING_SHARE))))
+	var snowy: bool = _snowy_road()
+	# Étape 15 : les voyageurs du train (et de l'avion) ne prennent pas la route.
+	car *= 1.0 - transport.train_share(snowy) - float(transport.air.get("share", 0.0))
 	_city_snap = city.compute({
 		"hf": ski_area.heightfield, "buildings": village.buildings, "lifts": ski_area.lifts.size(),
 		"pistes": ski_area.pistes.size(), "instructors": staff.instructors, "patrollers": staff.patrollers,
 		"visitors": visitors, "guests": guests, "car_share": car,
-		"snowy": events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD,
+		"snowy": snowy,
 	})
 	return _city_snap
+
+
+func _snowy_road() -> bool:
+	return events.weather_today == ResortEvents.Weather.FRESH_SNOW or events.weather_today == ResortEvents.Weather.BAD
+
+
+# ---------------------------------------------------------------------------------------------
+# Accès et transports (étape 15, voir StationTransport)
+# ---------------------------------------------------------------------------------------------
+
+## Bilan de l'accès du jour : part modale, voyageurs du train et de l'avion, recette des billets (encaissée ici ;
+## les coûts sont déjà dans `costs`).
+func _close_access(d: int, visitors: int, cs: Dictionary, costs: Dictionary) -> Dictionary:
+	if transport.level <= 0 and transport.air.is_empty():
+		return {}
+	var acc: Dictionary = transport.close_day(d, visitors, _snowy_road(), float(cs.get("congestion", 0.0)))
+	acc["costs"] = int(costs.get("transport", 0))
+	if int(acc["revenue"]) > 0:
+		economy.earn("transport", int(acc["revenue"]), village_point(), "", false)
+		acc["revenue_booked"] = true
+	_city_key = ""
+	return acc
+
+
+## Vue d'ensemble pour le panneau « Accès et transports ».
+func access_info() -> Dictionary:
+	var cs: Dictionary = city_info()
+	var snowy: bool = _snowy_road()
+	return {"level": transport.level, "name": StationTransport.LEVEL_NAMES[transport.level],
+		"train_share": transport.train_share(snowy, float(cs.get("congestion", 0.0))), "snowy": snowy,
+		"air_share": float(transport.air.get("share", 0.0)),
+		"travel_min": transport.travel_minutes(), "link": transport.link_label(), "costs": transport.daily_costs(),
+		"schedule": transport.schedule(clock.day), "seats": transport.seats(clock.day) if transport.level > 0 else 0,
+		"cars": float(cs.get("cars", 0.0)), "road_cap": float(cs.get("road_cap", 0.0)),
+		"congestion": float(cs.get("congestion", 0.0)), "last": transport.last, "rail_links": transport.rail_links,
+		"air": transport.air}
+
+
+## Change la gare ou sa liaison (« build », « shuttle:N », « gondola »). Vrai si fait (et payé).
+func transport_action(what: String) -> bool:
+	var ok: bool = false
+	if what == "build":
+		ok = transport.upgrade(economy)
+	elif what == "gondola":
+		ok = transport.buy_gondola(economy)
+	elif what.begins_with("shuttle:"):
+		ok = transport.set_shuttle(int(what.get_slice(":", 1)), economy)
+	elif what.begins_with("skibus:"):
+		ok = transport.set_skibus(int(what.get_slice(":", 1)), economy)
+	elif what.begins_with("road:"):
+		var l: Lift = ski_area.get_lift(int(what.get_slice(":", 1)))
+		ok = l != null and transport.add_road(l.id, road_length(l), economy)
+	if ok:
+		_city_key = ""
+		_topo_dirty = true
+	return ok

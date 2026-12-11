@@ -8,6 +8,7 @@ extends ProgressionSheet
 ## Lit `sim.city_info()` (ResortSim), n'écrit rien.
 
 signal map_toggled(on: bool)
+signal transport_requested              ## étape 15 : panneau « Accès et transports »
 
 var sim: ResortSim
 var map_on: bool = false
@@ -181,6 +182,12 @@ func _needs(ci: Dictionary, w: float) -> void:
 		v.add_child(make_wrapped("⚠ %s : %s." % [ud["name"], ud["hint"]], "SoftLabel", w - 24.0))
 	v.add_child(make_wrapped("Trafic : %d voitures par jour pour %d sur la route%s." % [int(round(float(ci["cars"]))), int(round(float(ci["road_cap"]))),
 		" (déneigée)" if bool(ci["snow_clearing"]) else ""], "SoftLabel", w - 24.0))
+	var tb: Button = make_button("Accès et transports : gare, navettes, lignes", "GhostButton")
+	tb.name = "OpenTransport"
+	tb.pressed.connect(func() -> void:
+		close_sheet()
+		transport_requested.emit())
+	v.add_child(tb)
 
 
 func _districts(ci: Dictionary, w: float) -> void:
