@@ -115,7 +115,7 @@ func _initialize() -> void:
 				var pk: Vector3 = sim.parking_point(far)
 				rig.focus_on(pk, 170.0, 0.01)
 				await _frames(40)
-		"map", "airport_map":
+		"map", "airport_map", "sky_map":
 			main.call("open_group_map")
 			await _frames(40)
 		"report":
@@ -142,12 +142,48 @@ func _initialize() -> void:
 
 
 ## Réglages du lot Z (aéroport) : rien en phase 1.
-func _extra_setup(_main: Node, _group: ResortGroup, _sim: ResortSim) -> void:
-	pass
+func _extra_setup(main2: Node, group: ResortGroup, sim: ResortSim) -> void:
+	var sc: String = OS.get_cmdline_user_args()[1] if OS.get_cmdline_user_args().size() > 1 else ""
+	if not (sc.begins_with("sky") or sc.begins_with("airport") or sc == "report"):
+		return
+	sim.economy.set_money(2000000)
+	for i: int in 3:
+		group.transport.upgrade_airport(sim.economy)
+	group.transport.set_air_link(ResortGroup.ORIGIN, "train", true, sim.economy)
+	group.transport.set_air_link("alpage", "heli", false, sim.economy)
+	sim.economy.set_money(250000)
+	main2.call("_sync_transport")
 
 
-func _scenario_extra(_scenario: String, _main: Node, _sim: ResortSim, _rig: CameraRig) -> void:
-	await _frames(10)
+func _scenario_extra(scenario: String, main2: Node, sim: ResortSim, rig: CameraRig) -> void:
+	match scenario:
+		"sky":
+			var n: int = int(sim.transport.air.get("flights", 0))
+			var guard: int = 0
+			while TransportView.plane_pass(n, sim.clock.minutes).is_empty() or float(TransportView.plane_pass(n, sim.clock.minutes)["t"]) < 0.47:
+				sim.step(0.5)
+				guard += 1
+				if guard > 200000:
+					break
+			main2.call("set_speed", 0)
+			await _frames(5)
+			var tv2: TransportView = main2.get("transport_view")
+			var pl: Node3D = tv2.get_node("Plane") as Node3D
+			rig.focus_on(Vector3(pl.global_position.x, sim.village_point().y + 60.0, pl.global_position.z + 60.0), 650.0, 0.01)
+			await _frames(40)
+		"airport":
+			main2.call("open_transport")
+			await _frames(20)
+			var tp: TransportPanel = main2.get("transport_panel")
+			var sc2: ScrollContainer = tp.get("_scroll")
+			var blk: Control = tp.find_child("BuildAirport", true, false) as Control
+			if blk == null:
+				blk = tp.find_child("AirLink_shuttle", true, false) as Control
+			if sc2 != null and blk != null:
+				sc2.scroll_vertical = int(blk.get_global_rect().position.y - sc2.get_global_rect().position.y) - 420
+			await _frames(20)
+		_:
+			await _frames(10)
 
 
 func _frames(n: int) -> void:

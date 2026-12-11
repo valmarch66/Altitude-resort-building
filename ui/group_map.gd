@@ -253,6 +253,22 @@ func _draw_map() -> void:
 func _draw_transport(c: Control) -> void:
 	if view == "world" or group == null:
 		return
+	var gt: GroupTransport = group.transport
+	if gt.airport > 0:
+		var ap: Vector2 = _offset + GroupTransport.AIRPORT_MAP * VB * _scale
+		for sid: Variant in gt.air_links:
+			var sp: Vector2 = pin_pt(String(sid))
+			var n2: int = int(ap.distance_to(sp) / 8.0)
+			for i2: int in n2:
+				if i2 % 2 == 0:
+					c.draw_line(ap.lerp(sp, float(i2) / float(n2)), ap.lerp(sp, float(i2 + 1) / float(n2)), AltitudeTheme.BRASS_DARK, 2.5, true)
+		c.draw_circle(ap, 13.0, AltitudeTheme.INK)
+		c.draw_arc(ap, 13.0, 0.0, TAU, 20, AltitudeTheme.CREAM, 1.6, true)
+		# Avion stylisé (fuselage, ailes, dérive) : forme doublée du mot « Aéroport ».
+		c.draw_line(ap + Vector2(0, -8), ap + Vector2(0, 8), AltitudeTheme.CREAM, 2.4, true)
+		c.draw_colored_polygon(PackedVector2Array([ap + Vector2(-8, 1), ap + Vector2(0, -3), ap + Vector2(8, 1), ap + Vector2(0, 1)]), AltitudeTheme.CREAM)
+		c.draw_colored_polygon(PackedVector2Array([ap + Vector2(-3.5, 7.5), ap + Vector2(0, 5), ap + Vector2(3.5, 7.5)]), AltitudeTheme.CREAM)
+		c.draw_string(c.get_theme_default_font(), ap + Vector2(-45, 30), "Aéroport", HORIZONTAL_ALIGNMENT_CENTER, 90.0, 13, AltitudeTheme.INK)
 	for p: Array in group.transport.links:
 		var a: Vector2 = pin_pt(String(p[0]))
 		var b: Vector2 = pin_pt(String(p[1]))

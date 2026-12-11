@@ -326,6 +326,8 @@ func to_dict() -> Dictionary:
 		d["chains"] = chains.to_dict()
 	if not transport.links.is_empty():
 		d["rail_links"] = transport.links_to_array()
+	if transport.airport > 0:
+		d["airport"] = transport.airport_to_dict()
 	return d
 
 
@@ -365,6 +367,7 @@ static func from_dict(d: Dictionary) -> ResortGroup:
 	if ch is Dictionary:
 		g.chains = ChainNetwork.from_dict(ch as Dictionary)
 	g.transport.load_links(d.get("rail_links", []), g)   # facultatif (étape 15)
+	g.transport.load_airport(d.get("airport", {}), g)    # facultatif (étape 15, lot Z)
 	var lp: String = String(d.get("last_played", ORIGIN))
 	g.last_played = lp if g.open.has(lp) else ORIGIN
 	return g

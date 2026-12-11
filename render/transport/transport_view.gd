@@ -44,6 +44,7 @@ var _cable: Array[Vector3] = []
 var station_point: Vector3 = Vector3.ZERO   ## devant le bâtiment voyageurs (caméra, captures)
 ## Accès aux remontées : routes + parkings (un maillage), boucle du skibus.
 var _roads: MeshInstance3D
+var _plane: MeshInstance3D           ## lot Z : avion qui passe dans le ciel quand la station est reliée à l'aéroport
 var _roads_key: String = ""
 var _skibus_path: PackedVector3Array = PackedVector3Array()
 var _skibus_cum: PackedFloat32Array = PackedFloat32Array()
@@ -65,6 +66,12 @@ func setup(hf: Heightfield, village: Village, resort: ResortSim) -> void:
 	_roads.name = "AccessRoads"
 	_roads.material_override = _mat
 	add_child(_roads)
+	_plane = MeshInstance3D.new()
+	_plane.name = "Plane"
+	_plane.mesh = plane_mesh()
+	_plane.material_override = _mat
+	_plane.visible = false
+	add_child(_plane)
 	_trains = _mm("Trains", coach_mesh(), COACHES * 2, true)
 	_buses = _mm("Shuttles", bus_mesh(), 8, true)
 	_people = _mm("Travellers", person_mesh(), PEOPLE, false)
@@ -170,7 +177,8 @@ func refresh() -> void:
 	if rkey != _roads_key:
 		_roads_key = rkey
 		_build_access(tr)
-	visible = tr.level > 0 or not tr.roads.is_empty() or tr.skibus > 0
+	visible = tr.level > 0 or not tr.roads.is_empty() or tr.skibus > 0 or not tr.air.is_empty()
+	_update_plane(tr, sim.clock.minutes)
 	_static.visible = tr.level > 0
 	var m: float = sim.clock.minutes
 	if tr.level > 0:
@@ -270,6 +278,51 @@ func _update_cabins(tr: StationTransport, m: float) -> void:
 		mm.set_instance_custom_data(i, RED)
 		mm.set_instance_color(i, Color.WHITE)
 	mm.visible_instance_count = n
+
+
+# --- Avions (lot Z) --------------------------------------------------------------------------------------
+
+## Passage d'un avion à la minute `m` : {"t" (0..1 le long de la traversée), "i" (vol)} ou vide.
+static func plane_pass(flights: int, m: float) -> Dictionary:
+	if flights <= 0:
+		return {}
+	var step: float = 480.0 / float(flights)
+	for i: int in flights:
+		var t0: float = 520.0 + step * float(i)
+		if m >= t0 and m <= t0 + 5.0:
+			return {"t": (m - t0) / 5.0, "i": i}
+	return {}
+
+
+func plane_visible() -> bool:
+	return _plane != null and _plane.visible
+
+
+func _update_plane(tr: StationTransport, m: float) -> void:
+	var p: Dictionary = plane_pass(int(tr.air.get("flights", 0)), m)
+	_plane.visible = not p.is_empty()
+	if p.is_empty():
+		return
+	var v: Vector3 = sim.village_point()
+	var side: float = 1.0 if int(p["i"]) % 2 == 0 else -1.0
+	var a: Vector3 = v + Vector3(-1400.0 * side, 220.0, 260.0)
+	var b: Vector3 = v + Vector3(1400.0 * side, 260.0, -340.0)
+	var pos: Vector3 = a.lerp(b, float(p["t"]))
+	_plane.transform = Transform3D(Basis.looking_at((b - a).normalized(), Vector3.UP).scaled(Vector3(3.4, 3.4, 3.4)), pos)
+
+
+## Avion de ligne (~36 m, nez vers −z) : fuselage crème, bande rouge, ailes et dérive.
+static func plane_mesh() -> ArrayMesh:
+	var k: MeshKit = MeshKit.new()
+	k.box(Vector3(0, 0, 0), Vector3(1.9, 2.0, 17.0), CREAM)
+	k.box(Vector3(0, -0.3, 0), Vector3(1.95, 0.35, 16.5), RED)
+	k.box(Vector3(0, 0.6, -17.4), Vector3(1.2, 1.0, 0.6), CREAM)
+	k.box(Vector3(0, 0.2, -1.0), Vector3(15.0, 0.3, 3.2), Color(0.85, 0.86, 0.88))
+	k.box(Vector3(0, 0.5, 14.5), Vector3(5.5, 0.25, 1.8), Color(0.85, 0.86, 0.88))
+	k.box(Vector3(0, 3.6, 14.8), Vector3(0.25, 3.2, 2.0), RED)
+	for sx: float in [-6.0, 6.0]:
+		k.box(Vector3(sx, -1.0, -2.0), Vector3(0.9, 0.9, 2.4), Color(0.6, 0.62, 0.66))
+	return k.commit()
 
 
 # --- Accès aux remontées -------------------------------------------------------------------------------

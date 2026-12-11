@@ -236,3 +236,72 @@ func test_distant_lift_gets_skiers_once_connected() -> void:
 	again.load_dict(d)
 	check(again.transport.has_road(far.id) and again.transport.skibus == 2, "route et skibus relus")
 	check(not _far_sim(area).to_dict().has("transport"), "sans accès : clé absente")
+
+
+# --- Lot Z : aéroport régional ------------------------------------------------------------------------------
+
+func test_airport_build_links_and_effects() -> void:
+	var g: ResortGroup = ResortGroup.from_dict(JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/group_v13.json")))
+	check(g.transport.airport == 0 and not g.to_dict().has("airport"), "ancien group.json : pas d'aéroport, clé absente")
+	var e: Economy = _eco(2000000)
+	check(g.transport.air_link_block_reason(ResortGroup.ORIGIN, "shuttle", false, e.money).contains("aéroport"), "liaison impossible sans aéroport")
+	check(g.transport.flights(3).is_empty() and g.transport.air_for(ResortGroup.ORIGIN, 3).is_empty(), "sans aéroport : aucun vol")
+	check(g.transport.upgrade_airport(e) and g.transport.airport == 1, "piste courte construite")
+	var short_n: int = g.transport.flights(2).size()
+	check(not g.transport.set_air_link(ResortGroup.ORIGIN, "train", false, e), "train vers l'aéroport : il faut une gare")
+	check(g.transport.set_air_link(ResortGroup.ORIGIN, "shuttle", false, e), "navette vers l'aéroport")
+	var a1: Dictionary = g.transport.air_for(ResortGroup.ORIGIN, 2)
+	check(float(a1["demand"]) > 0.0 and int(a1["seats"]) > 0 and int(a1["costs"]) > 0, "station reliée : clientèle, places, coûts")
+	check(g.transport.set_air_link(ResortGroup.ORIGIN, "heli", false, e), "transfert VIP en hélicoptère")
+	var a2: Dictionary = g.transport.air_for(ResortGroup.ORIGIN, 2)
+	check(int(a2["minutes"]) < int(a1["minutes"]) and float(a2["demand"]) > float(a1["demand"]), "transfert plus court : plus attractif")
+	g.transport.upgrade_airport(e)
+	g.transport.upgrade_airport(e)
+	check(g.transport.airport == 3 and not g.transport.upgrade_airport(e), "terminal international, pas au-delà")
+	var fl: Array[Dictionary] = g.transport.flights(2)
+	var long: bool = false
+	for f: Dictionary in fl:
+		long = long or bool(f["long"])
+		check(not String(f["city"]).is_empty() and float(f["minute"]) >= 500.0, "vol vers une ville inventée, en journée")
+	check(fl.size() > short_n and long, "terminal international : plus de vols et des long-courriers (%d)" % fl.size())
+	var g2: ResortGroup = ResortGroup.from_dict(JSON.parse_string(JSON.stringify(g.to_dict())))
+	check(g2.transport.airport == 3 and String(g2.transport.air_links.get(ResortGroup.ORIGIN, "")) == "heli", "aéroport et liaison relus")
+	var bad: ResortGroup = ResortGroup.from_dict({"airport": {"level": 9, "links": {"nulle_part": "heli", "origin": "fusée"}}})
+	check(bad.transport.airport == 3 and bad.transport.air_links.is_empty(), "clé invalide : bornée, liaisons inconnues ignorées")
+	# Dans la station : demande en plus, moins de voitures, arrivées en avion au bilan.
+	var sim: ResortSim = _old_sim()
+	var cars0: float = float(sim.city_info().get("cars", 0.0))
+	var d0: int = sim.expected_visitors()
+	sim.transport.air = g.transport.air_for(ResortGroup.ORIGIN, sim.clock.day)
+	sim.set("_city_key", "")
+	check(float(sim.city_info()["cars"]) < cars0, "les voyageurs de l'avion ne prennent pas la route")
+	check(sim.expected_visitors() >= d0, "clientèle internationale en plus (%d → %d)" % [d0, sim.expected_visitors()])
+	var got: Array = []
+	sim.day_ended.connect(func(r: Dictionary) -> void: got.append(r))
+	var guard: int = 0
+	while got.is_empty() and guard < 20000:
+		sim.step(1.0)
+		guard += 1
+	var acc: Dictionary = (got[0] as Dictionary).get("access", {}) if not got.is_empty() else {}
+	check(int(acc.get("air", 0)) > 0 and int(acc.get("flights", 0)) > 0, "bilan : arrivées en avion (%d)" % int(acc.get("air", 0)))
+	check(not sim.to_dict().has("transport") or not (sim.to_dict()["transport"] as Dictionary).has("air"), "l'aéroport reste au niveau du groupe")
+
+
+func test_plane_in_sky() -> void:
+	check(TransportView.plane_pass(0, 600.0).is_empty(), "sans vol : ciel vide")
+	var n: int = 4
+	var seen: int = 0
+	for m: int in range(480, 1050):
+		if not TransportView.plane_pass(n, float(m)).is_empty():
+			seen += 1
+	check(seen >= n * 4, "avions visibles à chaque vol (%d minutes)" % seen)
+	var village: Village = Village.new(_h())
+	var sim: ResortSim = ResortSim.new()
+	sim.setup(SkiArea.new(_h()), village.totals, 3)
+	var tv: TransportView = TransportView.new()
+	tv.setup(_h(), village, sim)
+	sim.transport.air = {"flights": n, "demand": 0.05}
+	sim.clock.minutes = 521.0
+	tv.refresh()
+	check(tv.visible and tv.plane_visible(), "avion dans le ciel de la station reliée")
+	tv.free()

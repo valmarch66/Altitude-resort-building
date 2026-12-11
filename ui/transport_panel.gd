@@ -75,9 +75,56 @@ func _rebuild() -> void:
 		_scroll.set_deferred("scroll_vertical", keep_scroll)
 
 
-## Cartes ajoutées par le lot Z (aéroport) ; rien ici.
-func _extra_cards(_info: Dictionary, _w: float) -> void:
-	pass
+## Lot Z : aéroport régional du groupe (construire, agrandir, vols du jour, liaison de cette station).
+func _extra_cards(_info: Dictionary, w: float) -> void:
+	if group == null:
+		return
+	var gt: GroupTransport = group.transport
+	var v: VBoxContainer = _card("AÉROPORT RÉGIONAL")
+	v.add_child(make_label(GroupTransport.AIRPORT_NAMES[gt.airport], "StrongLabel"))
+	if gt.airport == 0:
+		v.add_child(make_wrapped("Un aéroport en fond de vallée, pour tout le groupe : clientèle aisée et internationale pour chaque station reliée.", "SoftLabel", w - 24.0))
+	else:
+		v.add_child(make_wrapped(GroupTransport.AIRPORT_TEXT[gt.airport] + " Entretien %s €/jour, partagé entre les stations reliées." % Hud.format_thousands(GroupTransport.AIRPORT_UPKEEP[gt.airport]), "SoftLabel", w - 24.0))
+	if gt.airport < GroupTransport.AIRPORT_COST.size() - 1:
+		var c: int = gt.airport_next_cost()
+		var b: Button = make_button("%s %s · %s €" % ["Construire :" if gt.airport == 0 else "Agrandir :", GroupTransport.AIRPORT_NAMES[gt.airport + 1].to_lower(), Hud.format_thousands(c)],
+			"PrimaryButton" if sim.economy.money >= c else "Button", Vector2(0.0, TOUCH_MIN))
+		b.name = "BuildAirport"
+		b.disabled = sim.economy.money < c
+		b.pressed.connect(func() -> void:
+			if gt.upgrade_airport(sim.economy):
+				action.emit("airport")
+			_rebuild())
+		v.add_child(b)
+	if gt.airport == 0:
+		return
+	var fl: Array[Dictionary] = gt.flights(sim.clock.day)
+	var cities: PackedStringArray = PackedStringArray()
+	for f: Dictionary in fl:
+		if not cities.has(String(f["city"])):
+			cities.append(String(f["city"]))
+	v.add_child(make_wrapped("Aujourd'hui : %d vols · %s" % [fl.size(), ", ".join(cities)], "BodyLabel", w - 24.0))
+	var cur: String = String(gt.air_links.get(site, ""))
+	v.add_child(make_label("Liaison de %s : %s" % [group.display_name(site), "aucune" if cur == "" else String((GroupTransport.AIR_LINKS[cur] as Dictionary)["name"]).to_lower()], "StrongLabel"))
+	for mode: String in GroupTransport.AIR_LINK_ORDER:
+		var ld: Dictionary = GroupTransport.AIR_LINKS[mode]
+		var reason: String = gt.air_link_block_reason(site, mode, sim.transport.level > 0, sim.economy.money)
+		var mb: Button = make_button("%s · %d min · %s €" % [String(ld["name"]), int(ld["minutes"]), Hud.format_thousands(int(ld["cost"]))],
+			"BrassButton" if cur == mode else "Button", Vector2(0.0, TOUCH_MIN))
+		mb.name = "AirLink_" + mode
+		mb.disabled = reason != ""
+		mb.pressed.connect(func() -> void:
+			if gt.set_air_link(site, mode, sim.transport.level > 0, sim.economy):
+				action.emit("air_link")
+			_rebuild())
+		v.add_child(mb)
+		if reason != "" and cur != mode:
+			v.add_child(make_label(reason, "SoftLabel"))
+	var air: Dictionary = gt.air_for(site, sim.clock.day)
+	if not air.is_empty():
+		v.add_child(make_wrapped("Transfert %d min : +%d %% de clientèle, jusqu'à %d voyageurs par jour en avion." % [int(air["minutes"]),
+			int(round(float(air["demand"]) * 100.0)), int(air["seats"])], "SoftLabel", w - 24.0))
 
 
 func _card(title: String) -> VBoxContainer:

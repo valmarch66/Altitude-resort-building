@@ -672,6 +672,7 @@ func _on_day_ended(report: Dictionary) -> void:
 	# Objectifs d'abord (première journée, skieurs contents…) : le bilan montre les étoiles à jour.
 	evaluate_progression()
 	var chains_day: Dictionary = _settle_chains(report)
+	_sync_transport()   # étape 15 : vols du lendemain (week-end, vacances)
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
 		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier(), "chains": chains_day})
 	_mode_day_ended(report)
@@ -1757,6 +1758,7 @@ func _sync_transport() -> void:
 	var career: bool = group != null and GameSession.is_career()
 	sim.transport.rail_links = group.transport.links_of(GameSession.site_id).size() if career else 0
 	sim.transport.link_upkeep = group.transport.link_upkeep(GameSession.site_id) if career else 0
+	sim.transport.air = group.transport.air_for(GameSession.site_id, sim.clock.day) if career else {}
 
 
 func open_transport() -> void:

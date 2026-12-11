@@ -122,3 +122,7 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   et `resort.transport.skibus` (fréquence). Absentes = aucune route ni skibus ; le choix des remontées depuis le
   front de neige est seulement adouci (marche ×0,6 au-delà de 150 m). Test :
   `tests/test_transport.gd::test_distant_lift_gets_skiers_once_connected`.
+- Lot Z : `group.json` → `airport` ({level 0..3, links {site: "shuttle" | "train" | "heli"}}). Absente = pas
+  d'aéroport ; niveau borné, liaisons vers une station fermée ou un mode inconnu ignorées. L'aéroport n'est jamais
+  écrit dans la sauvegarde d'une station (recopié à chaque chargement). Test :
+  `tests/test_transport.gd::test_airport_build_links_and_effects` (group_v13.json : clé absente).
