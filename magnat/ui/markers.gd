@@ -43,6 +43,9 @@ func _status(b: Building) -> Dictionary:
 		elif l.listed:
 			listed += 1
 			min_ask = l.ask if min_ask == 0 else mini(min_ask, l.ask)
+	var al: Lot = game.auction_lot()
+	if al != null and al.building == b.id:
+		return {"kind": "auction", "text": "Enchères · " + Kit.short_money(int(game.auction["bid"]))}
 	if works > 0:
 		return {"kind": "works", "text": "Travaux"}
 	if mine > 0 and listed == 0:
@@ -130,6 +133,10 @@ func _draw() -> void:
 				bg = Kit.INK
 				fg = Kit.BRASS_LIGHT
 				edge = Kit.BRASS
+			"auction":
+				bg = Color("7A1E25")
+				fg = Kit.PAPER
+				edge = Color("F2C46B")
 			"works", "site":
 				bg = Color("2B3A44")
 				fg = Color("F2C46B")
@@ -175,7 +182,7 @@ func _prio(it: Array) -> int:
 	if bool(it[4]):
 		return 0
 	var k: String = String((it[2] as Dictionary).get("kind", ""))
-	return 1 if k in ["mine", "works", "site"] else 2
+	return 1 if k in ["mine", "works", "site", "auction"] else 2
 
 
 func _hits(r: Rect2, placed: Array[Rect2]) -> bool:

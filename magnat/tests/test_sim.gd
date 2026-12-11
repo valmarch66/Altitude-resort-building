@@ -100,3 +100,40 @@ func test_save_roundtrip() -> void:
 	g.step_day()
 	g2.step_day()
 	check(g2.cash == g.cash, "même suite après chargement (déterminisme)")
+
+
+func _auction_target(g: Game) -> Lot:
+	for l: Lot in g.lots:
+		if l.owner < 0 and not l.listed and l.kind == "studio":
+			return l
+	return null
+
+
+func test_auction_player_wins() -> void:
+	var g: Game = _game()
+	var l: Lot = _auction_target(g)
+	g.start_auction(l)
+	g.auction["caps"] = [0, 0, 0]
+	check(g.place_bid(0.2, 20) == "", "enchère acceptée")
+	check(int(g.auction["leader"]) == 0, "joueur en tête")
+	for i: int in 12:
+		g.step_day()
+	check(l.owner == 0, "lot adjugé au joueur")
+	check(g.auction.is_empty(), "vente close")
+
+
+func test_auction_rival_outbids() -> void:
+	var g: Game = _game()
+	var l: Lot = _auction_target(g)
+	g.start_auction(l)
+	var v: int = g.value_of(l)
+	g.auction["caps"] = [v, v, v]
+	check(g.place_bid(0.2, 20) == "", "première enchère")
+	for i: int in 30:
+		g.step_day()
+		if g.auction.is_empty():
+			break
+	check(l.owner > 0, "un rival remporte la vente (propriétaire %d)" % l.owner)
+	var text: String = JSON.stringify(g.to_dict())
+	var g2: Game = Game.new()
+	check(g2.from_dict(JSON.parse_string(text) as Dictionary), "sauvegarde relue")

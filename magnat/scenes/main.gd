@@ -336,6 +336,21 @@ func capture_setup(opts: Dictionary) -> void:
 			if p == "lot":
 				hud.open_page("lot", pick.id)
 				return
+			if p == "auction" or p == "auction_market":
+				if game.auction.is_empty():
+					for l4: Lot in game.lots:
+						if l4.owner < 0 and not l4.listed and l4.kind == "t2":
+							game.start_auction(l4)
+							break
+				for d3: int in 4:
+					game.step_day()
+				hud.close_modal()
+				hud.clear_toasts()
+				if p == "auction":
+					hud.open_page("auction", -1, {})
+				else:
+					hud.open_page("market", -1)
+				return
 			if p in ["rent", "renovate", "sell"]:
 				hud.open_page("lot", pick.id)
 				hud.open_page(p, pick.id, {"artisan": 1} if p == "renovate" else {})

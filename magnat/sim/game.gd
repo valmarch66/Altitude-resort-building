@@ -36,6 +36,10 @@ var acc: Dictionary = {}               ## cumuls du mois en cours
 var last_report: Dictionary = {}
 var events_done: Dictionary = {}
 var stats: Dictionary = {"bought": 0, "sold": 0, "gains": 0, "works": 0, "programs": 0}
+## Vente aux enchères en cours (vide sinon) : lot, start, bid, step, leader (-1 personne, 0 joueur, 1..3 rival),
+## end_day, caps (plafonds secrets des rivaux), log (dernières enchères), down, years (financement du joueur).
+var auction: Dictionary = {}
+var next_auction_day: int = 24
 
 
 # =============================================================================================
@@ -769,6 +773,7 @@ func step_day() -> void:
 			_step_program(b)
 	_step_player_sales()
 	_step_listings()
+	_step_auction()
 	if demand_boost_days > 0:
 		demand_boost_days -= 1
 		if demand_boost_days == 0:
@@ -919,6 +924,126 @@ func _rival_wants(ri: int, l: Lot) -> bool:
 		_:
 			return l.kind in ["studio", "t2", "commerce", "t3"]
 
+
+
+# =============================================================================================
+# Ventes aux enchères (saisies, liquidations) : 10 jours, enchères des rivaux, plafonds secrets
+# =============================================================================================
+
+func auction_lot() -> Lot:
+	return lots[int(auction["lot"])] if not auction.is_empty() else null
+
+
+func auction_days_left() -> int:
+	return maxi(0, int(auction.get("end_day", day)) - day) if not auction.is_empty() else 0
+
+
+## Prochaine enchère possible du joueur.
+func auction_next_bid() -> int:
+	if auction.is_empty():
+		return 0
+	if int(auction["leader"]) < 0:
+		return int(auction["bid"])
+	return int(auction["bid"]) + int(auction["step"])
+
+
+func _bid_name(who: int) -> String:
+	return "Vous" if who == 0 else String(Catalog.RIVALS[who - 1]["name"])
+
+
+func _log_bid(who: int, amount: int) -> void:
+	var entries: Array = auction.get("log", []) as Array
+	entries.push_front({"who": who, "amount": amount, "day": day})
+	while entries.size() > 6:
+		entries.pop_back()
+	auction["log"] = entries
+
+
+func start_auction(l: Lot) -> void:
+	var v: float = float(value_of(l))
+	var start: int = int(round(v * rng.range_float(0.58, 0.68) / 1000.0)) * 1000
+	var caps: Array = []
+	for ri: int in Catalog.RIVALS.size():
+		caps.append(int(v * rng.range_float(0.72, 0.99)))
+	l.listed = false
+	auction = {"lot": l.id, "start": start, "bid": start, "step": maxi(2000, int(round(v * 0.02 / 1000.0)) * 1000), "leader": -1,
+		"end_day": day + 10, "caps": caps, "log": [], "down": 0.2, "years": 20}
+	push_news("Vente aux enchères : %s, %s. Mise à prix %s, clôture dans 10 jours." % [l.title(), building_of(l).name,
+		Catalog.money(start)], "deal")
+
+
+## Enchère du joueur au montant suivant. Le financement (apport, durée) est vérifié tout de suite.
+func place_bid(down_pct: float = 0.2, years: int = 20) -> String:
+	if auction.is_empty():
+		return "Aucune vente aux enchères en cours."
+	if int(auction["leader"]) == 0:
+		return "Vous êtes déjà le meilleur enchérisseur."
+	var l: Lot = auction_lot()
+	var amount: int = auction_next_bid()
+	var q: Dictionary = quote(l, amount, down_pct, years)
+	if not bool(q["ok"]):
+		return String(q["reason"])
+	auction["bid"] = amount
+	auction["leader"] = 0
+	auction["down"] = down_pct
+	auction["years"] = years
+	_log_bid(0, amount)
+	# Pas d'enchère « à la dernière seconde » : la clôture recule d'un jour.
+	if int(auction["end_day"]) - day < 2:
+		auction["end_day"] = day + 2
+	changed.emit()
+	return ""
+
+
+func _step_auction() -> void:
+	if auction.is_empty():
+		if day >= next_auction_day:
+			var pool: Array[Lot] = []
+			for l: Lot in lots:
+				if l.owner < 0 and not l.listed and l.kind != "hotel":
+					pool.append(l)
+			if not pool.is_empty():
+				start_auction(pool[rng.range_int(0, pool.size() - 1)])
+			next_auction_day = day + rng.range_int(40, 70)
+		return
+	var l2: Lot = auction_lot()
+	var caps: Array = auction["caps"] as Array
+	# Les rivaux surenchérissent tant que leur plafond secret le permet.
+	for ri: int in Catalog.RIVALS.size():
+		if int(auction["leader"]) == ri + 1:
+			continue
+		var nxt: int = auction_next_bid()
+		if nxt > int(caps[ri]) or rival_cash[ri] < nxt or rng.next_float() > 0.32:
+			continue
+		auction["bid"] = nxt
+		var was_player: bool = int(auction["leader"]) == 0
+		auction["leader"] = ri + 1
+		_log_bid(ri + 1, nxt)
+		if was_player:
+			push_news("Enchères : %s vous dépasse à %s." % [_bid_name(ri + 1), Catalog.money(nxt)], "rival")
+		if int(auction["end_day"]) - day < 2:
+			auction["end_day"] = day + 2
+		break
+	if day < int(auction["end_day"]):
+		return
+	var leader: int = int(auction["leader"])
+	var price: int = int(auction["bid"])
+	if leader == 0:
+		l2.listed = true
+		var err: String = buy(l2, price, float(auction["down"]), int(auction["years"]))
+		if err != "":
+			l2.listed = false
+			push_news("Enchères perdues : votre financement ne passe plus (%s)" % err, "bad")
+		else:
+			flags["auction_won"] = true
+			push_news("Adjugé ! %s est à vous pour %s." % [l2.title(), Catalog.money(price)], "goal")
+	elif leader > 0:
+		rival_cash[leader - 1] -= price
+		l2.owner = leader
+		push_news("Adjugé à %s pour %s : %s, %s." % [_bid_name(leader), Catalog.money(price), l2.title(), building_of(l2).name], "rival")
+	else:
+		push_news("Enchères sans preneur : %s retourne chez son propriétaire." % l2.title(), "info")
+	auction = {}
 
 # =============================================================================================
 # Fin de mois
@@ -1168,6 +1293,7 @@ func to_dict() -> Dictionary:
 		"rival_cash": rival_cash.duplicate(), "flags": flags.duplicate(), "objective": objective, "news": news.duplicate(true),
 		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
+		"auction": auction.duplicate(true), "next_auction_day": next_auction_day,
 		"lots": ls, "buildings": bs,
 	}
 
@@ -1222,6 +1348,8 @@ func from_dict(d: Dictionary) -> bool:
 	var st: Dictionary = d.get("stats", {}) as Dictionary
 	for k2: String in stats.keys():
 		stats[k2] = int(st.get(k2, 0))
+	auction = (d.get("auction", {}) as Dictionary).duplicate(true)
+	next_auction_day = int(d.get("next_auction_day", day + 24))
 	lots.clear()
 	for ld: Variant in (d["lots"] as Array):
 		lots.append(Lot.from_dict(ld as Dictionary))
