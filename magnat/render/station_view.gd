@@ -102,6 +102,10 @@ var _cable: PackedVector3Array = PackedVector3Array()
 var _cable_len: float = 0.0
 var _gondola_t: float = 0.0
 var _skiers: MultiMeshInstance3D
+var _cars: MultiMeshInstance3D
+var _car_paths: Array[PackedVector3Array] = []
+var _car_lengths: Array[float] = []
+var _car_state: PackedFloat32Array = PackedFloat32Array()
 var _skier_paths: Array[PackedVector3Array] = []
 var _skier_state: PackedFloat32Array = PackedFloat32Array()
 var selected: int = -1
@@ -126,6 +130,7 @@ func setup(g: Game) -> void:
 	_build_gondola()
 	_build_plaza()
 	_build_skiers()
+	_build_cars()
 	_ring = MeshInstance3D.new()
 	_ring.mesh = _ring_mesh()
 	var rm: StandardMaterial3D = StandardMaterial3D.new()
@@ -744,6 +749,76 @@ func _build_skiers() -> void:
 	add_child(_skiers)
 
 
+## Voitures : petites berlines qui circulent sur les routes du village, dans les deux sens.
+func _build_cars() -> void:
+	for r: Array in ROADS:
+		var path2: PackedVector2Array = catmull(r, 6.0) if r.size() > 2 else _densify(PackedVector2Array([r[0], r[1]]), 6.0)
+		var path3: PackedVector3Array = PackedVector3Array()
+		var length: float = 0.0
+		for j: int in path2.size():
+			var q: Vector2 = path2[j]
+			path3.append(Vector3(q.x, Terrain.height(q.x, q.y), q.y))
+			if j > 0:
+				length += q.distance_to(path2[j - 1])
+		_car_paths.append(path3)
+		_car_lengths.append(length)
+	var k: MeshKit = MeshKit.new()
+	k.box(Vector3(0.0, 0.55, 0.0), Vector3(0.9, 0.35, 2.1), Color.WHITE, MeshKit.KIND_TINT)
+	k.box(Vector3(0.0, 1.05, -0.15), Vector3(0.8, 0.28, 1.15), Color(0.22, 0.27, 0.32))
+	k.box(Vector3(0.0, 1.36, -0.15), Vector3(0.82, 0.05, 1.18), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	var mesh: ArrayMesh = k.commit()
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.6
+	mesh.surface_set_material(0, mat)
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	var count: int = 18
+	mm.instance_count = count
+	var palette: Array[Color] = [Color(0.62, 0.12, 0.14), Color(0.12, 0.18, 0.3), Color(0.85, 0.85, 0.83), Color(0.1, 0.1, 0.11),
+		Color(0.45, 0.47, 0.5), Color(0.2, 0.36, 0.3)]
+	var rng: SimRng = SimRng.new(515)
+	_car_state.resize(count * 3)
+	for i: int in count:
+		var ri: int = i % _car_paths.size()
+		_car_state[i * 3] = float(ri)
+		_car_state[i * 3 + 1] = rng.next_float()
+		_car_state[i * 3 + 2] = 1.0 if rng.next_float() < 0.5 else -1.0
+		mm.set_instance_color(i, palette[rng.range_int(0, palette.size() - 1)])
+	_cars = MultiMeshInstance3D.new()
+	_cars.multimesh = mm
+	_cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_cars)
+
+
+func _step_cars(delta: float) -> void:
+	var mm: MultiMesh = _cars.multimesh
+	for i: int in mm.instance_count:
+		var ri: int = int(_car_state[i * 3])
+		var dirn: float = _car_state[i * 3 + 2]
+		var t: float = _car_state[i * 3 + 1] + dirn * delta * 9.0 / maxf(1.0, _car_lengths[ri])
+		if t > 1.0:
+			t -= 1.0
+		elif t < 0.0:
+			t += 1.0
+		_car_state[i * 3 + 1] = t
+		var path: PackedVector3Array = _car_paths[ri]
+		var p: Vector3 = _sample_path(path, t)
+		var ahead: Vector3 = _sample_path(path, clampf(t + 0.002 * dirn, 0.0, 0.9999))
+		var dir: Vector3 = ahead - p
+		dir.y = 0.0
+		if dir.length() < 0.001:
+			continue
+		dir = dir.normalized()
+		# On roule à droite.
+		var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
+		var pos: Vector3 = p - side * 1.7
+		pos.y = Terrain.height(pos.x, pos.z) + 0.45
+		mm.set_instance_transform(i, Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1.5, 1.5, 1.5)), pos))
+
+
 func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
 	var f: float = clampf(t, 0.0, 0.9999) * float(path.size() - 1)
 	var i: int = int(f)
@@ -778,6 +853,8 @@ func _process(delta: float) -> void:
 			var pos: Vector3 = p2 + side * lat
 			pos.y = Terrain.height(pos.x, pos.z) + 1.1
 			mm.set_instance_transform(i, Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1.4, 1.4, 1.4)), pos))
+	if _cars != null:
+		_step_cars(delta)
 	# Anneau de sélection.
 	if _ring.visible:
 		_ring_t += delta
