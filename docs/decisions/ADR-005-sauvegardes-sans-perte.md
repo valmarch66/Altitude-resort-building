@@ -111,3 +111,18 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   `chain_outlet` / `chain_color` / `chain_standing` (gardés par `BuildingStyle.sanitize`). Accordés au chargement
   (`ChainNetwork.sync_village`) : posés s'ils manquent, retirés si l'établissement a été fermé ailleurs.
 - Tests : `tests/test_chains.gd` (ancien group.json `tests/fixtures/group_v13.json`, `save_v1_advanced.json`).
+
+## Étape 15 (accès et transports, lot Y) : clés facultatives, sans changement de version
+- `resort.transport` (StationTransport : niveau de la gare, navettes, télécabine, dernier bilan d'accès) ; écrite
+  seulement si une gare ou une liaison existe. Absente = aucune gare, tout le monde vient en voiture.
+- `group.json` : `rail_links` (paires de stations du massif reliées par le train). Absente ou invalide = aucune ligne.
+- Tests : `tests/test_transport.gd::test_resort_integration_and_old_save` (save_v1_advanced.json : pas de gare, clé
+  absente, puis aller-retour) et `::test_massif_lines_and_chain_bonus` (group_v13.json : aucune ligne).
+- Accès aux remontées (demande du 11 déc.) : `resort.transport.roads` (remontées reliées par une route + parking)
+  et `resort.transport.skibus` (fréquence). Absentes = aucune route ni skibus ; le choix des remontées depuis le
+  front de neige est seulement adouci (marche ×0,6 au-delà de 150 m). Test :
+  `tests/test_transport.gd::test_distant_lift_gets_skiers_once_connected`.
+- Lot Z : `group.json` → `airport` ({level 0..3, links {site: "shuttle" | "train" | "heli"}}). Absente = pas
+  d'aéroport ; niveau borné, liaisons vers une station fermée ou un mode inconnu ignorées. L'aéroport n'est jamais
+  écrit dans la sauvegarde d'une station (recopié à chaque chargement). Test :
+  `tests/test_transport.gd::test_airport_build_links_and_effects` (group_v13.json : clé absente).

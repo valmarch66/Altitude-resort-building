@@ -253,6 +253,11 @@ func _setup_resort() -> void:
 	add_child(queue_view)
 	queue_view.setup(sim)
 	village_view.attach_traffic(sim)   # voitures : arrivées le matin, départs le soir
+	transport_view = TransportView.new()   # étape 15 : gare de vallée, trains, navettes
+	transport_view.name = "Transport"
+	add_child(transport_view)
+	transport_view.setup(heightfield, village, sim)
+	atmosphere.window_glow_changed.connect(transport_view.set_window_glow)
 	floating = FloatingText.new()
 	add_child(floating)
 	floating.camera = rig.camera
@@ -323,6 +328,10 @@ func _setup_building() -> void:
 	var lift_sheet: LiftSheet = LiftSheet.new()
 	add_child(lift_sheet)
 	build.set_lift_sheet(lift_sheet)
+	lift_sheet.access_road_pressed.connect(func(lid: int) -> void:   # étape 15 : route + parking au pied
+		if sim.transport_action("road:%d" % lid):
+			toast.show_message("ACCÈS", "Route et parking construits : les voitures montent jusqu'au pied.")
+			request_save())
 	build.wait_provider = func(lid: int) -> float: return sim.queue_wait_minutes(lid)
 	build.ops_provider = func(lid: int) -> Dictionary: return sim.lift_ops_info(lid)   # étape 11 : file, vent, confort
 	build.tool_requested.connect(hud.press_tool)
@@ -663,6 +672,7 @@ func _on_day_ended(report: Dictionary) -> void:
 	# Objectifs d'abord (première journée, skieurs contents…) : le bilan montre les étoiles à jour.
 	evaluate_progression()
 	var chains_day: Dictionary = _settle_chains(report)
+	_sync_transport()   # étape 15 : vols du lendemain (week-end, vacances)
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
 		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier(), "chains": chains_day})
 	_mode_day_ended(report)
@@ -1459,6 +1469,9 @@ func open_group_map() -> void:
 	group_map.chains_requested.connect(func() -> void:
 		group_map.close()
 		open_chains())
+	group_map.transport_requested.connect(func() -> void:
+		group_map.close()
+		open_transport())
 
 
 var _map_speed: int = 1
@@ -1596,6 +1609,12 @@ func _setup_city() -> void:
 	add_child(city_panel)
 	city_panel.map_toggled.connect(func(on: bool) -> void: districts.force_on = on)
 	hud.city_pressed.connect(city_panel.open_panel)
+	transport_panel = TransportPanel.new()
+	transport_panel.sim = sim
+	add_child(transport_panel)
+	transport_panel.action.connect(_on_transport_action)
+	city_panel.transport_requested.connect(open_transport)
+	day_report.transport_requested.connect(open_transport)
 
 
 ## Étape 13 (lot U, ajout isolé) : dameuse pilotée, hélicoptère, courses, missions, gains hors ligne.
@@ -1621,11 +1640,14 @@ func _setup_gameplay() -> void:
 # --- Étape 14 (lot W) : enseignes du groupe (salons de thé, restaurants) ---------------------------------
 
 var chains_panel: ChainsPanel
+var transport_view: TransportView
+var transport_panel: TransportPanel
 ## Bâtiment de la station jouée → établissement (pour fermer celui que le joueur démolit).
 var _chain_buildings: Dictionary = {}
 
 
 func _setup_chains() -> void:
+	_sync_transport()
 	if group == null or not GameSession.is_career():
 		return
 	chains_panel = ChainsPanel.new()
@@ -1660,9 +1682,11 @@ func open_chains() -> void:
 func _chain_inputs(s: String) -> Dictionary:
 	if s == GameSession.site_id:
 		var v: int = maxi(sim.expected_visitors(), sim.visitors_today())
+		v = int(round(float(v) * group.transport.chain_bonus(group.chains, s)))   # étape 15 : notoriété par les lignes
 		return {"visitors": v, "guests": int(v * 0.45), "weather": sim.events.weather_today}
 	var v2: int = int((group.stats.get(s, {}) as Dictionary).get("visitors", 0))
-	return {"visitors": v2 if v2 > 0 else ChainNetwork.DEFAULT_VISITORS, "weather": ChainNetwork.pseudo_weather(s, sim.clock.day)}
+	v2 = int(round(float(v2 if v2 > 0 else ChainNetwork.DEFAULT_VISITORS) * group.transport.chain_bonus(group.chains, s)))
+	return {"visitors": v2, "weather": ChainNetwork.pseudo_weather(s, sim.clock.day)}
 
 
 ## Pose / retire les bâtiments d'enseigne de la station jouée (près du centre du village).
@@ -1722,3 +1746,35 @@ func _settle_chains(report: Dictionary) -> Dictionary:
 	shown["by_site"] = by
 	chains_panel.refresh()
 	return shown
+
+
+
+# --- Étape 15 : accès et transports ---------------------------------------------------------------------
+
+## Recopie dans la station les liaisons du groupe (lignes du massif, aéroport).
+func _sync_transport() -> void:
+	if sim == null:
+		return
+	var career: bool = group != null and GameSession.is_career()
+	sim.transport.rail_links = group.transport.links_of(GameSession.site_id).size() if career else 0
+	sim.transport.link_upkeep = group.transport.link_upkeep(GameSession.site_id) if career else 0
+	sim.transport.air = group.transport.air_for(GameSession.site_id, sim.clock.day) if career else {}
+
+
+func open_transport() -> void:
+	if transport_panel == null:
+		return
+	transport_panel.group = group if group != null and GameSession.is_career() else null
+	transport_panel.site = GameSession.site_id
+	transport_panel.open_panel()
+
+
+func _on_transport_action(kind: String) -> void:
+	_sync_transport()
+	if kind == "build":
+		toast.show_message("ACCÈS", "%s ouverte au bas de la vallée !" % StationTransport.LEVEL_NAMES[sim.transport.level])
+		rig.focus_on(transport_view.station_point, minf(rig.distance, 320.0), 0.8)
+		transport_panel.close_sheet()
+	if group != null and GameSession.is_career():
+		GameSession.save_group(group)
+	request_save()
