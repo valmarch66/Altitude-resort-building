@@ -1,5 +1,11 @@
 # Statut — reprise de session
 
+**Étape 15 sur la branche etape15 (partie de main 697538f), 11 déc. 2026. Démo publiée (artifact version 19).**
+
+Étape 15 (docs/STEP15_BRIEF.md) : trains (gare de vallée 3 niveaux, trains à horaires, navette/télécabine, lignes entre stations), accès aux remontées éloignées (route + parking par remontée, skibus, marche adoucie au-delà de 150 m), aéroport de groupe (3 niveaux, vols, transferts, avions), rendu iPhone (relief ombré dans le shader de neige, pistes teintées, caméra 3/4 en portrait, village détaillé jusqu'à 1 000 m), textes d'aide d'une ligne avec ⓘ. 281 tests. Clés optionnelles : resort.transport, rail_links, airport.
+Banc : BENCH_SAVE est ignoré (main.gd écrase save_path) et l'écran titre compte ~100-130 appels ; corriger perf_bench.gd (copier la fixture, ALTITUDE_TITLE=off). Mesure de ce conteneur : 228 (titre) / 108 (sans titre).
+Restes : outil de tracé libre des routes, forêts en masses, TS 3 à 0 % malgré route+skibus (non examiné), routes à travers les arbres, validation sur vrai iPhone.
+
 **Étape 14 (nuit du 10 au 11 déc.) sur la branche etape14 (partie d'etape13). Démo publiée (artifact version 18). main = 0060783 (étape 12).**
 
 Étape 14 (docs/STEP14_BRIEF.md) : enseignes de salons de thé et restaurants sur plusieurs stations (sim/business, ui/chains_panel.gd, clé optionnelle `chains` dans user://group.json), Annuler après modification de piste et pose de canons, « Billetterie prête » après l'accueil du tutoriel ; rendu : congères, neige sous forêt, ombres de nuages, brume de vallée, fumée des cheminées (bug des points de cheminée corrigé), lumière dorée du soir. 272 tests. Banc economy : 94 appels de dessin.
