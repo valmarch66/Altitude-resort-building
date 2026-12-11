@@ -66,8 +66,8 @@ const MAX_STARS: int = 5
 const CHAIN: Array[Dictionary] = [
 	# --- Palier 1 : Premiers pas ---
 	{"id": "tickets_ready", "tier": 1, "title": "Billetterie prête",
-		"desc": "La billetterie du village vend les forfaits. Elle est ouverte.",
-		"metric": "buildings.tickets", "target": 1, "reward": 500, "unlocks": []},
+		"desc": "Après l'accueil, la billetterie du village ouvre et vend les forfaits.",
+		"metric": "tickets_ready", "target": 1, "reward": 500, "unlocks": []},
 	{"id": "first_tbar", "tier": 1, "title": "Premier téléski",
 		"desc": "Touche Remontées et trace un téléski depuis le village vers la pente.",
 		"metric": "lifts.tbar", "target": 1, "reward": 3000, "unlocks": ["lift_chair"]},

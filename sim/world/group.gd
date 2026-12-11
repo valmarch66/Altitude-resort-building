@@ -76,6 +76,9 @@ var transfers: Dictionary = {}
 ## EARNINGS_DAYS), pour les gains par minute affichés sur la Carte du massif.
 var earnings: Dictionary = {}
 
+## Étape 14 (lot W) : enseignes et établissements (clé facultative « chains » ; absente = aucune enseigne).
+var chains: ChainNetwork = ChainNetwork.new()
+
 const EARNINGS_DAYS: int = 5
 ## Minutes de jeu d'une journée complète (horloge de 24 h) : base des gains « par minute ».
 const DAY_MINUTES: float = 1440.0
@@ -314,9 +317,12 @@ func total_revenue() -> int:
 # --- Sauvegarde -----------------------------------------------------------------------------------------
 
 func to_dict() -> Dictionary:
-	return {"names": names.duplicate(), "open": open.duplicate(), "treasury": treasury,
+	var d: Dictionary = {"names": names.duplicate(), "open": open.duplicate(), "treasury": treasury,
 		"revenue": revenue.duplicate(), "stats": stats.duplicate(true), "last_played": last_played,
 		"transfers": transfers.duplicate(), "earnings": earnings.duplicate(true)}
+	if not chains.is_empty():
+		d["chains"] = chains.to_dict()
+	return d
 
 
 ## Charge un groupe ; tout champ absent ou invalide reprend sa valeur par défaut (l'origine reste ouverte).
@@ -351,6 +357,9 @@ static func from_dict(d: Dictionary) -> ResortGroup:
 				for v: Variant in ((e as Dictionary)[k] as Array).slice(-EARNINGS_DAYS):
 					arr.append(int(v))
 				g.earnings[String(k)] = arr
+	var ch: Variant = d.get("chains", {})   # facultatif (étape 14)
+	if ch is Dictionary:
+		g.chains = ChainNetwork.from_dict(ch as Dictionary)
 	var lp: String = String(d.get("last_played", ORIGIN))
 	g.last_played = lp if g.open.has(lp) else ORIGIN
 	return g

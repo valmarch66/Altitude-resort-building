@@ -102,3 +102,12 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
   base des gains hors ligne plafonnés à 8 h). Absente : valeurs neutres, aucun gain hors ligne au premier retour.
 - `resort.groom.hand` : pistes damées à la main ce soir (la nuit ne les use pas en dessous). Absente : vide.
 - Groupe (`group.json`) : les 5 stations du monde sont de nouveaux ids de site, ouverts seulement par le joueur.
+
+## Étape 14 (enseignes, lot W) : clés facultatives, sans changement de version
+- `group.chains` (ChainNetwork, user://group.json) : enseignes (famille, nom, couleur, standing, réputation,
+  améliorations), établissements par station, dernier bilan. Écrite seulement s'il existe une enseigne ;
+  absente ou invalide = aucune enseigne.
+- Bâtiments d'enseigne dans la station jouée : types `chain_tearoom` / `chain_restaurant`, `Building.custom`
+  `chain_outlet` / `chain_color` / `chain_standing` (gardés par `BuildingStyle.sanitize`). Accordés au chargement
+  (`ChainNetwork.sync_village`) : posés s'ils manquent, retirés si l'établissement a été fermé ailleurs.
+- Tests : `tests/test_chains.gd` (ancien group.json `tests/fixtures/group_v13.json`, `save_v1_advanced.json`).

@@ -12,6 +12,7 @@ signal play_requested(site_id: String)
 signal group_changed
 ## Virement : amount > 0 = station → groupe, < 0 = groupe → station (main.gd applique au solde de la station).
 signal transfer_requested(amount: int)
+signal chains_requested                 ## étape 14 : panneau « Enseignes » (station en cours seulement)
 
 const MAP_SVG: String = "res://ui/group_map/massif.svg"
 ## Étape 13 (lot U) : vue « Monde » (tools/gen_world_map.py), hémisphère nord vu du pôle. Même cadre 1000×1300.
@@ -437,6 +438,12 @@ func _open_card(id: String, place: int, w: float) -> PanelContainer:
 		row.add_child(rn)
 	if id == current_site:
 		v.add_child(_transfer_row())
+		var n: int = group.chains.outlets_at(id).size()
+		var ch: Button = make_button("Enseignes · %d établissement%s ici" % [n, "s" if n > 1 else ""] if n > 0 else "Enseignes : salons de thé et restaurants",
+			"Button", Vector2(0.0, TOUCH_MIN))
+		ch.name = "Chains"
+		ch.pressed.connect(func() -> void: chains_requested.emit())
+		v.add_child(ch)
 	return card
 
 

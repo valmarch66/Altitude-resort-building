@@ -138,6 +138,11 @@ func test_edit_existing_piste() -> void:
 	runner.check(area.get_piste(id).name == p.name, "nom conservé")
 	runner.check(bc.money == money0 - extra, "seul le surplus est débité")
 	runner.check(bc.view_for(id) is PisteView and (bc.view_for(id) as Node3D).visible, "nouvelle vue affichée")
+	# Étape 14 : « Annuler » (10 s) aussi après une modification : tracé d'avant et surplus remboursé.
+	runner.check(bc.can_undo_build(), "modification annulable")
+	runner.check(bc.undo_last_build() == extra, "surplus remboursé")
+	runner.check(bc.money == money0 and is_equal_approx(area.get_piste(id).mean_width(), p.mean_width()), "largeur d'origine revenue")
+	runner.check(bc.view_for(id) is PisteView and (bc.view_for(id) as Node3D).visible, "vue d'origine reconstruite")
 	# Annuler une modification réaffiche la piste d'origine.
 	bc.tap_ground(Vector2(area.get_piste(id).finish().x, area.get_piste(id).finish().z))
 	bc.cancel()

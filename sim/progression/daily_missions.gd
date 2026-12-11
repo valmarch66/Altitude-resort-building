@@ -21,6 +21,9 @@ const POOL: Array[Dictionary] = [
 	{"id": "race", "title": "Organiser une course au stade", "fact": "races_today", "target": 1, "reward": 2500, "needs": "has_stadium"},
 	{"id": "satisfaction", "title": "Atteindre %s %% de satisfaction", "fact": "satisfaction", "target": 70, "reward": 1500},
 	{"id": "build", "title": "Construire une piste ou une remontée", "fact": "built_today", "target": 1, "reward": 1000},
+	# Étape 14 (lot W) : enseignes (proposées seulement si le joueur en a une : tirages inchangés sinon).
+	{"id": "chain_open", "title": "Ouvrir un établissement d'enseigne", "fact": "chain_opened_today", "target": 1, "reward": 2000, "needs": "has_brand"},
+	{"id": "chain_upgrade", "title": "Améliorer une de tes enseignes", "fact": "chain_upgraded_today", "target": 1, "reward": 1500, "needs": "has_brand"},
 ]
 const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "first_rescue", "title": "Ange gardien", "text": "Premier secours en hélicoptère", "fact": "rescues", "target": 1, "reward": 3000},
@@ -32,6 +35,7 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "missions_10", "title": "Assidu", "text": "10 missions du jour remplies", "fact": "missions_done", "target": 10, "reward": 10000},
 	{"id": "visitors_400", "title": "Station courue", "text": "400 visiteurs en une journée", "fact": "best_visitors", "target": 400, "reward": 9000},
 	{"id": "days_30", "title": "Une saison entière", "text": "30 journées jouées", "fact": "days", "target": 30, "reward": 15000},
+	{"id": "chain_3", "title": "Franchise", "text": "3 établissements d'enseigne ouverts", "fact": "chain_outlets", "target": 3, "reward": 12000},
 	{"id": "world", "title": "Ambassadeur", "text": "Ouvrir une station dans un autre massif", "fact": "world_sites", "target": 1, "reward": 25000},
 ]
 

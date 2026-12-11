@@ -165,6 +165,10 @@ func metric_value(metric: String, state: Dictionary) -> int:
 			return _sub_count(state.get("linked_by_color", {}), sub)
 		"buildings":
 			return _sub_count(state.get("buildings_by_type", {}), sub)
+		"tickets_ready":
+			# Étape 14 : billetterie comptée seulement après l'accueil du tutoriel (« welcomed », vrai si absent),
+			# pour que l'objectif ne tombe pas dès 08:00 d'une nouvelle carrière.
+			return _sub_count(state.get("buildings_by_type", {}), "tickets") if bool(state.get("welcomed", true)) else 0
 		"zones":
 			return _sub_count(state.get("zones_by_kind", {}), sub)
 		"best_visitors":

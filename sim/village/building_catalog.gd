@@ -912,12 +912,42 @@ const TYPES_E12: Dictionary = {
 	},
 }
 
+## Étape 14 (lot W) : établissements d'enseigne (ChainNetwork), posés par le panneau « Enseignes », jamais par
+## le sélecteur (absents de ORDER). Building.custom : "chain_outlet" (id de l'établissement), "chain_color"
+## (couleur de l'enseigne, html), "chain_standing" (0..2 : modèle plus riche). Les recettes sont celles de
+## l'enseigne (ChainNetwork.simulate_day) : aucun revenu de station ici, pour ne pas compter deux fois.
+const CHAIN_TEAROOM: String = "chain_tearoom"
+const CHAIN_RESTAURANT: String = "chain_restaurant"
+const TYPES_CHAIN: Dictionary = {
+	CHAIN_TEAROOM: {
+		"name": "Salon de thé", "short": "Salon de thé", "cat": "chain", "article": "le",
+		"size": Vector2(12.0, 12.0), "cost": [0], "upkeep": [0],
+		"effects": [{"attractiveness": 3, "satisfaction": 2}],
+		"explain": "Salon de thé de ton enseigne : chocolat chaud et pâtisseries après le ski.",
+		"card": "Établissement de ton enseigne.", "levels": ["Salon de thé d'enseigne."],
+		"color": Color(0.80, 0.30, 0.18), "glyph": "mug",
+	},
+	CHAIN_RESTAURANT: {
+		"name": "Restaurant d'enseigne", "short": "Restaurant", "cat": "chain", "article": "le",
+		"size": Vector2(24.0, 12.0), "cost": [0], "upkeep": [0],
+		"effects": [{"attractiveness": 4, "satisfaction": 3}],
+		"explain": "Restaurant de ton enseigne : déjeuner au pied des pistes et dîner le soir.",
+		"card": "Établissement de ton enseigne.", "levels": ["Restaurant d'enseigne."],
+		"color": Color(0.90, 0.47, 0.13), "glyph": "food",
+	},
+}
+
+
 static func has_type(type_id: String) -> bool:
-	return TYPES.has(type_id) or TYPES_E12.has(type_id)
+	return TYPES.has(type_id) or TYPES_E12.has(type_id) or TYPES_CHAIN.has(type_id)
 
 
 static func spec(type_id: String) -> Dictionary:
-	return TYPES.get(type_id, TYPES_E12.get(type_id, {}))
+	return TYPES.get(type_id, TYPES_E12.get(type_id, TYPES_CHAIN.get(type_id, {})))
+
+
+static func is_chain(type_id: String) -> bool:
+	return TYPES_CHAIN.has(type_id)
 
 
 ## Hôtel géré (étoiles, équipements, personnel : Hospitality).

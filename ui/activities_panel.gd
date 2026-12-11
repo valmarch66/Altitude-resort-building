@@ -12,6 +12,7 @@ signal build_pad_requested
 signal heliski_requested
 signal race_requested
 signal drive_requested(piste_id: int)
+signal chains_requested                 ## étape 14 : panneau « Enseignes »
 
 var data: Dictionary = {}
 var data_source: Callable = Callable()
@@ -57,6 +58,7 @@ func _rebuild() -> void:
 	head.add_child(close)
 	_content.add_child(head)
 	_missions(w)
+	_chains(w)
 	_groom(w)
 	_heli(w)
 	_race(w)
@@ -100,6 +102,31 @@ func _missions(w: float) -> void:
 		row.add_child(tv)
 		row.add_child(make_reward(int(md["reward"]), "RewardLabel" if not bool(md["done"]) else "SoftLabel", 16.0))
 		v.add_child(row)
+
+
+## Étape 14 : accès aux enseignes (salons de thé, restaurants) du groupe.
+func _chains(w: float) -> void:
+	if not data.has("chains") or (data["chains"] as Dictionary).is_empty():
+		return
+	var c: Dictionary = data["chains"]
+	_content.add_child(_section("Enseignes"))
+	var v: VBoxContainer = _card()
+	var row: HBoxContainer = make_hbox(8)
+	var tv: VBoxContainer = make_vbox(-2)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var nb: int = int(c.get("brands", 0))
+	tv.add_child(make_label("Salons de thé et restaurants" if nb == 0 else "%d enseigne%s · %d établissement%s" % [nb, "s" if nb > 1 else "",
+		int(c.get("outlets", 0)), "s" if int(c.get("outlets", 0)) > 1 else ""], "BodyLabel"))
+	tv.add_child(make_wrapped("Crée ta chaîne d'après-ski et ouvre-la dans toutes tes stations." if nb == 0
+		else "Hier : %s €" % Hud.format_thousands(int(c.get("net", 0))), "SoftLabel", w - 190.0))
+	row.add_child(tv)
+	var b: Button = make_button("Gérer", "BrassButton")
+	b.name = "Chains"
+	b.pressed.connect(func() -> void:
+		close_sheet()
+		chains_requested.emit())
+	row.add_child(b)
+	v.add_child(row)
 
 
 func _groom(w: float) -> void:

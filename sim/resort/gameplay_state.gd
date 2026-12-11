@@ -44,7 +44,7 @@ func note_groom(result: Dictionary) -> void:
 ## Faits lus par les missions et succès. `extra` : faits fournis par la scène (visiteurs, recettes…).
 func facts(extra: Dictionary) -> Dictionary:
 	var f: Dictionary = extra.duplicate()
-	for k: String in ["hand_grooms_today", "groom_stars_today", "races_today", "built_today"]:
+	for k: String in ["hand_grooms_today", "groom_stars_today", "races_today", "built_today", "chain_opened_today", "chain_upgraded_today"]:
 		f[k] = int(today.get(k, 0))
 	f["rescues_today"] = heli.total_rescues - int(today.get("rescues_start", heli.total_rescues))
 	f["heliski_today"] = heli.total_heliski - int(today.get("heliski_start", heli.total_heliski))

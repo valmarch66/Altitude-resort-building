@@ -1,0 +1,6 @@
+{"names": {"origin": "Val Joli"}, "open": ["origin", "alpage", "neste"], "treasury": 41200,
+ "revenue": {"origin": 512300, "alpage": 80400, "neste": 12000},
+ "stats": {"origin": {"tier": 6, "money": 88000, "day": 41, "visitors": 640, "satisfaction": 74},
+  "alpage": {"tier": 2, "money": 15000, "day": 9, "visitors": 210, "satisfaction": 66}},
+ "last_played": "alpage", "transfers": {"origin": 250000, "alpage": -90000},
+ "earnings": {"origin": [8200, 9100, 7600, 10400, 9900], "alpage": [1200, 900]}}

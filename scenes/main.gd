@@ -217,6 +217,7 @@ func _ready() -> void:
 	_setup_hotel()
 	_setup_city()
 	_setup_gameplay()
+	_setup_chains()
 	if _migration_notice != "":
 		# Sauvegarde d'une version précédente migrée (SaveGame.upgrade) : message unique au chargement.
 		toast.show_message("MISE À JOUR", _migration_notice)
@@ -551,6 +552,7 @@ func progression_state() -> Dictionary:
 		"visitors_today": sim.visitors_today(), "money": sim.economy.money, "satisfaction": sim.satisfaction(),
 		"day": sim.clock.day, "days_completed": days_completed,
 		"ticket_price_changed": ticket_price_changed,
+		"welcomed": tutorial == null or not tutorial.is_running() or tutorial.current_step() > 0,
 		"lifts_open": sim.clock.phase == GameClock.Phase.OPEN and not ski_area.lifts.is_empty(),
 		"sectors_owned": domain.owned_count() if domain != null else 0,
 		"pistes_length_m": _linked_length(linked_list),
@@ -660,8 +662,9 @@ func _on_day_ended(report: Dictionary) -> void:
 	objectives.close()
 	# Objectifs d'abord (première journée, skieurs contents…) : le bilan montre les étoiles à jour.
 	evaluate_progression()
+	var chains_day: Dictionary = _settle_chains(report)
 	day_report.show_report(report, {"suggested_price": sim.suggested_ticket_price(),
-		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier()})
+		"price_enabled": progression.is_unlocked("ticket_price"), "stars": progression.tier(), "chains": chains_day})
 	_mode_day_ended(report)
 	if GameSession.is_career() and group != null:
 		group.record_day(GameSession.site_id, int(report.get("revenue_total", 0)))
@@ -718,6 +721,8 @@ const TUTO_BUBBLE_CLEAR_PT: float = 290.0   ## bulle de 5 lignes (~215 pt) + cer
 ## Étapes « monde » du tutoriel : la caméra cadre la zone d'action dans la partie basse de la zone libre
 ## (la bulle se cale en haut), avec le village et la pente au-dessus visibles, même en 375×667.
 func _on_tutorial_step(_index: int, id: String) -> void:
+	if _index >= 1:
+		evaluate_progression.call_deferred()   # étape 14 : « Billetterie prête » après l'accueil
 	# Étapes « monde » : le bandeau déjà vu s'efface et les suivants attendent, pour laisser à la bulle
 	# et à la zone d'action tout l'espace (petits écrans).
 	var world: bool = id == "place_lift" or id == "draw_piste"
@@ -1451,6 +1456,9 @@ func open_group_map() -> void:
 				SeasonCalendar.date_label(sim.clock.day), Hud.format_thousands(sim.economy.money)]))
 	group_map.transfer_requested.connect(_group_transfer)
 	group_map.play_requested.connect(play_site)
+	group_map.chains_requested.connect(func() -> void:
+		group_map.close()
+		open_chains())
 
 
 var _map_speed: int = 1
@@ -1604,5 +1612,113 @@ func _setup_gameplay() -> void:
 		"speed": func() -> int: return speed,
 		"title_open": func() -> bool: return title_screen != null,
 		"per_minute": func() -> float: return group.earnings_per_minute(GameSession.site_id) if group != null else 0.0,
-		"world_sites": func() -> int: return group.world_open_count() if group != null else 0}, gameplay_save)
+		"world_sites": func() -> int: return group.world_open_count() if group != null else 0,
+		"chains": func() -> Dictionary: return {"brands": group.chains.brands.size(), "outlets": group.chains.outlets.size(),
+			"net": int(group.chains.last_day.get("net", 0))} if group != null else {}}, gameplay_save)
 	gameplay.changed.connect(request_save)
+
+
+# --- Étape 14 (lot W) : enseignes du groupe (salons de thé, restaurants) ---------------------------------
+
+var chains_panel: ChainsPanel
+## Bâtiment de la station jouée → établissement (pour fermer celui que le joueur démolit).
+var _chain_buildings: Dictionary = {}
+
+
+func _setup_chains() -> void:
+	if group == null or not GameSession.is_career():
+		return
+	chains_panel = ChainsPanel.new()
+	chains_panel.network = group.chains
+	chains_panel.economy = sim.economy
+	chains_panel.group = group
+	chains_panel.site = GameSession.site_id
+	chains_panel.inputs_source = _chain_inputs
+	add_child(chains_panel)
+	chains_panel.action.connect(_on_chain_action)
+	gameplay.chains_requested.connect(open_chains)
+	day_report.chains_requested.connect(open_chains)
+	build.demolished.connect(func(kind: String, id: int, _r: int) -> void:
+		if kind == "building" and _chain_buildings.has(id):
+			group.chains.close_outlet(int(_chain_buildings[id]))
+			_chain_buildings.erase(id)
+			toast.show_message("ENSEIGNES", "Établissement fermé dans cette station.")
+			GameSession.save_group(group))
+	_sync_chain_buildings()
+
+
+func open_chains() -> void:
+	if chains_panel == null:
+		return
+	chains_panel.day = sim.clock.day
+	chains_panel.site = GameSession.site_id
+	chains_panel.open_panel()
+
+
+## Conditions d'une station pour les enseignes : la station jouée d'après la simulation, les autres
+## d'après leur dernier état connu (fréquentation supposée si jamais jouée).
+func _chain_inputs(s: String) -> Dictionary:
+	if s == GameSession.site_id:
+		var v: int = maxi(sim.expected_visitors(), sim.visitors_today())
+		return {"visitors": v, "guests": int(v * 0.45), "weather": sim.events.weather_today}
+	var v2: int = int((group.stats.get(s, {}) as Dictionary).get("visitors", 0))
+	return {"visitors": v2 if v2 > 0 else ChainNetwork.DEFAULT_VISITORS, "weather": ChainNetwork.pseudo_weather(s, sim.clock.day)}
+
+
+## Pose / retire les bâtiments d'enseigne de la station jouée (près du centre du village).
+func _sync_chain_buildings() -> Dictionary:
+	var r: Rect2 = village.buildable_rect()
+	var res: Dictionary = group.chains.sync_village(village, GameSession.site_id, r.get_center() + Vector2(0.0, r.size.y * 0.15))
+	_chain_buildings.clear()
+	for b: Building in village.buildings:
+		var o: Dictionary = group.chains.outlet_of_building(b)
+		if not o.is_empty():
+			_chain_buildings[b.id] = int(o["id"])
+	return res
+
+
+func _on_chain_action(kind: String, outlet_id: int) -> void:
+	match kind:
+		"opened":
+			var res: Dictionary = _sync_chain_buildings()
+			var o: Dictionary = group.chains.get_outlet(outlet_id)
+			var b: ChainBrand = group.chains.get_brand(int(o.get("brand", 0)))
+			var added: Array = res.get("added", [])
+			if not added.is_empty():
+				var bd: Building = village.get_building(int(added[0]))
+				chains_panel.close_sheet()
+				rig.focus_on(Vector3(bd.xz.x, heightfield.height_at(bd.xz.x, bd.xz.y), bd.xz.y), minf(rig.distance, 260.0), 0.8)
+			toast.show_message("ENSEIGNES", "%s ouvre à %s !" % [b.name if b != null else "L'enseigne", group.display_name(String(o.get("site", "")))])
+			gameplay.note_chain("opened")
+		"closed":
+			_sync_chain_buildings()
+		"upgraded":
+			gameplay.note_chain("upgraded")
+	GameSession.save_group(group)
+	request_save()
+
+
+## Fin de journée : toutes les enseignes servent leurs clients ; le bénéfice va dans la caisse de la station.
+func _settle_chains(report: Dictionary) -> Dictionary:
+	if chains_panel == null or group.chains.outlets.is_empty():
+		return {}
+	var day: int = int(report.get("day", sim.clock.day))
+	var ld: Dictionary = group.chains.last_day
+	if int(ld.get("day", -1)) == day and String(ld.get("site", "")) == GameSession.site_id:
+		return {}   # déjà réglée (rechargement dans la même soirée)
+	var inputs: Dictionary = {}
+	for s: String in group.open:
+		inputs[s] = _chain_inputs(s)
+	var v: int = int(report.get("visitors", 0))
+	var guests: int = int((report.get("lodging", {}) as Dictionary).get("occupied", int(v * 0.45)))
+	inputs[GameSession.site_id] = {"visitors": v, "guests": guests, "weather": sim.events.weather_today}
+	var sum: Dictionary = group.chains.simulate_day(inputs, day)
+	sum["site"] = GameSession.site_id
+	sim.economy.set_money(sim.economy.money + int(sum["net"]))
+	var shown: Dictionary = sum.duplicate()
+	var by: Dictionary = {}
+	for k: Variant in (sum["by_site"] as Dictionary):
+		by[group.display_name(String(k))] = (sum["by_site"] as Dictionary)[k]
+	shown["by_site"] = by
+	chains_panel.refresh()
+	return shown

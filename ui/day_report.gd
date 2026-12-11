@@ -30,6 +30,7 @@ signal staff_change_requested(what: String, value: int)
 signal hotel_panel_requested(tab: String)
 ## Étape 13 : « Prendre le volant » d'une dameuse sur une piste (GameplayHub).
 signal drive_requested(piste_id: int)
+signal chains_requested                 ## étape 14 : panneau « Enseignes »
 
 const PRICE_STEP: int = 5
 const NEW_GAME_CONFIRM_MS: int = 4000
@@ -177,6 +178,7 @@ func _rebuild() -> void:
 	# Étape 6 : fin de saison, neige, vacances, personnel et damage de nuit.
 	_add_station_blocks(w)
 	_add_hotel_block(w)
+	_add_chains_block(w)
 
 	# Conseils.
 	var tips: Array[Dictionary] = advice_list(report.get("complaints", []), 3)
@@ -759,4 +761,39 @@ func _add_hotel_block(w: float) -> void:
 		b.pressed.connect(func() -> void: hotel_panel_requested.emit(String(t[0])))
 		row.add_child(b)
 	v.add_child(row)
+	_content.add_child(card)
+
+
+## Étape 14 (lot W) : ligne « Enseignes » (bénéfice du jour de toutes les enseignes du groupe, versé en caisse).
+## options["chains"] = {net, revenue, costs, customers, by_site: {nom de station: €}} ; absent = rien.
+func _add_chains_block(w: float) -> void:
+	var c: Dictionary = options.get("chains", {})
+	if c.is_empty():
+		return
+	var card: PanelContainer = PanelContainer.new()
+	card.name = "ChainsBlock"
+	card.theme_type_variation = "SoftPanel"
+	var v: VBoxContainer = make_vbox(4)
+	card.add_child(v)
+	var row: HBoxContainer = make_hbox(8)
+	var l: Label = make_label("Enseignes", "StrongLabel")
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	var net: int = int(c.get("net", 0))
+	var nl: Label = make_label(signed_money(net), "PositiveLabel" if net >= 0 else "NegativeLabel")
+	nl.name = "ChainsNet"
+	row.add_child(nl)
+	v.add_child(row)
+	var parts: PackedStringArray = PackedStringArray()
+	var by: Dictionary = c.get("by_site", {})
+	for k: Variant in by:
+		parts.append("%s %s" % [String(k), signed_money(int(by[k]))])
+	v.add_child(make_wrapped("%s clients servis · recettes %s €, loyers et personnel %s €" % [Hud.format_thousands(int(c.get("customers", 0))),
+		Hud.format_thousands(int(c.get("revenue", 0))), Hud.format_thousands(int(c.get("costs", 0)))], "SoftLabel", w - 24.0))
+	if not parts.is_empty():
+		v.add_child(make_wrapped(" · ".join(parts), "SoftLabel", w - 24.0))
+	var b: Button = make_button("Enseignes", "GhostButton")
+	b.name = "OpenChains"
+	b.pressed.connect(func() -> void: chains_requested.emit())
+	v.add_child(b)
 	_content.add_child(card)

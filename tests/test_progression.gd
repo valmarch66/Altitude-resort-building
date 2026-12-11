@@ -78,6 +78,11 @@ func test_first_steps_chain() -> void:
 	runner.check(not p.is_unlocked("lift_chair"), "télésiège verrouillé au départ")
 	runner.check(p.is_unlocked("lift_tbar") and p.is_unlocked("n_importe_quoi"), "le reste est libre")
 	var s: Dictionary = _base()
+	# Étape 14 : pendant l'accueil du tutoriel, la billetterie n'est pas encore « prête ».
+	s["welcomed"] = false
+	p.evaluate(s)
+	runner.check(log.completed.is_empty(), "08:00, accueil en cours : rien de validé (%s)" % [log.completed])
+	s["welcomed"] = true
 	p.evaluate(s)
 	runner.check(log.completed == ["tickets_ready"], "billetterie déjà là : validée tout de suite (%s)" % [log.completed])
 	runner.check(String(p.current()["id"]) == "first_tbar", "puis le téléski")
