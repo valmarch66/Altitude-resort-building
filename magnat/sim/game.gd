@@ -402,6 +402,50 @@ func quote(l: Lot, price: int, down_pct: float, years: int) -> Dictionary:
 		"need": need, "max_pay": max_pay, "ok": reason == "", "reason": reason}
 
 
+## Renégociation possible si le taux du marché est passé au moins 0,4 point sous celui du prêt.
+func can_renegotiate(l: Lot) -> bool:
+	return l.owner == 0 and l.loan_left > 0 and loan_rate(20) <= l.loan_rate - 0.4
+
+
+func renegotiate_fee(l: Lot) -> int:
+	return int(round(float(l.loan_left) * 0.01 / 100.0)) * 100 + 1500
+
+
+## Nouveau taux du moment sur 20 ans, contre 1 % du capital restant + frais de dossier.
+func renegotiate(l: Lot) -> String:
+	if not can_renegotiate(l):
+		return "Le taux actuel n'est pas assez bas pour renégocier."
+	var fee: int = renegotiate_fee(l)
+	if cash - fee < 0:
+		return "Il faut %s de trésorerie pour les frais." % Catalog.money(fee)
+	cash -= fee
+	acc["purchases"] = int(acc["purchases"]) + fee
+	var old: float = l.loan_rate
+	l.loan_rate = loan_rate(20)
+	l.loan_monthly = Catalog.monthly_payment(l.loan_left, l.loan_rate, 20)
+	push_news("Prêt renégocié : %s passe de %s à %s." % [l.title(), Catalog.pct(old / 100.0, 2), Catalog.pct(l.loan_rate / 100.0, 2)], "good")
+	changed.emit()
+	return ""
+
+
+## Remboursement anticipé (pénalité de 2 % du capital restant).
+func repay_loan(l: Lot) -> String:
+	if l.owner != 0 or l.loan_left <= 0:
+		return "Aucun prêt sur ce bien."
+	var due: int = l.loan_left + int(float(l.loan_left) * 0.02)
+	if cash - due < 0:
+		return "Il faut %s de trésorerie." % Catalog.money(due)
+	cash -= due
+	acc["purchases"] = int(acc["purchases"]) + due
+	l.loan_left = 0
+	l.loan_monthly = 0
+	flags["loan_paid"] = true
+	push_news("Prêt soldé par anticipation : %s n'a plus de dette." % l.title(), "good")
+	_check_objectives()
+	changed.emit()
+	return ""
+
+
 ## Plus grosse mensualité encore acceptée par la banque.
 func room_monthly() -> int:
 	return maxi(0, int(float(monthly_income()) * Catalog.DEBT_RATIO) - monthly_debt())

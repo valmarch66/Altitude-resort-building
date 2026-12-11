@@ -25,6 +25,8 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Copropriété : majoritaire dans un immeuble, on vote un ravalement (+20 % d'état, +6 % de valeur pour tous les lots).
 - Clientèle par bien (familles, aisés, internationaux...) et dernier avis des locataires.
 - Calque « Prix au m² » sur la carte (prix et évolution sur un an par quartier).
+- Banque : renégociation quand les taux baissent (1 % + 1 500 €), remboursement anticipé (2 %).
+- Gestion locative par une agence (7 %) : loyer remis au prix du marché chaque mois.
 - 9 défis à primes en parallèle des objectifs (onglet Station).
 - Musique, vent et sons d'interface repris d'Altitude ; réglages Sons / Musique (user://pp_settings.cfg).
 

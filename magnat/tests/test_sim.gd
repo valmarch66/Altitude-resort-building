@@ -161,3 +161,17 @@ func test_split_creates_twin_lot() -> void:
 	check(twin.owner == 0 and l.surface + twin.surface >= s0 - 1, "surfaces conservées")
 	check(g.building_of(l).lots.has(twin.id), "lot rattaché au bâtiment")
 	check(g.value_of(l) + g.value_of(twin) > v0, "valeur totale en hausse")
+
+
+func test_renegotiate_and_repay() -> void:
+	var g: Game = _game()
+	var l: Lot = _starter(g)
+	check(g.buy(l, l.ask, 0.2, 20) == "", "achat à crédit")
+	l.loan_rate = g.loan_rate(20) + 1.5
+	var m0: int = l.loan_monthly
+	check(g.can_renegotiate(l), "renégociation proposée")
+	g.cash = 1000000
+	check(g.renegotiate(l) == "", "renégocié")
+	check(l.loan_rate < g.loan_rate(20) + 0.01 and not g.can_renegotiate(l), "taux du marché appliqué")
+	check(g.repay_loan(l) == "" and l.loan_left == 0 and l.loan_monthly == 0, "prêt soldé")
+	check(m0 > 0, "mensualité initiale")

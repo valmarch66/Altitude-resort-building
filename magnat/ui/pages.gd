@@ -348,6 +348,41 @@ func _bank(body: VBoxContainer) -> Dictionary:
 		v2.add_child(_note("Découvert : agios de %s par an, et au-delà de %s la banque finit par vendre un bien." % [
 			Catalog.pct(Catalog.OVERDRAFT_RATE), Catalog.money(-Catalog.OVERDRAFT_LIMIT)], Kit.RED))
 	body.add_child(card)
+	var loans: Array[Lot] = []
+	for l: Lot in game.my_lots():
+		if l.loan_left > 0:
+			loans.append(l)
+	if not loans.is_empty():
+		body.add_child(Kit.section("Vos prêts · %d" % loans.size()))
+		for l2: Lot in loans:
+			var lc: PanelContainer = Kit.card()
+			var lv: VBoxContainer = Kit.vbox(5)
+			lc.add_child(lv)
+			var lh: HBoxContainer = Kit.hbox(6)
+			var lt: Label = Kit.label(l2.title(), "H2")
+			lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lh.add_child(lt)
+			lh.add_child(Kit.label(Catalog.pct(l2.loan_rate / 100.0, 2), "H2"))
+			lv.add_child(lh)
+			lv.add_child(Kit.kv("Capital restant · mensualité", "%s · %s / mois" % [Catalog.money(l2.loan_left), Catalog.money(l2.loan_monthly)]))
+			var row: HBoxContainer = Kit.hbox(8)
+			var lid: int = l2.id
+			if game.can_renegotiate(l2):
+				var rb: Button = Kit.button("Renégocier à %s · %s" % [Catalog.pct(game.loan_rate(20) / 100.0, 2), Kit.short_money(game.renegotiate_fee(l2))], "Primary", func() -> void:
+					var err: String = game.renegotiate(game.lot(lid))
+					if err != "":
+						_err(err))
+				rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				row.add_child(rb)
+			var pb: Button = Kit.button("Solder · %s" % Kit.short_money(l2.loan_left + int(float(l2.loan_left) * 0.02)), "", func() -> void:
+				var err2: String = game.repay_loan(game.lot(lid))
+				if err2 != "":
+					_err(err2))
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(pb)
+			lv.add_child(row)
+			body.add_child(lc)
+		body.add_child(_note("Quand les taux baissent d'au moins 0,4 point, renégociez (1 % du capital + 1 500 € de frais). Solder coûte 2 % de pénalité."))
 	body.add_child(Kit.section("Patrimoine net, mois par mois"))
 	var chart: Chart = Chart.new()
 	chart.values = game.worth_history
