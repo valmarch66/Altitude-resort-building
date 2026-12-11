@@ -85,6 +85,36 @@ func _initialize() -> void:
 		"panel":
 			main.call("open_transport")
 			await _frames(30)
+		"access", "lifts":
+			# Remontée la plus éloignée du front de neige : route + parking, skibus.
+			var far: Lift = null
+			var fd: float = 0.0
+			for l: Lift in area.lifts:
+				var dd: float = float(sim.lift_access_info(l.id).get("dist", 0.0))
+				if dd > fd:
+					fd = dd
+					far = l
+			sim.economy.set_money(400000)
+			sim.transport_action("road:%d" % far.id)
+			sim.transport_action("skibus:2")
+			var g3: int = 0
+			while sim.clock.minutes < 690.0 and g3 < 100000:
+				sim.step(1.0)
+				g3 += 1
+			main.call("set_speed", 0)
+			if scenario == "lifts":
+				main.call("open_transport")
+				await _frames(20)
+				var tp: TransportPanel = main.get("transport_panel")
+				var sc2: ScrollContainer = tp.get("_scroll")
+				var blk2: Control = tp.find_child("Skibus0", true, false) as Control
+				if sc2 != null and blk2 != null:
+					sc2.scroll_vertical = int(blk2.get_global_rect().position.y - sc2.get_global_rect().position.y) - 200
+				await _frames(20)
+			else:
+				var pk: Vector3 = sim.parking_point(far)
+				rig.focus_on(pk, 170.0, 0.01)
+				await _frames(40)
 		"map", "airport_map":
 			main.call("open_group_map")
 			await _frames(40)

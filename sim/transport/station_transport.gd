@@ -36,6 +36,19 @@ const SNOW_BOOST: float = 1.35   ## neige sur la route : on prend le train
 const LINK_BONUS: float = 0.03   ## chaque ligne du massif reliée : part du train et demande en plus
 const MAX_SHARE: float = 0.6
 
+## Accès aux remontées éloignées (demande du 11 déc.) : route + petit parking jusqu'au bas d'une remontée, skibus.
+const ROAD_COST_BASE: int = 6000
+const ROAD_COST_PER_M: int = 16
+const ROAD_UPKEEP: int = 40
+const PARKING_CARS: int = 60           ## places du parking au bout de la route
+const ROAD_ARRIVALS: float = 0.22      ## poids des arrivées directes par parking (front de neige = 1)
+const SKIBUS_PER_HOUR: Array[int] = [0, 3, 5, 8]
+const SKIBUS_COST: Array[int] = [0, 5000, 8000, 12000]
+const SKIBUS_UPKEEP: Array[int] = [0, 90, 160, 260]
+const SKIBUS_WAIT_S: Array[float] = [0.0, 40.0, 25.0, 15.0]   ## attente moyenne (s de simulation)
+const SKIBUS_SPEED: float = 15.0       ## m/s de simulation (marche : 5)
+const SKIBUS_MIN_M: float = 220.0      ## arrêts aux remontées à plus de 220 m du front de neige
+
 ## Villes de départ (inventées) : les grandes lignes viennent de loin.
 const ORIGINS: Array[String] = ["Valbourg", "Lémance", "Port-Ardent", "Saint-Aurèle", "Montclair", "Bérange"]
 const GRANDE_ORIGINS: Array[String] = ["Aurélia-Capitale", "Nordhaven", "Castelmare"]
@@ -53,6 +66,8 @@ var total_rail: int = 0     ## voyageurs arrivés en train depuis l'ouverture de
 
 ## Recopiés par la scène depuis le groupe (non sauvegardés ici).
 var rail_links: int = 0     ## stations du massif reliées à celle-ci par une ligne
+var roads: Array[int] = []  ## remontées reliées au réseau du village par une route + parking (ids)
+var skibus: int = 0         ## 0 : pas de skibus ; 1..3 : fréquence
 var link_upkeep: int = 0    ## part de l'entretien des lignes du massif payée par cette station
 var air: Dictionary = {}    ## aéroport du groupe vu de cette station (GroupTransport.air_for) ; vide = aucun
 
@@ -102,6 +117,50 @@ func buy_gondola(economy: Economy) -> bool:
 		return false
 	gondola = true
 	return true
+
+
+# --- Accès aux remontées -----------------------------------------------------------------------------------
+
+static func road_cost(length_m: float) -> int:
+	return ROAD_COST_BASE + int(round(length_m)) * ROAD_COST_PER_M
+
+
+func has_road(lift_id: int) -> bool:
+	return roads.has(lift_id)
+
+
+func add_road(lift_id: int, length_m: float, economy: Economy) -> bool:
+	if roads.has(lift_id) or not economy.spend(road_cost(length_m)):
+		return false
+	roads.append(lift_id)
+	return true
+
+
+func skibus_cost(target: int) -> int:
+	var c: int = 0
+	for i: int in range(skibus + 1, clampi(target, 0, 3) + 1):
+		c += SKIBUS_COST[i]
+	return c
+
+
+func set_skibus(target: int, economy: Economy) -> bool:
+	target = clampi(target, 0, SKIBUS_PER_HOUR.size() - 1)
+	if target == skibus:
+		return false
+	var c: int = skibus_cost(target)
+	if c > 0 and not economy.spend(c):
+		return false
+	skibus = target
+	return true
+
+
+## Retire les routes des remontées démolies.
+func prune_roads(lift_ids: Array[int]) -> void:
+	var keep: Array[int] = []
+	for id: int in roads:
+		if lift_ids.has(id):
+			keep.append(id)
+	roads = keep
 
 
 # --- Desserte ---------------------------------------------------------------------------------------------
@@ -164,9 +223,10 @@ func access_bonus(day: int) -> float:
 
 
 func daily_costs() -> int:
+	var lift_access: int = ROAD_UPKEEP * roads.size() + SKIBUS_UPKEEP[skibus]
 	if level <= 0:
-		return link_upkeep
-	return link_upkeep + UPKEEP[level] + SHUTTLE_UPKEEP[shuttle] + (GONDOLA_UPKEEP if gondola else 0)
+		return link_upkeep + lift_access
+	return lift_access + link_upkeep + UPKEEP[level] + SHUTTLE_UPKEEP[shuttle] + (GONDOLA_UPKEEP if gondola else 0)
 
 
 # --- Horaires ---------------------------------------------------------------------------------------------
@@ -238,11 +298,12 @@ func close_day(day: int, visitors: int, snowy: bool, congestion: float) -> Dicti
 
 
 func is_empty() -> bool:
-	return level <= 0 and shuttle == 0 and not gondola and total_rail == 0
+	return level <= 0 and shuttle == 0 and not gondola and total_rail == 0 and roads.is_empty() and skibus == 0
 
 
 func to_dict() -> Dictionary:
-	return {"level": level, "shuttle": shuttle, "gondola": gondola, "last": last.duplicate(), "total_rail": total_rail}
+	return {"level": level, "shuttle": shuttle, "gondola": gondola, "last": last.duplicate(), "total_rail": total_rail,
+		"roads": roads.duplicate(), "skibus": skibus}
 
 
 func load_dict(d: Dictionary) -> void:
@@ -252,3 +313,10 @@ func load_dict(d: Dictionary) -> void:
 	var l: Variant = d.get("last", {})
 	last = (l as Dictionary).duplicate() if l is Dictionary else {}
 	total_rail = maxi(0, int(d.get("total_rail", 0)))
+	roads = []
+	var r: Variant = d.get("roads", [])
+	if r is Array:
+		for v: Variant in (r as Array):
+			if (v is int or v is float) and not roads.has(int(v)):
+				roads.append(int(v))
+	skibus = clampi(int(d.get("skibus", 0)), 0, SKIBUS_PER_HOUR.size() - 1)

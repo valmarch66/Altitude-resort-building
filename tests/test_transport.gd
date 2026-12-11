@@ -181,3 +181,58 @@ func test_render_station_view() -> void:
 	check(tv.visible and tv.train_visible(), "gare et rame à quai dessinées")
 	check(tv.rail.size() > 2 and tv.rail[0].distance_to(tv.rail[tv.rail.size() - 1]) > 200.0, "voie jusqu'au tunnel")
 	tv.free()
+
+
+# --- Accès aux remontées éloignées (demande du 11 déc.) -----------------------------------------------------
+
+func _up(d: float, side: float = 0.0) -> Vector2:
+	return _h().fall_line(d, Heightfield.Lane.CENTER) + Vector2(side, 0.0)
+
+
+## Station de test : téléski + verte près du front de neige, et un second téléski + verte loin sur le côté.
+func _far_station(side: float) -> SkiArea:
+	var area: SkiArea = SkiArea.new(_h())
+	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, _up(20, -120.0), _up(290, -120.0)))
+	area.add_piste(Piste.create(_h(), PackedVector2Array([_up(289, -139.0), _up(215, -66.0), _up(95, -76.0), _up(20, -170.0)])))
+	area.add_lift(Lift.create(_h(), Lift.Kind.TBAR, _up(20, side), _up(290, side)))
+	area.add_piste(Piste.create(_h(), PackedVector2Array([_up(289, side - 19.0), _up(215, side + 54.0), _up(95, side + 44.0), _up(20, side - 50.0)])))
+	return area
+
+
+func _far_sim(area: SkiArea) -> ResortSim:
+	var sim: ResortSim = ResortSim.new()
+	var t: Dictionary = {"ticket_capacity": 600, "parking": 300, "beds": 0, "attractiveness": 200}
+	sim.setup(area, func() -> Dictionary: return t, 4)
+	return sim
+
+
+func _rides_by_noon(sim: ResortSim, lift_id: int) -> float:
+	var guard: int = 0
+	while sim.clock.minutes < 720.0 and guard < 20000:
+		sim.step(1.0)
+		guard += 1
+	return float(sim.lift_access_info(lift_id).get("share", 0.0))
+
+
+func test_distant_lift_gets_skiers_once_connected() -> void:
+	var area: SkiArea = _far_station(520.0)
+	check(area.lifts.size() == 2 and area.pistes.size() == 2, "station de test : deux secteurs (%d pistes)" % area.pistes.size())
+	if area.lifts.size() < 2:
+		return
+	var far: Lift = area.lifts[1]
+	var base: ResortSim = _far_sim(area)
+	var info: Dictionary = base.lift_access_info(far.id)
+	check(bool(info.get("far", false)), "remontée éloignée (%d m)" % int(info.get("dist", 0)))
+	var share0: float = _rides_by_noon(base, far.id)
+	var linked: ResortSim = _far_sim(area)
+	linked.economy.set_money(500000)
+	check(linked.transport_action("road:%d" % far.id) and linked.transport_action("skibus:2"), "route, parking et skibus achetés")
+	check(String(linked.lift_access_info(far.id)["mode"]) == "bus", "accès par le skibus")
+	var share1: float = _rides_by_noon(linked, far.id)
+	print("  partage remontée éloignée : %.2f -> %.2f" % [share0, share1])
+	check(share1 > share0 + 0.05, "la remontée éloignée attire plus de skieurs une fois reliée (%d %% → %d %%)" % [int(share0 * 100.0), int(share1 * 100.0)])
+	var d: Dictionary = linked.to_dict()
+	var again: ResortSim = _far_sim(area)
+	again.load_dict(d)
+	check(again.transport.has_road(far.id) and again.transport.skibus == 2, "route et skibus relus")
+	check(not _far_sim(area).to_dict().has("transport"), "sans accès : clé absente")

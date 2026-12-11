@@ -42,6 +42,11 @@ var _walk: PackedVector3Array = PackedVector3Array()
 var _walk_cum: PackedFloat32Array = PackedFloat32Array()
 var _cable: Array[Vector3] = []
 var station_point: Vector3 = Vector3.ZERO   ## devant le bâtiment voyageurs (caméra, captures)
+## Accès aux remontées : routes + parkings (un maillage), boucle du skibus.
+var _roads: MeshInstance3D
+var _roads_key: String = ""
+var _skibus_path: PackedVector3Array = PackedVector3Array()
+var _skibus_cum: PackedFloat32Array = PackedFloat32Array()
 
 
 func setup(hf: Heightfield, village: Village, resort: ResortSim) -> void:
@@ -56,8 +61,12 @@ func setup(hf: Heightfield, village: Village, resort: ResortSim) -> void:
 	_static.name = "RailStation"
 	_static.material_override = _mat
 	add_child(_static)
+	_roads = MeshInstance3D.new()
+	_roads.name = "AccessRoads"
+	_roads.material_override = _mat
+	add_child(_roads)
 	_trains = _mm("Trains", coach_mesh(), COACHES * 2, true)
-	_buses = _mm("Shuttles", bus_mesh(), 4, true)
+	_buses = _mm("Shuttles", bus_mesh(), 8, true)
 	_people = _mm("Travellers", person_mesh(), PEOPLE, false)
 	_cabins = _mm("Cabins", cabin_mesh(), 16, false)
 	_layout()
@@ -157,13 +166,23 @@ func refresh() -> void:
 	if key != _built_key:
 		_built_key = key
 		_static.mesh = static_mesh(tr.level, tr.gondola) if tr.level > 0 else null
-	visible = tr.level > 0
-	if tr.level <= 0:
-		return
+	var rkey: String = "%s|%d|%d" % [tr.roads, tr.skibus, sim.ski_area.lifts.size() if sim.ski_area != null else 0]
+	if rkey != _roads_key:
+		_roads_key = rkey
+		_build_access(tr)
+	visible = tr.level > 0 or not tr.roads.is_empty() or tr.skibus > 0
+	_static.visible = tr.level > 0
 	var m: float = sim.clock.minutes
-	_update_train(tr, m)
-	_update_buses(tr, m)
-	_update_cabins(tr, m)
+	if tr.level > 0:
+		_update_train(tr, m)
+		_update_buses(tr, m)
+		_update_cabins(tr, m)
+	else:
+		_trains.multimesh.visible_instance_count = 0
+		_people.multimesh.visible_instance_count = 0
+		_buses.multimesh.visible_instance_count = 0
+		_cabins.multimesh.visible_instance_count = 0
+	_update_skibus(tr, m)
 
 
 func _update_train(tr: StationTransport, m: float) -> void:
@@ -251,6 +270,117 @@ func _update_cabins(tr: StationTransport, m: float) -> void:
 		mm.set_instance_custom_data(i, RED)
 		mm.set_instance_color(i, Color.WHITE)
 	mm.visible_instance_count = n
+
+
+# --- Accès aux remontées -------------------------------------------------------------------------------
+
+## Routes (du réseau du village au parking de chaque remontée reliée), parkings, boucle du skibus.
+func _build_access(tr: StationTransport) -> void:
+	var k: MeshKit = MeshKit.new()
+	var n: int = 0
+	for id: int in tr.roads:
+		var l: Lift = sim.ski_area.get_lift(id)
+		if l == null:
+			continue
+		var park: Vector3 = sim.parking_point(l)
+		var from: Vector2 = _nearest_road_point(Vector2(park.x, park.z))
+		_road_ribbon(k, from, Vector2(park.x, park.z))
+		_parking(k, park, Vector2(l.bottom.x - park.x, l.bottom.z - park.z))
+		n += 1
+	_roads.mesh = k.commit() if n > 0 else null
+	_skibus_path = PackedVector3Array()
+	if tr.skibus > 0:
+		var f: Vector3 = sim.village_point()
+		var stops: Array[Vector3] = []
+		for l2: Lift in sim.ski_area.lifts:
+			if Vector2(l2.bottom.x - f.x, l2.bottom.z - f.z).length() >= StationTransport.SKIBUS_MIN_M:
+				stops.append(sim.parking_point(l2))
+		stops.sort_custom(func(a: Vector3, b: Vector3) -> bool: return atan2(a.x - f.x, a.z - f.z) < atan2(b.x - f.x, b.z - f.z))
+		if not stops.is_empty():
+			var pts: Array[Vector3] = [f]
+			pts.append_array(stops)
+			pts.append(f)
+			for i: int in pts.size() - 1:
+				for j: int in 12:
+					var p: Vector3 = pts[i].lerp(pts[i + 1], float(j) / 12.0)
+					_skibus_path.append(Vector3(p.x, VillageView.ground_height(_hf, p.x, p.z) + 0.2, p.z))
+			_skibus_path.append(Vector3(f.x, VillageView.ground_height(_hf, f.x, f.z) + 0.2, f.z))
+	_skibus_cum = LifeKit.cumulative(_skibus_path) if _skibus_path.size() > 1 else PackedFloat32Array()
+
+
+func _nearest_road_point(p: Vector2) -> Vector2:
+	var best: Vector2 = Vector2(sim.village_point().x, sim.village_point().z)
+	var bd: float = p.distance_to(best)
+	for r: Dictionary in _village.roads.roads:
+		var pts: PackedVector2Array = r["points"]
+		for i: int in pts.size() - 1:
+			var c: Vector2 = Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+			if p.distance_to(c) < bd:
+				bd = p.distance_to(c)
+				best = c
+	return best
+
+
+const ASPHALT: Color = Color(0.30, 0.31, 0.34)
+
+
+func _road_ribbon(k: MeshKit, a: Vector2, b: Vector2) -> void:
+	var d: Vector2 = b - a
+	var dl: float = d.length()
+	if dl < 2.0:
+		return
+	var side: Vector2 = Vector2(-d.y, d.x).normalized() * 3.2
+	var n: int = maxi(2, int(dl / 8.0))
+	for i: int in n:
+		var p0: Vector2 = a + d * float(i) / float(n)
+		var p1: Vector2 = a + d * float(i + 1) / float(n)
+		var y0: float = VillageView.ground_height(_hf, p0.x, p0.y) + 0.12
+		var y1: float = VillageView.ground_height(_hf, p1.x, p1.y) + 0.12
+		k.quad(Vector3(p0.x - side.x, y0, p0.y - side.y), Vector3(p1.x - side.x, y1, p1.y - side.y),
+			Vector3(p1.x + side.x, y1, p1.y + side.y), Vector3(p0.x + side.x, y0, p0.y + side.y), ASPHALT, MeshKit.KIND_PLAIN, Vector3.UP)
+		if i % 2 == 0:   # ligne médiane en tirets
+			var c0: Vector2 = p0.lerp(p1, 0.2)
+			var c1: Vector2 = p0.lerp(p1, 0.7)
+			var w: Vector2 = side.normalized() * 0.12
+			k.quad(Vector3(c0.x - w.x, y0 + 0.03, c0.y - w.y), Vector3(c1.x - w.x, y1 + 0.03, c1.y - w.y),
+				Vector3(c1.x + w.x, y1 + 0.03, c1.y + w.y), Vector3(c0.x + w.x, y0 + 0.03, c0.y + w.y), Color(0.93, 0.92, 0.86), MeshKit.KIND_PLAIN, Vector3.UP)
+
+
+## Petit parking (24 × 16 m) : dalle, places peintes, panneau P bleu.
+func _parking(k: MeshKit, at: Vector3, toward: Vector2) -> void:
+	var ang: float = atan2(toward.x, toward.y)
+	var keep: Transform3D = k.xform
+	var top: float = at.y
+	for sx: float in [-11.0, 11.0]:
+		for sz: float in [-7.0, 7.0]:
+			var w: Vector3 = Vector3(at.x, 0, at.z) + Basis(Vector3.UP, ang) * Vector3(sx, 0, sz)
+			top = maxf(top, VillageView.ground_height(_hf, w.x, w.z))
+	k.xform = Transform3D(Basis(Vector3.UP, ang), Vector3(at.x, top, at.z))
+	k.box(Vector3(0, -0.2, 0), Vector3(12.0, 0.35, 8.0), ASPHALT, MeshKit.KIND_PLAIN, true, STONE)
+	for i: int in 9:
+		k.box(Vector3(-10.0 + 2.5 * float(i), 0.17, -4.0), Vector3(0.07, 0.02, 2.4), Color(0.93, 0.92, 0.86))
+	k.box(Vector3(11.5, 1.4, 7.5), Vector3(0.08, 1.4, 0.08), Color(0.3, 0.3, 0.32))
+	k.box(Vector3(11.5, 2.9, 7.5), Vector3(0.5, 0.5, 0.05), Color("2F5F9E"))
+	k.box(Vector3(11.5, 2.9, 7.56), Vector3(0.22, 0.3, 0.02), Color(0.97, 0.97, 0.99))
+	k.xform = keep
+
+
+## Skibus : boucle front de neige → arrêts des remontées éloignées, de 8 h 15 à 17 h 15.
+func _update_skibus(tr: StationTransport, m: float) -> void:
+	var mm: MultiMesh = _buses.multimesh
+	var base: int = mm.visible_instance_count if tr.level > 0 else 0
+	if tr.skibus <= 0 or _skibus_cum.size() < 2 or m < 495.0 or m > 1035.0:
+		mm.visible_instance_count = base
+		return
+	var count: int = tr.skibus
+	var total: float = _skibus_cum[_skibus_cum.size() - 1]
+	for i: int in count:
+		var s: float = fposmod(m * 40.0 + total * float(i) / float(count), total)
+		var a: Array[Vector3] = LifeKit.sample(_skibus_path, _skibus_cum, s)
+		mm.set_instance_transform(base + i, Transform3D(Basis(Vector3.UP, atan2(a[1].x, a[1].z)), a[0]))
+		mm.set_instance_custom_data(base + i, Color("2F5F9E"))
+		mm.set_instance_color(base + i, Color.WHITE)
+	mm.visible_instance_count = base + count
 
 
 # --- Maillages --------------------------------------------------------------------------------------------

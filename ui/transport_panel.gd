@@ -66,6 +66,7 @@ func _rebuild() -> void:
 	_modal_card(info, w)
 	if int(info["level"]) > 0:
 		_schedule_card(info, w)
+	_lifts_card(w)
 	if group != null:
 		_lines_card(w)
 	_extra_cards(info, w)
@@ -192,6 +193,44 @@ func _schedule_card(info: Dictionary, w: float) -> void:
 		v.add_child(row)
 	if StationTransport.is_busy_day(sim.clock.day):
 		v.add_child(make_wrapped("Week-end ou vacances : trains en plus et rames allongées.", "SoftLabel", w - 24.0))
+
+
+## Accès aux remontées depuis le front de neige : skibus, routes + parkings, fréquentation de chaque remontée.
+func _lifts_card(w: float) -> void:
+	if sim.ski_area == null or sim.ski_area.lifts.is_empty():
+		return
+	var tr: StationTransport = sim.transport
+	var v: VBoxContainer = _card("ACCÈS AUX REMONTÉES")
+	v.add_child(make_wrapped("Plus une remontée est loin du front de neige, moins on la prend. Skibus, routes avec parking et pistes "
+		+ "de liaison rapprochent les secteurs éloignés.", "SoftLabel", w - 24.0))
+	var sr: HBoxContainer = make_hbox(6)
+	for i: int in StationTransport.SKIBUS_PER_HOUR.size():
+		var b: Button = make_button("Pas de skibus" if i == 0 else "%d/h" % StationTransport.SKIBUS_PER_HOUR[i], "BrassButton" if tr.skibus == i else "GhostButton", Vector2(0.0, TOUCH_MIN))
+		b.name = "Skibus%d" % i
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.disabled = i > tr.skibus and tr.skibus_cost(i) > sim.economy.money
+		b.pressed.connect(_do.bind("skibus:%d" % i))
+		sr.add_child(b)
+	v.add_child(sr)
+	v.add_child(make_wrapped("Skibus : %s €/jour%s." % [StationTransport.SKIBUS_UPKEEP[tr.skibus], ("" if tr.skibus >= 3 else
+		" · plus fréquent : %s €" % Hud.format_thousands(tr.skibus_cost(tr.skibus + 1)))], "SoftLabel", w - 24.0))
+	for l: Lift in sim.ski_area.lifts:
+		var a: Dictionary = sim.lift_access_info(l.id)
+		if a.is_empty():
+			continue
+		var row: HBoxContainer = make_hbox(8)
+		var tv: VBoxContainer = make_vbox(-2)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_child(make_label("%s · %d %% des passages" % [l.name, int(round(float(a["share"]) * 100.0))], "BodyLabel"))
+		tv.add_child(make_wrapped(String(a["text"]), "SoftLabel", w - 140.0 if bool(a["far"]) and not bool(a["road"]) else w - 24.0))
+		row.add_child(tv)
+		if bool(a["far"]) and not bool(a["road"]):
+			var rb: Button = make_button("Route %s €" % Hud.format_thousands(int(a["road_cost"])), "Button", Vector2(0.0, TOUCH_MIN))
+			rb.name = "Road_%d" % l.id
+			rb.disabled = not bool(a["can_afford"])
+			rb.pressed.connect(_do.bind("road:%d" % l.id))
+			row.add_child(rb)
+		v.add_child(row)
 
 
 func _lines_card(w: float) -> void:

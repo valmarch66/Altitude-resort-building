@@ -118,3 +118,7 @@ repartir de zéro ferait perdre argent, objectifs, étoiles et village.
 - `group.json` : `rail_links` (paires de stations du massif reliées par le train). Absente ou invalide = aucune ligne.
 - Tests : `tests/test_transport.gd::test_resort_integration_and_old_save` (save_v1_advanced.json : pas de gare, clé
   absente, puis aller-retour) et `::test_massif_lines_and_chain_bonus` (group_v13.json : aucune ligne).
+- Accès aux remontées (demande du 11 déc.) : `resort.transport.roads` (remontées reliées par une route + parking)
+  et `resort.transport.skibus` (fréquence). Absentes = aucune route ni skibus ; le choix des remontées depuis le
+  front de neige est seulement adouci (marche ×0,6 au-delà de 150 m). Test :
+  `tests/test_transport.gd::test_distant_lift_gets_skiers_once_connected`.

@@ -328,6 +328,10 @@ func _setup_building() -> void:
 	var lift_sheet: LiftSheet = LiftSheet.new()
 	add_child(lift_sheet)
 	build.set_lift_sheet(lift_sheet)
+	lift_sheet.access_road_pressed.connect(func(lid: int) -> void:   # étape 15 : route + parking au pied
+		if sim.transport_action("road:%d" % lid):
+			toast.show_message("ACCÈS", "Route et parking construits : les voitures montent jusqu'au pied.")
+			request_save())
 	build.wait_provider = func(lid: int) -> float: return sim.queue_wait_minutes(lid)
 	build.ops_provider = func(lid: int) -> Dictionary: return sim.lift_ops_info(lid)   # étape 11 : file, vent, confort
 	build.tool_requested.connect(hud.press_tool)
