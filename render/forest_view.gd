@@ -40,6 +40,11 @@ uniform vec3 foliage_light : source_color;
 uniform vec3 foliage_dark : source_color;
 uniform float model_height = 10.0;
 uniform vec3 sun_dir = vec3(0.4, 0.6, 0.4);   // vers le soleil (monde)
+// Étape 14 : brume de vallée (même dosage que SnowSurface) : les sapins lointains du fond s'y fondent.
+uniform float mist = 0.0;
+uniform vec3 mist_color : source_color = vec3(0.93, 0.94, 0.97);
+uniform float valley_y = 0.0;
+uniform float mist_depth = 150.0;
 
 varying float v_shadow;
 
@@ -99,6 +104,12 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = COLOR.rgb;
+	if (mist > 0.001) {
+		vec3 v_wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float mh = 1.0 - smoothstep(valley_y + mist_depth * 0.15, valley_y + mist_depth * 0.8, v_wpos.y);
+		float md = smoothstep(280.0, 950.0, length(v_wpos - CAMERA_POSITION_WORLD));
+		ALBEDO = mix(ALBEDO, mist_color, clamp(mist * mh * md * 0.8, 0.0, 0.8));
+	}
 	ROUGHNESS = 0.92;
 	SPECULAR = v_shadow > 0.5 ? 0.0 : 0.25;
 }
@@ -124,6 +135,9 @@ var _customs: Array[Color] = []
 var _chunks: Array[Dictionary] = []   ## {idx: indices d'arbres, near: détaillés envoyés, high/low: MultiMesh}
 var _near_mask: PackedByteArray = PackedByteArray()
 var _last_cam: Vector3 = Vector3(INF, INF, INF)
+var _world_size: float = 0.0
+var _mask_dirty: bool = false
+const FLOOR_MASK_RES: int = 192      ## étape 14 : résolution du masque du sous-bois (≈ 15 m par texel)
 
 static var _shared_material: ShaderMaterial
 static var _shared_meshes: Dictionary = {}
@@ -148,6 +162,14 @@ static func default_keep_clear(hf: Heightfield) -> Array[Rect2]:
 func build(hf: Heightfield, seed_value: int, max_trees: int = 3000, keep_clear: Array[Rect2] = []) -> int:
 	var clear: Array[Rect2] = keep_clear if not keep_clear.is_empty() else default_keep_clear(hf)
 	var s: float = hf.world_size()
+	_world_size = s
+	# Étape 14 : fond de vallée (brume du matin) : point le plus bas du relief, épaisseur ∝ limite des arbres.
+	var floor_y: float = INF
+	for vz: int in 33:
+		for vx: int in 33:
+			floor_y = minf(floor_y, hf.height_at(s * (0.02 + 0.96 * vx / 32.0), s * (0.02 + 0.96 * vz / 32.0)))
+	if is_inside_tree():
+		SnowSurface.set_valley(floor_y, maxf(70.0, treeline * 0.28))
 	var n: int = int(s / GRID)
 	# 1) Champ de densité « brut » par case (bosquets) et facteurs de terrain.
 	var dens: PackedFloat32Array = PackedFloat32Array()
@@ -457,6 +479,7 @@ func _assign_chunks() -> void:
 	_near_mask = PackedByteArray()
 	_near_mask.resize(_origins.size())
 	_last_cam = Vector3(INF, INF, INF)
+	_mask_dirty = true
 	if _origins.is_empty():
 		return
 	var lo: Vector2 = Vector2(INF, INF)
@@ -550,9 +573,45 @@ static func _new_mm(mesh: ArrayMesh, count: int) -> MultiMesh:
 
 
 func _process(_delta: float) -> void:
+	if _mask_dirty:
+		_publish_floor_mask()
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null:
 		update_lod(cam.global_position)
+
+
+## Étape 14 : masque du sous-bois publié au relief (SnowSurface) : densité d'arbres par texel, adoucie
+## (un flou 3×3) ; recalculé une fois après chaque changement (construction, couloirs dégagés).
+func _publish_floor_mask() -> void:
+	_mask_dirty = false
+	if _world_size <= 0.0 or not is_inside_tree():
+		return
+	var n: int = FLOOR_MASK_RES
+	var acc: PackedFloat32Array = PackedFloat32Array()
+	acc.resize(n * n)
+	var k: float = float(n) / _world_size
+	for o: Vector3 in _origins:
+		var ix: int = int(o.x * k)
+		var iz: int = int(o.z * k)
+		if ix >= 0 and iz >= 0 and ix < n and iz < n:
+			acc[iz * n + ix] += 1.0
+	for pass_i: int in 1:
+		var b: PackedFloat32Array = PackedFloat32Array()
+		b.resize(n * n)
+		for z: int in n:
+			for x: int in n:
+				var t: float = 0.0
+				for dz: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						t += acc[clampi(z + dz, 0, n - 1) * n + clampi(x + dx, 0, n - 1)]
+				b[z * n + x] = t / 9.0
+		acc = b
+	var bytes: PackedByteArray = PackedByteArray()
+	bytes.resize(n * n)
+	for i: int in n * n:
+		bytes[i] = int(clampf(acc[i] / 1.8, 0.0, 1.0) * 255.0)
+	var img: Image = Image.create_from_data(n, n, false, Image.FORMAT_L8, bytes)
+	SnowSurface.set_forest_mask(ImageTexture.create_from_image(img), _world_size)
 
 
 ## Répartit les arbres entre version détaillée et simplifiée selon `cam_pos` (repère monde).
