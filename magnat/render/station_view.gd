@@ -39,16 +39,25 @@ uniform vec3 forest_floor : source_color = vec3(0.86, 0.86, 0.85);
 varying vec3 wpos;
 varying vec3 wn;
 float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 void fragment() {
 	float slope = 1.0 - wn.y;
-	float n = hsh(floor(wpos.xz / 9.0));
+	float n = vnoise(wpos.xz / 14.0) * 0.6 + vnoise(wpos.xz / 55.0) * 0.4;
+	// Ondulations douces de la neige (congères, traces) : légère ombre bleutée.
+	float drift = vnoise(wpos.xz / 23.0 + vec2(wpos.z / 90.0, 0.0));
 	float rock = smoothstep(0.36, 0.46, slope + (n - 0.5) * 0.08);
 	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (n - 0.5) * 30.0);
-	vec3 ground = mix(grass_col * (0.9 + n * 0.15), snow_col * (0.985 + n * 0.02), snow);
+	vec3 snowy = mix(snow_col, snow_col * vec3(0.93, 0.95, 1.0), smoothstep(0.55, 0.9, drift) * 0.8);
+	vec3 ground = mix(grass_col * (0.9 + n * 0.15), snowy * (0.975 + n * 0.035), snow);
 	vec3 c = mix(ground, rock_col * (0.85 + n * 0.25), rock * (1.0 - 0.35 * snow));
 	c *= COLOR.rgb;
 	ALBEDO = c;
@@ -315,7 +324,7 @@ func _build_roads() -> void:
 		if r.size() == 2:
 			path = _densify(path, 6.0)
 		_ribbon(k, path, 11.0, 0.35, Color(0.90, 0.89, 0.87), MeshKit.KIND_SNOW)
-		_ribbon(k, path, 7.0, 0.45, Color(0.66, 0.63, 0.60), MeshKit.KIND_PLAIN)
+		_ribbon(k, path, 7.0, 0.45, Color(0.72, 0.68, 0.64), MeshKit.KIND_PLAIN)
 		# Lampadaires.
 		var acc: float = 0.0
 		for i: int in range(1, path.size()):
@@ -399,7 +408,7 @@ func _build_decor_chalets() -> void:
 	for r: Array in ROADS:
 		road_paths.append(_densify(catmull(r, 12.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]]), 8.0))
 	var tries: int = 0
-	while _decor.size() < 46 and tries < 3000:
+	while _decor.size() < 62 and tries < 5000:
 		tries += 1
 		var p: Vector2 = Vector2(rng.range_float(-340.0, 330.0), rng.range_float(-200.0, 300.0))
 		if p.x > 100.0 and p.y > 110.0 and p.x < 300.0:
@@ -503,7 +512,7 @@ func _build_forest() -> void:
 				var lisiere: bool = px < -300.0 or px > 320.0 or pz > 270.0
 				var core: bool = absf(px) < 175.0 and pz < 70.0
 				if core:
-					continue
+					dens -= 0.42
 				if not bois and not lisiere:
 					dens -= 0.28
 			if dens < 0.42:

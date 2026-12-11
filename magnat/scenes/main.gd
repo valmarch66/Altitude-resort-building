@@ -199,8 +199,9 @@ func _show_title(has_save: bool) -> void:
 	var gt: GradientTexture2D = GradientTexture2D.new()
 	var gr: Gradient = Gradient.new()
 	gr.set_color(0, Color(0.07, 0.11, 0.17, 0.0))
-	gr.set_color(1, Color(0.07, 0.11, 0.17, 0.92))
-	gr.add_point(0.45, Color(0.07, 0.11, 0.17, 0.0))
+	gr.set_color(1, Color(0.07, 0.11, 0.17, 0.94))
+	gr.add_point(0.36, Color(0.07, 0.11, 0.17, 0.0))
+	gr.add_point(0.52, Color(0.07, 0.11, 0.17, 0.62))
 	gt.gradient = gr
 	gt.fill_from = Vector2(0, 0)
 	gt.fill_to = Vector2(0, 1)
@@ -221,7 +222,7 @@ func _show_title(has_save: bool) -> void:
 	v.alignment = BoxContainer.ALIGNMENT_END
 	m.add_child(v)
 	var kicker: Label = Kit.label(WorldGen.STATION_NAME.to_upper() + "  ·  ALPES", "Brass")
-	kicker.add_theme_color_override("font_color", Kit.BRASS)
+	kicker.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	v.add_child(kicker)
 	var t1: Label = Kit.label("Pierre", "Title")
 	t1.add_theme_font_size_override("font_size", 50)
