@@ -38,6 +38,9 @@ func _initialize() -> void:
 			((main.get("hud") as Hud).get("_scroll") as ScrollContainer).scroll_vertical = int(opts["scroll"])
 	await RenderingServer.frame_post_draw
 	var img: Image = root.get_viewport().get_texture().get_image()
+	print("draw calls %d  primitives %d  objets %d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 	print("pitch %.1f view %.1f dist %.0f fov %.1f" % [rig.pitch_deg, rig.view_pitch_deg, rig.distance, rig.vertical_fov()])
 	print("capture ", out, " -> ", error_string(img.save_png(out)), " ", img.get_size())
 	quit()

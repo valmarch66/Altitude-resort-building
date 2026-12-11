@@ -66,6 +66,9 @@ void fragment() {
 }
 """
 
+## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
+const TREE_LOD_DIST: float = 720.0
+
 const PISTES: Array[Dictionary] = [
 	{"col": Color(0.25, 0.62, 0.30), "w": 30.0, "pts": [Vector2(-60, -960), Vector2(110, -830), Vector2(215, -650), Vector2(175, -460), Vector2(90, -310), Vector2(38, -228)]},
 	{"col": Color(0.20, 0.42, 0.78), "w": 34.0, "pts": [Vector2(-82, -955), Vector2(-40, -770), Vector2(-118, -570), Vector2(-62, -390), Vector2(-28, -232)]},
@@ -536,17 +539,61 @@ func _build_forest() -> void:
 			var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(s, s * rng.range_float(0.95, 1.2), s))
 			xf.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
 		z += spacing
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _tree_mesh()
-	mm.instance_count = xf.size()
-	for i: int in xf.size():
-		mm.set_instance_transform(i, xf[i])
-	(mm.mesh as ArrayMesh).surface_set_material(0, building_mat)
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
+	# Forêt découpée en carrés de 320 m : culling par carré, sapin détaillé de près, simplifié au loin.
+	var near_mesh: ArrayMesh = _tree_mesh()
+	var far_mesh: ArrayMesh = _tree_mesh_far()
+	near_mesh.surface_set_material(0, building_mat)
+	far_mesh.surface_set_material(0, building_mat)
+	var chunks: Dictionary = {}
+	for x: Transform3D in xf:
+		var key: Vector2i = Vector2i(floori(x.origin.x / 320.0), floori(x.origin.z / 320.0))
+		if not chunks.has(key):
+			chunks[key] = []
+		(chunks[key] as Array).append(x)
+	for key2: Vector2i in chunks:
+		var arr: Array = chunks[key2]
+		for far: bool in [false, true]:
+			var mm: MultiMesh = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = far_mesh if far else near_mesh
+			mm.instance_count = arr.size()
+			for i: int in arr.size():
+				mm.set_instance_transform(i, arr[i] as Transform3D)
+			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if far:
+				mmi.visibility_range_begin = TREE_LOD_DIST
+				mmi.visibility_range_begin_margin = 40.0
+			else:
+				mmi.visibility_range_end = TREE_LOD_DIST
+				mmi.visibility_range_end_margin = 40.0
+			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			add_child(mmi)
+
+
+## Sapin lointain : deux étages à 5 pans (30 triangles au lieu de 66), même silhouette.
+func _tree_mesh_far() -> ArrayMesh:
+	var k: MeshKit = MeshKit.new()
+	var green: Color = Color(0.10, 0.25, 0.19)
+	for t: int in 2:
+		var y0: float = 1.2 + float(t) * 3.4
+		var r: float = 2.9 - float(t) * 0.95
+		var hgt: float = 4.4 - float(t) * 0.6
+		var sides: int = 5
+		for s: int in sides:
+			var a0: float = TAU * float(s) / float(sides)
+			var a1: float = TAU * float(s + 1) / float(sides)
+			var p0: Vector3 = Vector3(cos(a0) * r, y0, sin(a0) * r)
+			var p1: Vector3 = Vector3(cos(a1) * r, y0, sin(a1) * r)
+			var top: Vector3 = Vector3(0.0, y0 + hgt, 0.0)
+			var m0: Vector3 = p0.lerp(top, 0.45)
+			var m1: Vector3 = p1.lerp(top, 0.45)
+			var gc: Color = green * (0.85 + 0.25 * float(s % 2))
+			gc.a = 1.0
+			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, Vector3((p0 + p1).x, 0.4, (p0 + p1).z))
+			k.tri(m0, m1, top, Color(0.95, 0.95, 0.94), MeshKit.KIND_SNOW, Vector3((p0 + p1).x, 1.2, (p0 + p1).z))
+	return k.commit()
 
 
 func _near_paths(p: Vector2, paths: Array[PackedVector2Array], widths: Array[float], margin: float) -> bool:
