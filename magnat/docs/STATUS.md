@@ -74,3 +74,15 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
   routes du village) ; neige des toits aux coins arrondis et rives à festons adoucis (chalet.gd, aussi pour les immeubles).
 - Perf carte (page=map, échelle 2) : 160 appels / 528 k primitives (avant 159 / 476 k). Vue large : 178 / 495 k.
 - Captures : /mnt/project-files/altitude/magnat/captures/cycleA/I_*.png.
+
+## Cycle A (12 déc. 2026, version 10 de la démo) — voir docs/AUDIT_ROADMAP.md et docs/CYCLE_A_BRIEF.md
+- Phase 1 : défilement tactile des listes réparé (tools/scroll_check.gd), feuille agrandissable par la poignée, achat
+  « au prix » en un écran, vignettes illustrées par type de bien, boutons ≥ 44 px, chargement web illustré (village au
+  crépuscule), sapins/voitures/lampadaires adoucis (render/props.gd).
+- Phase 2 : mode « Hameau » (Arcelles) : sim/city.gd (grille de parcelles 24 m, routes, zones, foncier, demande,
+  promoteurs non joueurs, rangs Hameau → Village 80 hab. → Commune 220 hab.), ui/build_mode.gd (Route, Zoner, Acheter,
+  Bâtir avec fantôme et rotation, Démolir), ui/pages_city.gd. Sauvegarde séparée user://pp_hameau.json +
+  localStorage pierre_poudreuse_hameau_v1 ; Val Sorbier inchangé.
+- 32 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 175 appels / 495 k ; Hameau 97-191 appels / 140-360 k.
+- Restes : objectifs, onglet Chantiers et page Station pas encore adaptés au Hameau ; bâtiments sur une seule
+  parcelle ; pas de démolition de bâtiment ni de permis dans le Hameau ; onglets sans icônes redessinées.
