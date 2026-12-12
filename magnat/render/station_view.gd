@@ -9,7 +9,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float glow = 0.5;
 uniform float summer = 0.0;
-uniform vec3 glow_color : source_color = vec3(1.0, 0.64, 0.32);
+uniform vec3 glow_color : source_color = vec3(1.0, 0.58, 0.26);
 varying float kind;
 void vertex() { kind = UV.y; }
 void fragment() {
@@ -30,7 +30,7 @@ void fragment() {
 	if (kind > 2.5) {
 		ALBEDO = c * 0.5;
 		ROUGHNESS = 0.2;
-		EMISSION = mix(glow_color, c, 0.35) * glow * 2.3;
+		EMISSION = mix(glow_color, c, 0.3) * glow * 1.9;
 	}
 }
 """
@@ -176,7 +176,7 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.50, 0.60, 0.86)
+	env.ambient_light_color = Color(0.55, 0.61, 0.84)
 	env.ambient_light_energy = 0.42
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.tonemap_exposure = 1.0
@@ -188,8 +188,8 @@ func _build_environment() -> void:
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.86, 0.68)
-	sun.light_energy = 0.42
+	sun.light_color = Color(1.0, 0.83, 0.62)
+	sun.light_energy = 0.45
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.2
@@ -627,11 +627,12 @@ func _tree_mesh() -> ArrayMesh:
 	var k: MeshKit = MeshKit.new()
 	k.box(Vector3(0.0, 0.8, 0.0), Vector3(0.25, 0.8, 0.25), Color(0.32, 0.22, 0.15))
 	var green: Color = Color(0.10, 0.25, 0.19)
-	var tiers: int = 3
+	# Épicéa élancé : 4 étages de branches chargées de neige.
+	var tiers: int = 4
 	for t: int in tiers:
-		var y0: float = 1.2 + float(t) * 2.6
-		var r: float = 3.0 - float(t) * 0.75
-		var hgt: float = 3.6 - float(t) * 0.4
+		var y0: float = 1.0 + float(t) * 2.05
+		var r: float = 2.7 - float(t) * 0.58
+		var hgt: float = 3.1 - float(t) * 0.3
 		var sides: int = 6
 		for s: int in sides:
 			var a0: float = TAU * float(s) / float(sides)
