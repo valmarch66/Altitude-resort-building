@@ -280,7 +280,7 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 	var has_hameau: bool = not hd.is_empty() and hg.from_dict(hd) and hg.city != null
 	if has_hameau:
 		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.net_worth())], "Accent", _launch.bind(true, false)))
-	var nh: Button = Kit.button("Nouvelle partie : le Hameau · recommandé", "Primary" if has_hameau else "Accent")
+	var nh: Button = Kit.button("Nouvelle partie : le Hameau", "Primary" if has_hameau else "Accent")
 	nh.pressed.connect(func() -> void:
 		if has_hameau and not nh.has_meta("armed"):
 			nh.set_meta("armed", true)
