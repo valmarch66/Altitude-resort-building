@@ -132,6 +132,15 @@ func _initialize() -> void:
 	_check(shop.v_level == 1, "établissement amélioré")
 	await _press("Revendre le fonds")
 	_check(shop.venture == "", "fonds revendu")
+	# Achat rapide au prix (un écran, un bouton).
+	game.cash += 400000
+	var qb: Lot = null
+	for l4: Lot in game.listings():
+		if qb == null or l4.ask < qb.ask:
+			qb = l4
+	hud.open_page("lot", qb.id)
+	await _press("Acheter au prix")
+	_check(qb.owner == 0, "achat rapide au prix")
 	# Onglets.
 	for tab: String in ["market", "mine", "bank", "works", "station", "journal"]:
 		hud.open_page(tab, -1)

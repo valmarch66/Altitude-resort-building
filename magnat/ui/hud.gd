@@ -277,7 +277,7 @@ func _build_top() -> void:
 		var b: Button = Button.new()
 		b.theme_type_variation = "Ghost"
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(34, 34)
+		b.custom_minimum_size = Vector2(44, 44)
 		b.focus_mode = Control.FOCUS_NONE
 		var ic: Icon = Icon.make(["pause", "play", "fast"][i], Kit.INK, 18.0)
 		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -522,7 +522,7 @@ func _build_sheet() -> void:
 	hm.add_child(head)
 	_back_btn = Button.new()
 	_back_btn.theme_type_variation = "Ghost"
-	_back_btn.custom_minimum_size = Vector2(40, 40)
+	_back_btn.custom_minimum_size = Vector2(44, 44)
 	_back_btn.focus_mode = Control.FOCUS_NONE
 	var bi: Icon = Icon.make("back", Kit.INK, 20.0)
 	bi.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -542,7 +542,7 @@ func _build_sheet() -> void:
 	head.add_child(tv)
 	var close: Button = Button.new()
 	close.theme_type_variation = "Ghost"
-	close.custom_minimum_size = Vector2(40, 40)
+	close.custom_minimum_size = Vector2(44, 44)
 	close.focus_mode = Control.FOCUS_NONE
 	var ci: Icon = Icon.make("close", Kit.SLATE_SOFT, 18.0)
 	ci.set_anchors_preset(Control.PRESET_FULL_RECT)

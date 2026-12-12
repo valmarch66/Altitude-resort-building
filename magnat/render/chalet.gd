@@ -384,16 +384,23 @@ static func snow_roof(k: MeshKit, xe: float, zg: float, ridge: float, tp: float,
 				var x1: float = xe * float(i + 1) / float(nd)
 				var y0: float = yb_r + thick - 0.55 - x0 * tp
 				var y1: float = yb_r + thick - 0.55 - x1 * tp
-				k.tri(Vector3(s * x0, y0, zz), Vector3(s * x1, y1, zz), Vector3(s * (x0 + x1) * 0.5, (y0 + y1) * 0.5 - 0.22, zz), rive * 0.92, MeshKit.KIND_PLAIN, outz)
-		# Coussin de neige : 4 couches (base débordante, bourrelet arrondi, épaule, dessus en retrait).
-		var layers: Array[Vector3] = [Vector3(0.16, -0.08, 0.0), Vector3(0.30, snow_t * 0.32, 0.0), Vector3(0.16, snow_t * 0.76, 0.0), Vector3(-0.30, snow_t, 0.0)]
+				# Feston adouci (lobe à fond plat) plutôt qu'une dent pointue.
+				var q1: Vector3 = Vector3(s * lerpf(x0, x1, 0.25), lerpf(y0, y1, 0.25) - 0.18, zz)
+				var q3: Vector3 = Vector3(s * lerpf(x0, x1, 0.75), lerpf(y0, y1, 0.75) - 0.18, zz)
+				k.quad(Vector3(s * x0, y0, zz), q1, q3, Vector3(s * x1, y1, zz), rive * 0.92, MeshKit.KIND_PLAIN, outz)
+		# Coussin de neige : 4 couches au profil en quart de rond (base débordante, bourrelet bombé,
+		# épaule, dessus en retrait), coins arrondis vus de dessus.
+		var layers: Array[Vector3] = [Vector3(0.14, -0.10, 0.0), Vector3(0.36, snow_t * 0.3, 0.0), Vector3(0.24, snow_t * 0.74, 0.0),
+			Vector3(-0.30, snow_t, 0.0)]
 		var loops: Array[PackedVector3Array] = []
 		for l: Vector3 in layers:
 			var ex: float = xe + l.x
 			var ez: float = zg + l.x
-			var c: float = 0.45
+			var c: float = 0.7
+			var r2: float = c * 0.29
 			var pts: PackedVector3Array = PackedVector3Array()
-			for p: Vector2 in [Vector2(0.0, -ez), Vector2(ex - c, -ez), Vector2(ex, -ez + c), Vector2(ex, ez - c), Vector2(ex - c, ez), Vector2(0.0, ez)]:
+			for p: Vector2 in [Vector2(0.0, -ez), Vector2(ex - c, -ez), Vector2(ex - r2, -ez + r2), Vector2(ex, -ez + c), Vector2(ex, ez - c),
+					Vector2(ex - r2, ez - r2), Vector2(ex - c, ez), Vector2(0.0, ez)]:
 				var y: float = ridge + thick - p.x * tp + l.y
 				pts.append(Vector3(s * p.x, y, p.y))
 			loops.append(pts)

@@ -77,14 +77,14 @@ static func build_theme() -> Theme:
 	t.default_font_size = 14
 	t.set_color("font_color", "Label", SLATE)
 	# Panneaux.
-	var card: StyleBoxFlat = flat(Color(CREAM, 0.97), 12, Color(BRASS, 0.8), 1, 10.0)
+	var card: StyleBoxFlat = flat(Color(CREAM, 0.97), 16, Color(BRASS, 0.8), 1, 10.0)
 	card.shadow_color = Color(0.1, 0.07, 0.03, 0.18)
 	card.shadow_size = 8
 	card.shadow_offset = Vector2(0, 2)
 	t.set_stylebox("panel", "PanelContainer", card)
 	t.add_type("Card")
 	t.set_type_variation("Card", "PanelContainer")
-	var c2: StyleBoxFlat = flat(PAPER, 12, Color(BRASS, 0.55), 1, 12.0)
+	var c2: StyleBoxFlat = flat(PAPER, 16, Color(BRASS, 0.55), 1, 12.0)
 	c2.shadow_color = Color(0.30, 0.22, 0.10, 0.10)
 	c2.shadow_size = 6
 	c2.shadow_offset = Vector2(0, 2)
@@ -108,11 +108,14 @@ static func build_theme() -> Theme:
 	t.set_stylebox("panel", "Bar", bar)
 	t.add_type("Ink")
 	t.set_type_variation("Ink", "PanelContainer")
-	t.set_stylebox("panel", "Ink", flat(Color(INK, 0.94), 12, BRASS, 1, 10.0))
+	t.set_stylebox("panel", "Ink", flat(Color(INK, 0.94), 16, BRASS, 1, 10.0))
+	t.add_type("Tile")
+	t.set_type_variation("Tile", "PanelContainer")
+	t.set_stylebox("panel", "Tile", flat(Color(CREAM_DEEP, 0.55), 12, Color(BRASS, 0.25), 1, 8.0))
 	# Labels.
 	for spec: Array in [["Title", 22, INK, true], ["H2", 16, INK, false], ["Value", 19, SLATE, false], ["Caption", 12, SLATE_SOFT, false],
 			["Small", 12.5, SLATE, false], ["Body", 14, SLATE, false], ["Light", 13, CREAM, false], ["LightValue", 17, CREAM, false],
-			["Brass", 12, BRASS_DARK, false]]:
+			["Brass", 12, BRASS_DARK, false], ["Big", 27, INK, true]]:
 		var nm: String = spec[0]
 		t.add_type(nm)
 		t.set_type_variation(nm, "Label")
@@ -125,55 +128,63 @@ static func build_theme() -> Theme:
 		elif nm in ["H2", "Value", "LightValue"]:
 			t.set_font("font", nm, bold)
 	# Boutons.
-	t.set_stylebox("normal", "Button", flat(PAPER, 10, Color(BRASS, 0.9), 1, 9.0))
-	t.set_stylebox("hover", "Button", flat(PAPER, 10, Color(BRASS, 0.9), 1, 9.0))
-	t.set_stylebox("pressed", "Button", flat(CREAM_DEEP, 10, BRASS, 1, 9.0))
-	t.set_stylebox("disabled", "Button", flat(Color(CREAM_DEEP, 0.6), 10, Color(BRASS, 0.35), 1, 9.0))
+	t.set_stylebox("normal", "Button", flat(PAPER, 14, Color(BRASS, 0.9), 1, 9.0))
+	t.set_stylebox("hover", "Button", flat(PAPER, 14, Color(BRASS, 0.9), 1, 9.0))
+	t.set_stylebox("pressed", "Button", flat(CREAM_DEEP, 14, BRASS, 1, 9.0))
+	t.set_stylebox("disabled", "Button", flat(Color(CREAM_DEEP, 0.6), 14, Color(BRASS, 0.35), 1, 9.0))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	t.set_color("font_color", "Button", INK)
 	t.set_color("font_hover_color", "Button", INK)
 	t.set_color("font_pressed_color", "Button", INK)
 	t.set_color("font_disabled_color", "Button", Color(SLATE_SOFT, 0.6))
 	t.set_font("font", "Button", bold)
-	t.set_font_size("font_size", "Button", 14)
+	t.set_font_size("font_size", "Button", 15)
 	t.add_type("Primary")
 	t.set_type_variation("Primary", "Button")
-	var prim: StyleBoxFlat = flat(INK, 11, BRASS, 1, 11.0)
+	var prim: StyleBoxFlat = flat(INK, 16, BRASS, 1, 11.0)
 	prim.shadow_color = Color(0.05, 0.08, 0.14, 0.25)
 	prim.shadow_size = 6
 	prim.shadow_offset = Vector2(0, 2)
 	t.set_stylebox("normal", "Primary", prim)
 	t.set_stylebox("hover", "Primary", prim)
-	t.set_stylebox("pressed", "Primary", flat(INK.darkened(0.25), 11, BRASS, 1, 11.0))
-	t.set_stylebox("disabled", "Primary", flat(Color(INK, 0.35), 11, Color(BRASS, 0.4), 1, 11.0))
+	t.set_stylebox("pressed", "Primary", flat(INK.darkened(0.25), 16, BRASS, 1, 11.0))
+	t.set_stylebox("disabled", "Primary", flat(Color(INK, 0.35), 16, Color(BRASS, 0.4), 1, 11.0))
 	t.set_color("font_color", "Primary", BRASS_LIGHT)
 	t.set_color("font_hover_color", "Primary", BRASS_LIGHT)
 	t.set_color("font_pressed_color", "Primary", BRASS_LIGHT)
 	t.set_color("font_disabled_color", "Primary", Color(BRASS_LIGHT, 0.5))
 	t.add_type("Accent")
 	t.set_type_variation("Accent", "Button")
-	t.set_stylebox("normal", "Accent", flat(RED, 11, Color(RED.darkened(0.3)), 1, 11.0))
-	t.set_stylebox("hover", "Accent", flat(RED, 11, Color(RED.darkened(0.3)), 1, 11.0))
-	t.set_stylebox("pressed", "Accent", flat(RED.darkened(0.25), 11, RED, 1, 11.0))
+	t.set_stylebox("normal", "Accent", flat(RED, 16, Color(RED.darkened(0.3)), 1, 11.0))
+	t.set_stylebox("hover", "Accent", flat(RED, 16, Color(RED.darkened(0.3)), 1, 11.0))
+	t.set_stylebox("pressed", "Accent", flat(RED.darkened(0.25), 16, RED, 1, 11.0))
 	t.set_color("font_color", "Accent", PAPER)
 	t.set_color("font_hover_color", "Accent", PAPER)
 	t.set_color("font_pressed_color", "Accent", PAPER)
 	t.add_type("Row")
 	t.set_type_variation("Row", "Button")
-	var row: StyleBoxFlat = flat(PAPER, 12, Color(BRASS, 0.5), 1, 10.0)
+	var row: StyleBoxFlat = flat(PAPER, 14, Color(BRASS, 0.5), 1, 10.0)
 	row.shadow_color = Color(0.30, 0.22, 0.10, 0.09)
 	row.shadow_size = 5
 	row.shadow_offset = Vector2(0, 2)
 	t.set_stylebox("normal", "Row", row)
 	t.set_stylebox("hover", "Row", row)
-	t.set_stylebox("pressed", "Row", flat(CREAM_DEEP, 12, BRASS, 1, 10.0))
+	t.set_stylebox("pressed", "Row", flat(CREAM_DEEP, 14, BRASS, 1, 10.0))
+	# Ligne de liste : zone d'appui pleine hauteur, carte dessinée en retrait (pas de trou entre deux lignes).
+	t.add_type("ListRow")
+	t.set_type_variation("ListRow", "Button")
+	for st: String in ["normal", "hover", "pressed"]:
+		var lr: StyleBoxFlat = (row if st != "pressed" else flat(CREAM_DEEP, 14, BRASS, 1, 10.0)).duplicate() as StyleBoxFlat
+		lr.expand_margin_top = -5.0
+		lr.expand_margin_bottom = -5.0
+		t.set_stylebox(st, "ListRow", lr)
 	t.add_type("Seg")
 	t.set_type_variation("Seg", "Button")
-	t.set_stylebox("normal", "Seg", flat(Color(PAPER, 0.0), 9, Color(BRASS, 0.5), 1, 7.0))
-	t.set_stylebox("hover", "Seg", flat(Color(PAPER, 0.0), 9, Color(BRASS, 0.5), 1, 7.0))
-	t.set_stylebox("pressed", "Seg", flat(INK, 9, BRASS, 1, 7.0))
-	t.set_stylebox("hover_pressed", "Seg", flat(INK, 9, BRASS, 1, 7.0))
-	t.set_stylebox("disabled", "Seg", flat(Color(CREAM_DEEP, 0.5), 9, Color(BRASS, 0.3), 1, 7.0))
+	t.set_stylebox("normal", "Seg", flat(Color(PAPER, 0.0), 12, Color(BRASS, 0.5), 1, 7.0))
+	t.set_stylebox("hover", "Seg", flat(Color(PAPER, 0.0), 12, Color(BRASS, 0.5), 1, 7.0))
+	t.set_stylebox("pressed", "Seg", flat(INK, 12, BRASS, 1, 7.0))
+	t.set_stylebox("hover_pressed", "Seg", flat(INK, 12, BRASS, 1, 7.0))
+	t.set_stylebox("disabled", "Seg", flat(Color(CREAM_DEEP, 0.5), 12, Color(BRASS, 0.3), 1, 7.0))
 	t.set_color("font_pressed_color", "Seg", BRASS_LIGHT)
 	t.set_color("font_hover_pressed_color", "Seg", BRASS_LIGHT)
 	t.set_font_size("font_size", "Seg", 13)
@@ -252,7 +263,7 @@ static func button(text: String, variation: String = "", cb: Callable = Callable
 	b.text = text
 	if variation != "":
 		b.theme_type_variation = variation
-	b.custom_minimum_size.y = 44.0
+	b.custom_minimum_size.y = 50.0
 	b.focus_mode = Control.FOCUS_NONE
 	if cb.is_valid():
 		b.pressed.connect(cb)
@@ -385,3 +396,45 @@ static func stars(n: int) -> String:
 static func dpe_color(i: int) -> Color:
 	var cols: Array[Color] = [Color("2F8A4A"), Color("5BA145"), Color("A6C23A"), Color("E2C53A"), Color("E59A30"), Color("D8622A"), Color("C0302A")]
 	return cols[clampi(i, 0, 6)]
+
+
+## En-tête de fiche : vignette illustrée du type de bien, surtitre laiton, chiffre clé en grand.
+static func hero(vignette: String, eyebrow: String, value: String, caption: String = "") -> PanelContainer:
+	var c: PanelContainer = card()
+	var h: HBoxContainer = hbox(14)
+	c.add_child(h)
+	h.add_child(Icon.make(vignette, INK, 78.0))
+	var v: VBoxContainer = vbox(0)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(label(eyebrow.to_upper(), "Brass"))
+	v.add_child(label(value, "Big"))
+	if caption != "":
+		v.add_child(label(caption, "Caption", true))
+	h.add_child(v)
+	return c
+
+
+## Tuile de chiffre clé (titre court, valeur en gras).
+static func stat(title: String, value: String, col: Color = INK) -> PanelContainer:
+	var p: PanelContainer = card("Tile")
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v: VBoxContainer = vbox(1)
+	p.add_child(v)
+	var t: Label = label(title, "Caption")
+	t.clip_text = true
+	v.add_child(t)
+	var val: Label = label(value, "H2")
+	val.add_theme_color_override("font_color", col)
+	val.clip_text = true
+	v.add_child(val)
+	return p
+
+
+## Rangée de tuiles : [[titre, valeur, couleur?], ...].
+static func stats_row(items: Array) -> HBoxContainer:
+	var h: HBoxContainer = hbox(8)
+	for it: Variant in items:
+		var a: Array = it as Array
+		h.add_child(stat(String(a[0]), String(a[1]), a[2] as Color if a.size() > 2 else INK))
+	return h
