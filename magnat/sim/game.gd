@@ -45,6 +45,10 @@ var markets: Markets = Markets.new()
 ## Apport des établissements du joueur à l'attractivité et aux prix par quartier (recalculés, non sauvegardés).
 var attract_bonus: float = 0.0
 var venue_boost: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
+## Mode « Hameau » : la ville construite par le joueur (null pour Val Sorbier) et le coefficient du foncier
+## qui suit la taille de la ville (1.0 à Val Sorbier).
+var city: City = null
+var price_factor: float = 1.0
 
 
 # =============================================================================================
@@ -69,6 +73,32 @@ func new_game(seed_value: int = 20261211) -> void:
 	worth_history = [net_worth()]
 	price_history = [district_prices()]
 	push_news("Bienvenue à %s. Votre conseiller bancaire vous attend : premier objectif, un studio au centre." % WorldGen.STATION_NAME, "info")
+
+
+## Nouvelle partie « Hameau » : quelques fermes, une chapelle, une route, un téléski ; tout reste à construire.
+func new_hameau(seed_value: int = 20261212) -> void:
+	rng = SimRng.new(seed_value)
+	day = 0
+	cash = WorldGen.HAMEAU_CASH
+	rate = Catalog.START_RATE
+	attract = 34.0
+	mairie = 60.0
+	price_factor = 0.45
+	rival_cash.clear()
+	for r: Dictionary in Catalog.RIVALS:
+		rival_cash.append(int(r["cash"]) / 4)
+	flags["content2"] = true  # pas de bâtiments de Val Sorbier ajoutés
+	WorldGen.populate_hameau(self)
+	markets.reset(seed_value)
+	Ventures.refresh_effects(self)
+	_reset_acc()
+	worth_history = [net_worth()]
+	price_history = [district_prices()]
+	push_news("Bienvenue aux %s. Tracez une rue, achetez une parcelle à la commune et construisez votre premier chalet." % WorldGen.HAMEAU_NAME, "info")
+
+
+func city_name() -> String:
+	return WorldGen.HAMEAU_NAME if city != null else WorldGen.STATION_NAME
 
 
 func month_index() -> int:
@@ -175,7 +205,7 @@ func station_factor() -> float:
 
 func district_price(did: String) -> int:
 	var i: int = Catalog.district_index(did)
-	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor() * (1.0 + venue_boost[i]))
+	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor() * (1.0 + venue_boost[i]) * price_factor)
 
 
 func district_prices() -> Array[int]:
@@ -1138,6 +1168,8 @@ func step_day() -> void:
 			demand_boost = 1.0
 	if law_days > 0:
 		law_days -= 1
+	if city != null:
+		city.step_day(self)
 	if day % Catalog.DAYS_PER_MONTH == 0:
 		_close_month()
 	changed.emit()
@@ -1734,7 +1766,7 @@ func to_dict() -> Dictionary:
 	var bs: Array = []
 	for b: Building in buildings:
 		bs.append(b.to_dict())
-	return {
+	var out: Dictionary = {
 		"version": SAVE_VERSION, "rng": rng.state, "day": day, "cash": cash, "rate": rate, "attract": attract, "mairie": mairie,
 		"district_idx": district_idx.duplicate(), "district_boost": district_boost.duplicate(), "demand_boost": demand_boost,
 		"demand_boost_days": demand_boost_days, "law_days": law_days, "overdraft_months": overdraft_months,
@@ -1742,8 +1774,11 @@ func to_dict() -> Dictionary:
 		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
 		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
-		"lots": ls, "buildings": bs,
+		"lots": ls, "buildings": bs, "price_factor": price_factor,
 	}
+	if city != null:
+		out["city"] = city.to_dict()
+	return out
 
 
 func from_dict(d: Dictionary) -> bool:
@@ -1805,7 +1840,10 @@ func from_dict(d: Dictionary) -> bool:
 	for bd: Variant in (d["buildings"] as Array):
 		buildings.append(Building.from_dict(bd as Dictionary))
 	markets.from_dict(d.get("markets", {}) as Dictionary, int(d.get("rng", 1)))
-	WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
+	price_factor = float(d.get("price_factor", 1.0))
+	city = City.from_dict(d["city"] as Dictionary) if d.get("city", null) is Dictionary else null
+	if city == null:
+		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
 	Ventures.refresh_effects(self)
 	if worth_history.is_empty():
 		worth_history.append(net_worth())

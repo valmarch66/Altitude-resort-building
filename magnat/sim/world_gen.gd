@@ -4,6 +4,9 @@ extends RefCounted
 ## (positions en mètres, village centré sur l'origine, montagne vers -Z). Détails tirés au sort (SimRng).
 
 const STATION_NAME: String = "Val Sorbier 1850"
+## Mode « Hameau » : nom du lieu et trésorerie de départ.
+const HAMEAU_NAME: String = "Arcelles"
+const HAMEAU_CASH: int = 80000
 
 ## [nom, quartier, type, x, z, rot (°), largeur, profondeur, étages]
 const LAYOUT: Array[Array] = [
@@ -284,3 +287,69 @@ static func extend(g: Game) -> void:
 			if ok:
 				g.list_private(l2, "")
 				break
+
+
+# =============================================================================================
+# Mode « Hameau » : vieilles fermes et chalets le long d'une route, chapelle, petit téléski.
+# =============================================================================================
+
+## Route de départ : [nœud de début, nœud de fin] sur la grille de City (tracés en L).
+const HAMEAU_ROADS: Array[Array] = [
+	[Vector2i(13, 25), Vector2i(13, 1)],
+	[Vector2i(10, 8), Vector2i(16, 8)],
+]
+## [nom, type, parcelle i, parcelle j, étages]
+const HAMEAU_HOUSES: Array[Array] = [
+	["Ferme du Pré", "ferme", 12, 6, 1],
+	["Ferme des Clarines", "ferme", 11, 7, 1],
+	["Chalet le Vieux Mélèze", "chalet", 14, 7, 1],
+	["Chalet des Sources", "chalet", 12, 10, 1],
+	["Ferme Bellevue", "ferme", 13, 12, 1],
+	["Chalet du Torrent", "chalet", 15, 8, 2],
+]
+
+
+static func populate_hameau(g: Game) -> void:
+	var rng: SimRng = g.rng
+	g.buildings.clear()
+	g.lots.clear()
+	var c: City = City.new()
+	g.city = c
+	for r: Array in HAMEAU_ROADS:
+		for k: int in City.road_path(r[0] as Vector2i, r[1] as Vector2i):
+			c.roads[k] = true
+	var chapel: int = City.parcel_at(City.CENTER.x, City.CENTER.y)
+	c.feature[chapel] = City.F_CHAPEL
+	c.owner[chapel] = City.COMMUNE
+	for p: int in City.parcel_count():
+		if c.feature[p] == City.F_NONE and City.center(p).distance_to(City.LIFT_BOTTOM) < 20.0:
+			c.feature[p] = City.F_LIFT
+	for row: Array in HAMEAU_HOUSES:
+		var p2: int = City.pidx(int(row[2]), int(row[3]))
+		var at: Vector2 = City.center(p2)
+		var b: Building = Building.new()
+		b.id = g.buildings.size()
+		b.name = String(row[0])
+		b.kind = String(row[1])
+		b.district = City.district_at(at)
+		b.x = at.x
+		b.z = at.y
+		b.rot = c.facing(p2)
+		b.floors = int(row[4])
+		b.style_seed = int(rng.next_u32() & 0xFFFF)
+		b.facade = rng.range_int(0, 3)
+		g.buildings.append(b)
+		_make_lots(g, b, rng)
+		c.bld[p2] = b.id
+		c.owner[p2] = City.PRIVATE
+	# Deux biens à vendre pour démarrer : une ferme à rénover et un chalet.
+	var wanted: Array[String] = ["ferme", "chalet"]
+	for w: String in wanted:
+		for l: Lot in g.lots:
+			if l.owner == -1 and not l.listed and l.kind == w:
+				g.list_private(l, "")
+				break
+	# Les parcelles autour du hameau sont zonées par la commune pour donner l'exemple.
+	for zp: Array in [[12, 4, City.Z_RES], [12, 5, City.Z_RES], [12, 9, City.Z_RES], [13, 9, City.Z_COM], [13, 6, City.Z_TOUR], [13, 10, City.Z_RES]]:
+		c.zone[City.pidx(int(zp[0]), int(zp[1]))] = int(zp[2])
+	c._update_demand(g)
