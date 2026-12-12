@@ -242,3 +242,52 @@ func _hameau() -> void:
 	await _press("Gérer la location")
 	await _press("Appliquer")
 	_check(game.lots[bb.lots[0]].rent_mode != "", "chalet neuf mis en location")
+	await _infrastructures(bm)
+
+
+## Cycle B : avenue, mairie (catalogue en catégories), ligne de navette, fiche Commune.
+func _infrastructures(bm: BuildMode) -> void:
+	hud.close_modal()
+	hud.close_sheet()
+	await _frames(3)
+	game.cash += 400000
+	await _press("Construire")
+	# Avenue : élargir la rue tracée plus haut.
+	await _press("Route")
+	await _press("Avenue")
+	var a: Vector2 = City.node_pos(13, 14)
+	var b: Vector2 = City.node_pos(15, 14)
+	bm.on_map_tap(Vector2(195, 200), Vector3(a.x, 0.0, a.y))
+	bm.on_map_tap(Vector2(195, 200), Vector3(b.x, 0.0, b.y))
+	await _press("Tracer ·")
+	_check(game.city.is_avenue(City.edge_key(13, 14, 0)), "rue élargie en avenue")
+	# Mairie depuis la catégorie Services publics.
+	await _press("Bâtir")
+	await _press("Services")
+	await _press("Mairie")
+	var mp: int = -1
+	var bd: float = INF
+	for p: int in City.parcel_count():
+		if game.city.owner[p] == City.COMMUNE and game.city.can_build(game, "mairie", p) == "" and City.center(p).distance_to(City.CENTER) < bd:
+			bd = City.center(p).distance_to(City.CENTER)
+			mp = p
+	var mc: Vector2 = City.center(mp)
+	bm.on_map_tap(Vector2(195, 200), Vector3(mc.x, 0.0, mc.y))
+	await _press("Construire ·")
+	_check(game.city.has_civic("mairie", false) and not game.city.has_civic("mairie"), "chantier de la mairie lancé")
+	# Ligne de navette : trois arrêts sur la rue, puis ouverture.
+	await _press("Navette")
+	for n: Vector2i in [Vector2i(13, 14), Vector2i(15, 14), Vector2i(17, 14)]:
+		var np: Vector2 = City.node_pos(n.x, n.y)
+		bm.on_map_tap(Vector2(195, 200), Vector3(np.x, 0.0, np.y))
+	await _press("Ouvrir la ligne ·")
+	_check(game.city.lines.size() == 1, "ligne de navette ouverte")
+	await _press("Terminer")
+	for i: int in 61:
+		game.step_day()
+	hud.close_modal()
+	_check(game.city.has_civic("mairie") and not game.city.budget.is_empty(), "mairie ouverte, budget de la commune tenu")
+	PagesCity.show_city(hud, game)
+	await _frames(2)
+	_check(_find("Fermer") != null, "fiche Commune affichée")
+	await _press("Fermer")

@@ -71,8 +71,8 @@ const ITEMS: Array[Dictionary] = [
 ]
 
 ## Catégories du catalogue « Bâtir » (clé, libellé).
-const CATS: Array[Array] = [["logement", "Logement"], ["commerce", "Commerce"], ["public", "Services publics"],
-	["transport", "Transports"], ["loisirs", "Loisirs"]]
+const CATS: Array[Array] = [["logement", "Logement", "Logement"], ["commerce", "Commerce", "Commerce"],
+	["public", "Services publics", "Services"], ["transport", "Transports", "Transports"], ["loisirs", "Loisirs", "Loisirs"]]
 
 ## Équipements publics : vous les financez (coût payé au lancement), la commune vous reverse une part de la taxe
 ## foncière et des subventions, vous payez l'entretien chaque mois. radius : rayon d'effet en mètres (0 = toute la

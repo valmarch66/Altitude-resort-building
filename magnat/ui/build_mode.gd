@@ -6,7 +6,7 @@ extends Control
 
 signal toggled(on: bool)
 
-const TOOLS: Array[Array] = [["road", "Route"], ["zone", "Zoner"], ["buy", "Acheter"], ["build", "Bâtir"], ["demolish", "Démolir"]]
+const TOOLS: Array[Array] = [["road", "Route"], ["zone", "Zoner"], ["buy", "Acheter"], ["build", "Bâtir"], ["line", "Navette"], ["demolish", "Démolir"]]
 const ZONE_UI: Array[Color] = [Color("9AA3A8"), Color("4E9A57"), Color("3F78C8"), Color("D98A35"), Color("8C735A"), Color("2F6B45")]
 
 var game: Game
@@ -17,6 +17,9 @@ var active: bool = false
 var tool: String = "road"
 var zone_pick: int = City.Z_RES
 var item_pick: String = "chalet"
+var cat_pick: String = "logement"
+var road_kind: int = City.ROAD_STREET
+var line_stops: Array = []      ## arrêts touchés pour la ligne en préparation (Vector2i)
 var rot: float = 0.0
 var sel_parcel: int = -1
 var sel_edge: int = -1
@@ -115,6 +118,7 @@ static func _button(text: String, bg: Color, fg: Color, border: Color, h: float 
 func _build_fab() -> void:
 	_fab = _button("", Kit.INK, Kit.BRASS_LIGHT, Kit.BRASS, 52.0)
 	_fab.custom_minimum_size = Vector2(132, 52)
+	_fab.tooltip_text = "Construire"
 	var h: HBoxContainer = Kit.hbox(8)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -270,7 +274,9 @@ func set_tool(key: String) -> void:
 		"buy":
 			_say("Touchez une parcelle de la commune (desservie par une route) pour voir son prix.")
 		"build":
-			_say("Choisissez un bâtiment puis touchez une de vos parcelles.")
+			_say("Choisissez une catégorie, un bâtiment, puis touchez une parcelle. Les services publics se posent sur une parcelle de la commune.")
+		"line":
+			_say("Touchez les arrêts dans l'ordre, sur les routes. Le bus suit la route d'un arrêt à l'autre.")
 		"demolish":
 			_say("Touchez une route, une place ou une zone à effacer.")
 	_rebuild_ctx()
@@ -281,6 +287,7 @@ func _clear_selection() -> void:
 	sel_edge = -1
 	road_a = Vector2i(-1, -1)
 	road_b = Vector2i(-1, -1)
+	line_stops = []
 	if view != null:
 		view.set_ghost("", -1, 0.0, false)
 		view.set_preview([] as Array[int], [] as Array[int], true)
@@ -328,8 +335,9 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 				_say("Touchez un autre point pour l'arrivée.")
 			else:
 				road_b = n
-				var cost: int = game.city.road_cost(City.road_path(road_a, road_b))
-				_say("Tracé de %d m · %s. Validez ou touchez un autre point." % [City.road_path(road_a, road_b).size() * int(City.CELL), Catalog.money(cost)])
+				var cost: int = game.city.road_cost(City.road_path(road_a, road_b), road_kind)
+				_say("%s de %d m · %s. Validez ou touchez un autre point." % ["Avenue" if road_kind == City.ROAD_AVENUE else "Rue",
+					City.road_path(road_a, road_b).size() * int(City.CELL), Catalog.money(cost)])
 			_show_road_preview()
 			_rebuild_ctx()
 		"zone":
@@ -352,6 +360,17 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 				rot = game.city.facing(p2)
 			sel_parcel = p2
 			_show_ghost()
+			_rebuild_ctx()
+		"line":
+			var n2: Vector2i = City.node_at(g.x, g.z)
+			if not game.city.node_on_road(n2):
+				_say("Posez l'arrêt sur une route (un croisement ou un coin de parcelle).", true)
+				return
+			if not line_stops.is_empty() and line_stops[line_stops.size() - 1] == n2:
+				line_stops.pop_back()
+			else:
+				line_stops.append(n2)
+			_show_line_preview()
 			_rebuild_ctx()
 		"demolish":
 			sel_edge = _edge_near(g)
@@ -389,6 +408,8 @@ func _demolish_label() -> String:
 		return ""
 	if game.city.feature[sel_parcel] == City.F_PLACE:
 		return "Place publique sélectionnée."
+	if game.city.feature[sel_parcel] == City.F_CIVIC:
+		return "%s sélectionnée : ses effets disparaîtront." % String(City.item(String(game.city.civic_at(sel_parcel)["id"]))["name"])
 	if game.city.bld[sel_parcel] < 0 and game.city.zone[sel_parcel] != City.Z_NONE and game.city.owner[sel_parcel] in [City.COMMUNE, City.PLAYER]:
 		return "Zone %s sélectionnée." % City.ZONE_NAMES[game.city.zone[sel_parcel]].to_lower()
 	return ""
@@ -399,6 +420,29 @@ func _show_road_preview() -> void:
 	if road_b.x >= 0:
 		edges = City.road_path(road_a, road_b)
 	view.set_preview(edges, [], true, road_a)
+	if road_b.x >= 0:
+		_say("%s · %s. Validez ou touchez un autre point." % ["Avenue" if road_kind == City.ROAD_AVENUE else "Rue",
+			Catalog.money(game.city.road_cost(edges, road_kind))])
+
+
+## Aperçu de la ligne : tracé par la route et arrêts.
+func _show_line_preview() -> void:
+	var edges: Array[int] = []
+	var route: Array[Vector2i] = []
+	if line_stops.size() >= 2:
+		route = game.city.line_route(line_stops)
+	for i: int in route.size() - 1:
+		var a: Vector2i = route[i]
+		var b: Vector2i = route[i + 1]
+		edges.append(City.edge_key(mini(a.x, b.x), mini(a.y, b.y), 0 if a.y == b.y else 1))
+	var last: Vector2i = line_stops[line_stops.size() - 1] if not line_stops.is_empty() else Vector2i(-1, -1)
+	view.set_preview(edges, [] as Array[int], line_stops.size() < 2 or not route.is_empty(), last)
+	if line_stops.size() >= 2:
+		var err: String = game.city.line_error(game, line_stops)
+		_say(err if err != "" else "%d arrêts, %d m de trajet · exploitation %s / mois. Ajoutez un arrêt ou ouvrez la ligne." % [line_stops.size(),
+			(route.size() - 1) * int(City.CELL), Catalog.money(City.LINE_MONTH + City.STOP_MONTH * line_stops.size())], err != "")
+	elif line_stops.size() == 1:
+		_say("Premier arrêt posé. Touchez l'arrêt suivant.")
 
 
 func _show_ghost() -> void:
@@ -410,6 +454,9 @@ func _show_ghost() -> void:
 	var it: Dictionary = City.item(item_pick)
 	if err != "":
 		_say(err, true)
+	elif String(it["kind"]) == "civic":
+		_say("%s · %s · ouverture dans %s · entretien %s / mois. %s" % [String(it["name"]), Catalog.money(int(it["cost"])),
+			Catalog.days(int(it["days"])), Catalog.money(int(it["upkeep"])), String(it["effect"])])
 	else:
 		_say("%s · apport %s · %s" % [String(it["name"]), Catalog.money(game.city.down_payment(it)),
 			"tout de suite" if int(it["days"]) == 0 else "livré en " + Catalog.days(int(it["days"]))])
@@ -425,6 +472,20 @@ func _rebuild_ctx() -> void:
 		c.queue_free()
 	match tool:
 		"road":
+			var gauge: HBoxContainer = Kit.hbox(6)
+			for gk: Array in [[City.ROAD_STREET, "Rue · %s" % Kit.short_money(City.ROAD_COST)], [City.ROAD_AVENUE, "Avenue · %s" % Kit.short_money(City.AVENUE_COST)]]:
+				var kk: int = int(gk[0])
+				var on: bool = kk == road_kind
+				var gb: Button = _button(String(gk[1]), Kit.INK if on else Kit.PAPER, Kit.BRASS_LIGHT if on else Kit.INK, Kit.BRASS if on else Color(Kit.BRASS, 0.6), 44.0)
+				gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				gb.pressed.connect(func() -> void:
+					road_kind = kk
+					_say("Avenue : plus large, arbres et lampadaires des deux côtés, +6 % de valeur le long. Tracez sur une rue pour l'élargir." if kk == City.ROAD_AVENUE else "Rue : le gabarit simple, %s par tronçon de 24 m." % Catalog.money(City.ROAD_COST))
+					if road_b.x >= 0:
+						_show_road_preview()
+					_rebuild_ctx())
+				gauge.add_child(gb)
+			_ctx.add_child(gauge)
 			var row: HBoxContainer = Kit.hbox(8)
 			var cancel: Button = _button("Annuler", Kit.PAPER, Kit.INK, Color(Kit.BRASS, 0.6))
 			cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -434,7 +495,7 @@ func _rebuild_ctx() -> void:
 				_say("Tracé annulé. Touchez un point de départ.")
 				_rebuild_ctx())
 			row.add_child(cancel)
-			var cost: int = game.city.road_cost(City.road_path(road_a, road_b)) if road_b.x >= 0 else 0
+			var cost: int = game.city.road_cost(City.road_path(road_a, road_b), road_kind) if road_b.x >= 0 else 0
 			var ok: Button = _button("Tracer · %s" % Catalog.money(cost) if road_b.x >= 0 else "Tracer la route", Kit.RED, Kit.PAPER, Kit.RED.darkened(0.3))
 			ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ok.disabled = road_b.x < 0
@@ -480,11 +541,29 @@ func _rebuild_ctx() -> void:
 					_after_action(err, "Parcelle à vous. Passez à « Bâtir » pour y construire."))
 				_ctx.add_child(bb)
 		"build":
+			var cats: HBoxContainer = Kit.hbox(4)
+			for ca: Array in City.CATS:
+				var ck: String = String(ca[0])
+				var con: bool = ck == cat_pick
+				var cb: Button = _button(String(ca[2]), Kit.INK if con else Color(Kit.CREAM, 1.0), Kit.BRASS_LIGHT if con else Kit.INK, Kit.BRASS if con else Color(Kit.BRASS, 0.45), 44.0)
+				cb.add_theme_font_size_override("font_size", 12)
+				cb.custom_minimum_size.x = 0
+				cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				cb.tooltip_text = String(ca[1])
+				for st2: String in ["normal", "hover", "pressed", "disabled"]:
+					var sb: StyleBoxFlat = (cb.get_theme_stylebox(st2) as StyleBoxFlat).duplicate() as StyleBoxFlat
+					sb.content_margin_left = 2
+					sb.content_margin_right = 2
+					cb.add_theme_stylebox_override(st2, sb)
+				cb.set_meta("cat", ck)
+				cb.pressed.connect(func() -> void: _pick_cat(ck))
+				cats.add_child(cb)
+			_ctx.add_child(cats)
 			var grid2: GridContainer = GridContainer.new()
-			grid2.columns = 4
+			grid2.columns = 6 if City.items_in(cat_pick).size() == 6 else 5
 			grid2.add_theme_constant_override("h_separation", 6)
 			grid2.add_theme_constant_override("v_separation", 6)
-			for it: Dictionary in City.ITEMS:
+			for it: Dictionary in City.items_in(cat_pick):
 				grid2.add_child(_item_card(it))
 			_ctx.add_child(grid2)
 			var row3: HBoxContainer = Kit.hbox(8)
@@ -502,6 +581,36 @@ func _rebuild_ctx() -> void:
 			vb.pressed.connect(_validate_build)
 			row3.add_child(vb)
 			_ctx.add_child(row3)
+		"line":
+			var c: City = game.city
+			var row4: HBoxContainer = Kit.hbox(8)
+			var lc: Button = _button("Annuler", Kit.PAPER, Kit.INK, Color(Kit.BRASS, 0.6))
+			lc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lc.disabled = line_stops.is_empty()
+			lc.pressed.connect(func() -> void:
+				_clear_selection()
+				_say("Ligne annulée. Touchez le premier arrêt.")
+				_rebuild_ctx())
+			row4.add_child(lc)
+			var ob: Button = _button("Ouvrir la ligne · %s" % Kit.short_money(c.line_cost(line_stops)) if line_stops.size() >= 2 else "Ouvrir la ligne", Kit.RED, Kit.PAPER, Kit.RED.darkened(0.3))
+			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ob.disabled = c.line_error(game, line_stops) != ""
+			ob.pressed.connect(_validate_line)
+			row4.add_child(ob)
+			_ctx.add_child(row4)
+			for li: int in c.lines.size():
+				var lr: HBoxContainer = Kit.hbox(8)
+				var ll: Label = Kit.label("Ligne %d · %d arrêts" % [li + 1, (c.lines[li] as Array).size()], "Small")
+				ll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				lr.add_child(ll)
+				var fb: Button = _button("Fermer", Kit.PAPER, Kit.INK, Color(Kit.BRASS, 0.6), 44.0)
+				fb.custom_minimum_size.x = 88
+				var idx: int = li
+				fb.pressed.connect(func() -> void:
+					game.city.close_line(game, idx)
+					_after_action("", "Ligne %d fermée." % (idx + 1)))
+				lr.add_child(fb)
+				_ctx.add_child(lr)
 		"demolish":
 			var db: Button = _button("Démolir", Kit.RED, Kit.PAPER, Kit.RED.darkened(0.3))
 			db.disabled = _demolish_label() == ""
@@ -530,6 +639,8 @@ func _item_card(it: Dictionary) -> Button:
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(g)
 	var n: Label = Kit.label(String(it["short"]), "Small")
+	if City.items_in(cat_pick).size() >= 6:
+		n.add_theme_font_size_override("font_size", 12)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n.add_theme_color_override("font_color", Kit.PAPER if on else Kit.INK)
 	v.add_child(n)
@@ -550,9 +661,30 @@ func _item_card(it: Dictionary) -> Button:
 	return b
 
 
+func _pick_cat(cat: String) -> void:
+	cat_pick = cat
+	var first: Array[Dictionary] = City.items_in(cat)
+	var keep: bool = false
+	for it: Dictionary in first:
+		if String(it["id"]) == item_pick:
+			keep = true
+	if not keep and not first.is_empty():
+		item_pick = String(first[0]["id"])
+	if sel_parcel >= 0:
+		_show_ghost()
+	_rebuild_ctx()
+
+
+func _validate_line() -> void:
+	var err: String = game.city.open_line(game, line_stops)
+	if err == "":
+		_clear_selection()
+	_after_action(err, "Ligne ouverte : le bus marque chaque arrêt. Les parcelles à moins de 40 m d'un arrêt prennent de la valeur.")
+
+
 func _validate_road() -> void:
 	var b: Vector2i = road_b
-	var err: String = game.city.build_road(game, road_a, road_b)
+	var err: String = game.city.build_road(game, road_a, road_b, road_kind)
 	if err == "":
 		road_a = b
 		road_b = Vector2i(-1, -1)
@@ -565,7 +697,7 @@ func _validate_build() -> void:
 	var err: String = game.city.start_build(game, item_pick, sel_parcel, rot)
 	if err == "":
 		_clear_selection()
-	_after_action(err, "%s : %s." % [String(it["name"]), "inaugurée" if int(it["days"]) == 0 else "chantier lancé, livraison dans " + Catalog.days(int(it["days"]))])
+	_after_action(err, "%s : %s." % [String(it["name"]), "inaugurée" if int(it["days"]) == 0 else "chantier lancé, ouverture dans " + Catalog.days(int(it["days"]))])
 
 
 # =============================================================================================
@@ -629,6 +761,25 @@ func _draw() -> void:
 		draw_style_box(Kit.flat(Kit.INK, 11, Kit.BRASS, 1, 4.0), r)
 		draw_rect(Rect2(r.position + Vector2(6, 17), Vector2((w - 12.0) * b.progress(), 2.0)), Kit.BRASS)
 		draw_string(font, r.position + Vector2(9, 15), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Kit.BRASS_LIGHT)
+	for ck: Variant in game.city.civic:
+		var e: Dictionary = game.city.civic[ck]
+		if int(e["left"]) <= 0:
+			continue
+		var cp: int = int(String(ck))
+		var cc: Vector2 = City.center(cp)
+		var top2: Vector3 = Vector3(cc.x, Terrain.height(cc.x, cc.y) + 9.0, cc.y)
+		if camera.is_position_behind(top2):
+			continue
+		var p2: Vector2 = camera.unproject_position(top2)
+		if p2.y > panel_top() - 10.0:
+			continue
+		var pr: float = game.city.civic_progress(cp)
+		var txt2: String = "%s %d %%" % [String(City.item(String(e["id"]))["short"]), int(pr * 100.0)]
+		var w2: float = font.get_string_size(txt2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
+		var r2: Rect2 = Rect2(p2 - Vector2(w2 * 0.5, 26.0), Vector2(w2, 22.0))
+		draw_style_box(Kit.flat(Kit.INK, 11, Kit.BRASS, 1, 4.0), r2)
+		draw_rect(Rect2(r2.position + Vector2(6, 17), Vector2((w2 - 12.0) * pr, 2.0)), Kit.BRASS)
+		draw_string(font, r2.position + Vector2(9, 15), txt2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Kit.BRASS_LIGHT)
 
 
 ## Barre de demande verticale : au-dessus du trait, la ville en redemande ; en dessous, l'offre dépasse.
@@ -710,6 +861,58 @@ class ToolGlyph extends Control:
 				draw_rect(Rect2(P.call(0.12, 0.08), Vector2(0.76, 0.84) * s), c, false, w)
 				var font: Font = Kit.base_font()
 				draw_string(font, P.call(0.12, 0.76), "P", HORIZONTAL_ALIGNMENT_CENTER, s * 0.76, int(s * 0.6), c)
+			"line", "item_gare":
+				draw_rect(Rect2(P.call(0.12, 0.12), Vector2(0.76, 0.62) * s), c, false, w)
+				draw_line(P.call(0.12, 0.42), P.call(0.88, 0.42), c, w * 0.8, true)
+				draw_rect(Rect2(P.call(0.22, 0.2), Vector2(0.56, 0.16) * s), Color(c, 0.5))
+				draw_circle(P.call(0.3, 0.82), s * 0.08, c)
+				draw_circle(P.call(0.7, 0.82), s * 0.08, c)
+			"item_mairie":
+				draw_polyline(PackedVector2Array([P.call(0.08, 0.42), P.call(0.5, 0.16), P.call(0.92, 0.42)]), c, w, true)
+				draw_rect(Rect2(P.call(0.14, 0.42), Vector2(0.72, 0.5) * s), c, false, w)
+				draw_arc(P.call(0.5, 0.34), s * 0.07, 0.0, TAU, 12, c, w * 0.7, true)
+				for xx: float in [0.26, 0.42, 0.58, 0.74]:
+					draw_line(P.call(xx, 0.52), P.call(xx, 0.86), c, w * 0.8, true)
+				draw_line(P.call(0.5, 0.16), P.call(0.5, 0.02), c, w * 0.7, true)
+			"item_ecole":
+				draw_polyline(PackedVector2Array([P.call(0.06, 0.5), P.call(0.5, 0.22), P.call(0.94, 0.5)]), c, w, true)
+				draw_rect(Rect2(P.call(0.14, 0.5), Vector2(0.72, 0.42) * s), c, false, w)
+				draw_circle(P.call(0.5, 0.12), s * 0.08, c)
+				draw_rect(Rect2(P.call(0.24, 0.6), Vector2(0.16, 0.14) * s), c)
+				draw_rect(Rect2(P.call(0.6, 0.6), Vector2(0.16, 0.14) * s), c)
+			"item_poste":
+				draw_rect(Rect2(P.call(0.08, 0.24), Vector2(0.84, 0.54) * s), c, false, w)
+				draw_polyline(PackedVector2Array([P.call(0.08, 0.26), P.call(0.5, 0.56), P.call(0.92, 0.26)]), c, w, true)
+			"item_medical":
+				draw_rect(Rect2(P.call(0.38, 0.1), Vector2(0.24, 0.8) * s), c)
+				draw_rect(Rect2(P.call(0.1, 0.38), Vector2(0.8, 0.24) * s), c)
+			"item_pompiers":
+				var fl: PackedVector2Array = PackedVector2Array([P.call(0.5, 0.06), P.call(0.7, 0.36), P.call(0.8, 0.64), P.call(0.68, 0.88),
+					P.call(0.5, 0.94), P.call(0.32, 0.88), P.call(0.2, 0.64), P.call(0.3, 0.36), P.call(0.5, 0.06)])
+				draw_polyline(fl, c, w, true)
+				draw_colored_polygon(PackedVector2Array([P.call(0.5, 0.5), P.call(0.6, 0.7), P.call(0.56, 0.84), P.call(0.44, 0.84), P.call(0.4, 0.7)]), c)
+			"item_dechets":
+				draw_polyline(PackedVector2Array([P.call(0.2, 0.3), P.call(0.28, 0.92), P.call(0.72, 0.92), P.call(0.8, 0.3)]), c, w, true)
+				draw_line(P.call(0.1, 0.26), P.call(0.9, 0.26), c, w * 1.2, true)
+				draw_line(P.call(0.4, 0.16), P.call(0.6, 0.16), c, w, true)
+				for xx2: float in [0.4, 0.5, 0.6]:
+					draw_line(P.call(xx2, 0.42), P.call(xx2, 0.8), c, w * 0.6, true)
+			"item_tourisme":
+				draw_arc(P.call(0.5, 0.5), s * 0.42, 0.0, TAU, 24, c, w, true)
+				draw_circle(P.call(0.5, 0.28), s * 0.07, c)
+				draw_line(P.call(0.5, 0.42), P.call(0.5, 0.76), c, w * 1.4, true)
+			"item_parc":
+				draw_colored_polygon(PackedVector2Array([P.call(0.5, 0.06), P.call(0.8, 0.62), P.call(0.2, 0.62)]), c)
+				draw_line(P.call(0.5, 0.62), P.call(0.5, 0.8), c, w, true)
+				draw_line(P.call(0.08, 0.9), P.call(0.92, 0.9), c, w, true)
+			"item_fetes":
+				draw_polyline(PackedVector2Array([P.call(0.04, 0.2), P.call(0.5, 0.42), P.call(0.96, 0.2)]), c, w * 0.8, true)
+				for i5: int in 5:
+					var t2: float = (float(i5) + 0.5) / 5.0
+					var x0: float = 0.04 + 0.92 * t2
+					var y0: float = 0.2 + 0.22 * (1.0 - absf(t2 * 2.0 - 1.0))
+					draw_colored_polygon(PackedVector2Array([P.call(x0 - 0.07, y0), P.call(x0 + 0.07, y0), P.call(x0, y0 + 0.2)]), c)
+				draw_rect(Rect2(P.call(0.2, 0.66), Vector2(0.6, 0.26) * s), c, false, w)
 			"item_place":
 				draw_arc(P.call(0.5, 0.62), s * 0.3, PI, TAU, 16, c, w, true)
 				draw_line(P.call(0.2, 0.62), P.call(0.8, 0.62), c, w, true)
