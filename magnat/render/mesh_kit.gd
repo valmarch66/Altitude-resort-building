@@ -9,6 +9,8 @@ const KIND_PLAIN: float = 0.0
 const KIND_TINT: float = 1.0
 const KIND_SNOW: float = 2.0
 const KIND_GLOW: float = 3.0
+const KIND_GROUND: float = 2.25   ## neige au sol (bas-côtés, chemins) : devient prairie l'été
+const KIND_ROAD: float = 4.0     ## chaussée : UV.x = position en travers (-1..1), traces de pneus et neige de rive
 
 var st: SurfaceTool
 var xform: Transform3D = Transform3D.IDENTITY

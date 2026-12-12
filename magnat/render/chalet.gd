@@ -506,3 +506,47 @@ func _woodpile(k: MeshKit) -> void:
 	var end_col: Color = Color(0.78, 0.62, 0.42)
 	k.box(Vector3(x, 0.7, z), Vector3(0.45, 0.7, len_z * 0.5), WOOD_DARK * 1.2, MeshKit.KIND_PLAIN, true, end_col)
 	k.box(Vector3(x - 0.02, 1.48, z), Vector3(0.5, 0.08, len_z * 0.5 + 0.05), SNOW, MeshKit.KIND_SNOW)
+
+
+## Chien-assis (lucarne à deux pans) sur un pan de toit canonique : faîtage selon X en z = 0, pan qui descend vers +Z.
+## cx : position le long du faîtage ; zf : distance de la façade de la lucarne au faîtage ; ridge_y : dessus de la
+## dalle au faîtage ; tp : pente ; snow_t : épaisseur du coussin de neige (la fenêtre reste au-dessus).
+static func dormer(k: MeshKit, frame: Transform3D, cx: float, zf: float, ridge_y: float, tp: float, snow_t: float, wood: Color, glow: bool) -> void:
+	var saved: Transform3D = k.xform
+	k.xform = saved * frame
+	var yf: float = ridge_y - zf * tp
+	var h: float = snow_t + 1.35
+	var zb: float = zf - (h + 0.2) / maxf(tp, 0.15)
+	var hw: float = 0.95
+	k.box(Vector3(cx, yf + (h - 0.6) * 0.5, (zf + zb) * 0.5), Vector3(hw, (h + 0.6) * 0.5, (zf - zb) * 0.5), wood, MeshKit.KIND_PLAIN, true)
+	var wy: float = yf + snow_t + 0.2
+	k.box(Vector3(cx, wy + 0.45, zf + 0.03), Vector3(0.58, 0.55, 0.03), WOOD_DARK)
+	k.box(Vector3(cx, wy + 0.45, zf + 0.07), Vector3(0.44, 0.42, 0.03), GLASS, MeshKit.KIND_GLOW if glow else MeshKit.KIND_PLAIN)
+	k.box(Vector3(cx, wy + 0.45, zf + 0.11), Vector3(0.04, 0.42, 0.02), WOOD_DARK)
+	# Petit toit à deux pans (faîtage perpendiculaire au grand toit), coiffé de neige, pignon en bois.
+	var ey: float = yf + h
+	var ry: float = ey + 0.8
+	var e: float = hw + 0.3
+	var z0: float = zf + 0.45
+	var z1: float = zb
+	for s: float in [-1.0, 1.0]:
+		var a: Vector3 = Vector3(cx, ry, z0)
+		var b: Vector3 = Vector3(cx + s * e, ey, z0)
+		var c: Vector3 = Vector3(cx + s * e, ey, z1)
+		var d: Vector3 = Vector3(cx, ry, z1)
+		k.quad(a, b, c, d, WOOD_ROOF, MeshKit.KIND_PLAIN, Vector3(s * 0.8, 1.0, 0.0))
+		var up: Vector3 = Vector3(0.0, 0.2, 0.0)
+		k.quad(a + up, b + up + Vector3(s * 0.08, 0.0, 0.0), c + up, d + up, SNOW, MeshKit.KIND_SNOW, Vector3(s * 0.8, 1.0, 0.0))
+		k.quad(b, b + up + Vector3(s * 0.08, 0.0, 0.0), c + up, c, SNOW * 0.96, MeshKit.KIND_SNOW, Vector3(s, 0.0, 0.0))
+	k.tri(Vector3(cx - hw, ey, zf + 0.01), Vector3(cx + hw, ey, zf + 0.01), Vector3(cx, ry - 0.05, zf + 0.01), wood * 0.9, MeshKit.KIND_PLAIN, Vector3.BACK)
+	k.quad(Vector3(cx - e, ey + 0.2, z0), Vector3(cx, ry + 0.2, z0), Vector3(cx, ry, z0), Vector3(cx - e, ey, z0), SNOW * 0.94, MeshKit.KIND_SNOW, Vector3.BACK)
+	k.quad(Vector3(cx, ry + 0.2, z0), Vector3(cx + e, ey + 0.2, z0), Vector3(cx + e, ey, z0), Vector3(cx, ry, z0), SNOW * 0.94, MeshKit.KIND_SNOW, Vector3.BACK)
+	k.xform = saved
+
+
+## Chien-assis sur un pan latéral d'un chalet (faîtage selon Z) : side = +1 (pan +X) ou -1, z = position le long du faîtage.
+static func dormer_x(k: MeshKit, c: Chalet, side: float, z: float) -> void:
+	var tp: float = tan(deg_to_rad(c.pitch_deg))
+	var frame: Transform3D = Transform3D(Basis(Vector3.UP, side * PI * 0.5), Vector3.ZERO)
+	var cx: float = -z * side
+	dormer(k, frame, cx, c.width * 0.27, c.ridge_h() + 0.32, tp, 0.75 + c.width * 0.03, c.wood if c.style != 2 else WOOD_DARK * 1.3, c.standing >= 2)
