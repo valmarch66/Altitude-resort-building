@@ -27,7 +27,7 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 		"building":
 			return _building(id, body)
 		"lot":
-			return _lot(id, body)
+			return _lot(id, state, body)
 		"auction":
 			return _auction(state, body)
 		"offer":
@@ -62,9 +62,9 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 func _lot_row(l: Lot, show_building: bool = true) -> Button:
 	var b: Building = game.building_of(l)
 	var row: Button = Button.new()
-	row.theme_type_variation = "Row"
+	row.theme_type_variation = "ListRow"
 	row.focus_mode = Control.FOCUS_NONE
-	row.custom_minimum_size = Vector2(0, 64)
+	row.custom_minimum_size = Vector2(0, 74)
 	var h: HBoxContainer = Kit.hbox(10)
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
 	h.offset_left = 10
@@ -76,6 +76,7 @@ func _lot_row(l: Lot, show_building: bool = true) -> Button:
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(bar)
+	h.add_child(Icon.make(Icon.kind_vignette(l.kind), Kit.INK, 42.0))
 	var v: VBoxContainer = Kit.vbox(1)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -117,6 +118,14 @@ func _lot_row(l: Lot, show_building: bool = true) -> Button:
 	var lid: int = l.id
 	row.pressed.connect(func() -> void: hud.open_page("lot", lid))
 	return row
+
+
+## Liste de lignes collées : chaque ligne (74 px) dessine sa carte en retrait de 5 px,
+## si bien qu'un appui entre deux cartes ouvre toujours l'une d'elles.
+func _rows(body: VBoxContainer) -> VBoxContainer:
+	var v: VBoxContainer = Kit.vbox(0)
+	body.add_child(v)
+	return v
 
 
 func _owner_name(o: int) -> String:
@@ -203,7 +212,7 @@ func _seg(options: Array, current: Variant, cb: Callable, disabled: Array = []) 
 		b.focus_mode = Control.FOCUS_NONE
 		b.text = String(arr[1])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 38.0
+		b.custom_minimum_size.y = 44.0
 		b.button_pressed = arr[0] == current
 		b.disabled = disabled.has(arr[0])
 		var key: Variant = arr[0]
@@ -218,7 +227,7 @@ func _slider(min_v: float, max_v: float, step: float, value: float, cb: Callable
 	s.max_value = max_v
 	s.step = step
 	s.value = value
-	s.custom_minimum_size = Vector2(0, 34)
+	s.custom_minimum_size = Vector2(0, 44)
 	s.focus_mode = Control.FOCUS_ALL
 	s.value_changed.connect(cb)
 	return s
@@ -244,12 +253,14 @@ func _market(state: Dictionary, body: VBoxContainer) -> Dictionary:
 			Kit.short_money(game.district_price("adret")), Kit.short_money(game.district_price("granges"))]))
 		if lots.is_empty():
 			body.add_child(_note("Aucune annonce pour l'instant. Revenez dans quelques jours."))
+		var list: VBoxContainer = _rows(body)
 		for l: Lot in lots:
-			body.add_child(_lot_row(l))
+			list.add_child(_lot_row(l))
 	else:
 		body.add_child(_note("Le foncier nu se paie comptant. Construisez ensuite chalets ou résidences selon le plan d'urbanisme."))
+		var plist: VBoxContainer = _rows(body)
 		for p: Building in plots:
-			body.add_child(_plot_row(p))
+			plist.add_child(_plot_row(p))
 		if plots.is_empty():
 			body.add_child(_note("Aucun terrain à vendre."))
 	return {"title": "Marché", "sub": "%d annonces · %s" % [lots.size() + plots.size(), WorldGen.STATION_NAME], "live": true}
@@ -257,9 +268,9 @@ func _market(state: Dictionary, body: VBoxContainer) -> Dictionary:
 
 func _plot_row(p: Building) -> Button:
 	var row: Button = Button.new()
-	row.theme_type_variation = "Row"
+	row.theme_type_variation = "ListRow"
 	row.focus_mode = Control.FOCUS_NONE
-	row.custom_minimum_size = Vector2(0, 64)
+	row.custom_minimum_size = Vector2(0, 74)
 	var h: HBoxContainer = Kit.hbox(10)
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
 	h.offset_left = 10
@@ -270,6 +281,7 @@ func _plot_row(p: Building) -> Button:
 	bar.custom_minimum_size = Vector2(4, 40)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(bar)
+	h.add_child(Icon.make("v_plot", Kit.INK, 42.0))
 	var v: VBoxContainer = Kit.vbox(1)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -322,10 +334,11 @@ func _mine(body: VBoxContainer) -> Dictionary:
 		body.add_child(Kit.button("Voir le Marché", "Primary", func() -> void:
 			hud._stack.clear()
 			hud.open_page("market", -1)))
+	var list: VBoxContainer = _rows(body)
 	for l2: Lot in mine:
-		body.add_child(_lot_row(l2))
+		list.add_child(_lot_row(l2))
 	for p: Building in game.my_plots():
-		body.add_child(_plot_row(p))
+		list.add_child(_plot_row(p))
 	return {"title": "Mes biens", "sub": "%d lot%s · %d terrain%s" % [mine.size(), "s" if mine.size() > 1 else "", game.my_plots().size(), "s" if game.my_plots().size() > 1 else ""], "live": true}
 
 
@@ -587,14 +600,14 @@ func _building(id: int, body: VBoxContainer) -> Dictionary:
 # Lot
 # =============================================================================================
 
-func _lot(id: int, body: VBoxContainer) -> Dictionary:
+func _lot(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var l: Lot = game.lot(id)
 	var b: Building = game.building_of(l)
 	var value: int = game.value_of(l)
-	# Chiffres clés.
+	# En-tête illustré : type de bien, estimation en grand, standing.
+	body.add_child(Kit.hero(Icon.kind_vignette(l.kind), "Estimation", Catalog.money(value),
+		"%s le m² · %s" % [Catalog.money(int(float(value) / float(maxi(1, l.surface)))), Catalog.STANDING_NAMES[l.standing]]))
 	var g: GridContainer = _grid()
-	g.add_child(_fact("Estimation", Kit.label(Catalog.money(value), "Value")))
-	g.add_child(_fact("Prix au m²", Kit.label(Catalog.money(int(float(value) / float(maxi(1, l.surface)))), "Value")))
 	var sv: VBoxContainer = Kit.vbox(0)
 	sv.add_child(_stars(l.standing))
 	sv.add_child(Kit.label(Catalog.STANDING_NAMES[l.standing], "Caption"))
@@ -622,31 +635,93 @@ func _lot(id: int, body: VBoxContainer) -> Dictionary:
 	if l.owner == 0:
 		_lot_owned(l, body)
 	elif l.listed:
-		var c: PanelContainer = Kit.card()
-		var v: VBoxContainer = Kit.vbox(6)
-		c.add_child(v)
-		var h: HBoxContainer = Kit.hbox(8)
-		var ask_v: VBoxContainer = Kit.vbox(0)
-		ask_v.add_child(Kit.label("PRIX DEMANDÉ", "Caption"))
-		ask_v.add_child(Kit.label(Catalog.money(l.ask), "Value"))
-		ask_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(ask_v)
-		h.add_child(_deal_chip(l))
-		v.add_child(h)
-		var why: String = "Vendu par un particulier." if l.owner < 0 else "Vendu par %s." % _owner_name(l.owner)
-		if l.motive == "succession":
-			why = "Succession : les héritiers veulent conclure vite, mais tiennent à un prix plancher."
-		elif l.motive == "pressé":
-			why = "Vendeur pressé : une offre un peu sous le prix a de bonnes chances."
-		v.add_child(_note(why + " En ligne " + Catalog.days_ago(game.day - l.listed_day) + "."))
-		var lid: int = l.id
-		v.add_child(Kit.button("Faire une offre", "Primary", func() -> void: hud.open_page("offer", lid, {})))
-		body.add_child(c)
+		_quick_buy(l, state, body)
 	elif not game.auction.is_empty() and game.auction_lot() == l:
 		body.add_child(_auction_card())
 	else:
 		body.add_child(_note("Propriétaire : %s. Ce bien n'est pas à vendre pour l'instant." % _owner_name(l.owner)))
 	return {"title": l.title(), "sub": "%s · %s · %s" % [b.name, String(Catalog.district(b.district)["name"]), l.label], "live": l.owner == 0, "building": b.id}
+
+
+## Achat au prix en un écran : financement par défaut pré-rempli, un bouton pour signer.
+func _quick_buy(l: Lot, state: Dictionary, body: VBoxContainer) -> void:
+	if not state.has("qb_down"):
+		state["qb_down"] = _default_down(l)
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(8)
+	c.add_child(v)
+	var h: HBoxContainer = Kit.hbox(8)
+	var ask_v: VBoxContainer = Kit.vbox(0)
+	ask_v.add_child(Kit.label("PRIX DEMANDÉ", "Brass"))
+	ask_v.add_child(Kit.label(Catalog.money(l.ask), "Big"))
+	ask_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(ask_v)
+	h.add_child(_deal_chip(l))
+	v.add_child(h)
+	var why: String = "Vendu par un particulier." if l.owner < 0 else "Vendu par %s." % _owner_name(l.owner)
+	if l.motive == "succession":
+		why = "Succession : les héritiers veulent conclure vite, mais tiennent à un prix plancher."
+	elif l.motive == "pressé":
+		why = "Vendeur pressé : une offre un peu sous le prix a de bonnes chances."
+	v.add_child(_note(why + " En ligne " + Catalog.days_ago(game.day - l.listed_day) + "."))
+	var downs: Array = [[0.1, "10 %"], [0.2, "20 %"], [0.4, "40 %"], [1.0, "Comptant"]]
+	var tiles: VBoxContainer = Kit.vbox(6)
+	var sign: Button = Kit.button("Acheter au prix · " + Kit.short_money(l.ask), "Accent")
+	var refresh: Callable = func() -> void:
+		for ch: Node in tiles.get_children():
+			tiles.remove_child(ch)
+			ch.queue_free()
+		var q: Dictionary = game.quote(l, l.ask, float(state["qb_down"]), 20)
+		var monthly: int = int(q["monthly"])
+		var flow: int = game.est_month_rent(l, game.rent_modes(l)[0]) - monthly
+		tiles.add_child(Kit.stats_row([["À sortir", Kit.short_money(int(q["need"]))],
+			["Crédit 20 ans", (Catalog.money(monthly) + "/mois") if monthly > 0 else "Aucun"],
+			["Solde / mois", ("+" if flow >= 0 else "") + Catalog.money(flow), Kit.GREEN if flow >= 0 else Kit.RED]]))
+		if not bool(q["ok"]):
+			tiles.add_child(_note(String(q["reason"]), Kit.RED))
+		sign.disabled = not bool(q["ok"])
+	var seg_box: HBoxContainer = Kit.hbox(0)
+	var build_seg: Callable = func(self_ref: Callable) -> void:
+		for ch: Node in seg_box.get_children():
+			seg_box.remove_child(ch)
+			ch.queue_free()
+		var sg: HBoxContainer = _seg(downs, float(state["qb_down"]), func(k: Variant) -> void:
+			state["qb_down"] = float(k)
+			self_ref.call(self_ref)
+			refresh.call())
+		sg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		seg_box.add_child(sg)
+	var ah: HBoxContainer = Kit.hbox(6)
+	var al: Label = Kit.label("Apport", "Small")
+	al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ah.add_child(al)
+	v.add_child(ah)
+	v.add_child(seg_box)
+	build_seg.call(build_seg)
+	v.add_child(tiles)
+	refresh.call()
+	var lid: int = l.id
+	sign.pressed.connect(func() -> void:
+		var lot: Lot = game.lot(lid)
+		var err: String = game.buy(lot, lot.ask, float(state["qb_down"]), 20)
+		if err != "":
+			_err(err)
+			return
+		hud.toast("Félicitations, vous êtes propriétaire !", "goal")
+		hud._stack.clear()
+		hud.open_page("lot", lid))
+	sign.custom_minimum_size.y = 56.0
+	v.add_child(sign)
+	v.add_child(Kit.button("Faire une offre plus basse", "", func() -> void: hud.open_page("offer", lid, {})))
+	body.add_child(c)
+
+
+## Apport par défaut : 20 % si la banque suit, sinon le plus petit apport accepté.
+func _default_down(l: Lot) -> float:
+	for d: float in [0.2, 0.1, 0.4, 1.0]:
+		if bool(game.quote(l, l.ask, d, 20)["ok"]):
+			return d
+	return 0.2
 
 
 func _lot_owned(l: Lot, body: VBoxContainer) -> void:
@@ -1061,9 +1136,10 @@ func _sell(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 func _plot(id: int, body: VBoxContainer) -> Dictionary:
 	var p: Building = game.building(id)
 	var d: Dictionary = Catalog.district(p.district)
+	body.add_child(Kit.hero("v_plot", "Terrain · %s m²" % Catalog.group(p.plot_area),
+		Catalog.money(game.plot_value(p)) if p.plot_owner != 0 else "À vous",
+		"%s m² constructibles" % Catalog.group(p.sdp_max)))
 	var g: GridContainer = _grid()
-	g.add_child(_fact("Surface du terrain", Kit.label(Catalog.group(p.plot_area) + " m²", "Value")))
-	g.add_child(_fact("Constructible", Kit.label(Catalog.group(p.sdp_max) + " m²", "Value")))
 	g.add_child(_fact("Quartier", Kit.label(String(d["name"]), "H2")))
 	g.add_child(_fact("Prix au m² habitable", Kit.label(Catalog.money(game.district_price(p.district)), "H2")))
 	body.add_child(g)
@@ -1077,12 +1153,14 @@ func _plot(id: int, body: VBoxContainer) -> Dictionary:
 		v.add_child(Kit.kv("Frais de notaire", Catalog.money(int(float(price) * Catalog.NOTARY_OLD))))
 		v.add_child(_note("Paiement comptant exigé : les banques ne financent pas le foncier nu."))
 		if p.plot_listed:
-			v.add_child(Kit.button("Acheter le terrain", "Accent", func() -> void:
+			var ab: Button = Kit.button("Acheter le terrain · %s" % Kit.short_money(price + int(float(price) * Catalog.NOTARY_OLD)), "Accent", func() -> void:
 				var err: String = game.buy_plot(p)
 				if err != "":
 					_err(err)
 					return
-				hud.rerender()))
+				hud.rerender())
+			ab.custom_minimum_size.y = 56.0
+			v.add_child(ab)
 		else:
 			v.add_child(_note("Pas à vendre pour l'instant."))
 		body.add_child(c)
