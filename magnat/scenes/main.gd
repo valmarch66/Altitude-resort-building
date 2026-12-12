@@ -39,8 +39,9 @@ func _ready() -> void:
 	rig.min_distance = 90.0
 	rig.max_distance = 1300.0
 	rig.distance = 340.0
-	rig.pitch_near_deg = 20.0
-	rig.pitch_far_deg = 40.0
+	# Vue 3/4 basse comme Altitude : rasante de près, jamais plongeante à pic (horizon et ciel visibles).
+	rig.pitch_near_deg = 13.0
+	rig.pitch_far_deg = 36.0
 	rig.bounds_min = Vector3(-420.0, -100.0, -700.0)
 	rig.bounds_max = Vector3(420.0, 600.0, 380.0)
 	add_child(rig)
@@ -353,8 +354,16 @@ func _rebuild_view() -> void:
 	build_mode.sync_visibility()
 
 
+const HOME_YAW: float = -28.0
+
+
 func _home() -> Vector3:
-	return Vector3(12.0, 0.0, -30.0) if game.city != null else Vector3(0.0, 0.0, -90.0)
+	return Vector3(32.0, 0.0, -72.0) if game.city != null else Vector3(0.0, 0.0, -90.0)
+
+
+## Distance de départ : le Hameau est petit, on le cadre de près (hameau + montagne + un peu de ciel).
+func _home_distance() -> float:
+	return 205.0 if game.city != null else 330.0
 
 
 func _start_game(fresh: bool) -> void:
@@ -362,8 +371,9 @@ func _start_game(fresh: bool) -> void:
 		title.queue_free()
 		title = null
 	hud.visible = true
-	rig.yaw_deg = 0.0
-	rig.focus_on(_home(), 340.0, 1.2)
+	# Vue de trois quarts (deux façades visibles, soleil de côté) plutôt que face au nord.
+	rig.yaw_deg = HOME_YAW
+	rig.focus_on(_home(), _home_distance(), 1.2)
 	build_mode.sync_visibility()
 	if fresh:
 		_welcome()

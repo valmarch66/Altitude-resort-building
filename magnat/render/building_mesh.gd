@@ -51,6 +51,17 @@ static func _weathered(c: Color, wear: float) -> Color:
 
 
 static func _chalet(k: MeshKit, b: Building, standing: float, wear: float) -> void:
+	var c: Chalet = chalet_for(b, standing, wear)
+	c.emit(k, Transform3D.IDENTITY)
+	if c.width >= 12.5:
+		Chalet.dormer_x(k, c, 1.0, c.depth * 0.12)
+		if b.kind != "ferme":
+			Chalet.dormer_x(k, c, -1.0, c.depth * 0.22)
+	_chalet_extras(k, b, c, standing)
+
+
+## Paramètres du chalet d'un bâtiment (même tirage à chaque appel : forme, cheminée, couleurs).
+static func chalet_for(b: Building, standing: float, wear: float) -> Chalet:
 	var rng: SimRng = SimRng.new(b.style_seed + 7)
 	var c: Chalet
 	match b.kind:
@@ -94,7 +105,40 @@ static func _chalet(k: MeshKit, b: Building, standing: float, wear: float) -> vo
 	c.wood = _weathered(wood, wear)
 	c.shutter = _weathered(c.shutter, wear)
 	c.foundation = 3.0
-	c.emit(k, Transform3D.IDENTITY)
+	return c
+
+
+## Points de sortie des fumées (repère local du bâtiment) : cheminée des chalets, souches des immeubles.
+static func chimney_points(b: Building, standing: float) -> PackedVector3Array:
+	var out: PackedVector3Array = PackedVector3Array()
+	match b.kind:
+		"chalet", "chalet_luxe", "ferme":
+			var c: Chalet = chalet_for(b, standing, 0.0)
+			out.append(Vector3(c.chimney_x * c.width * 0.5, c.ridge_h() + 2.4, -c.depth * 0.18))
+		"immeuble", "residence", "hotel":
+			var tier: int = 0 if standing < 2.5 else (1 if standing < 4.0 else 2)
+			if b.kind == "hotel":
+				tier = maxi(tier, 1)
+			for cp: Vector3 in _block_chimneys(b, tier):
+				out.append(cp + Vector3(0.0, 0.9, 0.0))
+	return out
+
+
+## Souches de cheminée d'un immeuble (sommet, repère local) : sur le pan arrière, près du faîtage.
+static func _block_chimneys(b: Building, tier: int) -> Array[Vector3]:
+	var hx: float = b.w * 0.5
+	var hz: float = b.d * 0.5
+	var top: float = 3.8 + 3.0 * float(maxi(0, b.floors - 1))
+	var tp: float = tan(deg_to_rad(24.0 if tier > 0 else 20.0))
+	var ridge: float = top + hz * tp
+	var z: float = -hz * 0.3
+	var out: Array[Vector3] = []
+	for sx: float in [-0.55, 0.5]:
+		out.append(Vector3(sx * hx, ridge - absf(z) * tp + 2.2, z))
+	return out
+
+
+static func _chalet_extras(k: MeshKit, b: Building, c: Chalet, standing: float) -> void:
 	# Prestige : grande verrière sur le pignon avant et terrasse en pierre.
 	if b.kind == "chalet_luxe" or standing >= 4.5:
 		var y0: float = c.base_h + 0.4
@@ -235,6 +279,16 @@ static func _block(k: MeshKit, b: Building, floors: int, standing: float, wear: 
 		Chalet.snow_roof(k, hz + over, hx + over * 0.8, ridge, tan(pitch), 0.35, 0.95 if tier > 0 else 0.8, _weathered(ROOF, wear * 0.4), key, rive, festive)
 		k.xform = Transform3D.IDENTITY
 		_gables(k, hx, hz, top, ridge, pitch, tier, wood, key)
+		# Chiens-assis sur le pan avant (un par travée de 5 m) et souches de cheminée sur le pan arrière.
+		var nd: int = maxi(1, int(w / 5.5))
+		for di: int in nd:
+			var dx: float = -hx + w * (float(di) + 0.5) / float(nd)
+			Chalet.dormer(k, Transform3D.IDENTITY, dx, hz * 0.55, ridge + 0.35, tan(pitch), 0.95 if tier > 0 else 0.8, wood if tier > 0 else rive, true)
+		for cp: Vector3 in _block_chimneys(b, tier):
+			var base_y: float = ridge - absf(cp.z) * tan(pitch) - 0.6
+			k.box(Vector3(cp.x, (base_y + cp.y) * 0.5, cp.z), Vector3(0.55, (cp.y - base_y) * 0.5, 0.42), stone if tier > 0 else plaster * 0.9, MeshKit.KIND_PLAIN, true)
+			k.box(Vector3(cp.x, cp.y + 0.06, cp.z), Vector3(0.68, 0.08, 0.55), STONE_DARK)
+			k.box(Vector3(cp.x, cp.y + 0.2, cp.z), Vector3(0.72, 0.1, 0.6), SNOW, MeshKit.KIND_SNOW)
 	if hotel:
 		# Enseigne laiton, lanternes et drapeaux.
 		k.box(Vector3(0.0, base_h + 0.5, hz + 0.5), Vector3(4.5, 0.45, 0.08), BRASS)

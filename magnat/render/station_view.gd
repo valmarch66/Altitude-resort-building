@@ -74,10 +74,23 @@ void fragment() {
 		c *= 0.975 + 0.04 * vnoise(wpos.xz / 5.0);
 		c = mix(c, vec3(0.52, 0.60, 0.36), melt * 0.95);
 	}
+	float rough = 0.88;
+	if (kind > 3.5) {
+		// Chaussée (UV.x = position en travers) : asphalte mouillé dans les traces de pneus, neige tassée
+		// au milieu et neige de rive irrégulière le long des bordures.
+		float au = abs(UV.x);
+		float ns = vnoise(wpos.xz * 0.9);
+		float lanes = smoothstep(0.18, 0.30, au) * (1.0 - smoothstep(0.58, 0.72, au));
+		float edge = smoothstep(0.80, 0.98, au + (ns - 0.5) * 0.22);
+		float packed_snow = (1.0 - lanes) * smoothstep(0.35, 0.85, vnoise(wpos.xz * 0.35 + 7.0)) * 0.45;
+		c = mix(c, vec3(0.80, 0.82, 0.86), clamp(packed_snow + edge * 0.9, 0.0, 1.0) * (1.0 - melt));
+		c *= mix(1.0, 0.78, lanes * (1.0 - melt) * (0.7 + 0.3 * ns));
+		rough = mix(0.86, 0.42, lanes * (1.0 - melt));
+	}
 	ALBEDO = c;
-	ROUGHNESS = 0.88;
+	ROUGHNESS = rough;
 	SPECULAR = 0.3;
-	if (kind > 2.5) {
+	if (kind > 2.5 && kind < 3.5) {
 		ALBEDO = c * 0.5;
 		ROUGHNESS = 0.2;
 		EMISSION = mix(glow_color, c, 0.3) * glow * 1.9;
@@ -89,8 +102,8 @@ const TERRAIN_SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float snowline = -9999.0;
-uniform vec3 snow_col : source_color = vec3(0.94, 0.945, 0.955);
-uniform vec3 snow_shade : source_color = vec3(0.80, 0.86, 0.97);
+uniform vec3 snow_col : source_color = vec3(0.955, 0.94, 0.915);
+uniform vec3 snow_shade : source_color = vec3(0.70, 0.79, 0.97);
 uniform vec3 rock_col : source_color = vec3(0.47, 0.45, 0.44);
 uniform vec3 grass_col : source_color = vec3(0.47, 0.56, 0.33);
 varying vec3 wpos;
@@ -119,9 +132,18 @@ void fragment() {
 	float bx = bumps(p + vec2(e, 0.0)) - b0;
 	float bz = bumps(p + vec2(0.0, e)) - b0;
 	vec3 n = normalize(wn + vec3(-bx, 0.0, -bz) * (1.1 * near + 0.35));
+	// Rides de vent (sastrugi) : très fines, visibles de près sous le soleil rasant de fin d'après-midi.
+	float close = 1.0 - smoothstep(50.0, 230.0, dist);
+	vec2 wd = vec2(0.83, 0.55);
+	float ph = dot(p, wd) * 1.7 + vnoise(p / 6.0) * 5.0 + vnoise(p / 19.0) * 3.0;
+	vec2 g = wd * cos(ph) * 0.16 * (0.5 + vnoise(p / 13.0));
+	n = normalize(n + vec3(-g.x, 0.0, -g.y) * close * (1.0 - smoothstep(0.25, 0.5, 1.0 - wn.y)));
 	float slope = 1.0 - wn.y;
 	float nz = vnoise(p / 14.0) * 0.6 + vnoise(p / 55.0) * 0.4;
 	float rock = smoothstep(0.38, 0.50, slope + (nz - 0.5) * 0.10);
+	// Barres rocheuses et affleurements sur les versants raides (loin du village) : structure de la montagne.
+	float crag = smoothstep(0.60, 0.74, vnoise(p / 38.0) * 0.65 + vnoise(p / 9.0) * 0.35) * smoothstep(0.20, 0.34, slope);
+	rock = max(rock, crag * 0.9);
 	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (nz - 0.5) * 30.0);
 	// Neige : légèrement bleutée dans les creux et sur les pentes, quelques plaques plus mates.
 	float hollow = clamp((1.0 - COLOR.r) * 5.0, 0.0, 1.0);
@@ -135,6 +157,9 @@ void fragment() {
 	rk = mix(rk, snowy * 0.92, snow * 0.45 * smoothstep(0.3, 0.8, vnoise(p / 9.0)));
 	vec3 c = mix(ground, rk, rock * (1.0 - 0.30 * snow));
 	c *= mix(1.0, COLOR.r, 0.8);
+	// Ombres de nuages qui glissent lentement sur la neige (taches bleutées à grande échelle).
+	float cloud = smoothstep(0.46, 0.74, vnoise((p + vec2(TIME * 1.6, TIME * 0.7)) / 150.0) * 0.7 + vnoise(p / 55.0) * 0.3);
+	c = mix(c, c * vec3(0.78, 0.85, 0.99), cloud * 0.75);
 	ALBEDO = c;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(0.78, 0.95, rock);
@@ -143,7 +168,7 @@ void fragment() {
 """
 
 ## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
-const TREE_LOD_DIST: float = 600.0
+const TREE_LOD_DIST: float = 400.0
 ## Neige posée au sol (pistes, bas-côtés des routes) : prairie l'été.
 const KIND_GROUND_SNOW: float = 2.25
 
@@ -211,10 +236,19 @@ var _city_ver: int = -1
 var overlay_on: bool = false
 var _grid_trees: Array[Transform3D] = []   ## sapins candidats dans la vallée constructible
 var _grid_forest: MultiMeshInstance3D
+var _meadow: Array[Array] = []               ## décor des prés (render/village_life.gd), filtré comme les sapins
+var _meadow_mm: Array[MultiMeshInstance3D] = []
 const CHUNK: float = 144.0
 var _bmesh: Dictionary = {}        ## id bâtiment -> maillage (Hameau, bâtiments fusionnés)
 var _chunks: Dictionary = {}       ## carré de 144 m -> MeshInstance3D fusionné
 var _dirty_chunks: Dictionary = {}
+var _ymesh: Dictionary = {}        ## id bâtiment -> abords (render/village_life.gd), fusionnés avec le quartier
+var _park: Dictionary = {}         ## id bâtiment -> voitures garées (transformations monde)
+var _chim: Dictionary = {}         ## id bâtiment -> sorties de fumée (monde)
+var _life_dirty: bool = false
+var _parked: MultiMeshInstance3D
+var _smoke: MultiMeshInstance3D
+var _walkers: MultiMeshInstance3D
 
 
 func setup(g: Game) -> void:
@@ -264,38 +298,40 @@ func _build_environment() -> void:
 	env = Environment.new()
 	var sky: Sky = Sky.new()
 	var psm: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	# Ciel d'altitude : bleu profond au zénith, horizon doré pâle, voile laiteux près des crêtes.
-	psm.sky_top_color = Color(0.20, 0.40, 0.72)
-	psm.sky_horizon_color = Color(0.86, 0.87, 0.88)
-	psm.sky_curve = 0.09
-	psm.ground_horizon_color = Color(0.86, 0.87, 0.89)
-	psm.ground_bottom_color = Color(0.58, 0.64, 0.74)
-	psm.sun_angle_max = 18.0
-	psm.sun_curve = 0.08
+	# Fin d'après-midi : bleu profond au zénith, horizon chaud et doré, voile rosé près des crêtes.
+	psm.sky_top_color = Color(0.17, 0.36, 0.70)
+	psm.sky_horizon_color = Color(0.95, 0.86, 0.76)
+	psm.sky_curve = 0.13
+	psm.ground_horizon_color = Color(0.86, 0.87, 0.90)
+	psm.ground_bottom_color = Color(0.52, 0.58, 0.72)
+	psm.sun_angle_max = 24.0
+	psm.sun_curve = 0.06
 	sky.sky_material = psm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	# Ombre portée et faces à contre-jour : bleu ciel (neige crédible), soleil chaud de fin de matinée.
+	# Ombres et faces à contre-jour bleu ciel ; soleil bas, doré : la neige passe du crème au bleu.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.56, 0.66, 0.92)
-	env.ambient_light_energy = 0.32
+	env.ambient_light_color = Color(0.52, 0.64, 0.92)
+	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.86
-	env.tonemap_white = 1.25
-	# Brume atmosphérique : légère et bleutée au loin, pour la profondeur sans délaver le village.
+	env.tonemap_exposure = 0.90
+	env.tonemap_white = 1.3
+	# Brume de vallée : voile chaud et bleuté qui s'épaissit au loin et dans le fond de vallée.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.74, 0.80, 0.90)
-	env.fog_density = 0.0002
-	env.fog_sky_affect = 0.35
-	env.fog_aerial_perspective = 0.45
+	env.fog_light_color = Color(0.76, 0.82, 0.92)
+	env.fog_density = 0.00032
+	env.fog_sky_affect = 0.25
+	env.fog_aerial_perspective = 0.55
+	env.fog_height = 30.0
+	env.fog_height_density = 0.0012
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.07
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.88, 0.72)
-	sun.light_energy = 0.58
+	sun.light_color = Color(1.0, 0.84, 0.64)
+	sun.light_energy = 0.74
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.0
@@ -304,10 +340,11 @@ func _build_environment() -> void:
 	sun.directional_shadow_split_1 = 0.18
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_fade_start = 0.85
-	sun.shadow_blur = 1.6
-	sun.shadow_opacity = 0.82
+	sun.shadow_blur = 1.4
+	sun.shadow_opacity = 0.86
 	add_child(sun)
-	sun.look_at_from_position(Vector3.ZERO, Vector3(0.82, -0.36, -0.44), Vector3.UP)
+	# Soleil d'ouest-sud-ouest, bas (≈ 17°) : longues ombres bleues vers l'est.
+	sun.look_at_from_position(Vector3.ZERO, Vector3(0.86, -0.30, -0.36), Vector3.UP)
 
 
 ## Portée des ombres ajustée à la hauteur de la caméra : de près, toute la résolution sert au village
@@ -805,10 +842,12 @@ func _build_forest() -> void:
 				var bois: bool = px > 90.0 and pz > 105.0
 				var lisiere: bool = px < -300.0 or px > 320.0 or pz > 270.0
 				var core: bool = absf(px) < 175.0 and pz < 70.0
+				# Hameau : bosquets serrés entre les prés (ils disparaissent quand la parcelle est zonée ou bâtie).
+				var hameau: bool = game.city != null
 				if core:
-					dens -= 0.42
+					dens -= 0.34 if hameau else 0.42
 				if not bois and not lisiere:
-					dens -= 0.28
+					dens -= 0.18 if hameau else 0.28
 			if dens < 0.42:
 				continue
 			var h: float = Terrain.height(px, pz)
@@ -1077,6 +1116,7 @@ func refresh() -> void:
 		if game.city != null and b.kind != "site":
 			# Ville du Hameau : les bâtiments terminés sont fusionnés par quartier (peu d'appels de dessin).
 			_bmesh[b.id] = mesh
+			_life_for(b, st / n if not b.lots.is_empty() else 3.0)
 			var old: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
 			if old != null:
 				old.queue_free()
@@ -1092,7 +1132,69 @@ func refresh() -> void:
 		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
 	if not _dirty_chunks.is_empty():
 		_rebuild_chunks()
+	if _life_dirty:
+		_rebuild_life()
 	_place_ring()
+
+
+## Abords, voitures garées et cheminées d'un bâtiment du Hameau (render/village_life.gd).
+func _life_for(b: Building, standing: float) -> void:
+	var pad: float = _pad_height(b)
+	var bxf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, pad, b.z))
+	if VillageLife.has_yard(b):
+		var yk: MeshKit = MeshKit.new()
+		var cars: Array[Transform3D] = []
+		VillageLife.yard(yk, b, pad, cars)
+		_ymesh[b.id] = yk.commit()
+		_park[b.id] = cars
+	else:
+		_ymesh.erase(b.id)
+		_park.erase(b.id)
+	var pts: PackedVector3Array = PackedVector3Array()
+	for cp: Vector3 in BuildingMesh.chimney_points(b, standing):
+		pts.append(bxf * cp)
+	_chim[b.id] = pts
+	_life_dirty = true
+
+
+## Voitures garées (un MultiMesh) et fumées (un MultiMesh animé par le shader) de tout le village.
+func _rebuild_life() -> void:
+	_life_dirty = false
+	var cars: Array[Transform3D] = []
+	var chim: PackedVector3Array = PackedVector3Array()
+	for b: Building in game.buildings:
+		if _park.has(b.id):
+			for t: Transform3D in (_park[b.id] as Array[Transform3D]):
+				cars.append(t)
+		if _chim.has(b.id):
+			chim.append_array(_chim[b.id] as PackedVector3Array)
+	if _parked == null:
+		_parked = MultiMeshInstance3D.new()
+		_parked.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mesh: ArrayMesh = Props.car()
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.6
+		mesh.surface_set_material(0, mat)
+		var mm0: MultiMesh = MultiMesh.new()
+		mm0.transform_format = MultiMesh.TRANSFORM_3D
+		mm0.use_colors = true
+		mm0.mesh = mesh
+		_parked.multimesh = mm0
+		add_child(_parked)
+	var mm: MultiMesh = _parked.multimesh
+	mm.instance_count = cars.size()
+	var palette: Array[Color] = [Color(0.62, 0.12, 0.14), Color(0.12, 0.18, 0.3), Color(0.85, 0.85, 0.83), Color(0.1, 0.1, 0.11),
+		Color(0.45, 0.47, 0.5), Color(0.2, 0.36, 0.3), Color(0.72, 0.55, 0.20)]
+	for i: int in cars.size():
+		mm.set_instance_transform(i, cars[i])
+		mm.set_instance_color(i, palette[SimRng.hash2(i, int(cars[i].origin.x), 919) % palette.size()])
+	if _smoke != null:
+		_smoke.queue_free()
+		_smoke = null
+	if not chim.is_empty():
+		_smoke = VillageLife.smoke(chim)
+		add_child(_smoke)
 
 
 func _chunk_key(b: Building) -> Vector2i:
@@ -1114,6 +1216,9 @@ func _rebuild_chunks() -> void:
 		for b2: Building in (members.get(key2, []) as Array):
 			var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b2.rot)), Vector3(b2.x, _pad_height(b2), b2.z))
 			st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf)
+			var ym: ArrayMesh = _ymesh.get(b2.id, null) as ArrayMesh
+			if ym != null and ym.get_surface_count() > 0:
+				st.append_from(ym, 0, xf)
 		var mi: MeshInstance3D = _chunks.get(key2, null) as MeshInstance3D
 		if mi == null:
 			mi = MeshInstance3D.new()
@@ -1251,7 +1356,40 @@ func _tree_allowed(p: Vector2) -> bool:
 	return true
 
 
+func _rebuild_meadow() -> void:
+	if _meadow_mm.is_empty():
+		_meadow = VillageLife.meadow_candidates()
+		for m: ArrayMesh in [VillageLife.mazot_mesh(), VillageLife.meadow_fence_mesh(), VillageLife.boulders_mesh()]:
+			m.surface_set_material(0, building_mat)
+			var mm0: MultiMesh = MultiMesh.new()
+			mm0.transform_format = MultiMesh.TRANSFORM_3D
+			mm0.mesh = m
+			var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			mi.multimesh = mm0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			_meadow_mm.append(mi)
+	var keep: Array[Array] = [[], [], []]
+	for e: Array in _meadow:
+		var t: Transform3D = e[1]
+		var ok: bool = true
+		var ax: Vector3 = t.basis.x * (8.0 if int(e[0]) == 1 else 3.0)
+		for q: Vector3 in [t.origin, t.origin + ax, t.origin - ax]:
+			if not _tree_allowed(Vector2(q.x, q.z)) or _near_buildings(Vector2(q.x, q.z)):
+				ok = false
+				break
+		if ok:
+			(keep[int(e[0])] as Array).append(t)
+	for i: int in _meadow_mm.size():
+		var mm: MultiMesh = _meadow_mm[i].multimesh
+		var arr: Array = keep[i]
+		mm.instance_count = arr.size()
+		for j: int in arr.size():
+			mm.set_instance_transform(j, arr[j] as Transform3D)
+
+
 func _rebuild_grid_trees() -> void:
+	_rebuild_meadow()
 	var keep: Array[Transform3D] = []
 	for t: Transform3D in _grid_trees:
 		if _tree_allowed(Vector2(t.origin.x, t.origin.z)):
@@ -1291,6 +1429,10 @@ func _refresh_city() -> void:
 		var k: MeshKit = MeshKit.new()
 		CityRoads.build(k, c)
 		_city_roads = _add_mesh(k, false)
+		if _walkers != null:
+			_walkers.queue_free()
+		_walkers = VillageLife.walkers(_road_paths, 70)
+		add_child(_walkers)
 		if _cars != null:
 			_set_car_paths()
 	if c.line_version != _line_ver or c.road_version != _bus_road_ver:

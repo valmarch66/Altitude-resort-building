@@ -19,7 +19,7 @@ signal tapped(screen_pos: Vector2)
 
 const PITCH_NEAR: float = 28.0      ## inclinaison (°) au zoom maximal (proche, rasant)
 const PITCH_FAR: float = 55.0       ## inclinaison (°) au zoom minimal (loin, plongeant)
-const PITCH_MIN: float = 20.0
+const PITCH_MIN: float = 12.0
 const PITCH_MAX: float = 72.0
 const PITCH_SAFE_MAX: float = 82.0  ## relèvement maximal pour dégager le relief (au-delà de PITCH_MAX)
 const PITCH_BIAS_MAX: float = 12.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
@@ -27,7 +27,7 @@ const GROUND_CLEARANCE: float = 14.0
 ## Marge de dégagement proportionnelle à la distance (fraction) : plus on est loin, plus la marge est large.
 const CLEARANCE_RATIO: float = 0.12
 ## Le bas de l'écran ne doit pas toucher le sol à moins de cette fraction de la distance caméra → cible.
-const BOTTOM_RAY_RATIO: float = 0.45
+const BOTTOM_RAY_RATIO: float = 0.18
 ## Objectif : angle vertical en paysage, angle horizontal en portrait (KEEP_WIDTH).
 const FOV_LANDSCAPE: float = 40.0
 const FOV_PORTRAIT_H: float = 34.0
