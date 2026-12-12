@@ -26,6 +26,9 @@ const LOT_KINDS: Dictionary = {
 	"chalet_luxe": {"name": "Chalet de prestige", "mult": 1.15, "s_min": 240, "s_max": 380},
 	"ferme": {"name": "Ancienne ferme", "mult": 0.9, "s_min": 160, "s_max": 260},
 	"hotel": {"name": "Hôtel", "mult": 0.82, "s_min": 1400, "s_max": 2200},
+	"garage": {"name": "Garage", "mult": 0.34, "s_min": 14, "s_max": 18},
+	"parking": {"name": "Place de parking", "mult": 0.21, "s_min": 12, "s_max": 13},
+	"venue": {"name": "Établissement", "mult": 0.5, "s_min": 80, "s_max": 400},
 }
 
 ## Coefficient de valeur selon le standing (1 à 5).
@@ -74,9 +77,76 @@ const PROGRAMS: Array[Dictionary] = [
 		"mairie": 2, "blurb": "Huit appartements autour d'une cage d'escalier en mélèze."},
 	{"id": "residence", "name": "Résidence de standing", "sdp": 1100, "lots": 14, "kind": "duplex", "floors": 4, "days": 300, "rank": 3,
 		"mairie": -2, "blurb": "Piscine intérieure, conciergerie, parkings couverts."},
+	{"id": "social", "name": "Résidence sociale", "sdp": 600, "lots": 16, "kind": "studio", "floors": 4, "days": 200, "rank": 1,
+		"mairie": 22, "max_standing": 2, "subsidy": 0.3, "social": true,
+		"blurb": "Studios à loyer plafonné pour saisonniers et jeunes. La mairie paie 30 % du chantier."},
+	{"id": "parking", "name": "Parking souterrain", "sdp": 640, "lots": 32, "kind": "parking", "floors": 1, "days": 160, "rank": 1,
+		"mairie": 8, "max_standing": 3, "cost_mult": 0.3, "blurb": "Trente-deux places couvertes, louées à l'année. Très demandé."},
+	{"id": "patinoire", "name": "Patinoire couverte", "sdp": 1200, "lots": 1, "kind": "venue", "venture": "patinoire", "floors": 2,
+		"days": 180, "rank": 2, "mairie": 10, "max_standing": 3, "cost_mult": 0.35, "blurb": "Glace, guirlandes et vin chaud : la station gagne en attrait."},
+	{"id": "spa", "name": "Spa et bien-être", "sdp": 420, "lots": 1, "kind": "venue", "venture": "spa", "floors": 2, "days": 170,
+		"rank": 2, "mairie": 0, "cost_mult": 0.9, "blurb": "Bassins chauds, saunas, soins. Ouvert hiver comme été."},
+	{"id": "palace", "name": "Résidence palace", "sdp": 1600, "lots": 8, "kind": "penthouse", "floors": 5, "days": 360, "rank": 3,
+		"mairie": -8, "min_standing": 5, "pool": true,
+		"blurb": "Huit appartements de 180 m² avec piscine, majordome et voiturier. Le sommet du marché."},
 ]
-## Coût de construction au m² selon le standing visé (3, 4, 5).
-const BUILD_COST: Dictionary = {3: 3300, 4: 4300, 5: 5900}
+## Coût de construction au m² selon le standing visé (1 à 5).
+const BUILD_COST: Dictionary = {1: 2300, 2: 2700, 3: 3300, 4: 4300, 5: 5900}
+
+# --- Activités commerciales ----------------------------------------------------------------------
+## open : coût de création (aménagement, matériel) ; staff : salariés à effectif normal ; peak : chiffre d'affaires
+## d'un mois de pleine saison (gamme soignée, bonne note) ; cogs : achats (part du CA) ; fixed : charges fixes
+## par mois ; attract : apport à l'attractivité de la station ; loc : ce qui fait un bon emplacement ;
+## season : profil de fréquentation par mois (0 = janvier) ; wall : coefficient de prix des murs.
+const VENTURES: Array[Dictionary] = [
+	{"id": "boulangerie", "name": "Boulangerie", "open": 90000, "staff": 7, "peak": 60000, "cogs": 0.34, "fixed": 2600,
+		"attract": 0.6, "loc": "village", "wall": 0.8, "s_min": 70, "s_max": 110,
+		"season": [0.85, 1.0, 0.85, 0.6, 0.35, 0.45, 0.7, 0.75, 0.4, 0.35, 0.4, 0.9],
+		"blurb": "Pain, viennoiseries et sandwichs : ouverte toute l'année."},
+	{"id": "bar", "name": "Bar après-ski", "open": 160000, "staff": 15, "peak": 170000, "cogs": 0.28, "fixed": 6000,
+		"attract": 1.2, "loc": "ski", "wall": 0.8, "s_min": 100, "s_max": 160,
+		"season": [0.85, 1.0, 0.85, 0.45, 0.05, 0.15, 0.35, 0.4, 0.1, 0.05, 0.12, 0.8],
+		"blurb": "Terrasse au soleil, musique et vin chaud au retour des pistes."},
+	{"id": "skishop", "name": "Location de skis", "open": 260000, "staff": 16, "peak": 220000, "cogs": 0.3, "fixed": 7000,
+		"attract": 0.8, "loc": "ski", "wall": 0.85, "s_min": 90, "s_max": 150,
+		"season": [0.9, 1.0, 0.85, 0.4, 0.0, 0.05, 0.15, 0.18, 0.02, 0.0, 0.1, 0.85],
+		"blurb": "Skis, chaussures, casques. Tout se joue de décembre à avril."},
+	{"id": "resto", "name": "Restaurant d'altitude", "open": 380000, "staff": 19, "peak": 200000, "cogs": 0.3, "fixed": 10000,
+		"attract": 1.6, "loc": "view", "wall": 0.75, "s_min": 200, "s_max": 300,
+		"season": [0.85, 1.0, 0.85, 0.45, 0.05, 0.3, 0.6, 0.65, 0.2, 0.05, 0.1, 0.8],
+		"blurb": "Grande terrasse face au massif, cuisine de montagne."},
+	{"id": "spa", "name": "Spa et bien-être", "open": 650000, "staff": 22, "peak": 160000, "cogs": 0.12, "fixed": 15000,
+		"attract": 1.8, "loc": "view", "wall": 0.6, "s_min": 350, "s_max": 500,
+		"season": [0.85, 1.0, 0.85, 0.5, 0.25, 0.45, 0.75, 0.8, 0.4, 0.25, 0.3, 0.85],
+		"blurb": "Bassins, hammam et soins : les clients aisés adorent."},
+	{"id": "patinoire", "name": "Patinoire", "open": 900000, "staff": 10, "peak": 95000, "cogs": 0.06, "fixed": 15000,
+		"attract": 3.0, "loc": "village", "wall": 0.1, "s_min": 1000, "s_max": 1400,
+		"season": [0.9, 1.0, 0.8, 0.35, 0.0, 0.1, 0.45, 0.5, 0.05, 0.0, 0.2, 0.9],
+		"blurb": "Peu rentable seule, mais elle rend la station plus désirable."},
+]
+const VENTURE_WAGE: int = 3400                         ## coût mensuel d'un salarié (charges comprises)
+const GAMME_NAMES: Array[String] = ["", "Simple", "Soignée", "Haut de gamme"]
+const STAFF_NAMES: Array[String] = ["", "Réduit", "Normal", "Renforcé"]
+
+# --- Placements financiers -----------------------------------------------------------------------
+## mu : rendement annuel moyen ; sigma : volatilité annuelle ; crash : probabilité annuelle d'un krach ;
+## snow : sensibilité à la saison et à l'attractivité de la station.
+const ASSETS: Array[Dictionary] = [
+	{"id": "index", "name": "Indice Europe 50", "short": "Indice", "start": 250.0, "mu": 0.06, "sigma": 0.16, "crash": 0.08, "snow": 0.0,
+		"blurb": "Un fonds qui suit les 50 plus grandes sociétés européennes. Le placement de long terme par excellence."},
+	{"id": "crs", "name": "Remontées du Sorbier", "short": "Remontées", "start": 184.0, "mu": 0.05, "sigma": 0.26, "crash": 0.04, "snow": 1.0,
+		"blurb": "La Compagnie des Remontées exploite les pistes de Val Sorbier. Monte avec la neige et l'attrait de la station."},
+	{"id": "har", "name": "Hôtels Alpins Réunis", "short": "Hôtels", "start": 146.0, "mu": 0.05, "sigma": 0.22, "crash": 0.04, "snow": 0.6,
+		"blurb": "Trente hôtels dans les Alpes. Suit la fréquentation touristique."},
+	{"id": "glisse", "name": "Glisse et Compagnie", "short": "Glisse", "start": 112.0, "mu": 0.07, "sigma": 0.34, "crash": 0.05, "snow": 0.8,
+		"blurb": "Fabricant de skis et de chaussures. Nerveux : de beaux gains comme de vraies chutes."},
+]
+const BROKER_FEE: float = 0.005       ## frais de courtage
+const BROKER_MIN: int = 5
+const FLAT_TAX: float = 0.3           ## prélèvement forfaitaire sur les plus-values et intérêts
+const LIVRET_RATE: float = 0.02       ## livret d'épargne, net d'impôt
+const LIVRET_CAP: int = 22950
+const BOND_DAYS: int = 360
 
 # --- Rivaux --------------------------------------------------------------------------------------
 const RIVALS: Array[Dictionary] = [
@@ -147,6 +217,20 @@ static func program(id: String) -> Dictionary:
 		if p["id"] == id:
 			return p
 	return PROGRAMS[0]
+
+
+static func venture(id: String) -> Dictionary:
+	for v: Dictionary in VENTURES:
+		if v["id"] == id:
+			return v
+	return VENTURES[0]
+
+
+static func asset(id: String) -> Dictionary:
+	for a: Dictionary in ASSETS:
+		if a["id"] == id:
+			return a
+	return ASSETS[0]
 
 
 static func kind_name(kind: String) -> String:

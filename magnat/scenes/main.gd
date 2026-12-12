@@ -356,6 +356,13 @@ func capture_setup(opts: Dictionary) -> void:
 		if p == "title":
 			_show_title(true)
 			return
+		if p == "map0":
+			# Carte d'hiver au démarrage, sans interface (captures des bâtiments).
+			view.refresh()
+			hud.close_modal()
+			hud.clear_toasts()
+			hud.visible = false
+			return
 		if p == "prices" or p == "map":
 			for d4: int in 200:
 				game.step_day()
@@ -413,6 +420,44 @@ func capture_setup(opts: Dictionary) -> void:
 					break
 			if p == "lot":
 				hud.open_page("lot", pick.id)
+				return
+			if p == "asset" or p == "invest":
+				game.cash += 120000
+				game.markets.buy(game, "crs", 40000)
+				game.markets.buy(game, "index", 30000)
+				game.markets.livret_deposit(game, 15000)
+				game.markets.buy_bond(game, 20000)
+				for d5: int in 40:
+					game.step_day()
+				hud.close_modal()
+				hud.clear_toasts()
+				hud.open_page("bank", -1)
+				hud.open_page("invest", -1, {})
+				if p == "asset":
+					hud.open_page("asset", -1, {"asset": "crs", "amount": 20000, "sell": 0.5})
+				return
+			if p.begins_with("venture"):
+				var vl: Lot = null
+				for l5: Lot in game.lots:
+					if l5.venture == "bar":
+						vl = l5
+				if p == "venture_open":
+					for l6: Lot in game.lots:
+						if l6.kind == "commerce" and l6.owner != 0 and game.building_of(l6).district == "front":
+							l6.owner = 0
+							hud.open_page("lot", l6.id)
+							hud.open_page("venture_open", l6.id)
+							return
+				vl.owner = 0
+				vl.listed = false
+				vl.rent_mode = "exploit"
+				for d6: int in 45:
+					game.step_day()
+				hud.close_modal()
+				hud.clear_toasts()
+				hud.open_page("lot", vl.id)
+				if p == "venture":
+					hud.open_page("venture", vl.id)
 				return
 			if p == "auction" or p == "auction_market":
 				if game.auction_days_left() < 6:

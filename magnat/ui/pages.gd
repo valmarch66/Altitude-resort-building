@@ -44,6 +44,14 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return _program(id, state, body)
 		"journal":
 			return _journal(body)
+		"invest":
+			return _invest(state, body)
+		"asset":
+			return _asset(state, body)
+		"venture":
+			return _venture(id, body)
+		"venture_open":
+			return _venture_open(id, body)
 	return {"title": "?"}
 
 
@@ -144,6 +152,8 @@ func _status_chip(l: Lot) -> PanelContainer:
 			return Kit.chip("Conciergerie", Kit.INK, Kit.BRASS_LIGHT)
 		"hotel":
 			return Kit.chip("Hôtel exploité", Kit.INK, Kit.BRASS_LIGHT)
+		"exploit":
+			return Kit.chip("Ouvert", Kit.INK, Kit.BRASS_LIGHT)
 		"annee":
 			return Kit.chip("Loué à l'année" if l.tenant else "Cherche locataire", Kit.GREEN if l.tenant else Kit.SLATE_SOFT)
 	return Kit.chip("Libre", Kit.SLATE_SOFT)
@@ -338,11 +348,12 @@ func _bank(body: VBoxContainer) -> Dictionary:
 	n.add_theme_color_override("font_color", Kit.CREAM_DEEP)
 	v.add_child(n)
 	body.add_child(c)
+	body.add_child(_invest_card())
 	var card: PanelContainer = Kit.card()
 	var v2: VBoxContainer = Kit.vbox(5)
 	card.add_child(v2)
 	v2.add_child(Kit.kv("Revenus retenus par la banque", Catalog.money(game.monthly_income()) + " / mois"))
-	v2.add_child(_note("Revenus d'activité %s + 80 %% des loyers estimés." % Catalog.money(Catalog.SALARY)))
+	v2.add_child(_note("Revenus d'activité %s + 80 %% des loyers et des bénéfices de vos commerces." % Catalog.money(Catalog.SALARY)))
 	v2.add_child(Kit.kv("Mensualités en cours", Catalog.money(game.monthly_debt()) + " / mois"))
 	v2.add_child(Kit.kv("Dette totale", Catalog.money(game.total_debt())))
 	v2.add_child(Kit.kv("Trésorerie", Catalog.money(game.cash), Kit.RED if game.cash < 0 else Kit.SLATE))
@@ -439,8 +450,11 @@ func _station(body: VBoxContainer) -> Dictionary:
 	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(5)
 	c.add_child(v)
-	v.add_child(Kit.kv("Attractivité de la station", "%d / 100" % int(game.attract)))
-	v.add_child(Kit.progress(game.attract / 100.0, Kit.SKY))
+	v.add_child(Kit.kv("Attractivité de la station", "%d / 100" % int(game.station_attract())))
+	v.add_child(Kit.progress(game.station_attract() / 100.0, Kit.SKY))
+	if absf(game.attract_bonus) >= 0.5:
+		v.add_child(_note("Dont vos établissements : %s%d points. Des commerces bien notés font monter les prix autour." % [
+			"+" if game.attract_bonus >= 0.0 else "", int(round(game.attract_bonus))]))
 	v.add_child(Kit.kv("Relation avec la mairie", "%d / 100" % int(game.mairie)))
 	v.add_child(Kit.progress(game.mairie / 100.0, Kit.GREEN))
 	v.add_child(_note("La mairie aime les logements pour saisonniers et les fermes restaurées ; elle se méfie des projets de luxe."))
@@ -542,7 +556,8 @@ func _building(id: int, body: VBoxContainer) -> Dictionary:
 	var b: Building = game.building(id)
 	var d: Dictionary = Catalog.district(b.district)
 	body.add_child(_note(String(d["blurb"]) + " Prix moyen : %s / m²." % Catalog.money(game.district_price(b.district))))
-	var kind_name: String = {"immeuble": "Immeuble", "residence": "Résidence", "hotel": "Hôtel"}.get(b.kind, "Bâtiment")
+	var kind_name: String = {"immeuble": "Immeuble", "residence": "Résidence", "hotel": "Hôtel", "garages": "Garages",
+		"parking": "Parking"}.get(b.kind, "Établissement" if b.kind.begins_with("venue_") else "Bâtiment")
 	body.add_child(Kit.section("%s · %d lots" % [kind_name, b.lots.size()]))
 	for lid: int in b.lots:
 		body.add_child(_lot_row(game.lots[lid], false))
@@ -592,11 +607,18 @@ func _lot(id: int, body: VBoxContainer) -> Dictionary:
 	dh.add_child(Kit.chip(" " + l.dpe_letter() + " ", Kit.dpe_color(l.dpe)))
 	dh.add_child(Kit.label("DPE" + (" · location interdite" if l.dpe >= 6 else ""), "Caption"))
 	g.add_child(_fact("Énergie", dh))
-	var rent_est: int = game.est_month_rent(l, game.rent_modes(l)[0])
-	g.add_child(_fact("Loyer net estimé", Kit.label(Catalog.money(rent_est) + " / mois", "H2")))
+	var exploit: bool = l.is_open() or (l.venture != "" and l.owner != 0)
+	var rent_est: int = game.est_month_rent(l, "exploit" if exploit else game.rent_modes(l)[0])
+	g.add_child(_fact("Bénéfice moyen estimé" if exploit else "Loyer net estimé", Kit.label(Catalog.money(rent_est) + " / mois", "H2")))
 	body.add_child(g)
 	if l.has_spa:
 		body.add_child(_note("Spa et piscine : très recherché par la clientèle aisée."))
+	if l.social:
+		body.add_child(_note("Logement conventionné : loyer plafonné, location à l'année uniquement."))
+	if l.venture != "" and l.owner != 0:
+		var vd: Dictionary = Catalog.venture(l.venture)
+		body.add_child(_note("%s Vendu murs et fonds : vous reprenez l'affaire et son personnel. Chiffre d'affaires estimé %s par an, résultat %s par mois en moyenne." % [
+			String(vd["blurb"]), Kit.short_money(Ventures.est_year_revenue(game, l)), Catalog.money(Ventures.est_month_profit(game, l))]))
 	if l.owner == 0:
 		_lot_owned(l, body)
 	elif l.listed:
@@ -634,6 +656,8 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 	if l.rent_mode != "" and not l.in_works():
 		h.add_child(_stars(int(round(l.rating))))
 	body.add_child(h)
+	if l.venture != "" or l.kind == "commerce":
+		body.add_child(_venture_card(l))
 	# Location.
 	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(6)
@@ -641,6 +665,8 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 	v.add_child(Kit.section("Location"))
 	if l.in_works():
 		v.add_child(_note("Pas de location pendant le chantier."))
+	elif l.is_open():
+		v.add_child(_note("Vous exploitez vous-même. Pour toucher un loyer sans rien gérer, mettez l'affaire en gérance."))
 	elif l.selling:
 		v.add_child(_note("Le bien est en vente, il n'est plus loué."))
 	elif l.rent_mode == "":
@@ -660,7 +686,7 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 			rv.add_theme_color_override("font_color", Kit.SLATE)
 			v.add_child(rv)
 	if not l.in_works():
-		v.add_child(Kit.button("Gérer la location", "", func() -> void: hud.open_page("rent", lid, {})))
+		v.add_child(Kit.button("Mettre en gérance" if l.venture != "" else "Gérer la location", "", func() -> void: hud.open_page("rent", lid, {})))
 	body.add_child(c)
 	# Travaux.
 	var c2: PanelContainer = Kit.card()
@@ -1103,7 +1129,7 @@ func _plot(id: int, body: VBoxContainer) -> Dictionary:
 func _program(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var p: Building = game.building(id)
 	var st: int = int(state.get("standing", 4))
-	body.add_child(_seg([[3, "Confort"], [4, "Haut de gamme"], [5, "Prestige"]], st, func(k: Variant) -> void:
+	body.add_child(_seg([[2, "Simple"], [3, "Confort"], [4, "Haut de gamme"], [5, "Prestige"]], st, func(k: Variant) -> void:
 		state["standing"] = int(k)
 		hud.rerender()))
 	var rank: int = game.rank()
@@ -1111,7 +1137,7 @@ func _program(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var best_id: String = ""
 	var best_m: int = 0
 	for q: Dictionary in game.programs_for(p):
-		var sq: int = mini(st, int(q.get("max_standing", 5)))
+		var sq: int = Game.program_standing(q, st)
 		var mq: int = game.program_unit_value(p, q, sq) * int(q["lots"]) - game.program_cost(q, sq) - p.plot_price
 		if mq > best_m:
 			best_m = mq
@@ -1121,14 +1147,14 @@ func _program(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var marg: Callable = func(q: Dictionary) -> int:
 		if int(q["sdp"]) > p.sdp_max:
 			return -1000000000
-		var sq: int = mini(st, int(q.get("max_standing", 5)))
+		var sq: int = Game.program_standing(q, st)
 		return game.program_unit_value(p, q, sq) * int(q["lots"]) - game.program_cost(q, sq)
 	order.sort_custom(func(a: Dictionary, b2: Dictionary) -> bool: return int(marg.call(a)) > int(marg.call(b2)))
 	for pr: Dictionary in order:
 		var c: PanelContainer = Kit.card()
 		var v: VBoxContainer = Kit.vbox(5)
 		c.add_child(v)
-		var s2: int = mini(st, int(pr.get("max_standing", 5)))
+		var s2: int = Game.program_standing(pr, st)
 		var cost: int = game.program_cost(pr, s2)
 		var unit: int = game.program_unit_value(p, pr, s2)
 		var total: int = unit * int(pr["lots"])
@@ -1141,6 +1167,8 @@ func _program(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 		h.add_child(Kit.label("%d lot%s" % [int(pr["lots"]), "s" if int(pr["lots"]) > 1 else ""], "Caption"))
 		v.add_child(h)
 		v.add_child(_note(String(pr["blurb"])))
+		if s2 != st:
+			v.add_child(_note("Standing imposé par ce programme : %s." % Catalog.STANDING_NAMES[s2]))
 		v.add_child(Kit.kv("Surface / durée", "%s m² · %d jours" % [Catalog.group(int(pr["sdp"])), int(pr["days"])]))
 		v.add_child(Kit.kv("Coût de construction", Catalog.money(cost)))
 		v.add_child(Kit.kv("Valeur à la livraison", Catalog.money(total), Kit.GREEN))
@@ -1296,3 +1324,429 @@ func _toggle(text: String, on: bool, cb: Callable) -> Button:
 	b.set_pressed_no_signal(on)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return b
+
+
+# =============================================================================================
+# Placements
+# =============================================================================================
+
+func _invest_card() -> PanelContainer:
+	var m: Markets = game.markets
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(5)
+	c.add_child(v)
+	var h: HBoxContainer = Kit.hbox(8)
+	var t: Label = Kit.label("Vos placements", "H2")
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(t)
+	h.add_child(Kit.label(Catalog.money(m.value()), "H2"))
+	v.add_child(h)
+	var latent: int = m.stocks_value() - _stocks_basis()
+	if m.value() > 0:
+		v.add_child(Kit.kv("Livret · obligations · bourse", "%s · %s · %s" % [Kit.short_money(m.livret), Kit.short_money(m.bonds_value()), Kit.short_money(m.stocks_value())]))
+		if m.stocks_value() > 0:
+			v.add_child(Kit.kv("Plus-value latente en bourse", ("+" if latent >= 0 else "") + Catalog.money(latent), Kit.GREEN if latent >= 0 else Kit.RED))
+	else:
+		v.add_child(_note("Faites travailler votre trésorerie qui dort : livret sans risque, obligations, ou bourse pour viser plus."))
+	v.add_child(Kit.button("Gérer mes placements", "Primary", func() -> void: hud.open_page("invest", -1, {})))
+	return c
+
+
+func _stocks_basis() -> int:
+	var s: int = 0
+	for a: Dictionary in Catalog.ASSETS:
+		s += game.markets.position_basis(String(a["id"]))
+	return s
+
+
+## Montants proposés pour un ordre, plafonnés à ce qui est disponible.
+func _amounts(avail: int) -> Array:
+	var out: Array = []
+	for a: int in [5000, 20000, 50000, 200000]:
+		if a < avail:
+			out.append([a, Kit.short_money(a)])
+	if avail >= 500:
+		out.append([avail, "Tout"])
+	return out
+
+
+func _invest(state: Dictionary, body: VBoxContainer) -> Dictionary:
+	var m: Markets = game.markets
+	# Synthèse.
+	var c: PanelContainer = Kit.card("Ink")
+	var g: GridContainer = _grid()
+	c.add_child(g)
+	var latent: int = m.stocks_value() - _stocks_basis()
+	for kv: Array in [["Placé au total", Catalog.money(m.value())], ["Trésorerie disponible", Catalog.money(maxi(0, game.cash))],
+			["Plus-value latente", ("+" if latent >= 0 else "") + Catalog.money(latent)], ["Gains réalisés", Catalog.money(m.realized)]]:
+		var vv: VBoxContainer = Kit.vbox(0)
+		var k: Label = Kit.label(String(kv[0]).to_upper(), "Caption")
+		k.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
+		vv.add_child(k)
+		vv.add_child(Kit.label(String(kv[1]), "LightValue"))
+		g.add_child(vv)
+	body.add_child(c)
+	body.add_child(_note("Les placements comptent dans votre patrimoine net. Sur la durée, un bien bien géré et financé à crédit rapporte souvent plus, mais la bourse ne demande aucun travail."))
+	# Livret.
+	var cash_av: int = maxi(0, game.cash)
+	var lc: PanelContainer = Kit.card()
+	var lv: VBoxContainer = Kit.vbox(6)
+	lc.add_child(lv)
+	var lh: HBoxContainer = Kit.hbox(6)
+	var lt: Label = Kit.label("Livret d'épargne", "H2")
+	lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lh.add_child(lt)
+	lh.add_child(Kit.chip(Catalog.pct(Catalog.LIVRET_RATE, 1) + " net", Kit.GREEN))
+	lv.add_child(lh)
+	lv.add_child(Kit.kv("Solde", "%s / %s" % [Catalog.money(m.livret), Catalog.money(Catalog.LIVRET_CAP)]))
+	lv.add_child(_note("Sans risque, sans impôt, retrait à tout moment. Intérêts versés chaque mois."))
+	var lrow: HBoxContainer = Kit.hbox(8)
+	var room: int = mini(cash_av, maxi(0, Catalog.LIVRET_CAP - m.livret))
+	var dep: Button = Kit.button("Verser %s" % Kit.short_money(room), "", func() -> void:
+		_err(m.livret_deposit(game, room))
+		hud.rerender())
+	dep.disabled = room <= 0
+	dep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lrow.add_child(dep)
+	var wd: Button = Kit.button("Tout retirer", "", func() -> void:
+		_err(m.livret_withdraw(game, m.livret))
+		hud.rerender())
+	wd.disabled = m.livret <= 0
+	wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lrow.add_child(wd)
+	lv.add_child(lrow)
+	body.add_child(lc)
+	# Obligations.
+	var bc: PanelContainer = Kit.card()
+	var bv: VBoxContainer = Kit.vbox(6)
+	bc.add_child(bv)
+	var bh: HBoxContainer = Kit.hbox(6)
+	var bt: Label = Kit.label("Obligations d'État · 12 mois", "H2")
+	bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bh.add_child(bt)
+	bh.add_child(Kit.chip(Catalog.pct(m.bond_rate(game) / 100.0, 2), Kit.SKY))
+	bv.add_child(bh)
+	bv.add_child(_note("Taux fixe, argent bloqué un an. Intérêts versés à l'échéance, moins 30 % de flat tax."))
+	for b: Dictionary in m.bonds:
+		bv.add_child(Kit.kv("%s à %s" % [Catalog.money(int(b["amount"])), Catalog.pct(float(b["rate"]) / 100.0, 2)],
+			"échéance dans " + Catalog.days(int(b["end"]) - game.day)))
+	var bamt: int = int(state.get("bond", 20000))
+	var bopts: Array = []
+	for a: int in [10000, 50000, 200000]:
+		bopts.append([a, Kit.short_money(a)])
+	bv.add_child(_seg(bopts, bamt, func(k: Variant) -> void:
+		state["bond"] = int(k)
+		hud.rerender()))
+	var bb: Button = Kit.button("Souscrire %s" % Catalog.money(bamt), "", func() -> void:
+		_err(m.buy_bond(game, bamt))
+		hud.rerender())
+	bb.disabled = bamt > cash_av
+	bv.add_child(bb)
+	body.add_child(bc)
+	# Bourse.
+	body.add_child(Kit.section("Bourse"))
+	for a2: Dictionary in Catalog.ASSETS:
+		body.add_child(_asset_row(a2))
+	body.add_child(_note("Courtage %s par ordre (minimum %s). Flat tax de 30 %% sur les plus-values ; les moins-values s'imputent sur les gains suivants." % [
+		Catalog.pct(Catalog.BROKER_FEE, 1), Catalog.money(Catalog.BROKER_MIN)]))
+	if m.loss_carry > 0:
+		body.add_child(_note("Moins-values à reporter : %s." % Catalog.money(m.loss_carry)))
+	return {"title": "Placements", "sub": "Banque des Cimes · conseil en gestion", "live": true}
+
+
+func _asset_row(a: Dictionary) -> Button:
+	var id: String = String(a["id"])
+	var m: Markets = game.markets
+	var row: Button = Button.new()
+	row.theme_type_variation = "Row"
+	row.focus_mode = Control.FOCUS_NONE
+	row.custom_minimum_size = Vector2(0, 64)
+	var h: HBoxContainer = Kit.hbox(10)
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 12
+	h.offset_right = -10
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v: VBoxContainer = Kit.vbox(1)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t: Label = Kit.label(String(a["name"]), "H2")
+	t.clip_text = true
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	v.add_child(t)
+	var held: int = m.position_value(id)
+	v.add_child(Kit.label("Vous détenez %s" % Catalog.money(held) if held > 0 else "Volatilité %s par an" % Catalog.pct(float(a["sigma"])), "Caption"))
+	h.add_child(v)
+	var spark: Control = _price_chart(m.history.get(id, []) as Array, false)
+	spark.custom_minimum_size = Vector2(64, 34)
+	spark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(spark)
+	var r: VBoxContainer = Kit.vbox(1)
+	r.alignment = BoxContainer.ALIGNMENT_CENTER
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pl: Label = Kit.label(_price_text(m.price(id)), "H2")
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	r.add_child(pl)
+	var ch: float = m.change(id, 360)
+	var cl: Label = Kit.label(("+" if ch >= 0.0 else "") + Catalog.pct(ch, 1) + " / an", "Caption")
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cl.add_theme_color_override("font_color", Kit.GREEN if ch >= 0.0 else Kit.RED)
+	r.add_child(cl)
+	h.add_child(r)
+	row.add_child(h)
+	row.pressed.connect(func() -> void: hud.open_page("asset", -1, {"asset": id, "amount": 20000}))
+	return row
+
+
+static func _price_text(p: float) -> String:
+	return ("%.2f" % p).replace(".", ",") + " €"
+
+
+## Courbe de cours (aire teintée) ; `full` ajoute le cadre et les bornes.
+func _price_chart(values: Array, full: bool) -> Control:
+	var c: Control = Control.new()
+	var vals: Array = values.duplicate()
+	c.draw.connect(func() -> void:
+		var sz: Vector2 = c.size
+		var r: Rect2 = Rect2(Vector2(8, 10), sz - Vector2(16, 28)) if full else Rect2(Vector2(2, 3), sz - Vector2(4, 6))
+		if full:
+			c.draw_style_box(Kit.flat(Kit.PAPER, 10, Color(Kit.BRASS, 0.45), 1, 0.0), Rect2(Vector2.ZERO, sz))
+		if vals.size() < 2:
+			return
+		var lo: float = 1e12
+		var hi: float = -1e12
+		for x: Variant in vals:
+			lo = minf(lo, float(x))
+			hi = maxf(hi, float(x))
+		if hi - lo < 0.01:
+			hi = lo + 0.01
+		var up: bool = float(vals[vals.size() - 1]) >= float(vals[0])
+		var col: Color = Kit.GREEN if up else Kit.RED
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in vals.size():
+			pts.append(Vector2(r.position.x + r.size.x * float(i) / float(vals.size() - 1),
+				r.position.y + r.size.y * (1.0 - (float(vals[i]) - lo) / (hi - lo))))
+		var area: PackedVector2Array = pts.duplicate()
+		area.append(Vector2(r.end.x, r.end.y))
+		area.append(Vector2(r.position.x, r.end.y))
+		c.draw_colored_polygon(area, Color(col, 0.12))
+		c.draw_polyline(pts, col, 2.0 if full else 1.5, true)
+		if full:
+			c.draw_circle(pts[pts.size() - 1], 4.0, Kit.BRASS)
+			var f: Font = Kit.base_font()
+			c.draw_string(f, Vector2(r.position.x, sz.y - 5), "il y a %d jours" % (vals.size() - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Kit.SLATE_SOFT)
+			var hl: String = "haut " + _price_text(hi) + " · bas " + _price_text(lo)
+			var w: float = f.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			c.draw_string(f, Vector2(r.end.x - w, sz.y - 5), hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Kit.SLATE))
+	return c
+
+
+func _asset(state: Dictionary, body: VBoxContainer) -> Dictionary:
+	var id: String = String(state.get("asset", "index"))
+	var a: Dictionary = Catalog.asset(id)
+	var m: Markets = game.markets
+	var g: GridContainer = _grid()
+	g.add_child(_fact("Cours", Kit.label(_price_text(m.price(id)), "Value")))
+	var ch: float = m.change(id, 360)
+	var cl: Label = Kit.label(("+" if ch >= 0.0 else "") + Catalog.pct(ch, 1), "Value")
+	cl.add_theme_color_override("font_color", Kit.GREEN if ch >= 0.0 else Kit.RED)
+	g.add_child(_fact("Sur un an", cl))
+	body.add_child(g)
+	var chart: Control = _price_chart(m.history.get(id, []) as Array, true)
+	chart.custom_minimum_size = Vector2(0, 150)
+	body.add_child(chart)
+	body.add_child(_note(String(a["blurb"]) + " Rendement moyen visé %s par an, volatilité %s." % [Catalog.pct(float(a["mu"])), Catalog.pct(float(a["sigma"]))]))
+	# Position.
+	var held: int = m.position_value(id)
+	if held > 0:
+		var pc: PanelContainer = Kit.card()
+		var pv: VBoxContainer = Kit.vbox(5)
+		pc.add_child(pv)
+		pv.add_child(Kit.section("Votre position"))
+		pv.add_child(Kit.kv("Valeur actuelle", Catalog.money(held), Kit.INK, true))
+		pv.add_child(Kit.kv("Prix de revient (frais compris)", Catalog.money(m.position_basis(id))))
+		var lat: int = held - m.position_basis(id)
+		pv.add_child(Kit.kv("Plus-value latente", ("+" if lat >= 0 else "") + Catalog.money(lat), Kit.GREEN if lat >= 0 else Kit.RED))
+		var frac: float = float(state.get("sell", 1.0))
+		pv.add_child(_seg([[0.25, "Un quart"], [0.5, "La moitié"], [1.0, "Tout"]], frac, func(k: Variant) -> void:
+			state["sell"] = float(k)
+			hud.rerender()))
+		var sp: Dictionary = m.sale_preview(id, frac)
+		pv.add_child(Kit.kv("Frais · impôt", "%s · %s" % [Catalog.neg(int(sp["fee"])), Catalog.neg(int(sp["tax"]))]))
+		pv.add_child(Kit.kv("Vous recevrez", Catalog.money(int(sp["net"])), Kit.GREEN, true))
+		pv.add_child(Kit.button("Vendre · %s" % Kit.short_money(int(sp["net"])), "Accent", func() -> void:
+			_err(m.sell(game, id, frac))
+			hud.rerender()))
+		body.add_child(pc)
+	# Achat.
+	var bc: PanelContainer = Kit.card()
+	var bv: VBoxContainer = Kit.vbox(6)
+	bc.add_child(bv)
+	bv.add_child(Kit.section("Acheter"))
+	var avail: int = maxi(0, game.cash)
+	var opts: Array = _amounts(avail)
+	if opts.is_empty():
+		bv.add_child(_note("Pas de trésorerie disponible : on n'achète pas d'actions à découvert."))
+	else:
+		var amt: int = mini(int(state.get("amount", 20000)), avail)
+		bv.add_child(_seg(opts, amt, func(k: Variant) -> void:
+			state["amount"] = int(k)
+			hud.rerender()))
+		bv.add_child(Kit.kv("Frais de courtage", Catalog.neg(Markets.fee_for(amt))))
+		var bb: Button = Kit.button("Acheter · %s" % Catalog.money(amt), "Primary", func() -> void:
+			_err(m.buy(game, id, amt))
+			hud.rerender())
+		bb.disabled = amt < 500
+		bv.add_child(bb)
+	body.add_child(bc)
+	return {"title": String(a["name"]), "sub": "Bourse · cours du jour", "live": true}
+
+
+# =============================================================================================
+# Activités commerciales
+# =============================================================================================
+
+func _venture_card(l: Lot) -> PanelContainer:
+	var lid: int = l.id
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(6)
+	c.add_child(v)
+	if l.venture == "":
+		v.add_child(Kit.section("Activité"))
+		v.add_child(_note("Ce local peut accueillir un commerce : boulangerie, bar, location de skis ou restaurant. Plus rentable qu'un bail, mais il faut le gérer."))
+		var ob: Button = Kit.button("Ouvrir une activité", "Accent", func() -> void: hud.open_page("venture_open", lid))
+		ob.disabled = l.in_works() or l.selling
+		v.add_child(ob)
+		return c
+	var h: HBoxContainer = Kit.hbox(8)
+	var t: Label = Kit.label(l.kind_name(), "H2")
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(t)
+	h.add_child(_stars(int(round(l.rating))))
+	v.add_child(h)
+	if l.is_open():
+		v.add_child(Kit.kv("Gamme · effectif", "%s · %s" % [Catalog.GAMME_NAMES[l.v_gamme], Catalog.STAFF_NAMES[l.v_staff]]))
+		v.add_child(Kit.kv("Chiffre d'affaires du mois", Catalog.money(l.v_revenue)))
+		v.add_child(Kit.kv("Bénéfice du mois", Catalog.money(l.month_income), Kit.GREEN if l.month_income >= 0 else Kit.RED))
+		v.add_child(Kit.kv("Mois dernier", Catalog.money(l.v_profit), Kit.GREEN if l.v_profit >= 0 else Kit.RED))
+		v.add_child(Kit.kv("Moyenne sur l'année", Catalog.money(Ventures.est_month_profit(game, l)) + " / mois"))
+		if l.review != "":
+			var rv: Label = Kit.label("Avis : « %s »" % l.review, "Small", true)
+			rv.add_theme_color_override("font_color", Kit.SLATE)
+			v.add_child(rv)
+	elif l.rent_mode == "annee":
+		v.add_child(_note("En gérance : un exploitant vous verse un loyer et fait tourner l'affaire."))
+	else:
+		v.add_child(_note("Fermé : ni recettes ni salaires. Rouvrez ou mettez en gérance."))
+	v.add_child(Kit.button("Gérer l'établissement", "Primary", func() -> void: hud.open_page("venture", lid)))
+	return c
+
+
+func _venture_open(id: int, body: VBoxContainer) -> Dictionary:
+	var l: Lot = game.lot(id)
+	body.add_child(_note("Choisissez l'activité. Les estimations tiennent compte du quartier et de la saison ; la note des clients fera le reste."))
+	for vid: String in Ventures.IN_SHOP:
+		var d: Dictionary = Catalog.venture(vid)
+		var probe: Lot = Lot.new()
+		probe.kind = l.kind
+		probe.building = l.building
+		probe.surface = l.surface
+		probe.venture = vid
+		probe.condition = l.condition
+		probe.rating = 3.6
+		probe.v_gamme = Ventures.ideal_gamme(game.building_of(l).district) if vid != "boulangerie" else 2
+		var c: PanelContainer = Kit.card()
+		var v: VBoxContainer = Kit.vbox(5)
+		c.add_child(v)
+		v.add_child(Kit.label(String(d["name"]), "H2"))
+		v.add_child(_note(String(d["blurb"])))
+		var cost: int = Ventures.open_cost(l, vid)
+		v.add_child(Kit.kv("Aménagement et matériel", Catalog.money(cost)))
+		v.add_child(Kit.kv("Chiffre d'affaires estimé", Kit.short_money(Ventures.est_year_revenue(game, probe)) + " / an"))
+		var pr: int = Ventures.est_month_profit(game, probe)
+		v.add_child(Kit.kv("Bénéfice moyen estimé", Catalog.money(pr) + " / mois", Kit.GREEN if pr > 0 else Kit.RED, true))
+		v.add_child(Kit.kv("Personnel", "%d salariés en saison" % int(d["staff"])))
+		var vk: String = vid
+		v.add_child(Kit.button("Ouvrir · %s" % Kit.short_money(cost), "Primary", func() -> void:
+			var err: String = Ventures.open_in(game, game.lot(id), vk)
+			if err != "":
+				_err(err)
+				return
+			hud.back()))
+		body.add_child(c)
+	return {"title": "Ouvrir une activité", "sub": "%s · %d m²" % [game.building_of(l).name, l.surface], "building": l.building}
+
+
+func _venture(id: int, body: VBoxContainer) -> Dictionary:
+	var l: Lot = game.lot(id)
+	var d: Dictionary = Catalog.venture(l.venture)
+	var g: GridContainer = _grid()
+	var sv: VBoxContainer = Kit.vbox(0)
+	sv.add_child(_stars(int(round(l.rating))))
+	sv.add_child(Kit.label("%s / 5 · vise %s" % [("%.1f" % l.rating).replace(".", ","), ("%.1f" % Ventures.target_rating(game, l)).replace(".", ",")], "Caption"))
+	g.add_child(_fact("Note des clients", sv))
+	var pr: int = Ventures.est_month_profit(game, l)
+	var pl: Label = Kit.label(Catalog.money(pr), "Value")
+	pl.add_theme_color_override("font_color", Kit.GREEN if pr >= 0 else Kit.RED)
+	g.add_child(_fact("Bénéfice moyen / mois", pl))
+	g.add_child(_fact("CA estimé / an", Kit.label(Kit.short_money(Ventures.est_year_revenue(game, l)), "H2")))
+	g.add_child(_fact("Valeur du fonds", Kit.label(Kit.short_money(Ventures.goodwill(game, l)), "H2")))
+	body.add_child(g)
+	body.add_child(_note(String(d["blurb"])))
+	var lid: int = l.id
+	# Réglages.
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(6)
+	c.add_child(v)
+	v.add_child(Kit.section("Gamme"))
+	v.add_child(_seg([[1, "Simple"], [2, "Soignée"], [3, "Haut de gamme"]], l.v_gamme, func(k: Variant) -> void:
+		Ventures.set_gamme(game, game.lot(lid), int(k))
+		hud.rerender()))
+	var ideal: int = Ventures.ideal_gamme(game.building_of(l).district)
+	v.add_child(_note("La clientèle du quartier attend une gamme %s. Plus cher rapporte plus, si la note suit." % Catalog.GAMME_NAMES[ideal].to_lower()))
+	v.add_child(Kit.section("Personnel"))
+	v.add_child(_seg([[1, "Réduit"], [2, "Normal"], [3, "Renforcé"]], l.v_staff, func(k: Variant) -> void:
+		Ventures.set_staff(game, game.lot(lid), int(k))
+		hud.rerender()))
+	var heads: int = int(round(float(d["staff"]) * Ventures.STAFF_MULT[l.v_staff]))
+	v.add_child(_note("%d salariés en pleine saison, moins l'été. Moins de personnel coûte moins cher mais fait baisser la note." % heads))
+	body.add_child(c)
+	# Améliorations.
+	var c2: PanelContainer = Kit.card()
+	var v2: VBoxContainer = Kit.vbox(6)
+	c2.add_child(v2)
+	v2.add_child(Kit.kv("Améliorations", "%d / 3" % l.v_level, Kit.INK, true))
+	if l.v_level < 3:
+		v2.add_child(_note("Terrasse, décor, équipements : +8 % de chiffre d'affaires et une meilleure note à chaque niveau."))
+		var ub: Button = Kit.button("Améliorer · %s" % Kit.short_money(Ventures.upgrade_cost(l)), "", func() -> void:
+			_err(Ventures.upgrade(game, game.lot(lid)))
+			hud.rerender())
+		ub.disabled = l.in_works()
+		v2.add_child(ub)
+	body.add_child(c2)
+	# Exploitation.
+	var c3: PanelContainer = Kit.card()
+	var v3: VBoxContainer = Kit.vbox(6)
+	c3.add_child(v3)
+	v3.add_child(Kit.kv("Attrait pour la station", "+%s points si bien noté" % ("%.1f" % float(d["attract"])).replace(".", ",")))
+	if l.is_open():
+		v3.add_child(Kit.button("Fermer l'établissement", "", func() -> void:
+			Ventures.close(game, game.lot(lid))
+			hud.rerender()))
+	else:
+		var ob: Button = Kit.button("Ouvrir et exploiter", "Primary", func() -> void:
+			_err(Ventures.open_in(game, game.lot(lid), game.lot(lid).venture))
+			hud.rerender())
+		ob.disabled = l.in_works() or l.selling
+		v3.add_child(ob)
+	if l.kind == "commerce":
+		v3.add_child(Kit.button("Revendre le fonds · %s net" % Kit.short_money(Ventures.goodwill_sale_net(game, l)), "Accent", func() -> void:
+			var err: String = Ventures.sell_goodwill(game, game.lot(lid))
+			if err != "":
+				_err(err)
+				return
+			hud.back()))
+		v3.add_child(_note("Vous gardez les murs : le local redevient libre."))
+	body.add_child(c3)
+	return {"title": l.kind_name(), "sub": "%s · %s" % [game.building_of(l).name, "ouvert" if l.is_open() else "fermé"], "live": true, "building": l.building}
