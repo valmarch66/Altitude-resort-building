@@ -232,6 +232,20 @@ func _show_title(has_save: bool) -> void:
 	t2.add_theme_font_size_override("font_size", 50)
 	t2.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	v.add_child(t2)
+	var orn: HBoxContainer = Kit.hbox(8)
+	var r1: ColorRect = Kit.rule(0.8)
+	r1.size_flags_horizontal = Control.SIZE_FILL
+	r1.custom_minimum_size = Vector2(54, 1)
+	orn.add_child(r1)
+	var dia: Label = Kit.label("◆", "Caption")
+	dia.add_theme_font_size_override("font_size", 8)
+	dia.add_theme_color_override("font_color", Kit.BRASS)
+	orn.add_child(dia)
+	var r2: ColorRect = Kit.rule(0.8)
+	r2.size_flags_horizontal = Control.SIZE_FILL
+	r2.custom_minimum_size = Vector2(54, 1)
+	orn.add_child(r2)
+	v.add_child(orn)
 	var sub: Label = Kit.label("Achetez, rénovez, louez, construisez. Devenez le magnat des stations de ski.", "Light", true)
 	sub.custom_minimum_size.x = hud.size.x - 56.0
 	v.add_child(sub)
@@ -256,7 +270,7 @@ func _show_title(has_save: bool) -> void:
 	foot.add_theme_color_override("font_color", Color(Kit.CREAM, 0.6))
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(foot)
-	rig.focus_on(Vector3(-20.0, 0.0, -160.0), 520.0, 0.0)
+	rig.focus_on(Vector3(-10.0, 0.0, 30.0), 330.0, 0.0)
 
 
 func _start_game(fresh: bool) -> void:

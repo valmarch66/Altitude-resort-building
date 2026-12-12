@@ -69,6 +69,10 @@ static func build_theme() -> Theme:
 	var bold: FontVariation = FontVariation.new()
 	bold.base_font = base_font()
 	bold.variation_embolden = 0.6
+	var tracked: FontVariation = FontVariation.new()
+	tracked.base_font = base_font()
+	tracked.variation_embolden = 0.35
+	tracked.spacing_glyph = 1
 	t.default_font = regular
 	t.default_font_size = 14
 	t.set_color("font_color", "Label", SLATE)
@@ -81,6 +85,9 @@ static func build_theme() -> Theme:
 	t.add_type("Card")
 	t.set_type_variation("Card", "PanelContainer")
 	var c2: StyleBoxFlat = flat(PAPER, 12, Color(BRASS, 0.55), 1, 12.0)
+	c2.shadow_color = Color(0.30, 0.22, 0.10, 0.10)
+	c2.shadow_size = 6
+	c2.shadow_offset = Vector2(0, 2)
 	t.set_stylebox("panel", "Card", c2)
 	t.add_type("Sheet")
 	t.set_type_variation("Sheet", "PanelContainer")
@@ -113,6 +120,8 @@ static func build_theme() -> Theme:
 		t.set_color("font_color", nm, spec[2] as Color)
 		if bool(spec[3]):
 			t.set_font("font", nm, display_font())
+		elif nm == "Brass":
+			t.set_font("font", nm, tracked)
 		elif nm in ["H2", "Value", "LightValue"]:
 			t.set_font("font", nm, bold)
 	# Boutons.
@@ -129,8 +138,12 @@ static func build_theme() -> Theme:
 	t.set_font_size("font_size", "Button", 14)
 	t.add_type("Primary")
 	t.set_type_variation("Primary", "Button")
-	t.set_stylebox("normal", "Primary", flat(INK, 11, BRASS, 1, 11.0))
-	t.set_stylebox("hover", "Primary", flat(INK, 11, BRASS, 1, 11.0))
+	var prim: StyleBoxFlat = flat(INK, 11, BRASS, 1, 11.0)
+	prim.shadow_color = Color(0.05, 0.08, 0.14, 0.25)
+	prim.shadow_size = 6
+	prim.shadow_offset = Vector2(0, 2)
+	t.set_stylebox("normal", "Primary", prim)
+	t.set_stylebox("hover", "Primary", prim)
 	t.set_stylebox("pressed", "Primary", flat(INK.darkened(0.25), 11, BRASS, 1, 11.0))
 	t.set_stylebox("disabled", "Primary", flat(Color(INK, 0.35), 11, Color(BRASS, 0.4), 1, 11.0))
 	t.set_color("font_color", "Primary", BRASS_LIGHT)
@@ -147,7 +160,10 @@ static func build_theme() -> Theme:
 	t.set_color("font_pressed_color", "Accent", PAPER)
 	t.add_type("Row")
 	t.set_type_variation("Row", "Button")
-	var row: StyleBoxFlat = flat(PAPER, 12, Color(BRASS, 0.45), 1, 10.0)
+	var row: StyleBoxFlat = flat(PAPER, 12, Color(BRASS, 0.5), 1, 10.0)
+	row.shadow_color = Color(0.30, 0.22, 0.10, 0.09)
+	row.shadow_size = 5
+	row.shadow_offset = Vector2(0, 2)
 	t.set_stylebox("normal", "Row", row)
 	t.set_stylebox("hover", "Row", row)
 	t.set_stylebox("pressed", "Row", flat(CREAM_DEEP, 12, BRASS, 1, 10.0))
@@ -300,19 +316,41 @@ static func chip(text: String, bg: Color, fg: Color = PAPER) -> PanelContainer:
 	return p
 
 
-static func separator() -> ColorRect:
+## Filet laiton fin (ligne horizontale qui s'étire).
+static func rule(alpha: float = 0.45) -> ColorRect:
 	var c: ColorRect = ColorRect.new()
-	c.color = Color(BRASS, 0.35)
+	c.color = Color(BRASS, alpha)
 	c.custom_minimum_size = Vector2(0, 1)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
 
 
-static func section(title: String) -> Label:
+## Séparateur « filet — losange — filet » en laiton.
+static func separator() -> Control:
+	var h: HBoxContainer = hbox(6)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(rule(0.4))
+	var d: Label = label("◆", "Caption")
+	d.add_theme_font_size_override("font_size", 7)
+	d.add_theme_color_override("font_color", Color(BRASS, 0.8))
+	d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(d)
+	h.add_child(rule(0.4))
+	return h
+
+
+## Titre de section : capitales espacées en laiton suivies d'un filet.
+static func section(title: String) -> Control:
+	var h: HBoxContainer = hbox(10)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l: Label = label(title.to_upper(), "Brass")
 	l.add_theme_constant_override("outline_size", 1)
 	l.add_theme_color_override("font_outline_color", BRASS_DARK)
-	return l
+	h.add_child(l)
+	h.add_child(rule(0.5))
+	return h
 
 
 static func progress(v: float, col: Color = GREEN) -> ProgressBar:
