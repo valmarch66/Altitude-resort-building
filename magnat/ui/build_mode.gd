@@ -333,6 +333,23 @@ func _after_action(err: String, ok_text: String) -> void:
 # =============================================================================================
 
 ## Toucher sur la carte pendant le mode Construire (point au sol, ou null).
+## Toucher une parcelle vide hors du mode Construire : on ouvre l'outil qui convient, parcelle déjà choisie.
+func open_parcel(p: int) -> void:
+	if game == null or game.city == null or p < 0 or not game.city.is_empty(p):
+		return
+	var c: City = game.city
+	if c.owner[p] == City.PLAYER:
+		set_active(true)
+		set_tool("build")
+		var at: Vector2 = City.center(p)
+		on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+	elif c.owner[p] == City.COMMUNE and c.can_buy(p) == "":
+		set_active(true)
+		set_tool("buy")
+		var at2: Vector2 = City.center(p)
+		on_map_tap(Vector2(10, 10), Vector3(at2.x, 0.0, at2.y))
+
+
 func on_map_tap(screen: Vector2, ground: Variant) -> void:
 	if not active or ground == null or (_panel.position.y > 0.0 and screen.y >= panel_top()):
 		return
@@ -367,6 +384,10 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 			_after_action(err, "%s : parcelle %s." % [City.ZONE_NAMES[z], "zonée" if z != City.Z_NONE else "sans zone"])
 		"buy":
 			sel_parcel = City.parcel_at(g.x, g.z)
+			if sel_parcel >= 0 and game.city.owner[sel_parcel] == City.PLAYER and game.city.is_empty(sel_parcel):
+				set_tool("build")   # déjà à vous : on passe à la construction
+				on_map_tap(screen, ground)
+				return
 			view.set_preview([] as Array[int], _one(sel_parcel), game.city.can_buy(sel_parcel) == "")
 			_say(game.city.can_buy(sel_parcel) if game.city.can_buy(sel_parcel) != "" else "Parcelle à vendre par la commune.", game.city.can_buy(sel_parcel) != "")
 			_rebuild_ctx()
@@ -558,8 +579,13 @@ func _rebuild_ctx() -> void:
 					var err: String = game.city.buy_parcel(game, p)
 					if err == "":
 						view.set_preview([] as Array[int], [] as Array[int], true)
-						sel_parcel = -1
-					_after_action(err, "Parcelle à vous. Passez à « Bâtir » pour y construire."))
+						_after_action(err, "Parcelle à vous. Choisissez ce que vous voulez y bâtir.")
+						# Enchaîne directement sur la construction, parcelle déjà choisie.
+						set_tool("build")
+						var at: Vector2 = City.center(p)
+						on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+						return
+					_after_action(err, ""))
 				_ctx.add_child(bb)
 		"build":
 			var cats: HBoxContainer = Kit.hbox(4)

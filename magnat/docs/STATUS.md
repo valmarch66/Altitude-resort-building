@@ -161,3 +161,14 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
   captures : tools/guide_capture.gd, préfixe G_ dans captures/cycleD/.
 - Restes : l'étape Village dépend de la croissance (80 habitants) et peut prendre plusieurs mois ; le premier bilan
   de novembre est négatif (intersaison) malgré la mention « l'hiver rapporte bien plus ».
+
+## Cycle D (12-13 déc. 2026, version 13 de la démo) — docs/CYCLE_D_BRIEF.md
+- v12.1 : Hameau à 200 000 €, immeubles avec studios/T2 dès 90 k€, promoteurs qui bâtissent des immeubles ; aide unique
+  aux parties commencées avant (drapeau hameau_v121).
+- Parcours guidé du Hameau (ui/guide.gd, clé `guide`) : accueil en 3 cartes, 9 étapes à primes avec bouton d'action et
+  halo, conseiller « Que faire maintenant ? », bilan en 4 lignes, annonces hors de portée masquées.
+- Toucher une parcelle vide ouvre directement Acheter (ou Bâtir si elle est à vous) ; l'achat enchaîne sur Bâtir.
+- Visuel : caméra 3/4 plus basse et proche, lumière de fin d'après-midi, abords des maisons, routes déneigées, fumées et
+  piétons animés par le GPU (render/village_life.gd), chiens-assis, granges.
+- 53 tests, PARCOURS OK, DÉFILEMENT OK. Perf : hameau 112 / 327 k ; hameau 2 ans 174 / 535 k ; Val Sorbier 177 / 516 k.
+- Restes : pas de ciel dans la vue de départ, pas de montagnes lointaines, Val Sorbier sans les abords ni la vie du village.

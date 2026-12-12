@@ -150,6 +150,10 @@ func _on_tap(pos: Vector2) -> void:
 	var id: int = hud.markers.pick(pos, rig.screen_to_ground(pos))
 	if id < 0:
 		hud.close_sheet()
+		# Hameau : toucher une parcelle libre ouvre directement l'achat (ou la construction si elle est à vous).
+		var gp: Variant = rig.screen_to_ground(pos)
+		if game.city != null and gp != null:
+			build_mode.open_parcel(City.parcel_at((gp as Vector3).x, (gp as Vector3).z))
 		return
 	open_building(id)
 
