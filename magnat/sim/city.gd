@@ -160,6 +160,7 @@ var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœu
 var applied: Dictionary = {}     ## id bâtiment (texte) -> coefficient de services déjà appliqué à ses lots
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
+var people: Population = Population.new()   ## habitants par profil (cycle C, clé optionnelle « people »)
 
 
 # =============================================================================================
@@ -1089,6 +1090,7 @@ func step_day(g: Game) -> void:
 	growth_cd -= 1
 	if growth_cd <= 0:
 		growth_cd = GROWTH_EVERY
+		people.migrate(self, g)
 		_update_demand(g)
 		_grow(g)
 
@@ -1108,7 +1110,7 @@ func _update_demand(g: Game) -> void:
 	var civ_attract: float = 0.0
 	for id: String in civic_types():
 		civ_attract += float(item(id)["attract"])
-	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(shops) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
+	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(mini(shops, 16)) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
 	_apply_services(g)
 	version += 1
 
@@ -1121,33 +1123,18 @@ func _places() -> int:
 	return n
 
 
-## Chiffres de la ville recalculés depuis les bâtiments (sans rien changer à la partie).
+## Chiffres de la ville recalculés depuis les bâtiments (sans rien changer à la partie) : la population par profil
+## (sim/population.gd) donne habitants, touristes, emplois et demandes ; les équipements s'y ajoutent.
 func compute(g: Game) -> void:
-	var cap: float = 0.0
-	var bed: float = 0.0
-	var job: float = 6.0  # téléski et services du hameau
-	var shop: int = 0
-	for b: Building in g.buildings:
-		for id: int in b.lots:
-			var l: Lot = g.lots[id]
-			cap += float(PEOPLE.get(l.kind, 0.0))
-			job += float(JOBS.get(l.kind, 0.0))
-			if l.kind == "hotel":
-				bed += 84.0
-			if l.kind == "commerce" or l.kind == "venue":
-				shop += 1
-	var places: int = _places()
-	pop = int(cap * 0.8)
-	bed += cap * 0.6
-	beds = int(bed)
-	jobs = int(job)
-	shops = shop
-	var winter: float = 1.0 if g.is_winter() else 0.45
-	tourists = int(bed * 0.7 * winter)
-	var ski: float = 150.0 + 90.0 * float(tier) + 25.0 * float(places)
-	demand_res = clampf((job * 1.6 + 24.0 + float(places) * 4.0 - float(pop)) / maxf(30.0, float(pop) * 0.6), -1.0, 1.0)
-	demand_tour = clampf((ski - bed) / maxf(60.0, bed * 0.6), -1.0, 1.0)
-	demand_com = clampf(((float(pop) + bed * 0.4) / 32.0 - float(shop)) / maxf(2.0, float(shop) + 1.0), -1.0, 1.0)
+	people.evaluate(self, g)
+	pop = people.residents()
+	tourists = int(round(people.get_count("touristes") + people.get_count("premium")))
+	jobs = int(round(people.jobs_year + people.jobs_season))
+	beds = int(people.tour_supply[0] + people.tour_supply[1] + people.tour_supply[2])
+	shops = people.shops
+	demand_res = people.demand_res
+	demand_tour = people.demand_tour
+	demand_com = people.demand_com
 	# Équipements publics et navettes : chaque type d'équipement ouvert compte une fois.
 	var dv: Vector3 = civic_demand()
 	demand_res = clampf(demand_res + dv.x, -1.0, 1.0)
@@ -1196,6 +1183,9 @@ func _npc_item(g: Game, z: int) -> String:
 	var r: float = g.rng.next_float()
 	match z:
 		Z_RES:
+			# Le standing le plus demandé oriente les promoteurs (studios bon marché ou chalets cossus).
+			if people.tier_tension(Population.T_LOW) > 0.3 and r < 0.6:
+				return "immeuble"
 			if tier >= 2 and r < 0.35:
 				return "residence"
 			if tier >= 1 and r < 0.5:
@@ -1234,7 +1224,8 @@ func to_dict() -> Dictionary:
 	# Clés ajoutées au cycle B (toutes optionnelles au chargement) : avenues, civic, lines, applied, budget.
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
 		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
-		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate()}
+		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(),
+		"people": people.to_dict()}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -1279,6 +1270,8 @@ static func from_dict(d: Dictionary) -> City:
 	for key3: Variant in ap:
 		c.applied[String(key3)] = float(ap[key3])
 	c.budget = (d.get("budget", {}) as Dictionary).duplicate()
+	if d.get("people", null) is Dictionary:
+		c.people = Population.from_dict(d["people"] as Dictionary)
 	return c
 
 
