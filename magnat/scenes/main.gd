@@ -332,6 +332,8 @@ func _launch(hameau: bool, fresh: bool) -> void:
 		else:
 			_saved_at = float(d3.get("saved_at", 0.0))
 		game.from_dict(g3.to_dict())
+	if fresh:
+		build_mode.reset()
 	if (game.city != null) != was_city or fresh:
 		_rebuild_view()
 	_start_game(fresh)

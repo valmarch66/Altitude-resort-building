@@ -232,6 +232,16 @@ func _build_panel() -> void:
 # États
 # =============================================================================================
 
+## Nouvelle partie : outils remis à leur choix par défaut.
+func reset() -> void:
+	set_active(false)
+	tool = "road"
+	zone_pick = City.Z_RES
+	item_pick = "chalet"
+	cat_pick = "logement"
+	road_kind = City.ROAD_STREET
+
+
 func set_active(on: bool) -> void:
 	if on == active:
 		return
