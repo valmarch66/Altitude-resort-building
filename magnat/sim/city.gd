@@ -49,21 +49,21 @@ const TIERS: Array[Dictionary] = [
 
 ## Catalogue de construction. cost : coût du chantier (€) ; days : durée ; prog : gabarit du chantier au rendu.
 const ITEMS: Array[Dictionary] = [
-	{"id": "chalet", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 60,
+	{"id": "chalet", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 40,
 		"prog": "chalet", "zone": Z_RES, "blurb": "Chalet familial bois et pierre, se loue à la semaine l'hiver."},
-	{"id": "immeuble", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 110,
+	{"id": "immeuble", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 50,
 		"prog": "saisonniers", "zone": Z_RES, "blurb": "Un local au rez-de-chaussée et quatre appartements."},
-	{"id": "residence", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 150,
+	{"id": "residence", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 55,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Grands appartements et penthouse, clientèle touristique."},
-	{"id": "hotel", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 180,
+	{"id": "hotel", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 60,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Quarante chambres : beaucoup de touristes et d'emplois."},
-	{"id": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 45,
+	{"id": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 35,
 		"prog": "chalet", "zone": Z_COM, "blurb": "Un local de plain-pied : boulangerie, bar, boutique..."},
 	{"id": "garage", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Cinq boxes fermés, petits loyers réguliers."},
-	{"id": "parking", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 40,
+	{"id": "parking", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 35,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Dix places couvertes louées à l'année."},
-	{"id": "place", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 0,
+	{"id": "place", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 20,
 		"prog": "", "zone": Z_NONE, "blurb": "Fontaine, bancs et sapin décoré : le quartier gagne en attrait."},
 ]
 
