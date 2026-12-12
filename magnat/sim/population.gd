@@ -35,7 +35,7 @@ const PROFILES: Array[Dictionary] = [
 		"blurb": "Arrivent en décembre, repartent en avril. Il faut les loger !",
 		"needs": {"logement": 3.0, "emploi": 3.0, "transports": 1.5, "commerces": 0.5}},
 	{"id": "secondaires", "name": "Résidences secondaires", "short": "Secondaires", "resident": false, "home": "res",
-		"mix": [0.0, 0.4, 0.6], "work": 0.0, "rate": 0.06, "budget": "achat de 400 000 € et plus",
+		"mix": [0.0, 0.55, 0.45], "work": 0.0, "rate": 0.06, "budget": "achat de 400 000 € et plus",
 		"blurb": "Propriétaires qui viennent skier : ils achètent mais vivent ailleurs.",
 		"needs": {"logement": 2.0, "ski": 2.0, "commerces": 1.0, "loisirs": 1.0}},
 	{"id": "touristes", "name": "Touristes", "short": "Touristes", "resident": false, "home": "tour",
@@ -122,12 +122,12 @@ static func res_share(l: Lot, district: String) -> float:
 		"ferme":
 			return 1.0
 		"studio":
-			return 0.85
+			return 0.9
 		"chalet", "chalet_luxe":
-			return 0.4 if front else 0.65
-		"t2", "t3":
 			return 0.5 if front else 0.75
-	return 0.25 if front else 0.4   # duplex, penthouse
+		"t2", "t3":
+			return 0.6 if front else 0.85
+	return 0.3 if front else 0.5   # duplex, penthouse
 
 
 func get_count(id: String) -> float:
@@ -239,8 +239,10 @@ func _supply_and_jobs(c: City, g: Game) -> void:
 func _wants(c: City, g: Game) -> void:
 	var fa: float = 0.55 + g.attract / 100.0
 	var dv: float = 0.0   # envie de s'installer apportée par les équipements (école, médical, parc...)
+	var dt: float = 0.0   # touristes attirés par les équipements (office de tourisme, gare...)
 	for id: String in c.civic_types():
 		dv += float(City.item(id)["res"])
+		dt += float(City.item(id)["tour"])
 	var places: float = float(c._places())
 	# Envie de vivre ici sans y travailler (télétravail, retraite, emploi dans la vallée) : rang, places, équipements.
 	var base: float = (60.0 + 60.0 * float(c.tier) + 6.0 * places + 160.0 * dv) * fa
@@ -250,10 +252,10 @@ func _wants(c: City, g: Game) -> void:
 	want["familles"] = (0.35 * j / 0.45 + base * 0.3) * school
 	want["jeunes"] = 0.40 * j / 0.95 + base * 0.15
 	want["saisonniers"] = jobs_season
-	ski_cap = (150.0 + 90.0 * float(c.tier) + 25.0 * places) * fa
+	ski_cap = (150.0 + 90.0 * float(c.tier) + 25.0 * places) * fa * (1.0 + 0.5 * dt)
 	if c.has_method("ski_capacity"):
 		ski_cap += float(c.call("ski_capacity")) * fa
-	want["secondaires"] = ((0.08 + 0.08 * float(c.tier)) * ski_cap + 20.0 * float(c.tier)) * fa
+	want["secondaires"] = ((0.06 + 0.05 * float(c.tier)) * ski_cap + 10.0 * float(c.tier)) * fa
 	var sd: float = Catalog.SEASON_DEMAND[g.month_index()]
 	var prem: float = 0.12 * clampf(g.attract / 50.0, 0.5, 1.6)
 	want["touristes"] = ski_cap * sd * (1.0 - prem)

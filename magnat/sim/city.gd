@@ -1135,11 +1135,12 @@ func compute(g: Game) -> void:
 	demand_res = people.demand_res
 	demand_tour = people.demand_tour
 	demand_com = people.demand_com
-	# Équipements publics et navettes : chaque type d'équipement ouvert compte une fois.
+	# Équipements publics et navettes : ils attirent déjà habitants et skieurs (population.gd) ; ici un petit
+	# coup de pouce aux promoteurs, et la saturation (sans déchetterie) qui freine tout.
 	var dv: Vector3 = civic_demand()
-	demand_res = clampf(demand_res + dv.x, -1.0, 1.0)
+	demand_res = clampf(demand_res + 0.3 * maxf(dv.x, 0.0) + minf(dv.x, 0.0), -1.0, 1.0)
 	demand_com = clampf(demand_com + dv.y, -1.0, 1.0)
-	demand_tour = clampf(demand_tour + dv.z, -1.0, 1.0)
+	demand_tour = clampf(demand_tour + 0.2 * maxf(dv.z, 0.0) + minf(dv.z, 0.0), -1.0, 1.0)
 
 
 ## Les promoteurs du coin construisent sur les parcelles zonées et desservies, selon la demande.
@@ -1148,7 +1149,7 @@ func _grow(g: Game) -> void:
 	for key: Variant in sites:
 		if int((sites[key] as Dictionary)["owner"]) != PLAYER:
 			open_sites += 1
-	if open_sites >= 2 + tier:
+	if open_sites >= 3 + 2 * tier:   # une ville plus grande attire plus de promoteurs
 		return
 	var wants: Array[Array] = [[Z_RES, demand_res], [Z_COM, demand_com], [Z_TOUR, demand_tour], [Z_ART, (demand_res + demand_com) * 0.3]]
 	wants.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
@@ -1186,6 +1187,8 @@ func _npc_item(g: Game, z: int) -> String:
 			# Le standing le plus demandé oriente les promoteurs (studios bon marché ou chalets cossus).
 			if people.tier_tension(Population.T_LOW) > 0.3 and r < 0.6:
 				return "immeuble"
+			if tier >= 1 and people.tier_tension(Population.T_HIGH) > 0.5 and r < 0.5:
+				return "residence"
 			if tier >= 2 and r < 0.35:
 				return "residence"
 			if tier >= 1 and r < 0.5:
