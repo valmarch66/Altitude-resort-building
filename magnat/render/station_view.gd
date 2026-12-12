@@ -7,18 +7,22 @@ extends Node3D
 const BUILDING_SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
-uniform float glow = 0.35;
+uniform float glow = 0.5;
 uniform float summer = 0.0;
 uniform vec3 glow_color : source_color = vec3(1.0, 0.64, 0.32);
 varying float kind;
 void vertex() { kind = UV.y; }
 void fragment() {
 	vec3 c = COLOR.rgb;
+	// La neige des toits et des bas-côtés ne fond qu'en vraie saison d'été, comme celle du relief.
+	float melt = smoothstep(0.6, 1.0, summer);
 	if (kind > 1.5 && kind < 2.15) {
-		c = mix(c, vec3(0.38, 0.30, 0.24), summer * 0.85);
+		c = mix(c, vec3(0.38, 0.30, 0.24), melt * 0.85);
+		// Neige des toits : léger rehaut pour rester blanche côté ombre.
+		EMISSION = c * 0.10 * (1.0 - melt);
 	} else if (kind >= 2.15 && kind < 2.5) {
 		// Neige au sol (pistes, bas-côtés) : devient prairie l'été, un peu plus claire que l'herbe.
-		c = mix(c, vec3(0.52, 0.60, 0.36), summer * 0.95);
+		c = mix(c, vec3(0.52, 0.60, 0.36), melt * 0.95);
 	}
 	ALBEDO = c;
 	ROUGHNESS = 0.92;
@@ -26,7 +30,7 @@ void fragment() {
 	if (kind > 2.5) {
 		ALBEDO = c * 0.5;
 		ROUGHNESS = 0.2;
-		EMISSION = glow_color * glow * 2.0;
+		EMISSION = mix(glow_color, c, 0.35) * glow * 2.3;
 	}
 }
 """
@@ -381,33 +385,119 @@ func _build_plaza() -> void:
 		var a1: float = TAU * float(i + 1) / float(n)
 		var c: Vector3 = Vector3(PLAZA.x, y + 0.4, PLAZA.y)
 		k.tri(c, c + Vector3(cos(a0), 0.0, sin(a0)) * 24.0, c + Vector3(cos(a1), 0.0, sin(a1)) * 24.0, Color(0.80, 0.77, 0.73), MeshKit.KIND_PLAIN, Vector3.UP)
-	# Chapelle : nef en pierre, toit enneigé, clocher à bulbe.
+	# Chapelle : nef crépie sur soubassement de pierre, toit épais enneigé, baies cintrées éclairées, clocher à bulbe.
 	var base: Vector3 = Vector3(PLAZA.x - 6.0, y, PLAZA.y - 6.0)
-	k.box(base + Vector3(0.0, 2.0, 0.0), Vector3(4.5, 5.0, 8.0), Color(0.93, 0.90, 0.84))
-	k.quad(base + Vector3(-5.2, 7.0, -8.6), base + Vector3(0.0, 10.5, -8.6), base + Vector3(0.0, 10.5, 8.6), base + Vector3(-5.2, 7.0, 8.6), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(-1, 1, 0))
-	k.quad(base + Vector3(5.2, 7.0, -8.6), base + Vector3(0.0, 10.5, -8.6), base + Vector3(0.0, 10.5, 8.6), base + Vector3(5.2, 7.0, 8.6), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(1, 1, 0))
-	k.tri(base + Vector3(-4.5, 7.0, 8.0), base + Vector3(4.5, 7.0, 8.0), base + Vector3(0.0, 10.4, 8.0), Color(0.93, 0.90, 0.84), MeshKit.KIND_PLAIN, Vector3.BACK)
-	k.tri(base + Vector3(-4.5, 7.0, -8.0), base + Vector3(4.5, 7.0, -8.0), base + Vector3(0.0, 10.4, -8.0), Color(0.93, 0.90, 0.84), MeshKit.KIND_PLAIN, Vector3.FORWARD)
+	var wall_c: Color = Color(0.93, 0.90, 0.84)
+	k.box(base + Vector3(0.0, 2.0, 0.0), Vector3(4.5, 5.0, 8.0), wall_c)
+	k.box(base + Vector3(0.0, 0.1, 0.0), Vector3(4.62, 1.2, 8.12), BuildingMesh.STONE)
+	k.tri(base + Vector3(-4.5, 7.0, 8.0), base + Vector3(4.5, 7.0, 8.0), base + Vector3(0.0, 10.5, 8.0), wall_c, MeshKit.KIND_PLAIN, Vector3.BACK)
+	k.tri(base + Vector3(-4.5, 7.0, -8.0), base + Vector3(4.5, 7.0, -8.0), base + Vector3(0.0, 10.5, -8.0), wall_c, MeshKit.KIND_PLAIN, Vector3.FORWARD)
+	var saved: Transform3D = k.xform
+	k.xform = Transform3D(Basis.IDENTITY, base)
+	Chalet.snow_roof(k, 5.3, 8.7, 10.5, 3.5 / 4.5, 0.25, 0.7, BuildingMesh.ROOF, 51, BuildingMesh.WOOD_DARK)
+	for sx: float in [-1.0, 1.0]:
+		for wz: float in [-4.5, 0.0, 4.5]:
+			var wp: Vector3 = Vector3(sx * 4.55, 3.4, wz)
+			k.box(wp, Vector3(0.05, 1.1, 0.55), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+			k.tri(wp + Vector3(sx * 0.0, 1.1, -0.55), wp + Vector3(0.0, 1.1, 0.55), wp + Vector3(0.0, 1.65, 0.0), BuildingMesh.GLASS, MeshKit.KIND_GLOW, Vector3(sx, 0, 0))
+			k.box(wp + Vector3(sx * 0.03, -1.2, 0.0), Vector3(0.08, 0.08, 0.7), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.xform = saved
 	var tower: Vector3 = base + Vector3(0.0, 0.0, 10.5)
-	k.box(tower + Vector3(0.0, 7.0, 0.0), Vector3(2.4, 7.0, 2.4), Color(0.93, 0.90, 0.84))
-	k.box(tower + Vector3(0.0, 12.0, 2.42), Vector3(0.9, 0.9, 0.04), Color(0.25, 0.22, 0.2))
-	k.box(tower + Vector3(0.0, 14.6, 0.0), Vector3(2.7, 0.6, 2.7), Color(0.30, 0.38, 0.32))
-	k.box(tower + Vector3(0.0, 16.4, 0.0), Vector3(1.7, 1.4, 1.7), Color(0.32, 0.42, 0.36))
-	k.box(tower + Vector3(0.0, 18.4, 0.0), Vector3(0.7, 0.9, 0.7), Color(0.32, 0.42, 0.36))
-	k.box(tower + Vector3(0.0, 20.2, 0.0), Vector3(0.08, 1.0, 0.08), BuildingMesh.BRASS)
-	k.box(tower + Vector3(0.0, 17.9, 0.0), Vector3(1.75, 0.12, 1.75), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.box(tower + Vector3(0.0, 7.0, 0.0), Vector3(2.4, 7.0, 2.4), wall_c)
+	k.box(tower + Vector3(0.0, 0.6, 0.0), Vector3(2.52, 1.6, 2.52), BuildingMesh.STONE)
+	k.box(tower + Vector3(0.0, 1.5, 2.45), Vector3(0.8, 1.5, 0.05), Color(0.36, 0.22, 0.14))
+	k.box(tower + Vector3(0.0, 3.2, 2.47), Vector3(0.9, 0.12, 0.08), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	# Cadran éclairé et abat-sons.
+	k.box(tower + Vector3(0.0, 10.4, 2.42), Vector3(0.95, 0.95, 0.04), Color(0.95, 0.85, 0.6), MeshKit.KIND_GLOW)
+	k.box(tower + Vector3(0.0, 10.4, 2.46), Vector3(0.06, 0.6, 0.02), Color(0.15, 0.13, 0.12))
+	for f: Vector3 in [Vector3(0, 0, 2.43), Vector3(0, 0, -2.43), Vector3(2.43, 0, 0), Vector3(-2.43, 0, 0)]:
+		var sz: Vector3 = Vector3(0.6, 0.9, 0.04) if f.x == 0.0 else Vector3(0.04, 0.9, 0.6)
+		k.box(tower + Vector3(0.0, 12.6, 0.0) + f, sz, Color(0.22, 0.19, 0.17))
+	k.box(tower + Vector3(0.0, 14.1, 0.0), Vector3(2.75, 0.15, 2.75), BuildingMesh.STONE_DARK)
+	k.box(tower + Vector3(0.0, 14.6, 0.0), Vector3(2.7, 0.4, 2.7), Color(0.30, 0.38, 0.32))
+	k.box(tower + Vector3(0.0, 15.05, 0.0), Vector3(2.75, 0.1, 2.75), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.box(tower + Vector3(0.0, 16.0, 0.0), Vector3(1.4, 0.9, 1.4), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 16.6, 0.0), Vector3(1.75, 0.5, 1.75), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 17.15, 0.0), Vector3(1.8, 0.1, 1.8), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	k.box(tower + Vector3(0.0, 17.8, 0.0), Vector3(1.1, 0.6, 1.1), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 18.8, 0.0), Vector3(0.45, 0.5, 0.45), Color(0.32, 0.42, 0.36))
+	k.box(tower + Vector3(0.0, 19.4, 0.0), Vector3(0.22, 0.22, 0.22), BuildingMesh.BRASS)
+	k.box(tower + Vector3(0.0, 20.4, 0.0), Vector3(0.06, 0.9, 0.06), BuildingMesh.BRASS)
+	k.box(tower + Vector3(0.0, 20.6, 0.0), Vector3(0.4, 0.05, 0.05), BuildingMesh.BRASS)
 	k.box(base + Vector3(0.0, 1.6, 8.05), Vector3(1.0, 1.6, 0.05), Color(0.36, 0.22, 0.14))
-	# Sapin de Noël et fontaine.
+	# Grand sapin de Noël décoré.
 	var tree: Vector3 = Vector3(PLAZA.x + 9.0, y + 0.4, PLAZA.y + 6.0)
-	for i2: int in 4:
-		var r: float = 3.2 - float(i2) * 0.7
-		k.box(tree + Vector3(0.0, 1.5 + float(i2) * 1.9, 0.0), Vector3(r, 1.0, r), Color(0.12, 0.28, 0.20))
-		k.box(tree + Vector3(0.0, 2.6 + float(i2) * 1.9, 0.0), Vector3(r * 0.8, 0.12, r * 0.8), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
-	k.box(tree + Vector3(0.0, 9.8, 0.0), Vector3(0.35, 0.35, 0.35), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
-	for j: int in 10:
+	_small_tree(k, tree, 3.0, true)
+	for j: int in 14:
 		var a: float = float(j) * 2.4
-		k.box(tree + Vector3(cos(a) * 2.2, 1.2 + float(j) * 0.75, sin(a) * 2.2) * Vector3(1.0 - float(j) * 0.07, 1.0, 1.0 - float(j) * 0.07), Vector3(0.14, 0.14, 0.14), Color(1.0, 0.5, 0.3), MeshKit.KIND_GLOW)
+		var hh: float = 1.8 + float(j) * 0.42
+		var rr: float = 3.2 * (1.0 - (hh - 1.5) / 8.5)
+		k.box(tree + Vector3(cos(a) * rr, hh, sin(a) * rr), Vector3(0.16, 0.16, 0.16), Color(1.0, 0.5, 0.3) if j % 3 == 0 else BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+	_plaza_market(k, y)
 	_add_mesh(k, true)
+
+
+## Place du village façon marché de Noël : mâts à lanternes reliés par des guirlandes, chalets d'échoppes,
+## bancs, tas de bois.
+func _plaza_market(k: MeshKit, y: float) -> void:
+	var c: Vector3 = Vector3(PLAZA.x, y + 0.4, PLAZA.y)
+	var posts: Array[Vector3] = []
+	for i: int in 12:
+		var a: float = TAU * (float(i) + 0.5) / 12.0
+		var p: Vector3 = c + Vector3(cos(a), 0.0, sin(a)) * 22.5
+		if absf(p.x - PLAZA.x) < 6.0:
+			continue   # passage de la route
+		if p.x < PLAZA.x - 1.0 and p.z < PLAZA.y + 2.0 and p.z > PLAZA.y - 20.0:
+			continue   # chapelle
+		posts.append(p)
+		k.box(p + Vector3(0.0, 2.2, 0.0), Vector3(0.1, 2.4, 0.1), Color(0.18, 0.20, 0.22))
+		k.box(p + Vector3(0.0, 4.7, 0.0), Vector3(0.2, 0.26, 0.2), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+		k.box(p + Vector3(0.0, 5.02, 0.0), Vector3(0.28, 0.07, 0.28), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	var tree_top: Vector3 = Vector3(PLAZA.x + 9.0, y + 8.0, PLAZA.y + 6.0)
+	for i2: int in posts.size():
+		var a0: Vector3 = posts[i2] + Vector3(0.0, 4.3, 0.0)
+		var nxt: Vector3 = posts[(i2 + 1) % posts.size()] + Vector3(0.0, 4.3, 0.0)
+		if a0.distance_to(nxt) < 14.0:
+			_festoon(k, a0, nxt, 0.9)
+		if posts[i2].x > PLAZA.x and i2 % 2 == 0:
+			_festoon(k, a0, tree_top, 0.6)
+	# Échoppes du marché (petits chalets de bois au comptoir éclairé).
+	for st: Vector3 in [Vector3(17.0, 0.0, -2.0), Vector3(15.5, 0.0, -13.0), Vector3(-15.0, 0.0, 12.0), Vector3(8.0, 0.0, 17.0)]:
+		var p2: Vector3 = c + st
+		var rot: float = atan2(-st.x, -st.z)
+		var saved: Transform3D = k.xform
+		k.xform = Transform3D(Basis(Vector3.UP, rot), p2)
+		k.box(Vector3(0.0, 1.2, 0.0), Vector3(1.6, 1.2, 1.1), Color(0.50, 0.33, 0.20))
+		k.box(Vector3(0.0, 1.15, 1.12), Vector3(1.3, 0.45, 0.04), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+		k.box(Vector3(0.0, 0.72, 1.3), Vector3(1.4, 0.06, 0.25), BuildingMesh.WOOD_DARK)
+		k.quad(Vector3(-1.9, 2.4, -1.4), Vector3(1.9, 2.4, -1.4), Vector3(1.9, 3.2, 0.0), Vector3(-1.9, 3.2, 0.0), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(0, 1, -1))
+		k.quad(Vector3(-1.9, 2.4, 1.5), Vector3(1.9, 2.4, 1.5), Vector3(1.9, 3.2, 0.0), Vector3(-1.9, 3.2, 0.0), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(0, 1, 1))
+		k.tri(Vector3(-1.6, 2.4, -1.1), Vector3(-1.6, 2.4, 1.1), Vector3(-1.6, 3.1, 0.0), Color(0.50, 0.33, 0.20), MeshKit.KIND_PLAIN, Vector3.LEFT)
+		k.tri(Vector3(1.6, 2.4, -1.1), Vector3(1.6, 2.4, 1.1), Vector3(1.6, 3.1, 0.0), Color(0.50, 0.33, 0.20), MeshKit.KIND_PLAIN, Vector3.RIGHT)
+		BuildingMesh._garland(k, Vector3(-1.8, 2.3, 1.55), Vector3(1.8, 2.3, 1.55), 0.2, Vector3.BACK)
+		k.xform = saved
+	# Bancs autour du sapin.
+	var tree: Vector3 = Vector3(PLAZA.x + 9.0, y + 0.4, PLAZA.y + 6.0)
+	for bi: int in 3:
+		var a2: float = PI * 0.25 + TAU * float(bi) / 3.0
+		var bp: Vector3 = tree + Vector3(cos(a2), 0.0, sin(a2)) * 5.2
+		var saved2: Transform3D = k.xform
+		k.xform = Transform3D(Basis(Vector3.UP, -a2 + PI * 0.5), bp)
+		k.box(Vector3(0.0, 0.45, 0.0), Vector3(0.9, 0.05, 0.22), BuildingMesh.WOOD)
+		k.box(Vector3(0.0, 0.8, -0.22), Vector3(0.9, 0.18, 0.03), BuildingMesh.WOOD)
+		k.box(Vector3(0.0, 0.52, 0.0), Vector3(0.85, 0.03, 0.2), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+		for lx: float in [-0.75, 0.75]:
+			k.box(Vector3(lx, 0.22, 0.0), Vector3(0.05, 0.22, 0.2), Color(0.18, 0.20, 0.22))
+		k.xform = saved2
+
+
+## Guirlande d'ampoules entre deux points (feston), ampoules en petits cubes visibles de partout.
+static func _festoon(k: MeshKit, a: Vector3, b: Vector3, sag: float) -> void:
+	var n: int = maxi(3, int(a.distance_to(b) / 0.9))
+	for i: int in n + 1:
+		var t: float = float(i) / float(n)
+		var p: Vector3 = a.lerp(b, t) - Vector3(0.0, sin(t * PI) * sag, 0.0)
+		k.box(p, Vector3(0.08, 0.08, 0.08), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
 
 
 # =============================================================================================
@@ -452,8 +542,67 @@ func _build_decor_chalets() -> void:
 		for o: Vector2 in [Vector2(6, 0), Vector2(-6, 0), Vector2(0, 6), Vector2(0, -6)]:
 			y = minf(y, Terrain.height(p.x + o.x, p.y + o.y))
 		var face: float = _face_road(p, road_paths)
-		c.emit(k, Transform3D(Basis(Vector3.UP, face), Vector3(p.x, y + 0.3, p.y)))
+		var at: Transform3D = Transform3D(Basis(Vector3.UP, face), Vector3(p.x, y + 0.3, p.y))
+		c.emit(k, at)
+		_yard(k, c, at, _decor.size())
 	_add_mesh(k, true)
+
+
+## Abords d'un chalet : clôture de bois devant (avec portillon ouvert), petit sapin décoré, banc.
+func _yard(k: MeshKit, c: Chalet, at: Transform3D, key: int) -> void:
+	var h: float = float(SimRng.hash2(key, 17, 4040)) / 4294967295.0
+	var saved: Transform3D = k.xform
+	k.xform = at
+	var hx: float = c.width * 0.5 + 2.5
+	var zf: float = c.depth * 0.5 + 4.6
+	var post: Color = Color(0.40, 0.27, 0.18)
+	var rail: Color = Color(0.52, 0.36, 0.23)
+	if h < 0.6:
+		# Clôture : piquets tous les 2 m, deux lisses, coiffes de neige ; ouverture devant la porte.
+		var x: float = -hx
+		while x <= hx + 0.01:
+			if absf(x) > 1.4:
+				k.box(Vector3(x, 0.1, zf), Vector3(0.09, 1.0, 0.09), post)
+				k.box(Vector3(x, 1.14, zf), Vector3(0.12, 0.05, 0.12), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+			x += 2.0
+		for sx: float in [-1.0, 1.0]:
+			var mid: float = sx * (hx + 1.4) * 0.5
+			var half: float = (hx - 1.4) * 0.5
+			for ry: float in [0.45, 0.88]:
+				k.box(Vector3(mid, ry, zf), Vector3(half, 0.05, 0.035), rail)
+			k.box(Vector3(mid, 0.96, zf), Vector3(half, 0.03, 0.07), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
+	if h > 0.35:
+		# Petit sapin décoré d'ampoules, sur le côté.
+		var tp: Vector3 = Vector3((hx - 0.8) * (1.0 if h > 0.67 else -1.0), 0.0, zf - 2.2)
+		_small_tree(k, tp, 1.0 + h * 0.6, true)
+	k.xform = saved
+
+
+## Petit sapin conique (2 étages), décoré ou non d'ampoules.
+static func _small_tree(k: MeshKit, at: Vector3, sc: float, lights: bool) -> void:
+	var green: Color = Color(0.11, 0.27, 0.19)
+	k.box(at + Vector3(0.0, 0.3 * sc, 0.0), Vector3(0.12, 0.3 * sc, 0.12) , Color(0.32, 0.22, 0.15))
+	for t: int in 2:
+		var y0: float = at.y + (0.5 + float(t) * 1.1) * sc
+		var r: float = (1.1 - float(t) * 0.35) * sc
+		var top: Vector3 = Vector3(at.x, y0 + 1.6 * sc, at.z)
+		for s: int in 6:
+			var a0: float = TAU * float(s) / 6.0
+			var a1: float = TAU * float(s + 1) / 6.0
+			var p0: Vector3 = Vector3(at.x + cos(a0) * r, y0, at.z + sin(a0) * r)
+			var p1: Vector3 = Vector3(at.x + cos(a1) * r, y0, at.z + sin(a1) * r)
+			var m0: Vector3 = p0.lerp(top, 0.5)
+			var m1: Vector3 = p1.lerp(top, 0.5)
+			var out: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.4, sin((a0 + a1) * 0.5))
+			var gc: Color = green * (0.9 + 0.2 * float(s % 2))
+			gc.a = 1.0
+			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, out)
+			k.tri(m0, m1, top, BuildingMesh.SNOW, MeshKit.KIND_SNOW, out + Vector3.UP)
+			if lights:
+				var b: Vector3 = p0.lerp(m0, 0.35 + 0.3 * float(s % 2)) + out.normalized() * 0.08
+				k.box(b, Vector3(0.07, 0.07, 0.07), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+	if lights:
+		k.box(Vector3(at.x, at.y + 3.3 * sc, at.z), Vector3(0.14, 0.14, 0.14), BuildingMesh.BRASS, MeshKit.KIND_GLOW)
 
 
 func _face_road(p: Vector2, paths: Array[PackedVector2Array]) -> float:
