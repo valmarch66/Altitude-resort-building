@@ -599,16 +599,25 @@ func show_report(r: Dictionary) -> void:
 	v.add_child(Kit.kv("Revenus d'activité", Catalog.money(int(r["salary"])), Kit.GREEN))
 	if int(r["sales"]) > 0:
 		v.add_child(Kit.kv("Ventes (net)", Catalog.money(int(r["sales"])), Kit.GREEN))
+	if int(r.get("ventures", 0)) != 0:
+		var vn: int = int(r["ventures"])
+		v.add_child(Kit.kv("Bénéfice des commerces", Catalog.money(vn), Kit.GREEN if vn >= 0 else Kit.RED))
+	if int(r.get("livret", 0)) > 0:
+		v.add_child(Kit.kv("Intérêts du livret (placés)", Catalog.money(int(r["livret"])), Kit.GREEN))
 	v.add_child(Kit.section("Sorties"))
 	v.add_child(Kit.kv("Ménage, conciergerie", Catalog.neg(int(r["rent_costs"]))))
 	v.add_child(Kit.kv("Charges et taxe foncière", Catalog.neg(int(r["charges"]))))
 	v.add_child(Kit.kv("Mensualités (intérêts + capital)", Catalog.neg(int(r["interest"]) + int(r["principal"]))))
 	if int(r["tax"]) > 0:
-		v.add_child(Kit.kv("Impôt sur les loyers", Catalog.neg(int(r["tax"]))))
+		v.add_child(Kit.kv("Impôt sur les loyers et commerces", Catalog.neg(int(r["tax"]))))
 	if int(r["works"]) > 0:
 		v.add_child(Kit.kv("Travaux", Catalog.neg(int(r["works"]))))
 	if int(r["build"]) > 0:
 		v.add_child(Kit.kv("Chantiers neufs", Catalog.neg(int(r["build"]))))
+	if int(r.get("invest", 0)) > 0:
+		v.add_child(Kit.kv("Placements (achats − ventes)", Catalog.neg(int(r["invest"]))))
+	elif int(r.get("invest", 0)) < 0:
+		v.add_child(Kit.kv("Placements récupérés", Catalog.money(-int(r["invest"])), Kit.GREEN))
 	if int(r["purchases"]) > 0:
 		v.add_child(Kit.kv("Achats (apports et frais)", Catalog.neg(int(r["purchases"]))))
 	if int(r["overdraft"]) > 0:

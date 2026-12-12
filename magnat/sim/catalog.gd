@@ -134,8 +134,8 @@ const STAFF_NAMES: Array[String] = ["", "Réduit", "Normal", "Renforcé"]
 const ASSETS: Array[Dictionary] = [
 	{"id": "index", "name": "Indice Europe 50", "short": "Indice", "start": 250.0, "mu": 0.06, "sigma": 0.16, "crash": 0.08, "snow": 0.0,
 		"blurb": "Un fonds qui suit les 50 plus grandes sociétés européennes. Le placement de long terme par excellence."},
-	{"id": "crs", "name": "Cie des Remontées du Sorbier", "short": "Remontées", "start": 184.0, "mu": 0.05, "sigma": 0.26, "crash": 0.04, "snow": 1.0,
-		"blurb": "Exploite les remontées de Val Sorbier. Monte avec la neige et l'attrait de la station."},
+	{"id": "crs", "name": "Remontées du Sorbier", "short": "Remontées", "start": 184.0, "mu": 0.05, "sigma": 0.26, "crash": 0.04, "snow": 1.0,
+		"blurb": "La Compagnie des Remontées exploite les pistes de Val Sorbier. Monte avec la neige et l'attrait de la station."},
 	{"id": "har", "name": "Hôtels Alpins Réunis", "short": "Hôtels", "start": 146.0, "mu": 0.05, "sigma": 0.22, "crash": 0.04, "snow": 0.6,
 		"blurb": "Trente hôtels dans les Alpes. Suit la fréquentation touristique."},
 	{"id": "glisse", "name": "Glisse et Compagnie", "short": "Glisse", "start": 112.0, "mu": 0.07, "sigma": 0.34, "crash": 0.05, "snow": 0.8,

@@ -185,14 +185,21 @@ func test_old_save_still_loads() -> void:
 	var d: Dictionary = JSON.parse_string(JSON.stringify(g.to_dict())) as Dictionary
 	d.erase("auction")
 	d.erase("next_auction_day")
+	d.erase("markets")
+	(d["flags"] as Dictionary).erase("content2")
+	(d["acc"] as Dictionary).erase("ventures")
+	(d["acc"] as Dictionary).erase("invest")
 	for ld: Variant in (d["lots"] as Array):
-		for k: String in ["review", "review_by", "extended", "agency"]:
+		for k: String in ["review", "review_by", "extended", "agency", "social", "venture", "v_gamme", "v_staff", "v_level",
+				"v_profit", "v_revenue"]:
 			(ld as Dictionary).erase(k)
 	for bd: Variant in (d["buildings"] as Array):
 		(bd as Dictionary).erase("restored")
 	var g2: Game = Game.new()
 	check(g2.from_dict(d), "ancienne sauvegarde chargée")
 	check(g2.lot(l.id).owner == 0 and g2.cash == g.cash, "biens et trésorerie conservés")
+	check(g2.buildings.size() == g.buildings.size(), "pas de bâtiments en double")
+	check(g2.markets.value() == 0, "placements vides par défaut")
 	for i: int in 60:
 		g2.step_day()
 	check(g2.day == g.day + 60, "la partie continue")

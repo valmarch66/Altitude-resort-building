@@ -178,7 +178,7 @@ static func _spa(k: MeshKit, b: Building, wood: Color) -> void:
 	_flat_roof(k, hx, hz, 1.2 + h, 0.9)
 	# Bassin extérieur fumant, plage de pierre.
 	k.box(Vector3(0.0, 0.25, hz + 5.5), Vector3(hx * 0.75, 0.25, 4.0), STONE * 1.05)
-	k.box(Vector3(0.0, 0.52, hz + 5.5), Vector3(hx * 0.6, 0.03, 2.8), WATER, MeshKit.KIND_GLOW)
+	k.box(Vector3(0.0, 0.52, hz + 5.5), Vector3(hx * 0.6, 0.03, 2.8), WATER)
 	for i2: int in 4:
 		k.box(Vector3(-hx * 0.5 + float(i2) * hx * 0.33, 0.62, hz + 8.8), Vector3(0.5, 0.1, 0.9), Color(0.93, 0.92, 0.88))
 

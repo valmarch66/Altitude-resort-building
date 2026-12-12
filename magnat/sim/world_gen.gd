@@ -205,6 +205,9 @@ static func extend(g: Game) -> void:
 	if g.flags.has("content2"):
 		return
 	g.flags["content2"] = true
+	for b0: Building in g.buildings:
+		if b0.name == String(EXTRA[0][0]):
+			return  # déjà présents (drapeau perdu) : jamais de doublon
 	var rng: SimRng = SimRng.new(77031)
 	for row: Array in EXTRA:
 		var b: Building = Building.new()

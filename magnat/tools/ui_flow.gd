@@ -95,6 +95,43 @@ func _initialize() -> void:
 	hud.open_page("building", bb.id)
 	await _press("Voter le ravalement")
 	_check(bb.restored, "ravalement voté")
+	# Placements : acheter puis vendre des parts de l'indice, livret.
+	game.cash += 100000
+	hud.open_page("bank", -1)
+	await _press("Gérer mes placements")
+	await _press("Verser")
+	_check(game.markets.livret > 0, "livret alimenté (%s)" % Catalog.money(game.markets.livret))
+	hud.open_page("asset", -1, {"asset": "index", "amount": 20000})
+	await _press("Acheter ·")
+	_check(game.markets.units_of("index") > 0.0, "parts de l'indice achetées")
+	for i3: int in 20:
+		game.step_day()
+	hud.close_modal()
+	hud.open_page("asset", -1, {"asset": "index", "amount": 20000})
+	await _press("Vendre ·")
+	_check(game.markets.units_of("index") <= 0.0, "parts revendues")
+	# Activité : ouvrir un commerce dans un local, passer un mois, améliorer.
+	var shop: Lot = null
+	for l4: Lot in game.lots:
+		if l4.kind == "commerce" and l4.owner == -1 and not l4.listed:
+			shop = l4
+			break
+	shop.owner = 0
+	game.cash += 400000
+	hud.open_page("lot", shop.id)
+	await _press("Ouvrir une activité")
+	await _press("Ouvrir ·")
+	_check(shop.is_open(), "activité ouverte (%s)" % shop.kind_name())
+	for i4: int in 31:
+		game.step_day()
+	hud.close_modal()
+	_check(shop.v_profit != 0 and shop.review != "", "un mois d'exploitation (bénéfice %s)" % Catalog.money(shop.v_profit))
+	hud.open_page("lot", shop.id)
+	await _press("Gérer l'établissement")
+	await _press("Améliorer")
+	_check(shop.v_level == 1, "établissement amélioré")
+	await _press("Revendre le fonds")
+	_check(shop.venture == "", "fonds revendu")
 	# Onglets.
 	for tab: String in ["market", "mine", "bank", "works", "station", "journal"]:
 		hud.open_page(tab, -1)

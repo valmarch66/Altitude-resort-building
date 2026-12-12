@@ -231,7 +231,7 @@ func step_day(g: Game) -> void:
 			var drop: float = rng.range_float(0.15, 0.3)
 			p *= 1.0 - drop
 			g.push_news("%s : avertissement sur résultats, l'action chute de %s." % [String(a["name"]), Catalog.pct(drop)], "bad")
-		p = maxf(1.0, p)
+		p = snappedf(maxf(1.0, p), 0.0001)  # arrondi : identique après sauvegarde JSON
 		prices[id] = p
 		var h: Array = history.get(id, []) as Array
 		h.append(snappedf(p, 0.01))
