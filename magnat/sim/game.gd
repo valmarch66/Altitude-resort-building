@@ -40,6 +40,11 @@ var stats: Dictionary = {"bought": 0, "sold": 0, "gains": 0, "works": 0, "progra
 ## end_day, caps (plafonds secrets des rivaux), log (dernières enchères), down, years (financement du joueur).
 var auction: Dictionary = {}
 var next_auction_day: int = 24
+## Placements financiers (livret, obligations, bourse).
+var markets: Markets = Markets.new()
+## Apport des établissements du joueur à l'attractivité et aux prix par quartier (recalculés, non sauvegardés).
+var attract_bonus: float = 0.0
+var venue_boost: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
 
 
 # =============================================================================================
@@ -57,6 +62,9 @@ func new_game(seed_value: int = 20261211) -> void:
 	for r: Dictionary in Catalog.RIVALS:
 		rival_cash.append(int(r["cash"]))
 	WorldGen.populate(self)
+	WorldGen.extend(self)
+	markets.reset(seed_value)
+	Ventures.refresh_effects(self)
 	_reset_acc()
 	worth_history = [net_worth()]
 	price_history = [district_prices()]
@@ -156,13 +164,18 @@ func rank_name() -> String:
 # Valeurs
 # =============================================================================================
 
+## Attractivité effective : celle de la station plus l'apport des établissements du joueur.
+func station_attract() -> float:
+	return clampf(attract + attract_bonus, 0.0, 100.0)
+
+
 func station_factor() -> float:
-	return 0.84 + attract * 0.0026
+	return 0.84 + station_attract() * 0.0026
 
 
 func district_price(did: String) -> int:
 	var i: int = Catalog.district_index(did)
-	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor())
+	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor() * (1.0 + venue_boost[i]))
 
 
 func district_prices() -> Array[int]:
@@ -175,7 +188,10 @@ func district_prices() -> Array[int]:
 func value_of(l: Lot) -> int:
 	var b: Building = building_of(l)
 	var k: Dictionary = Catalog.LOT_KINDS[l.kind]
-	var v: float = float(l.surface) * float(district_price(b.district)) * float(k["mult"])
+	var mult: float = float(k["mult"])
+	if l.kind == "venue" and l.venture != "":
+		mult = float(Catalog.venture(l.venture)["wall"])
+	var v: float = float(l.surface) * float(district_price(b.district)) * mult
 	v *= Catalog.STANDING_MULT[clampi(l.standing, 1, 5)]
 	v *= 0.8 + 0.2 * clampf(l.condition, 0.0, 100.0) / 100.0
 	v *= Catalog.DPE_MULT[clampi(l.dpe, 0, 6)]
@@ -184,6 +200,8 @@ func value_of(l: Lot) -> int:
 		v *= 1.07
 	if l.is_new:
 		v *= 1.04
+	if l.venture != "":
+		v += float(Ventures.goodwill(self, l))  # fonds de commerce
 	return int(round(v / 1000.0)) * 1000
 
 
@@ -223,12 +241,23 @@ static func hotel_rooms(l: Lot) -> int:
 
 ## Loyer mensuel de référence à l'année (bail commercial pour les locaux et l'hôtel).
 func fair_month(l: Lot) -> int:
-	var f: float = float(value_of(l)) * (0.0052 if l.kind == "commerce" or l.kind == "hotel" else 0.0033)
+	var y: float = 0.0033
+	if l.kind in ["commerce", "hotel", "venue"]:
+		y = 0.0052
+	elif l.kind == "garage" or l.kind == "parking":
+		y = 0.0047
+	elif l.social:
+		y = 0.0026  # loyer plafonné
+	var f: float = float(value_of(l)) * y
+	if l.venture != "":
+		# Location-gérance : loyer des murs plus 40 % du résultat de l'affaire.
+		var walls: float = float(value_of(l) - Ventures.goodwill(self, l))
+		f = walls * 0.0042 + 0.4 * float(maxi(0, Ventures.est_month_profit(self, l)))
 	return int(round(f / 10.0)) * 10
 
 
 func rent_modes(l: Lot) -> Array[String]:
-	if l.kind == "commerce":
+	if l.kind in ["commerce", "garage", "parking", "venue"] or l.social:
 		return ["annee"]
 	if l.kind == "hotel":
 		return ["annee", "hotel"]
@@ -262,6 +291,12 @@ func clientele(l: Lot, mode: String = "") -> String:
 	var m: String = mode if mode != "" else l.rent_mode
 	if m == "hotel":
 		return "Touristes, familles et séminaires"
+	if l.venture != "":
+		return "Exploitant en gérance" if m == "annee" else "Skieurs, familles et habitants"
+	if l.kind == "garage" or l.kind == "parking":
+		return "Résidents et propriétaires de chalets"
+	if l.social:
+		return "Saisonniers et jeunes actifs"
 	if l.kind == "commerce" or l.kind == "hotel":
 		return "Commerçants et exploitants"
 	match m:
@@ -308,6 +343,8 @@ static func mode_name(mode: String) -> String:
 			return "Conciergerie de luxe"
 		"hotel":
 			return "Exploitation hôtelière"
+		"exploit":
+			return "Exploitation en direct"
 	return "Libre"
 
 
@@ -316,6 +353,8 @@ func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
 	var m: String = mode if mode != "" else l.rent_mode
 	if m == "":
 		m = rent_modes(l)[0]
+	if m == "exploit":
+		return Ventures.est_month_profit(self, l)
 	if m == "annee":
 		var p: int = price if price >= 0 else (l.rent_price if l.rent_mode == "annee" else fair_month(l))
 		return int(float(p) * 0.92)
@@ -330,7 +369,7 @@ func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
 func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) -> float:
 	var b: Building = building_of(l)
 	var dist: Dictionary = Catalog.district(b.district)
-	var demand: float = Catalog.SEASON_DEMAND[mi] * boost * (0.7 + attract / 200.0)
+	var demand: float = Catalog.SEASON_DEMAND[mi] * boost * (0.7 + station_attract() / 200.0)
 	if mode == "hotel":
 		demand = maxf(demand, 0.38)  # séminaires et groupes remplissent l'intersaison
 	var appeal: float = 0.72 + 0.22 * float(dist["ski"]) + 0.1 * float(dist["view"]) + 0.07 * float(l.standing - 3)
@@ -353,7 +392,7 @@ func net_worth() -> int:
 	for b: Building in buildings:
 		if b.is_plot() and b.plot_owner == 0:
 			w += plot_value(b) + b.cost_paid
-	return w
+	return w + markets.value()
 
 
 func rival_worth(i: int) -> int:
@@ -522,6 +561,11 @@ func buy(l: Lot, price: int, down_pct: float, years: int) -> String:
 	l.rent_mode = ""
 	l.tenant = false
 	l.selling = false
+	if l.venture != "":
+		l.rent_mode = "exploit"  # on reprend l'affaire avec son personnel
+		l.agency = false
+		flags["venture"] = true
+		Ventures.refresh_effects(self)
 	acc["purchases"] = int(acc["purchases"]) + int(q["need"])
 	stats["bought"] = int(stats["bought"]) + 1
 	flags["bought"] = true
@@ -559,6 +603,8 @@ func buy_plot(b: Building) -> String:
 func set_rent(l: Lot, mode: String, price: int) -> String:
 	if l.owner != 0:
 		return "Ce bien n'est pas à vous."
+	if mode == "exploit":
+		return Ventures.open_in(self, l, l.venture)
 	if mode != "" and l.dpe >= 6:
 		return "DPE G : la location est interdite. Faites des travaux d'isolation."
 	if mode != "" and not rent_modes(l).has(mode):
@@ -852,14 +898,41 @@ func programs_for(b: Building) -> Array[Dictionary]:
 	return out
 
 
+## Standing réellement retenu pour un programme (plafonds et planchers du programme).
+static func program_standing(p: Dictionary, standing: int) -> int:
+	return clampi(standing, int(p.get("min_standing", 1)), int(p.get("max_standing", 5)))
+
+
+## Coût restant à la charge du promoteur (aide de la mairie déduite).
 func program_cost(p: Dictionary, standing: int) -> int:
-	return int(round(float(p["sdp"]) * float(Catalog.BUILD_COST[standing]) * 1.08 / 1000.0)) * 1000
+	var st: int = program_standing(p, standing)
+	var c: float = float(p["sdp"]) * float(Catalog.BUILD_COST[st]) * 1.08 * float(p.get("cost_mult", 1.0)) * (1.0 - float(p.get("subsidy", 0.0)))
+	return int(round(c / 1000.0)) * 1000
 
 
 func program_unit_value(b: Building, p: Dictionary, standing: int) -> int:
+	var st: int = program_standing(p, standing)
 	var unit_m2: float = float(p["sdp"]) / float(p["lots"]) * 0.88
 	var k: Dictionary = Catalog.LOT_KINDS[String(p["kind"])]
-	var v: float = unit_m2 * float(district_price(b.district)) * float(k["mult"]) * Catalog.STANDING_MULT[standing] * 1.04 * 1.05
+	var mult: float = float(k["mult"])
+	if p.has("venture"):
+		mult = float(Catalog.venture(String(p["venture"]))["wall"])
+	var v: float = unit_m2 * float(district_price(b.district)) * mult * Catalog.STANDING_MULT[st] * 1.04 * 1.05
+	if p.has("pool"):
+		v *= 1.07
+	if p.has("social"):
+		v *= 0.8
+	if p.has("venture"):
+		# Fonds de commerce : estimé sur un établissement neuf type, à la gamme du quartier.
+		var probe: Lot = Lot.new()
+		probe.kind = "venue"
+		probe.venture = String(p["venture"])
+		probe.surface = int(unit_m2)
+		probe.building = b.id
+		probe.v_gamme = Ventures.ideal_gamme(b.district)
+		probe.condition = 100.0
+		probe.rating = 4.0
+		v += float(Ventures.goodwill(self, probe))
 	return int(round(v / 1000.0)) * 1000
 
 
@@ -875,7 +948,7 @@ func start_program(b: Building, pid: String, standing: int) -> String:
 		return "Programme réservé au rang %s." % String(Catalog.RANKS[int(p["rank"])]["name"])
 	if int(p["sdp"]) > b.sdp_max:
 		return "Le plan d'urbanisme limite ce terrain à %s m²." % Catalog.group(b.sdp_max)
-	var st: int = mini(standing, int(p.get("max_standing", 5)))
+	var st: int = program_standing(p, standing)
 	var fee: int = int(float(program_cost(p, st)) * 0.02)
 	if cash - fee < Catalog.OVERDRAFT_LIMIT:
 		return "Il faut %s pour l'architecte et le dossier de permis." % Catalog.money(fee)
@@ -899,6 +972,8 @@ func presell(b: Building, count: int) -> String:
 	if b.phase != "build":
 		return "La vente sur plan s'ouvre une fois le permis obtenu."
 	var p: Dictionary = Catalog.program(b.program)
+	if p.has("venture"):
+		return "Un établissement ne se vend pas sur plan."
 	var n: int = mini(count, int(p["lots"]) - b.presold)
 	if n <= 0:
 		return "Tous les lots sont déjà vendus."
@@ -946,8 +1021,18 @@ func _step_program(b: Building) -> void:
 func _deliver(b: Building, p: Dictionary) -> void:
 	var n: int = int(p["lots"])
 	var kind: String = String(p["kind"])
-	b.kind = "chalet_luxe" if kind == "chalet_luxe" else ("chalet" if kind == "chalet" else ("residence" if b.program == "residence" else "immeuble"))
+	b.kind = "chalet_luxe" if kind == "chalet_luxe" else ("chalet" if kind == "chalet" else ("residence" if b.program in ["residence", "palace"] else "immeuble"))
+	if p.has("venture"):
+		b.kind = "venue_" + String(p["venture"])
+	elif kind == "parking":
+		b.kind = "parking"
 	b.floors = int(p["floors"])
+	if b.kind == "venue_patinoire":
+		b.w = 34.0
+		b.d = 22.0
+	elif b.kind.begins_with("venue_") or b.kind == "parking":
+		b.w = 24.0
+		b.d = 16.0
 	if b.kind == "immeuble" or b.kind == "residence":
 		b.w = clampf(sqrt(float(p["sdp"]) / float(b.floors)) * 1.5, 16.0, 36.0)
 		b.d = clampf(float(p["sdp"]) / float(b.floors) / b.w, 11.0, 18.0)
@@ -967,6 +1052,19 @@ func _deliver(b: Building, p: Dictionary) -> void:
 		l.dpe = 0
 		l.quality = 1.0
 		l.is_new = true
+		if p.has("social"):
+			l.social = true
+			l.quality = 0.8
+			l.label = "Logement conventionné %d" % (i + 1)
+		if p.has("pool"):
+			l.has_spa = true
+		if p.has("venture"):
+			l.venture = String(p["venture"])
+			l.label = "Établissement neuf"
+			l.v_gamme = Ventures.ideal_gamme(b.district)
+			l.rating = 4.0
+		if kind == "parking":
+			l.label = "Place %d" % (i + 1)
 		if i < b.presold:
 			l.owner = -1
 			presale_rest += int(float(b.presale_unit) * 0.65)
@@ -974,6 +1072,8 @@ func _deliver(b: Building, p: Dictionary) -> void:
 			l.owner = 0
 			l.buy_price = int(float(b.plot_price + b.cost_paid) / float(n))
 			l.buy_day = day
+			if l.venture != "":
+				l.rent_mode = "exploit"
 		lots.append(l)
 		b.lots.append(l.id)
 	cash += presale_rest
@@ -982,6 +1082,8 @@ func _deliver(b: Building, p: Dictionary) -> void:
 	b.plot_owner = -1
 	stats["programs"] = int(stats["programs"]) + 1
 	flags["delivered"] = true
+	flags["delivered_" + b.program] = true
+	Ventures.refresh_effects(self)
 	var msg: String = "Livraison du %s : %d lot(s) neufs" % [b.name, n]
 	if presale_rest > 0:
 		msg += ", solde des ventes sur plan encaissé (%s)" % Catalog.money(presale_rest)
@@ -995,6 +1097,17 @@ func _program_name(b: Building, p: Dictionary) -> String:
 		"Les Balcons d'Argent", "La Résidence du Torrent"]
 	if String(p["kind"]).begins_with("chalet"):
 		return "Chalet " + ["l'Étoile", "le Refuge d'Or", "les Cimes", "le Grand Bois", "l'Arolle Blanc"][b.id % 5]
+	match b.program:
+		"patinoire":
+			return "Patinoire des " + ["Mélèzes", "Cimes", "Sorbiers"][b.id % 3]
+		"spa":
+			return "Spa " + ["les Bains du Sorbier", "l'Eau Vive", "Cristal"][b.id % 3]
+		"parking":
+			return "Parking " + ["des Mélèzes", "de la Combe", "du Torrent"][b.id % 3]
+		"palace":
+			return ["Le Palais des Cimes", "Les Jardins d'Altaïr", "Le Grand Sorbier"][b.id % 3]
+		"social":
+			return ["Résidence les Saisonniers", "Le Foyer des Mélèzes", "Résidence du Moulin"][b.id % 3]
 	return names[b.id % names.size()]
 
 
@@ -1006,6 +1119,8 @@ func step_day() -> void:
 	day += 1
 	_step_market()
 	_step_rentals()
+	Ventures.step_day(self)
+	markets.step_day(self)
 	for l: Lot in lots:
 		if l.owner == 0 and l.in_works():
 			l.work_days_left -= 1
@@ -1030,7 +1145,7 @@ func step_day() -> void:
 
 func _step_market() -> void:
 	for i: int in district_idx.size():
-		var trend: float = 0.034 + (attract - 62.0) * 0.002 - (rate - Catalog.START_RATE) * 0.035 + district_boost[i] * 0.6
+		var trend: float = 0.034 + (station_attract() - 62.0) * 0.002 - (rate - Catalog.START_RATE) * 0.035 + district_boost[i] * 0.6
 		var noise: float = (rng.next_float() - 0.5) * 0.003
 		district_idx[i] = clampf(district_idx[i] * (1.0 + trend / 360.0 + noise), 0.6, 3.0)
 		district_boost[i] *= 0.996
@@ -1039,7 +1154,7 @@ func _step_market() -> void:
 func _step_rentals() -> void:
 	var mi: int = month_index()
 	for l: Lot in lots:
-		if l.owner != 0 or l.rent_mode == "" or l.in_works():
+		if l.owner != 0 or l.rent_mode == "" or l.rent_mode == "exploit" or l.in_works():
 			continue
 		var income: float = 0.0
 		var cost: float = 0.0
@@ -1169,7 +1284,7 @@ func _rival_wants(ri: int, l: Lot) -> bool:
 		"deal":
 			return float(l.ask) <= v * 0.93
 		_:
-			return l.kind in ["studio", "t2", "commerce", "t3"]
+			return l.kind in ["studio", "t2", "commerce", "t3", "garage", "parking"]
 
 
 
@@ -1297,7 +1412,7 @@ func _step_auction() -> void:
 # =============================================================================================
 
 func _reset_acc() -> void:
-	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0}
+	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0, "ventures": 0, "invest": 0}
 
 
 func _close_month() -> void:
@@ -1310,7 +1425,7 @@ func _close_month() -> void:
 			l.month_income = 0
 			l.month_nights = 0.0
 			continue
-		charges += int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else 1.0))
+		charges += int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else (0.3 if l.kind == "venue" else 1.0)))
 		if l.loan_left > 0:
 			var it: int = int(float(l.loan_left) * l.loan_rate / 1200.0)
 			var pr: int = mini(l.loan_left, l.loan_monthly - it)
@@ -1321,7 +1436,8 @@ func _close_month() -> void:
 				l.loan_monthly = 0
 				flags["loan_paid"] = true
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
-	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) - charges - interest
+	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) + int(acc.get("ventures", 0)) - charges - interest
+	var livret_it: int = markets.close_month()
 	var tax: int = maxi(0, int(float(taxable) * Catalog.RENT_TAX))
 	var overdraft: int = 0
 	if cash < 0:
@@ -1347,12 +1463,14 @@ func _close_month() -> void:
 		"interest": interest, "principal": principal, "tax": tax, "overdraft": overdraft, "works": int(acc["works"]),
 		"build": int(acc["build"]), "sales": int(acc["sales"]), "purchases": int(acc["purchases"]),
 		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
-		"cash_delta": cash - start_cash,
+		"cash_delta": cash - start_cash, "ventures": int(acc.get("ventures", 0)), "invest": int(acc.get("invest", 0)),
+		"livret": livret_it, "markets": markets.value(),
 	}
 	if int(acc["rent"]) > 0:
 		flags["rent_month"] = true
+	Ventures.close_month(self)
 	for l2: Lot in lots:
-		if l2.owner == 0 and l2.rent_mode != "" and l2.month_nights >= 2.0:
+		if l2.owner == 0 and l2.rent_mode != "" and l2.rent_mode != "exploit" and l2.month_nights >= 2.0:
 			_write_review(l2)
 		if l2.owner == 0 and l2.agency and l2.rent_mode != "":
 			_agency_adjust(l2)
@@ -1446,6 +1564,7 @@ func _monthly_events() -> Array[String]:
 		"festival":
 			attract += 1.5
 	attract = clampf(attract, 0.0, 100.0)
+	markets.on_event(String(ev["id"]))
 	events_done[ev["id"]] = true
 	push_news(text, "event")
 	out.append(text)
@@ -1484,6 +1603,14 @@ const MISSIONS: Array[Dictionary] = [
 	{"id": "districts", "text": "Possédez un bien dans 4 quartiers", "reward": 25000},
 	{"id": "debtfree", "text": "Remboursez entièrement un prêt", "reward": 10000},
 	{"id": "mairie", "text": "Atteignez 80 de relation avec la mairie", "reward": 15000},
+	{"id": "venture", "text": "Ouvrez ou reprenez un commerce (bar, restaurant...)", "reward": 15000},
+	{"id": "venture_star", "text": "Faites noter un de vos établissements 4,5 étoiles", "reward": 12000},
+	{"id": "garages", "text": "Possédez 3 garages ou places de parking", "reward": 8000},
+	{"id": "invested", "text": "Faites un premier placement (livret, obligations ou bourse)", "reward": 3000},
+	{"id": "market_gain", "text": "Revendez des actions avec une plus-value", "reward": 6000},
+	{"id": "social", "text": "Livrez une résidence sociale", "reward": 30000},
+	{"id": "palace", "text": "Livrez une résidence palace", "reward": 100000},
+	{"id": "attract", "text": "Portez l'attractivité de la station à 80", "reward": 40000},
 ]
 
 
@@ -1499,6 +1626,18 @@ func mission_met(id: String) -> bool:
 			return flags.has("loan_paid")
 		"mairie":
 			return mairie >= 80.0
+		"venture", "venture_star", "invested", "market_gain":
+			return flags.has(id)
+		"social", "palace":
+			return flags.has("delivered_" + id)
+		"attract":
+			return station_attract() >= 80.0
+		"garages":
+			var ng: int = 0
+			for lg: Lot in lots:
+				if lg.owner == 0 and (lg.kind == "garage" or lg.kind == "parking"):
+					ng += 1
+			return ng >= 3
 	var ds: Dictionary = {}
 	for l: Lot in my_lots():
 		match id:
@@ -1602,7 +1741,7 @@ func to_dict() -> Dictionary:
 		"rival_cash": rival_cash.duplicate(), "flags": flags.duplicate(), "objective": objective, "news": news.duplicate(true),
 		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
-		"auction": auction.duplicate(true), "next_auction_day": next_auction_day,
+		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
 		"lots": ls, "buildings": bs,
 	}
 
@@ -1650,7 +1789,7 @@ func from_dict(d: Dictionary) -> bool:
 			arr.append(int(x))
 		price_history.append(arr)
 	acc = (d.get("acc", {}) as Dictionary).duplicate()
-	for k: String in ["rent", "rent_costs", "works", "build", "sales", "purchases"]:
+	for k: String in ["rent", "rent_costs", "works", "build", "sales", "purchases", "ventures", "invest"]:
 		acc[k] = int(acc.get(k, 0))
 	last_report = (d.get("last_report", {}) as Dictionary).duplicate(true)
 	events_done = (d.get("events_done", {}) as Dictionary).duplicate()
@@ -1665,6 +1804,9 @@ func from_dict(d: Dictionary) -> bool:
 	buildings.clear()
 	for bd: Variant in (d["buildings"] as Array):
 		buildings.append(Building.from_dict(bd as Dictionary))
+	markets.from_dict(d.get("markets", {}) as Dictionary, int(d.get("rng", 1)))
+	WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
+	Ventures.refresh_effects(self)
 	if worth_history.is_empty():
 		worth_history.append(net_worth())
 	return true

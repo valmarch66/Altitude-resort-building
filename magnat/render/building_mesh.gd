@@ -23,6 +23,7 @@ const TARP: Color = Color(0.86, 0.87, 0.84)
 
 ## Construit le maillage d'un bâtiment. avg_standing / avg_condition : moyennes des lots ; works : chantier en cours.
 static func build(b: Building, avg_standing: float, avg_condition: float, works: bool) -> ArrayMesh:
+	if b.kind in ExtraMesh.KINDS: return ExtraMesh.build(b, avg_standing, avg_condition, works)
 	var k: MeshKit = MeshKit.new()
 	var wear: float = clampf(1.0 - avg_condition / 100.0, 0.0, 1.0)
 	match b.kind:

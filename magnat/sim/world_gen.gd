@@ -175,3 +175,109 @@ static func _initial_owners(g: Game, rng: SimRng) -> void:
 	for p: Building in g.buildings:
 		if p.kind == "plot" and (p.district == "bois" or p.name.contains("Moulin")):
 			p.plot_listed = true
+
+
+# =============================================================================================
+# Étape 2 : garages, commerces et activités, immeubles modestes et de prestige, grand terrain.
+# Ajoutés aussi aux anciennes parties au chargement (une seule fois, drapeau « content2 »).
+# =============================================================================================
+
+## [nom, quartier, type de bâtiment, x, z, rot (°), largeur, profondeur, étages]
+const EXTRA: Array[Array] = [
+	["Boxes du Front de neige", "front", "garages", -196.0, -168.0, 0.0, 26.0, 7.0, 1],
+	["Garages des Lupins", "centre", "garages", 118.0, 52.0, 90.0, 20.0, 7.0, 1],
+	["Le Tétras-Lyre", "front", "venue_bar", -184.0, -214.0, 0.0, 16.0, 11.0, 1],
+	["Sorbier Glisse", "front", "venue_skishop", -54.0, -201.0, 0.0, 15.0, 9.0, 1],
+	["La Bergerie des Cimes", "front", "venue_resto", -176.0, -560.0, 10.0, 20.0, 13.0, 1],
+	["Patinoire du Village", "centre", "venue_patinoire", -48.0, -2.0, 0.0, 30.0, 18.0, 1],
+	["Les Bains du Torrent", "centre", "venue_spa", 108.0, -82.0, 0.0, 22.0, 15.0, 2],
+	["Boulangerie du Vieux Four", "centre", "venue_boulangerie", -62.0, 92.0, 180.0, 12.0, 10.0, 2],
+	["Les Chardons", "granges", "immeuble", -196.0, 6.0, 45.0, 22.0, 12.0, 4],
+	["Le Palais des Neiges", "adret", "residence", 204.0, -188.0, -10.0, 28.0, 15.0, 5],
+]
+## [nom, quartier, x, z, surface du terrain, SDP max]
+const EXTRA_PLOTS: Array[Array] = [
+	["Terrain des Crêtes", "front", -262.0, -150.0, 4200, 1750],
+]
+
+
+static func extend(g: Game) -> void:
+	if g.flags.has("content2"):
+		return
+	g.flags["content2"] = true
+	var rng: SimRng = SimRng.new(77031)
+	for row: Array in EXTRA:
+		var b: Building = Building.new()
+		b.id = g.buildings.size()
+		b.name = String(row[0])
+		b.district = String(row[1])
+		b.kind = String(row[2])
+		b.x = float(row[3])
+		b.z = float(row[4])
+		b.rot = float(row[5])
+		b.w = float(row[6])
+		b.d = float(row[7])
+		b.floors = int(row[8])
+		b.style_seed = int(rng.next_u32() & 0xFFFF)
+		b.facade = rng.range_int(0, 3)
+		g.buildings.append(b)
+		if b.kind == "garages":
+			var n: int = 6 if b.district == "front" else 4
+			for i: int in n:
+				var l: Lot = _add_lot(g, b, "garage", "Box %d" % (i + 1), rng, 3, 60.0, 90.0, 3, 3, 1.0)
+				l.owner = 1 + i % 3 if i % 4 == 3 else -1
+			if b.district == "centre":
+				for j: int in 4:
+					_add_lot(g, b, "parking", "Place couverte %d" % (j + 1), rng, 3, 60.0, 90.0, 3, 3, 1.0)
+		elif b.kind.begins_with("venue_"):
+			var vid: String = b.kind.substr(6)
+			var v: Dictionary = Catalog.venture(vid)
+			var lv: Lot = _add_lot(g, b, "venue", "Murs et fonds", rng, 3, 55.0, 85.0, 2, 4, 1.0)
+			lv.surface = rng.range_int(int(v["s_min"]), int(v["s_max"]))
+			lv.venture = vid
+			lv.v_gamme = Ventures.ideal_gamme(b.district)
+			lv.rating = rng.range_float(3.2, 4.1)
+		elif b.name == "Les Chardons":
+			# Immeuble modeste des années 70 : petits logements, gros travaux à prévoir.
+			_add_lot(g, b, "commerce", "Rez-de-chaussée · local 1", rng, 1, 30.0, 55.0, 4, 6, 0.95)
+			for f: int in range(1, b.floors):
+				for j2: int in 3:
+					_add_lot(g, b, "studio" if j2 < 2 else "t2", _floor_name(f) + " · porte " + str(j2 + 1), rng, 1, 25.0, 60.0, 4, 6, 0.92)
+		else:
+			# Résidence de prestige : grands appartements, penthouse sous les toits, piscine commune.
+			for f2: int in range(1, b.floors):
+				var top: bool = f2 == b.floors - 1
+				for j3: int in (1 if top else 2):
+					var lp: Lot = _add_lot(g, b, "penthouse" if top else ("duplex" if j3 == 0 else "t3"),
+						_floor_name(f2) + (" · sous les toits" if top else " · porte " + str(j3 + 1)), rng, 5, 88.0, 100.0, 0, 1, 1.08)
+					lp.has_spa = true
+	for row2: Array in EXTRA_PLOTS:
+		var p: Building = Building.new()
+		p.id = g.buildings.size()
+		p.name = String(row2[0])
+		p.district = String(row2[1])
+		p.kind = "plot"
+		p.x = float(row2[2])
+		p.z = float(row2[3])
+		p.plot_area = int(row2[4])
+		p.sdp_max = int(row2[5])
+		p.w = sqrt(float(p.plot_area)) * 0.9
+		p.d = p.w
+		p.style_seed = int(rng.next_u32() & 0xFFFF)
+		p.plot_price = g.plot_value(p)
+		p.plot_listed = true
+		g.buildings.append(p)
+	# Quelques annonces pour découvrir les nouveautés : un garage, un studio modeste, un commerce en activité.
+	var wanted: Array[String] = ["garage", "studio_modeste", "venue"]
+	for w: String in wanted:
+		for l2: Lot in g.lots:
+			if l2.owner != -1 or l2.listed:
+				continue
+			var ok: bool = l2.kind == w
+			if w == "studio_modeste":
+				ok = l2.kind == "studio" and l2.standing == 1
+			if w == "venue":
+				ok = l2.venture == "bar"
+			if ok:
+				g.list_private(l2, "")
+				break

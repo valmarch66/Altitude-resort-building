@@ -7,7 +7,8 @@ const FIELDS: Array[String] = ["id", "building", "kind", "label", "surface", "st
 	"owner", "listed", "ask", "seller_min", "motive", "listed_day", "refusals", "sell_ask", "selling", "buy_price", "buy_day",
 	"invested", "loan_left", "loan_rate", "loan_monthly", "rent_mode", "rent_price", "tenant", "rating", "work_id",
 	"work_days_left", "work_days_total", "work_cost", "work_artisan", "has_spa", "is_new", "month_income", "month_nights",
-	"presold", "presale_price", "review", "review_by", "extended", "agency"]
+	"presold", "presale_price", "review", "review_by", "extended", "agency", "social", "venture", "v_gamme", "v_staff", "v_level",
+	"v_profit", "v_revenue"]
 
 var id: int = 0
 var building: int = 0
@@ -56,13 +57,28 @@ var has_spa: bool = false
 var is_new: bool = false
 var month_income: int = 0
 var month_nights: float = 0.0
+var social: bool = false     ## logement conventionné : loyer plafonné, location à l'année seulement
+# Activité commerciale (restaurant, bar...) : type, gamme 1-3, effectif 1-3, améliorations 0-3,
+# résultat et chiffre d'affaires du dernier mois. Exploitée en direct quand rent_mode == "exploit".
+var venture: String = ""
+var v_gamme: int = 2
+var v_staff: int = 2
+var v_level: int = 0
+var v_profit: int = 0
+var v_revenue: int = 0
 # Vente sur plan (programme neuf)
 var presold: bool = false
 var presale_price: int = 0
 
 
 func kind_name() -> String:
+	if venture != "":
+		return String(Catalog.venture(venture)["name"])
 	return Catalog.kind_name(kind)
+
+
+func is_open() -> bool:
+	return venture != "" and rent_mode == "exploit"
 
 
 func in_works() -> bool:
@@ -70,7 +86,7 @@ func in_works() -> bool:
 
 
 func can_season() -> bool:
-	return kind != "commerce" and kind != "hotel"
+	return not (kind in ["commerce", "hotel", "garage", "parking", "venue"]) and not social
 
 
 func dpe_letter() -> String:
