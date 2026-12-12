@@ -39,7 +39,13 @@ void fragment() {
 	if (kind < 0.5 || (kind > 0.5 && kind < 1.5)) {
 		// Variation douce de teinte à grande échelle (pas deux pans de mur identiques).
 		c *= 0.955 + 0.09 * vnoise(wpos.xz / 6.0 + wpos.y / 9.0);
-		if (vertical && c.r > c.b + 0.06 && lum < 0.42) {
+		if (c.g > c.r * 1.25 && c.g >= c.b && lum < 0.32) {
+			// Feuillage des sapins : touffes d'aiguilles et dessus éclairé par le ciel (plus d'aplat).
+			float tuft = vnoise(vec2(wpos.x + wpos.z, wpos.y * 1.6) * 1.8) * 0.6 + vnoise(wpos.xz * 0.9 + wpos.y) * 0.4;
+			c *= mix(1.0, 0.80 + 0.36 * tuft, 0.35 + 0.65 * fine);
+			c *= 0.88 + 0.22 * clamp(wnrm.y + 0.3, 0.0, 1.0);
+			c = mix(c, c * vec3(0.92, 1.02, 1.08), 0.5);
+		} else if (vertical && c.r > c.b + 0.06 && lum < 0.42) {
 			// Bois : planches horizontales et veinage.
 			float plank = smoothstep(0.0, 0.08, fract(wpos.y * 4.0)) * smoothstep(1.0, 0.9, fract(wpos.y * 4.0));
 			float grain = vnoise(vec2(wall.x * 0.9, wpos.y * 22.0));
@@ -137,7 +143,7 @@ void fragment() {
 """
 
 ## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
-const TREE_LOD_DIST: float = 720.0
+const TREE_LOD_DIST: float = 600.0
 ## Neige posée au sol (pistes, bas-côtés des routes) : prairie l'été.
 const KIND_GROUND_SNOW: float = 2.25
 
