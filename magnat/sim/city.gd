@@ -614,6 +614,7 @@ func start_build(g: Game, id: String, p: int, rot: float) -> String:
 		return ""
 	var b: Building = _new_site(g, it, p, rot, PLAYER)
 	sites[str(b.id)]["down"] = down
+	g.flags["city_house"] = true   # parcours guidé : premier bâtiment privé du joueur
 	g.push_news("Chantier lancé : %s, livraison dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
 	g.changed.emit()
 	return ""

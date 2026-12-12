@@ -29,6 +29,7 @@ var lots: Array[Lot] = []
 var rival_cash: Array[int] = []
 var flags: Dictionary = {}
 var objective: int = 0
+var guide: int = 0                     ## Hameau : étape du parcours guidé (HAMEAU_GOALS), clé optionnelle « guide »
 var news: Array[Dictionary] = []
 var worth_history: Array[int] = []
 var price_history: Array[Array] = []   ## par mois : prix au m² de chaque quartier
@@ -49,6 +50,11 @@ var venue_boost: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
 ## qui suit la taille de la ville (1.0 à Val Sorbier).
 var city: City = null
 var price_factor: float = 1.0
+
+
+## Toute action qui modifie la partie (ville, domaine skiable...) peut franchir une étape du parcours du Hameau.
+func _init() -> void:
+	changed.connect(check_goals)
 
 
 # =============================================================================================
@@ -91,10 +97,11 @@ func new_hameau(seed_value: int = 20261212) -> void:
 	WorldGen.populate_hameau(self)
 	markets.reset(seed_value)
 	Ventures.refresh_effects(self)
+	guide = 0
 	_reset_acc()
 	worth_history = [net_worth()]
 	price_history = [district_prices()]
-	push_news("Bienvenue aux %s. Tracez une rue, achetez une parcelle à la commune et construisez votre premier chalet." % WorldGen.HAMEAU_NAME, "info")
+	push_news("Bienvenue aux %s. Première étape : achetez un studio, puis louez-le." % WorldGen.HAMEAU_NAME, "info")
 
 
 func city_name() -> String:
@@ -1170,6 +1177,7 @@ func step_day() -> void:
 		law_days -= 1
 	if city != null:
 		city.step_day(self)
+		_check_guide()
 	if day % Catalog.DAYS_PER_MONTH == 0:
 		_close_month()
 	changed.emit()
@@ -1445,6 +1453,8 @@ func _step_auction() -> void:
 
 func _reset_acc() -> void:
 	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0, "ventures": 0, "invest": 0}
+	if city != null:
+		acc["pop0"] = city.pop  # habitants en début de mois (bilan du Hameau)
 
 
 func _close_month() -> void:
@@ -1498,6 +1508,21 @@ func _close_month() -> void:
 		"cash_delta": cash - start_cash, "ventures": int(acc.get("ventures", 0)), "invest": int(acc.get("invest", 0)),
 		"livret": livret_it, "markets": markets.value(),
 	}
+	if city != null:
+		# Bilan du Hameau en clair : habitants gagnés, budget de la commune, biens loués, chantiers en cours.
+		var rented: int = 0
+		for lr: Lot in lots:
+			if lr.owner == 0 and lr.rent_mode != "":
+				rented += 1
+		var nsite: int = 0
+		for sk: Variant in city.sites:
+			if int((city.sites[sk] as Dictionary)["owner"]) == City.PLAYER:
+				nsite += 1
+		last_report["pop"] = city.pop
+		last_report["pop_delta"] = city.pop - int(acc.get("pop0", city.pop))
+		last_report["city_net"] = int(city.budget.get("net", 0))
+		last_report["rented"] = rented
+		last_report["sites"] = nsite
 	if int(acc["rent"]) > 0:
 		flags["rent_month"] = true
 	Ventures.close_month(self)
@@ -1624,6 +1649,152 @@ const OBJECTIVES: Array[Dictionary] = [
 ]
 
 
+## Parcours guidé du Hameau (cycle D) : une étape à la fois, avec une phrase courte, un conseil, une prime et le
+## libellé du bouton qui mène directement à la bonne action (« go », interprété par ui/guide.gd). Les GUIDE_STEPS
+## premières étapes forment le tutoriel ; les suivantes sont les rangs de la ville.
+const HAMEAU_GOALS: Array[Dictionary] = [
+	{"id": "studio", "text": "Achetez un studio", "go": "Voir le studio", "reward": 3000,
+		"hint": "Le moins cher du hameau vous attend. Un crédit paie l'essentiel : vous n'avancez que l'apport."},
+	{"id": "rent", "text": "Mettez votre studio en location", "go": "Louer", "reward": 2000,
+		"hint": "Un bien loué rembourse son crédit tout seul. La saison d'hiver approche."},
+	{"id": "month", "text": "Encaissez votre premier loyer", "go": "Accélérer", "reward": 4000,
+		"hint": "Laissez filer le temps : le bilan arrive à la fin du mois, avec vos loyers."},
+	{"id": "parcel", "text": "Achetez une parcelle à la commune", "go": "Choisir", "reward": 3000,
+		"hint": "Un terrain le long d'une route, au centre : c'est là que vous bâtirez."},
+	{"id": "chalet", "text": "Bâtissez un chalet sur votre parcelle", "go": "Bâtir", "reward": 10000,
+		"hint": "Vous payez 15 % au lancement, la banque finance le reste à la livraison."},
+	{"id": "zone", "text": "Zonez des parcelles en Résidentiel", "go": "Zoner", "reward": 5000,
+		"hint": "Les promoteurs bâtissent sur les zones : nouvelles maisons, nouveaux habitants."},
+	{"id": "mairie", "text": "Lancez la construction de la mairie", "go": "Bâtir", "reward": 15000,
+		"hint": "Sans mairie, pas de rang Village ni de grands permis. La commune vous reversera des taxes."},
+	{"id": "piste", "text": "Tracez une nouvelle piste", "go": "Tracer", "reward": 10000,
+		"hint": "Plus de pistes, plus de skieurs : les biens près des remontées prennent de la valeur."},
+	{"id": "village", "text": "Passez au rang Village", "go": "Voir", "reward": 30000,
+		"hint": "Il faut 80 habitants et la mairie ouverte. Zonez et bâtissez des logements pour attirer du monde."},
+	{"id": "commune", "text": "Passez au rang Commune", "go": "Voir", "reward": 80000,
+		"hint": "220 habitants, une école et un centre médical."},
+	{"id": "station", "text": "Devenez une Station", "go": "Voir", "reward": 200000,
+		"hint": "400 habitants, un office de tourisme et une gare routière."},
+]
+const GUIDE_STEPS: int = 9
+
+
+## Vrai si l'étape du parcours est remplie (indépendamment de l'ordre : une action faite en avance compte).
+func goal_met(id: String) -> bool:
+	if city == null:
+		return false
+	match id:
+		"studio":
+			return flags.has("bought")
+		"rent":
+			return flags.has("rented")
+		"month":
+			return flags.has("rent_month")
+		"parcel":
+			return flags.has("city_parcel")
+		"chalet":
+			return flags.has("city_house") or flags.has("delivered")
+		"zone":
+			return flags.has("city_zone")
+		"mairie":
+			return city.has_civic("mairie", false)
+		"piste":
+			return flags.has("ski_piste")
+		"village":
+			return city.tier >= 1
+		"commune":
+			return city.tier >= 2
+		"station":
+			return city.tier >= 3
+	return false
+
+
+## Étape en cours du parcours (vide quand tout est fait ou hors Hameau).
+func guide_goal() -> Dictionary:
+	if city == null or guide >= HAMEAU_GOALS.size():
+		return {}
+	return HAMEAU_GOALS[guide]
+
+
+## Avancement chiffré de l'étape en cours (« 52 / 80 habitants »), vide si l'étape n'en a pas.
+func guide_progress() -> String:
+	var g: Dictionary = guide_goal()
+	if g.is_empty():
+		return ""
+	var id: String = String(g["id"])
+	if id == "village" or id == "commune" or id == "station":
+		var ti: int = {"village": 1, "commune": 2, "station": 3}[id]
+		var need: int = int(City.TIERS[ti]["pop"])
+		var miss: Array[String] = city.missing_for(ti)
+		var txt: String = "%d / %d habitants" % [mini(city.pop, need), need]
+		if not miss.is_empty():
+			txt += " · manque : " + ", ".join(miss).to_lower()
+		return txt
+	return ""
+
+
+## Suggestions du parcours (lecture seule) : la parcelle à montrer au joueur pour une action donnée.
+## kind : "buy" (parcelle de la commune à vendre, au plus près du centre et dans les moyens), "zone" (parcelle vide de
+## la commune, sans zone, desservie), "build" (parcelle vide du joueur), ou l'id d'un équipement public.
+func guide_parcel(kind: String) -> int:
+	if city == null:
+		return -1
+	var best: int = -1
+	var bd: float = INF
+	for p: int in City.parcel_count():
+		var ok: bool = false
+		match kind:
+			"buy":
+				ok = city.can_buy(p) == "" and city.road_access(p) and city.parcel_price(self, p) <= cash
+			"zone":
+				ok = city.owner[p] == City.COMMUNE and city.is_empty(p) and city.buildable[p] and city.road_access(p) and city.zone[p] == City.Z_NONE
+			"build":
+				ok = city.owner[p] == City.PLAYER and city.is_empty(p) and city.road_access(p)
+			_:
+				ok = city.owner[p] == City.COMMUNE and city.can_build(self, kind, p) == ""
+		if not ok:
+			continue
+		var d: float = City.center(p).distance_to(City.CENTER)
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+
+## Piste suggérée par le parcours : [remontée, couleur] traçable (bleue d'abord), ou [] si aucune.
+func guide_piste() -> Array[int]:
+	if city == null:
+		return []
+	var dom: SkiDomain = city.domain
+	for li: int in dom.lifts.size():
+		if not dom.is_open(li):
+			continue
+		for c: int in [1, 0, 2, 3]:
+			if dom.piste_error(self, city, li, c, dom.piste_path(li, c)) == "":
+				return [li, c]
+	return []
+
+
+## Parcours du Hameau : valide les étapes remplies dans l'ordre, prime à chacune.
+func _check_guide() -> void:
+	while city != null and guide < HAMEAU_GOALS.size() and goal_met(String(HAMEAU_GOALS[guide]["id"])):
+		var gd: Dictionary = HAMEAU_GOALS[guide]
+		var reward: int = int(gd["reward"])
+		cash += reward
+		var txt: String = ("Étape %d réussie : %s." % [guide + 1, String(gd["text"]).to_lower()]) if guide < GUIDE_STEPS else ("Objectif atteint : %s." % String(gd["text"]).to_lower())
+		if reward > 0:
+			txt += " Prime de %s." % Catalog.money(reward)
+		push_news(txt, "goal")
+		guide += 1
+		objective_done.emit(guide - 1)
+
+
+## Les actions de la ville (sim/city.gd, sim/ski.gd) signalent un changement : on regarde si l'étape est franchie.
+func check_goals() -> void:
+	if city != null:
+		_check_guide()
+
+
 ## Défis libres, en parallèle des objectifs : chacun rapporte une prime une seule fois.
 const MISSIONS: Array[Dictionary] = [
 	{"id": "auction", "text": "Remportez une vente aux enchères", "reward": 12000},
@@ -1733,6 +1904,9 @@ func objective_met(i: int) -> bool:
 
 func _check_objectives() -> void:
 	_check_missions()
+	if city != null:
+		_check_guide()  # le Hameau suit son parcours guidé, pas les objectifs de Val Sorbier
+		return
 	while objective < OBJECTIVES.size() and objective_met(objective):
 		var reward: int = int(OBJECTIVES[objective]["reward"])
 		cash += reward
@@ -1779,7 +1953,21 @@ func to_dict() -> Dictionary:
 	if city != null:
 		out["city"] = city.to_dict()
 		(out["city"] as Dictionary)["ski"] = city.domain.to_dict()   # clé optionnelle (cycle C)
+		out["guide"] = guide   # clé optionnelle (cycle D)
 	return out
+
+
+## Étape du parcours à la reprise d'un Hameau. Sans la clé « guide » (partie d'avant le cycle D) : une partie déjà
+## lancée (plus de 20 jours ou un premier bien) ne refait pas le tutoriel, elle reprend aux objectifs de rang ; sinon
+## les étapes déjà remplies sont passées sans prime.
+func _load_guide(d: Dictionary) -> void:
+	if d.has("guide"):
+		guide = clampi(int(d["guide"]), 0, HAMEAU_GOALS.size())
+		return
+	var advanced: bool = day > 20 or flags.has("bought") or flags.has("city_parcel") or flags.has("city_build")
+	guide = GUIDE_STEPS if advanced else 0
+	while guide < HAMEAU_GOALS.size() and goal_met(String(HAMEAU_GOALS[guide]["id"])):
+		guide += 1
 
 
 func from_dict(d: Dictionary) -> bool:
@@ -1848,6 +2036,7 @@ func from_dict(d: Dictionary) -> bool:
 		city.domain.apply(city)
 		WorldGen.hameau_upgrade(self)
 		city.compute(self)
+		_load_guide(d)
 	else:
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
 	Ventures.refresh_effects(self)
