@@ -99,6 +99,17 @@ func _initialize() -> void:
 	gd.show_advice()
 	await _frames(20)
 	await _shot("conseiller")
+	hud.close_modal()
+	for b: Building in game.buildings:
+		var nl: int = 0
+		for lid: int in b.lots:
+			if game.lots[lid].listed and game.lots[lid].owner != 0:
+				nl += 1
+		if nl >= 2:
+			main.call("open_building", b.id)
+			break
+	await _frames(50)
+	await _shot("fiche_immeuble")
 	print("étape du parcours : %d (%s), trésorerie %s" % [game.guide, String(game.guide_goal().get("id", "")), Catalog.money(game.cash)])
 	quit()
 

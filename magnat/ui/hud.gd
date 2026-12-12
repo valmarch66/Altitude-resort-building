@@ -924,6 +924,10 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 	v.add_child(Kit.separator())
 	var dc: int = int(r.get("cash_delta", 0))
 	v.add_child(Kit.kv("Trésorerie", "%s  (%s%s ce mois)" % [Catalog.money(int(r["cash"])), "+" if dc >= 0 else "", Catalog.money(dc)], Kit.RED if int(r["cash"]) < 0 else Kit.INK, true))
+	var other: String = "Dont votre salaire de consultant +%s" % Catalog.money(int(r["salary"]))
+	if int(r["purchases"]) > 0:
+		other += " et vos achats −%s" % Catalog.money(int(r["purchases"]))
+	v.add_child(Kit.label(other + ".", "Caption", true))
 	for e: Variant in (r.get("events", []) as Array):
 		var ev: PanelContainer = Kit.card("Ink")
 		ev.add_child(Kit.label(String(e), "Light", true))

@@ -142,3 +142,22 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
 - Sauvegarde : clé optionnelle `ski` dans `city` (absente = vieux téléski et sa verte).
 - Tests : tests/test_ski.gd (4 tests, 42 au total) ; tools/ui_flow.gd étendu (télésiège + piste rouge par les boutons).
 - Captures : /mnt/project-files/altitude/magnat/captures/cycleC/S_avant_* et S_apres_* ; outil tools/ski_capture.gd.
+
+## Cycle D, agent « parcours » (12 déc. 2026, branche magnat-parcours) — docs/CYCLE_D_BRIEF.md
+- Hameau : accueil en 3 cartes illustrées (« Achetez et louez », « Bâtissez la ville », « Faites venir skieurs et
+  habitants »), puis parcours guidé de 9 étapes (studio, location, premier loyer, parcelle, chalet, zonage, mairie,
+  piste, rang Village) suivi des rangs Commune et Station. Bandeau « ÉTAPE n / 9 · PRIME » avec un bouton qui ouvre
+  directement la bonne fiche ou le bon outil (annonce la moins chère, page Location, outil Acheter avec la parcelle
+  choisie, chalet ou mairie prêt à poser, piste déjà tracée) ; halo pulsé sur le bouton à toucher, anneau doré sur la
+  parcelle à zoner ; prime à chaque étape (sim/game.gd : HAMEAU_GOALS, ui/guide.gd).
+- Conseiller « Que faire maintenant ? » (toucher le bandeau) : 1 à 3 actions concrètes avec bouton.
+- Bilan mensuel du Hameau en 4 lignes (locations nettes du crédit, chantiers, commune, habitants), détail sur demande.
+- Fiches : action principale en tête (acheter au prix, louer ce bien, « voir le moins cher » d'un immeuble) ;
+  étiquettes « À vendre » hors de portée masquées au Hameau, annonce du studio mise en avant à l'étape 1 ; annonces,
+  rivaux et événements ne s'affichent plus en bandeau pendant le tutoriel (journal inchangé).
+- Sauvegarde : clé optionnelle `guide`. Sans elle, un Hameau déjà lancé (plus de 20 jours, ou bien/parcelle acheté)
+  saute le tutoriel et reprend aux rangs, sans prime rétroactive ; Val Sorbier garde ses objectifs.
+- Tests : tests/test_guide.gd (3 tests, 53 au total) ; tools/ui_flow.gd joue le parcours complet par les boutons ;
+  captures : tools/guide_capture.gd, préfixe G_ dans captures/cycleD/.
+- Restes : l'étape Village dépend de la croissance (80 habitants) et peut prendre plusieurs mois ; le premier bilan
+  de novembre est négatif (intersaison) malgré la mention « l'hiver rapporte bien plus ».

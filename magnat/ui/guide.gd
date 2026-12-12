@@ -215,7 +215,7 @@ func _wanted() -> Array:
 		"studio":
 			return ["Acheter au prix"]
 		"rent":
-			return ["Appliquer", "Gérer la location"]
+			return ["Appliquer", "Louer ce bien", "Gérer la location"]
 		"month":
 			return [["guide_speed", 2]] if hud.speed < 2 else []
 		"parcel":
@@ -402,7 +402,7 @@ func advice() -> Array[Dictionary]:
 					else:
 						_tool("build")
 						bm._pick_cat(String(City.item(cid)["cat"]))})
-		elif c.demand_res > 0.5 and out.size() < 3 and step_id() != "zone":
+		elif c.demand_res > 0.5 and out.size() < 3 and step_id() != "zone" and go_label() != "Zoner":
 			out.append({"text": "Zonez du résidentiel", "why": "Des familles veulent s'installer : les promoteurs bâtiront.",
 				"label": "Zoner", "do": func() -> void:
 					hud.close_modal()

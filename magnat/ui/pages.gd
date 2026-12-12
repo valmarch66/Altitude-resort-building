@@ -724,6 +724,15 @@ func _building(id: int, body: VBoxContainer) -> Dictionary:
 	body.add_child(_note(String(d["blurb"]) + " Prix moyen : %s / m²." % Catalog.money(game.district_price(b.district))))
 	var kind_name: String = {"immeuble": "Immeuble", "residence": "Résidence", "hotel": "Hôtel", "garages": "Garages",
 		"parking": "Parking"}.get(b.kind, "Établissement" if b.kind.begins_with("venue_") else "Bâtiment")
+	# Action principale (cycle D) : aller droit à l'annonce la moins chère de l'immeuble.
+	var cheap: Lot = null
+	for cl: int in b.lots:
+		var cand: Lot = game.lots[cl]
+		if cand.listed and cand.owner != 0 and (cheap == null or cand.ask < cheap.ask):
+			cheap = cand
+	if cheap != null:
+		var cid: int = cheap.id
+		body.add_child(Kit.button("Voir le moins cher · %s · %s" % [cheap.title(), Kit.short_money(cheap.ask)], "Accent", func() -> void: hud.open_page("lot", cid)))
 	body.add_child(Kit.section("%s · %d lots" % [kind_name, b.lots.size()]))
 	for lid: int in b.lots:
 		body.add_child(_lot_row(game.lots[lid], false))
@@ -760,6 +769,13 @@ func _lot(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	# En-tête illustré : type de bien, estimation en grand, standing.
 	body.add_child(Kit.hero(Icon.kind_vignette(l.kind), "Estimation", Catalog.money(value),
 		"%s le m² · %s" % [Catalog.money(int(float(value) / float(maxi(1, l.surface)))), Catalog.STANDING_NAMES[l.standing]]))
+	# Action principale en tête de fiche (cycle D) : acheter un bien en vente, louer un bien libre.
+	if l.owner != 0 and l.listed:
+		_quick_buy(l, state, body)
+	elif l.owner == 0 and l.rent_mode == "" and not l.in_works() and not l.selling and l.venture == "" and l.kind != "commerce":
+		var rid: int = l.id
+		body.add_child(Kit.button("Louer ce bien · ~%s / mois" % Kit.short_money(game.est_month_rent(l, game.rent_modes(l)[0])), "Primary",
+			func() -> void: hud.open_page("rent", rid, {})))
 	var g: GridContainer = _grid()
 	var sv: VBoxContainer = Kit.vbox(0)
 	sv.add_child(_stars(l.standing))
@@ -788,7 +804,7 @@ func _lot(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	if l.owner == 0:
 		_lot_owned(l, body)
 	elif l.listed:
-		_quick_buy(l, state, body)
+		pass  # achat au prix déjà proposé en tête de fiche
 	elif not game.auction.is_empty() and game.auction_lot() == l:
 		body.add_child(_auction_card())
 	else:
