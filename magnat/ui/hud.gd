@@ -43,6 +43,18 @@ var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
 var sound: Sound
+## Défilement tactile maison de la feuille (le ScrollContainer ne défile pas quand le doigt part d'un bouton).
+var _drag_on: bool = false
+var _drag_mode: int = 0  # 0 indécis, 1 défilement liste, 2 poignée (agrandir / réduire)
+var _drag_start: Vector2 = Vector2.ZERO
+var _drag_scroll0: float = 0.0
+var _drag_last_y: float = 0.0
+var _drag_last_t: float = 0.0
+var _fling_v: float = 0.0
+var _scroll_quiet: float = 0.0
+var _expanded: bool = false
+var _cancelling: bool = false
+var _swallow_touch: bool = false
 
 
 func setup(g: Game) -> void:
@@ -84,10 +96,134 @@ func _layout() -> void:
 	_tabbar.position = Vector2(0.0, size.y - tab_h)
 	_tabbar.size = Vector2(size.x, tab_h)
 	_layer_btn.position = Vector2(size.x - 12.0 - _layer_btn.size.x, size.y - tab_h - 12.0 - _layer_btn.size.y)
-	var sh_h: float = clampf(size.y * 0.52, 360.0, size.y - 150.0)
+	var sh_h: float = _sheet_height()
 	_sheet.size = Vector2(size.x, sh_h)
 	if _sheet.visible and (_sheet_tween == null or not _sheet_tween.is_running()):
 		_sheet.position = Vector2(0.0, size.y - tab_h - sh_h + 4.0)
+
+
+func _sheet_height() -> float:
+	var tab_h: float = 62.0 + safe_bottom
+	if _expanded:
+		return maxf(360.0, size.y - tab_h - safe_top - 64.0)
+	return clampf(size.y * 0.52, 360.0, size.y - 150.0)
+
+
+## Agrandit la feuille presque en plein écran (ou la remet à mi-hauteur).
+func set_sheet_expanded(on: bool) -> void:
+	if on == _expanded:
+		return
+	_expanded = on
+	var tab_h: float = 62.0 + safe_bottom
+	var h: float = _sheet_height()
+	if _sheet_tween != null:
+		_sheet_tween.kill()
+	_sheet_tween = create_tween().set_parallel(true)
+	_sheet_tween.tween_property(_sheet, "size:y", h, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_sheet_tween.tween_property(_sheet, "position:y", size.y - tab_h - h + 4.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func is_sheet_expanded() -> bool:
+	return _expanded
+
+
+func _input(event: InputEvent) -> void:
+	if _cancelling:
+		return
+	if _sheet == null or not _sheet.visible or _modal != null:
+		_drag_on = false
+		return
+	# Les évènements tactiles bruts suivent leurs équivalents souris émulés : pendant un glissé
+	# on les avale aussi, sinon boutons et ScrollContainer réagissent quand même.
+	if event is InputEventScreenDrag:
+		if _drag_on and _drag_mode != 0:
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		if not (event as InputEventScreenTouch).pressed and _swallow_touch:
+			_swallow_touch = false
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			var r: Rect2 = _sheet.get_global_rect()
+			if not r.has_point(mb.position):
+				return
+			var hov: Control = get_viewport().gui_get_hovered_control()
+			if hov is Slider or hov is LineEdit:
+				return
+			_drag_on = true
+			_drag_mode = 0
+			_fling_v = 0.0
+			_drag_start = mb.position
+			_drag_scroll0 = float(_scroll.scroll_vertical)
+			_drag_last_y = mb.position.y
+			_drag_last_t = Time.get_ticks_msec() / 1000.0
+		elif _drag_on:
+			_drag_on = false
+			_swallow_touch = _drag_mode != 0
+			if _drag_mode == 1:
+				get_viewport().set_input_as_handled()
+				_scroll_quiet = 0.8
+			elif _drag_mode == 2:
+				get_viewport().set_input_as_handled()
+				var dy: float = mb.position.y - _drag_start.y
+				if dy < -30.0:
+					set_sheet_expanded(true)
+				elif dy > 30.0:
+					if _expanded:
+						set_sheet_expanded(false)
+					else:
+						close_sheet()
+			elif _in_grip(_drag_start):
+				set_sheet_expanded(not _expanded)
+			_drag_mode = 0
+	elif event is InputEventMouseMotion and _drag_on:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		var d: Vector2 = mm.position - _drag_start
+		if _drag_mode == 0 and absf(d.y) > 10.0 and absf(d.y) > absf(d.x):
+			_drag_mode = 2 if _in_header(_drag_start) else 1
+			_cancel_gui_press()
+		if _drag_mode == 1:
+			_scroll.scroll_vertical = int(_drag_scroll0 - d.y)
+			var t: float = Time.get_ticks_msec() / 1000.0
+			var dt: float = maxf(t - _drag_last_t, 0.001)
+			_fling_v = lerpf(_fling_v, -(mm.position.y - _drag_last_y) / dt, 0.5)
+			_drag_last_y = mm.position.y
+			_drag_last_t = t
+			_scroll_quiet = 0.8
+		if _drag_mode != 0:
+			get_viewport().set_input_as_handled()
+
+
+func _in_header(p: Vector2) -> bool:
+	return p.y < _scroll.get_global_rect().position.y
+
+
+func _in_grip(p: Vector2) -> bool:
+	return p.y < _sheet.get_global_rect().position.y + 18.0
+
+
+## Annule l'appui en cours sur un bouton de la liste : un faux glissé puis un faux relâchement
+## hors écran font perdre le focus souris au bouton, qui ne se déclenchera donc pas.
+func _cancel_gui_press() -> void:
+	var far: Vector2 = Vector2(-4000.0, -4000.0)
+	var mv: InputEventMouseMotion = InputEventMouseMotion.new()
+	mv.position = far
+	mv.global_position = far
+	mv.button_mask = MOUSE_BUTTON_MASK_LEFT
+	var ev: InputEventMouseButton = InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = false
+	ev.position = Vector2(-4000.0, -4000.0)
+	ev.global_position = ev.position
+	_cancelling = true
+	get_viewport().push_input(mv, true)
+	get_viewport().push_input(ev, true)
+	_cancelling = false
 
 
 func _build_layer_btn() -> void:
@@ -453,6 +589,10 @@ func back() -> void:
 
 func close_sheet() -> void:
 	_stack.clear()
+	_fling_v = 0.0
+	if _expanded:
+		_expanded = false
+		_sheet.size.y = _sheet_height()
 	_sync_tabs()
 	markers.selected = -1
 	focus_building.emit(-1)
@@ -515,6 +655,11 @@ func _on_changed() -> void:
 
 
 func _process(delta: float) -> void:
+	_scroll_quiet = maxf(0.0, _scroll_quiet - delta)
+	if not _drag_on and absf(_fling_v) > 30.0 and _sheet != null and _sheet.visible:
+		_scroll.scroll_vertical = int(float(_scroll.scroll_vertical) + _fling_v * delta)
+		_fling_v *= exp(-4.0 * delta)
+		_scroll_quiet = 0.5
 	_refresh_cd -= delta
 	if _dirty and _refresh_cd <= 0.0:
 		_dirty = false
@@ -528,7 +673,7 @@ func _process(delta: float) -> void:
 func _scroll_touched() -> bool:
 	var vp: Viewport = get_viewport()
 	var c: Control = vp.gui_get_focus_owner() if vp != null else null
-	return c is Slider
+	return c is Slider or _drag_on or _scroll_quiet > 0.0
 
 
 # =============================================================================================
