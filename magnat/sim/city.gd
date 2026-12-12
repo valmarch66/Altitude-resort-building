@@ -34,6 +34,7 @@ const F_NONE: int = 0
 const F_PLACE: int = 1
 const F_CHAPEL: int = 2
 const F_LIFT: int = 3
+const F_CIVIC: int = 4   ## équipement public (le détail est dans `civic`)
 
 ## Téléski du hameau (gare aval, gare amont).
 const LIFT_BOTTOM: Vector2 = Vector2(48.0, -200.0)
@@ -41,31 +42,85 @@ const LIFT_TOP: Vector2 = Vector2(22.0, -440.0)
 ## Centre du hameau (la chapelle).
 const CENTER: Vector2 = Vector2(12.0, -12.0)
 
+## Rangs de la ville : population ET équipements exigés.
 const TIERS: Array[Dictionary] = [
-	{"name": "Hameau", "pop": 0},
-	{"name": "Village", "pop": 80},
-	{"name": "Commune", "pop": 220},
+	{"name": "Hameau", "pop": 0, "need": []},
+	{"name": "Village", "pop": 80, "need": ["mairie"]},
+	{"name": "Commune", "pop": 220, "need": ["ecole", "medical"]},
+	{"name": "Station", "pop": 400, "need": ["tourisme", "gare"]},
 ]
 
 ## Catalogue de construction. cost : coût du chantier (€) ; days : durée ; prog : gabarit du chantier au rendu.
 const ITEMS: Array[Dictionary] = [
-	{"id": "chalet", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 40,
+	{"id": "chalet", "cat": "logement", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 40,
 		"prog": "chalet", "zone": Z_RES, "blurb": "Chalet familial bois et pierre, se loue à la semaine l'hiver."},
-	{"id": "immeuble", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 50,
+	{"id": "immeuble", "cat": "logement", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 50,
 		"prog": "saisonniers", "zone": Z_RES, "blurb": "Un local au rez-de-chaussée et quatre appartements."},
-	{"id": "residence", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 55,
+	{"id": "residence", "cat": "logement", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 55,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Grands appartements et penthouse, clientèle touristique."},
-	{"id": "hotel", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 60,
+	{"id": "hotel", "cat": "logement", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 60,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Quarante chambres : beaucoup de touristes et d'emplois."},
-	{"id": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 35,
+	{"id": "commerce", "cat": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 35,
 		"prog": "chalet", "zone": Z_COM, "blurb": "Un local de plain-pied : boulangerie, bar, boutique..."},
-	{"id": "garage", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
+	{"id": "garage", "cat": "commerce", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Cinq boxes fermés, petits loyers réguliers."},
-	{"id": "parking", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 35,
+	{"id": "parking", "cat": "transport", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 35,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Dix places couvertes louées à l'année."},
-	{"id": "place", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 20,
+	{"id": "place", "cat": "loisirs", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 20,
 		"prog": "", "zone": Z_NONE, "blurb": "Fontaine, bancs et sapin décoré : le quartier gagne en attrait."},
 ]
+
+## Catégories du catalogue « Bâtir » (clé, libellé).
+const CATS: Array[Array] = [["logement", "Logement"], ["commerce", "Commerce"], ["public", "Services publics"],
+	["transport", "Transports"], ["loisirs", "Loisirs"]]
+
+## Équipements publics : vous les financez (coût payé au lancement), la commune vous reverse une part de la taxe
+## foncière et des subventions, vous payez l'entretien chaque mois. radius : rayon d'effet en mètres (0 = toute la
+## ville) ; value : bonus de valeur des biens et du foncier dans le rayon ; res/com/tour : demande ; attract : attractivité.
+const CIVIC: Array[Dictionary] = [
+	{"id": "mairie", "name": "Mairie", "short": "Mairie", "kind": "civic", "cat": "public", "cost": 60000, "days": 55, "upkeep": 600,
+		"radius": 0.0, "value": 0.03, "res": 0.10, "com": 0.0, "tour": 0.0, "attract": 3.0, "w": 20.0, "d": 14.0, "unique": true,
+		"blurb": "Horloge, drapeau et salle du conseil.", "effect": "Rang Village, permis des résidences et hôtels, part de la taxe foncière et subventions."},
+	{"id": "ecole", "name": "École", "short": "École", "kind": "civic", "cat": "public", "cost": 90000, "days": 50, "upkeep": 800,
+		"radius": 110.0, "value": 0.07, "res": 0.25, "com": 0.0, "tour": 0.0, "attract": 1.0, "w": 22.0, "d": 18.0, "unique": false,
+		"blurb": "Deux classes et une cour de récréation.", "effect": "Les familles s'installent : forte demande de logements, +7 % de valeur autour."},
+	{"id": "poste", "name": "Bureau de poste", "short": "Poste", "kind": "civic", "cat": "public", "cost": 40000, "days": 35, "upkeep": 250,
+		"radius": 100.0, "value": 0.03, "res": 0.06, "com": 0.12, "tour": 0.0, "attract": 0.5, "w": 14.0, "d": 11.0, "unique": false,
+		"blurb": "Guichet, boîte aux lettres et colis.", "effect": "Habitants et commerces mieux servis, +3 % de valeur autour."},
+	{"id": "medical", "name": "Centre médical", "short": "Médical", "kind": "civic", "cat": "public", "cost": 85000, "days": 50, "upkeep": 700,
+		"radius": 140.0, "value": 0.05, "res": 0.15, "com": 0.0, "tour": 0.06, "attract": 1.5, "w": 18.0, "d": 13.0, "unique": false,
+		"blurb": "Médecins, kiné et pharmacie de garde.", "effect": "Rassure familles et vacanciers, +5 % de valeur autour."},
+	{"id": "pompiers", "name": "Caserne de pompiers", "short": "Pompiers", "kind": "civic", "cat": "public", "cost": 80000, "days": 45, "upkeep": 650,
+		"radius": 160.0, "value": 0.04, "res": 0.06, "com": 0.0, "tour": 0.04, "attract": 1.0, "w": 20.0, "d": 14.0, "unique": true,
+		"blurb": "Trois remises, tour de séchage et camion rouge.", "effect": "Sécurité incendie : autorise les hôtels, +4 % de valeur autour."},
+	{"id": "dechets", "name": "Déchetterie", "short": "Déchets", "kind": "civic", "cat": "public", "cost": 35000, "days": 35, "upkeep": 300,
+		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.0, "tour": 0.0, "attract": 0.0, "w": 20.0, "d": 18.0, "unique": true,
+		"blurb": "Bennes de tri et local du gardien.", "effect": "Indispensable au-delà de 120 habitants. Mais -5 % de valeur juste à côté."},
+	{"id": "gare", "name": "Gare routière", "short": "Gare", "kind": "civic", "cat": "transport", "cost": 70000, "days": 50, "upkeep": 500,
+		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.0, "tour": 0.22, "attract": 3.0, "w": 22.0, "d": 16.0, "unique": true,
+		"blurb": "Quais abrités et salle d'attente.", "effect": "Cars depuis la vallée : touristes en plus, navettes 50 % plus efficaces."},
+	{"id": "tourisme", "name": "Office de tourisme", "short": "Tourisme", "kind": "civic", "cat": "loisirs", "cost": 50000, "days": 40, "upkeep": 350,
+		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.04, "tour": 0.30, "attract": 4.0, "w": 14.0, "d": 12.0, "unique": true,
+		"blurb": "Grande verrière, plans et forfaits.", "effect": "Les touristes affluent : forte demande d'hébergements, attractivité +4."},
+	{"id": "parc", "name": "Parc et jardin", "short": "Parc", "kind": "civic", "cat": "loisirs", "cost": 25000, "days": 30, "upkeep": 120,
+		"radius": 72.0, "value": 0.08, "res": 0.08, "com": 0.0, "tour": 0.02, "attract": 1.0, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Allées, kiosque et étang gelé.", "effect": "+8 % de valeur dans un rayon de 72 m, envie de s'installer."},
+	{"id": "fetes", "name": "Salle des fêtes", "short": "Fêtes", "kind": "civic", "cat": "loisirs", "cost": 60000, "days": 45, "upkeep": 400,
+		"radius": 110.0, "value": 0.03, "res": 0.0, "com": 0.15, "tour": 0.08, "attract": 2.5, "w": 20.0, "d": 14.0, "unique": true,
+		"blurb": "Marchés, bals et soirées raclette.", "effect": "Commerces et touristes en plus, +3 % de valeur autour."},
+]
+const ROAD_STREET: int = 1
+const ROAD_AVENUE: int = 2
+const AVENUE_COST: int = 6000          ## par tronçon d'avenue (élargir une rue coûte la différence)
+const AVENUE_BONUS: float = 0.06       ## valeur des parcelles le long d'une avenue
+const STOP_COST: int = 9000            ## abri d'arrêt de navette
+const LINE_MONTH: int = 700            ## exploitation d'une ligne par mois (chauffeur, bus)
+const STOP_MONTH: int = 150            ## par arrêt et par mois
+const FARE: float = 1.8                ## ticket moyen
+const STOP_RADIUS: float = 40.0        ## une parcelle à moins de 40 m d'un arrêt est desservie
+const STOP_BONUS: float = 0.05
+const TAX_RATE: float = 0.0045         ## taxe foncière annuelle (part de la valeur des biens)
+const SERVICE_CAP: float = 0.35
 
 const NAMES: Array[String] = ["les Gentianes", "les Mélèzes", "l'Arolle", "les Clarines", "la Joubarbe", "les Airelles",
 	"le Chardon Bleu", "la Gélinotte", "le Lagopède", "les Myosotis", "la Soldanelle", "le Bouquetin", "le Chamois",
@@ -100,6 +155,11 @@ var growth_cd: int = GROWTH_EVERY
 var built_npc: int = 0
 var version: int = 0            ## change à chaque modification visible (le rendu se met à jour)
 var road_version: int = 0
+var civic: Dictionary = {}       ## parcelle (texte) -> équipement {id, left, days, rot} (left > 0 : en chantier)
+var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœuds Vector2i)
+var applied: Dictionary = {}     ## id bâtiment (texte) -> coefficient de services déjà appliqué à ses lots
+var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
+var line_version: int = 0
 
 
 # =============================================================================================
@@ -253,7 +313,23 @@ static func item(id: String) -> Dictionary:
 	for it: Dictionary in ITEMS:
 		if String(it["id"]) == id:
 			return it
+	for it2: Dictionary in CIVIC:
+		if String(it2["id"]) == id:
+			return it2
 	return ITEMS[0]
+
+
+## Tout le catalogue d'une catégorie (logements, commerces, services publics, transports, loisirs).
+static func items_in(cat: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for it: Dictionary in ITEMS + CIVIC:
+		if String(it["cat"]) == cat:
+			out.append(it)
+	return out
+
+
+static func is_civic(id: String) -> bool:
+	return String(item(id)["kind"]) == "civic"
 
 
 func tier_name() -> String:
@@ -262,6 +338,21 @@ func tier_name() -> String:
 
 func next_tier_pop() -> int:
 	return int(TIERS[tier + 1]["pop"]) if tier + 1 < TIERS.size() else 0
+
+
+## Équipements exigés pour le rang i qui manquent encore (noms lisibles).
+func missing_for(i: int) -> Array[String]:
+	var out: Array[String] = []
+	if i < 0 or i >= TIERS.size():
+		return out
+	for id: Variant in (TIERS[i]["need"] as Array):
+		if not has_civic(String(id)):
+			out.append(String(item(String(id))["name"]))
+	return out
+
+
+func tier_reached(i: int) -> bool:
+	return pop >= int(TIERS[i]["pop"]) and missing_for(i).is_empty()
 
 
 static func district_at(c: Vector2) -> String:
@@ -290,10 +381,11 @@ func parcel_price(g: Game, p: int) -> int:
 	v *= 1.0 + 0.3 * clampf(1.0 - c.distance_to(LIFT_BOTTOM) / 260.0, 0.0, 1.0)
 	v *= 1.0 + clampf(height(c.x, c.y) - height(CENTER.x, CENTER.y), 0.0, 40.0) / 100.0
 	v *= ZONE_PRICE[zone[p]]
-	# Les places publiques voisines valorisent.
+	# Les places publiques voisines valorisent ; équipements, avenue et navette aussi.
 	for q: int in _neighbors(p):
 		if feature[q] == F_PLACE:
 			v *= 1.08
+	v *= 1.0 + service_bonus(p)
 	v *= g.price_factor / 0.45
 	return int(round(v / 500.0)) * 500
 
@@ -343,29 +435,49 @@ func buy_parcel(g: Game, p: int) -> String:
 # Routes et zonage
 # =============================================================================================
 
-func road_cost(path: Array[int]) -> int:
-	var n: int = 0
+## Coût d'un tracé : tronçons neufs, ou élargissement d'une rue existante en avenue (la différence).
+func road_cost(path: Array[int], kind: int = ROAD_STREET) -> int:
+	var total: int = 0
 	for k: int in path:
-		if not roads.has(k):
-			n += 1
-	return n * ROAD_COST
+		var cur: int = road_kind(k)
+		if cur >= kind:
+			continue
+		if kind == ROAD_AVENUE:
+			total += AVENUE_COST - (ROAD_COST if cur == ROAD_STREET else 0)
+		else:
+			total += ROAD_COST
+	return total
 
 
-func build_road(g: Game, a: Vector2i, b: Vector2i) -> String:
+## 0 : pas de route, 1 : rue, 2 : avenue.
+func road_kind(key: int) -> int:
+	if not roads.has(key):
+		return 0
+	return clampi(int(roads[key]), ROAD_STREET, ROAD_AVENUE)
+
+
+func is_avenue(key: int) -> bool:
+	return road_kind(key) == ROAD_AVENUE
+
+
+func build_road(g: Game, a: Vector2i, b: Vector2i, kind: int = ROAD_STREET) -> String:
 	if a.x < 0 or b.x < 0:
 		return "Touchez deux points dans la vallée."
 	if a == b:
 		return "Touchez un second point."
 	var path: Array[int] = road_path(a, b)
-	var cost: int = road_cost(path)
+	var cost: int = road_cost(path, kind)
 	if cost == 0:
-		return "Cette route existe déjà."
+		return "Cette avenue existe déjà." if kind == ROAD_AVENUE else "Cette route existe déjà."
 	if g.cash < cost:
 		return "Il vous manque %s." % Catalog.money(cost - g.cash)
 	g.cash -= cost
 	g.acc["build"] = int(g.acc["build"]) + cost
 	for k: int in path:
-		roads[k] = true
+		roads[k] = maxi(road_kind(k), kind)
+	if kind == ROAD_AVENUE:
+		g.flags["city_avenue"] = true
+		_apply_services(g)
 	road_version += 1
 	version += 1
 	g.flags["city_road"] = true
@@ -394,6 +506,8 @@ func set_zone(g: Game, p: int, z: int) -> String:
 ## Démolition : route, place publique, ou zonage d'une parcelle vide.
 func demolish(g: Game, p: int, edge: int) -> String:
 	if edge >= 0 and roads.has(edge):
+		if edge_in_line(edge):
+			return "Une ligne de navette emprunte ce tronçon : fermez-la d'abord."
 		roads.erase(edge)
 		road_version += 1
 		version += 1
@@ -404,6 +518,15 @@ func demolish(g: Game, p: int, edge: int) -> String:
 	if feature[p] == F_PLACE:
 		feature[p] = F_NONE
 		version += 1
+		g.changed.emit()
+		return ""
+	if feature[p] == F_CIVIC:
+		var it: Dictionary = item(String((civic[str(p)] as Dictionary)["id"]))
+		civic.erase(str(p))
+		feature[p] = F_NONE
+		_update_demand(g)
+		version += 1
+		g.push_news("%s démolie : ses effets disparaissent." % String(it["name"]), "bad")
 		g.changed.emit()
 		return ""
 	if bld[p] >= 0:
@@ -421,7 +544,7 @@ func demolish(g: Game, p: int, edge: int) -> String:
 # =============================================================================================
 
 func down_payment(it: Dictionary) -> int:
-	if String(it["kind"]) == "place":
+	if String(it["kind"]) == "place" or String(it["kind"]) == "civic":
 		return int(it["cost"])
 	return int(ceil(float(it["cost"]) * DOWN_PCT / 1000.0)) * 1000
 
@@ -434,15 +557,30 @@ func can_build(g: Game, id: String, p: int) -> String:
 		return "Terrain trop pentu."
 	if not is_empty(p):
 		return "La parcelle est occupée."
-	if String(it["kind"]) == "place":
+	var kind: String = String(it["kind"])
+	if kind == "place" or kind == "civic":
 		if owner[p] != PLAYER and owner[p] != COMMUNE:
 			return "Parcelle privée."
 	elif owner[p] != PLAYER:
 		return "Achetez d'abord cette parcelle."
 	if not road_access(p):
 		return "Il faut une route le long de la parcelle."
+	if kind == "civic" and bool(it["unique"]) and has_civic(id, false):
+		return "La ville a déjà cet équipement : un seul suffit."
+	var permit: String = permit_error(id)
+	if permit != "":
+		return permit
 	if g.cash < down_payment(it):
-		return "Apport nécessaire : %s." % Catalog.money(down_payment(it))
+		return ("Coût : %s." if kind == "civic" else "Apport nécessaire : %s.") % Catalog.money(down_payment(it))
+	return ""
+
+
+## Permis de construire : les grands programmes exigent une mairie (et une caserne pour les hôtels).
+func permit_error(id: String) -> String:
+	if (id == "residence" or id == "hotel") and not has_civic("mairie"):
+		return "Permis refusé : il faut d'abord une mairie."
+	if id == "hotel" and not has_civic("pompiers"):
+		return "Sécurité incendie : il faut une caserne de pompiers."
 	return ""
 
 
@@ -456,6 +594,14 @@ func start_build(g: Game, id: String, p: int, rot: float) -> String:
 	g.cash -= down
 	g.acc["build"] = int(g.acc["build"]) + down
 	g.flags["city_build"] = true
+	if String(it["kind"]) == "civic":
+		feature[p] = F_CIVIC
+		civic[str(p)] = {"id": id, "left": int(it["days"]), "days": int(it["days"]), "rot": rot}
+		version += 1
+		g.flags["city_civic"] = true
+		g.push_news("Chantier public lancé : %s, ouverture dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
+		g.changed.emit()
+		return ""
 	if String(it["kind"]) == "place":
 		feature[p] = F_PLACE
 		version += 1
@@ -588,10 +734,350 @@ func _name_for(b: Building, id: String) -> String:
 
 
 # =============================================================================================
+# Équipements publics, couverture des services, navettes, budget de la commune
+# =============================================================================================
+
+## Vrai si un équipement de ce type est ouvert (ou en chantier si done_only est faux).
+func has_civic(id: String, done_only: bool = true) -> bool:
+	for k: Variant in civic:
+		var e: Dictionary = civic[k]
+		if String(e["id"]) == id and (not done_only or int(e["left"]) <= 0):
+			return true
+	return false
+
+
+## Types d'équipements ouverts (chacun une fois).
+func civic_types() -> Array[String]:
+	var out: Array[String] = []
+	for k: Variant in civic:
+		var e: Dictionary = civic[k]
+		if int(e["left"]) <= 0 and not out.has(String(e["id"])):
+			out.append(String(e["id"]))
+	return out
+
+
+func civic_at(p: int) -> Dictionary:
+	return civic.get(str(p), {}) as Dictionary
+
+
+func civic_progress(p: int) -> float:
+	var e: Dictionary = civic_at(p)
+	if e.is_empty():
+		return 0.0
+	return clampf(1.0 - float(e["left"]) / float(maxi(1, int(e["days"]))), 0.0, 1.0)
+
+
+## La parcelle est-elle dans le rayon d'un équipement ouvert de ce type ? (rayon 0 : toute la ville)
+func covered(id: String, p: int) -> bool:
+	var c: Vector2 = center(p)
+	for k: Variant in civic:
+		var e: Dictionary = civic[k]
+		if String(e["id"]) != id or int(e["left"]) > 0:
+			continue
+		var r: float = float(item(id)["radius"])
+		if r <= 0.0 or center(int(String(k))).distance_to(c) <= r:
+			return true
+	return false
+
+
+func on_avenue(p: int) -> bool:
+	for k: int in parcel_edges(p):
+		if is_avenue(k):
+			return true
+	return false
+
+
+## Bonus de valeur d'une parcelle : équipements (un par type), avenue, arrêt de navette ; nuisance de la déchetterie.
+func service_bonus(p: int) -> float:
+	var v: float = 0.0
+	for id: String in civic_types():
+		if covered(id, p):
+			v += float(item(id)["value"])
+	if on_avenue(p):
+		v += AVENUE_BONUS
+	if served_by_line(p):
+		v += STOP_BONUS * (1.5 if has_civic("gare") else 1.0)
+	var c: Vector2 = center(p)
+	for k: Variant in civic:
+		var e: Dictionary = civic[k]
+		if String(e["id"]) == "dechets" and int(String(k)) != p and center(int(String(k))).distance_to(c) < 40.0:
+			v -= 0.05
+	return clampf(v, -0.1, SERVICE_CAP)
+
+
+## Apport des équipements et des navettes à la demande (habitants, commerces, touristes).
+func civic_demand() -> Vector3:
+	var d: Vector3 = Vector3.ZERO
+	for id: String in civic_types():
+		var it: Dictionary = item(id)
+		d += Vector3(float(it["res"]), float(it["com"]), float(it["tour"]))
+	var nl: int = lines.size()
+	var mult: float = 1.5 if has_civic("gare") else 1.0
+	d += Vector3(minf(0.04 * float(nl), 0.12), minf(0.03 * float(nl), 0.09), minf(0.06 * float(nl), 0.18)) * mult
+	if saturated():
+		d += Vector3(-0.35, -0.15, -0.1)
+	return d
+
+
+## Sans déchetterie, la ville sature au-delà de 120 habitants.
+func saturated() -> bool:
+	return pop > 120 and not has_civic("dechets")
+
+
+## Répercute le bonus de services sur les lots des bâtiments (valeur, donc loyers et revente).
+func _apply_services(g: Game) -> void:
+	for b: Building in g.buildings:
+		if b.lots.is_empty():
+			continue
+		var p: int = parcel_at(b.x, b.z)
+		if p < 0:
+			continue
+		var f: float = 1.0 + service_bonus(p)
+		var key: String = str(b.id)
+		var old: float = float(applied.get(key, 1.0))
+		if absf(f - old) < 0.0005:
+			continue
+		for id: int in b.lots:
+			g.lots[id].quality *= f / old
+		applied[key] = f
+
+
+## Part de couverture des habitations par un service (0-1), pour la fiche Commune.
+func coverage(g: Game, id: String) -> float:
+	var n: int = 0
+	var ok: int = 0
+	for b: Building in g.buildings:
+		if b.lots.is_empty():
+			continue
+		var p: int = parcel_at(b.x, b.z)
+		if p < 0:
+			continue
+		n += 1
+		if covered(id, p):
+			ok += 1
+	return float(ok) / float(maxi(1, n))
+
+
+# ---- Navettes ---------------------------------------------------------------------------------
+
+static func node_ok(n: Vector2i) -> bool:
+	return n.x >= 0 and n.y >= 0 and n.x <= NX and n.y <= NZ
+
+
+## Tronçons de route qui touchent un nœud.
+func node_edges(n: Vector2i) -> Array[int]:
+	var out: Array[int] = []
+	for e: Array in [[n.x, n.y, 0], [n.x - 1, n.y, 0], [n.x, n.y, 1], [n.x, n.y - 1, 1]]:
+		var k: int = edge_key(int(e[0]), int(e[1]), int(e[2]))
+		if k >= 0 and roads.has(k):
+			out.append(k)
+	return out
+
+
+func node_on_road(n: Vector2i) -> bool:
+	return node_ok(n) and not node_edges(n).is_empty()
+
+
+## Plus court chemin par les routes entre deux nœuds (liste de nœuds, vide si pas relié).
+func road_route(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not node_on_road(a) or not node_on_road(b):
+		return out
+	var prev: Dictionary = {a: a}
+	var queue: Array[Vector2i] = [a]
+	var qi: int = 0
+	while qi < queue.size():
+		var n: Vector2i = queue[qi]
+		qi += 1
+		if n == b:
+			break
+		for k: int in node_edges(n):
+			var ends: Array[Vector2i] = edge_ends(k)
+			var m: Vector2i = ends[1] if ends[0] == n else ends[0]
+			if not prev.has(m):
+				prev[m] = n
+				queue.append(m)
+	if not prev.has(b):
+		return out
+	var cur: Vector2i = b
+	while cur != a:
+		out.push_front(cur)
+		cur = prev[cur]
+	out.push_front(a)
+	return out
+
+
+## Parcours complet d'une ligne (nœuds), aller par les arrêts successifs. Vide si un tronçon manque.
+func line_route(stops: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for i: int in stops.size() - 1:
+		var seg: Array[Vector2i] = road_route(stops[i] as Vector2i, stops[i + 1] as Vector2i)
+		if seg.is_empty():
+			return [] as Array[Vector2i]
+		if not out.is_empty():
+			seg.pop_front()
+		out.append_array(seg)
+	return out
+
+
+func all_stops() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for l: Array in lines:
+		for n: Variant in l:
+			if not out.has(n as Vector2i):
+				out.append(n as Vector2i)
+	return out
+
+
+func stop_count() -> int:
+	return all_stops().size()
+
+
+func served_by_line(p: int) -> bool:
+	var c: Vector2 = center(p)
+	for n: Vector2i in all_stops():
+		if node_pos(n.x, n.y).distance_to(c) <= STOP_RADIUS:
+			return true
+	return false
+
+
+func edge_in_line(k: int) -> bool:
+	var ends: Array[Vector2i] = edge_ends(k)
+	for l: Array in lines:
+		var r: Array[Vector2i] = line_route(l)
+		for i: int in r.size() - 1:
+			if (r[i] == ends[0] and r[i + 1] == ends[1]) or (r[i] == ends[1] and r[i + 1] == ends[0]):
+				return true
+	return false
+
+
+## Coût d'ouverture : un abri par arrêt nouveau.
+func line_cost(stops: Array) -> int:
+	var have: Array[Vector2i] = all_stops()
+	var n: int = 0
+	var seen: Array[Vector2i] = []
+	for s2: Variant in stops:
+		var v: Vector2i = s2 as Vector2i
+		if not have.has(v) and not seen.has(v):
+			n += 1
+			seen.append(v)
+	return n * STOP_COST
+
+
+## Raison pour laquelle on ne peut pas ouvrir la ligne (vide si possible).
+func line_error(g: Game, stops: Array) -> String:
+	if stops.size() < 2:
+		return "Touchez au moins deux arrêts sur les routes."
+	for s2: Variant in stops:
+		if not node_on_road(s2 as Vector2i):
+			return "Chaque arrêt doit être posé sur une route."
+	if line_route(stops).is_empty():
+		return "Les arrêts ne sont pas reliés par la route."
+	if g.cash < line_cost(stops):
+		return "Il vous manque %s." % Catalog.money(line_cost(stops) - g.cash)
+	return ""
+
+
+func open_line(g: Game, stops: Array) -> String:
+	var err: String = line_error(g, stops)
+	if err != "":
+		return err
+	var cost: int = line_cost(stops)
+	g.cash -= cost
+	g.acc["build"] = int(g.acc["build"]) + cost
+	var l: Array = []
+	for s2: Variant in stops:
+		l.append(s2 as Vector2i)
+	lines.append(l)
+	line_version += 1
+	version += 1
+	g.flags["city_line"] = true
+	_update_demand(g)
+	g.push_news("Ligne de navette n° %d ouverte : %d arrêts. Les parcelles desservies prennent de la valeur." % [lines.size(), l.size()], "good")
+	g.changed.emit()
+	return ""
+
+
+func close_line(g: Game, i: int) -> void:
+	if i < 0 or i >= lines.size():
+		return
+	lines.remove_at(i)
+	line_version += 1
+	version += 1
+	_update_demand(g)
+	g.changed.emit()
+
+
+# ---- Budget -----------------------------------------------------------------------------------
+
+## Part de la taxe foncière reversée au joueur : rien sans mairie, puis 10 % + 3 % par autre équipement (35 % au plus).
+func tax_share() -> float:
+	if not has_civic("mairie"):
+		return 0.0
+	return minf(0.35, 0.10 + 0.03 * float(civic_types().size() - 1))
+
+
+func upkeep() -> int:
+	var u: int = 0
+	for k: Variant in civic:
+		var e: Dictionary = civic[k]
+		if int(e["left"]) <= 0:
+			u += int(item(String(e["id"]))["upkeep"])
+	return u
+
+
+## Bilan d'un mois de la commune vu par le joueur (estimation sur l'état actuel).
+func month_budget(g: Game) -> Dictionary:
+	var base: float = 0.0
+	for l: Lot in g.lots:
+		base += float(g.value_of(l))
+	var tax_total: int = int(base * TAX_RATE / 12.0)
+	var share: float = tax_share()
+	var up: int = upkeep()
+	var sub: int = int(float(up) * 0.4) if has_civic("mairie") else 0
+	var ns: int = stop_count()
+	var run: int = LINE_MONTH * lines.size() + STOP_MONTH * ns
+	var riders: float = minf(float(ns) * 160.0, float(pop + tourists) * 0.6) * (1.3 if has_civic("gare") else 1.0)
+	var fares: int = int(riders * FARE) if not lines.is_empty() else 0
+	var tax: int = int(float(tax_total) * share)
+	return {"tax_total": tax_total, "share": share, "tax": tax, "sub": sub, "fares": fares, "upkeep": up, "lines": run,
+		"net": tax + sub + fares - up - run}
+
+
+func _close_month(g: Game) -> void:
+	if civic.is_empty() and lines.is_empty():
+		budget = {}
+		return
+	budget = month_budget(g)
+	var net: int = int(budget["net"])
+	g.cash += net
+	g.push_news("Commune : %s ce mois (taxe foncière reversée %s, subventions %s, navettes %s, entretien %s)." % [
+		("+" if net >= 0 else "") + Catalog.money(net), Catalog.money(int(budget["tax"])), Catalog.money(int(budget["sub"])),
+		Catalog.money(int(budget["fares"]) - int(budget["lines"])), Catalog.money(int(budget["upkeep"]))], "good" if net >= 0 else "info")
+
+
+# =============================================================================================
 # Temps : chantiers, demande, promoteurs
 # =============================================================================================
 
 func step_day(g: Game) -> void:
+	for ck: Variant in civic.keys():
+		var e: Dictionary = civic[ck]
+		var left: int = int(e["left"])
+		if left <= 0:
+			continue
+		var before: int = int(4.0 * float(int(e["days"]) - left) / float(maxi(1, int(e["days"]))))
+		left -= 1
+		e["left"] = left
+		if int(4.0 * float(int(e["days"]) - left) / float(maxi(1, int(e["days"])))) != before:
+			version += 1   # le chantier monte d'un cran à l'écran
+		if left <= 0:
+			var it: Dictionary = item(String(e["id"]))
+			g.push_news("%s ouvre ses portes. %s" % [String(it["name"]), String(it["effect"])], "good")
+			g.flags["civic_" + String(e["id"])] = true
+			_update_demand(g)
+	if g.day % Catalog.DAYS_PER_MONTH == 0:
+		_close_month(g)
 	for key: Variant in sites.keys():
 		var b: Building = g.building(int(String(key)))
 		if b == null:
@@ -610,17 +1096,20 @@ func step_day(g: Game) -> void:
 ## Population, touristes, emplois, commerces, puis demande (-1 à 1) et rang de la ville.
 func _update_demand(g: Game) -> void:
 	compute(g)
-	var t: int = 0
-	for i: int in TIERS.size():
-		if pop >= int(TIERS[i]["pop"]):
-			t = i
+	var t: int = tier
+	while t + 1 < TIERS.size() and tier_reached(t + 1):
+		t += 1
 	if t > tier:
 		tier = t
 		g.push_news("%s devient un %s ! Les prix du foncier et de l'immobilier montent." % [g.city_name(), tier_name().to_lower()], "good")
 		g.flags["city_tier_%d" % tier] = true
 	# Le foncier suit la taille de la ville ; l'attractivité suit les places et les commerces.
 	g.price_factor = clampf(0.45 + float(pop) / 900.0, 0.45, 0.95)
-	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(shops) * 1.5 + float(tier) * 6.0, 0.15), 0.0, 100.0)
+	var civ_attract: float = 0.0
+	for id: String in civic_types():
+		civ_attract += float(item(id)["attract"])
+	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(shops) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
+	_apply_services(g)
 	version += 1
 
 
@@ -659,6 +1148,11 @@ func compute(g: Game) -> void:
 	demand_res = clampf((job * 1.6 + 24.0 + float(places) * 4.0 - float(pop)) / maxf(30.0, float(pop) * 0.6), -1.0, 1.0)
 	demand_tour = clampf((ski - bed) / maxf(60.0, bed * 0.6), -1.0, 1.0)
 	demand_com = clampf(((float(pop) + bed * 0.4) / 32.0 - float(shop)) / maxf(2.0, float(shop) + 1.0), -1.0, 1.0)
+	# Équipements publics et navettes : chaque type d'équipement ouvert compte une fois.
+	var dv: Vector3 = civic_demand()
+	demand_res = clampf(demand_res + dv.x, -1.0, 1.0)
+	demand_com = clampf(demand_com + dv.y, -1.0, 1.0)
+	demand_tour = clampf(demand_tour + dv.z, -1.0, 1.0)
 
 
 ## Les promoteurs du coin construisent sur les parcelles zonées et desservies, selon la demande.
@@ -682,12 +1176,16 @@ func _grow(g: Game) -> void:
 			if zone[p] != z or owner[p] != COMMUNE or not is_empty(p) or not buildable[p] or not road_access(p):
 				continue
 			var v: float = float(parcel_price(g, p)) * g.rng.range_float(0.8, 1.2)
+			if z == Z_COM and on_avenue(p):
+				v *= 1.25   # les commerces cherchent le passage des avenues
 			if v > best_v:
 				best_v = v
 				best = p
 		if best < 0:
 			continue
 		var id: String = _npc_item(g, z)
+		if permit_error(id) != "":
+			id = "chalet" if z != Z_COM else "commerce"
 		var who: int = PRIVATE if g.rng.next_float() < 0.7 else g.rng.range_int(1, 3)
 		_new_site(g, item(id), best, facing(best), who)
 		owner[best] = who
@@ -723,8 +1221,20 @@ func to_dict() -> Dictionary:
 	for k: Variant in roads.keys():
 		rk.append(int(k))
 	rk.sort()
+	var av: Array = []
+	for k2: int in rk:
+		if is_avenue(k2):
+			av.append(k2)
+	var ls: Array = []
+	for l: Array in lines:
+		var a: Array = []
+		for n: Variant in l:
+			a.append([(n as Vector2i).x, (n as Vector2i).y])
+		ls.append(a)
+	# Clés ajoutées au cycle B (toutes optionnelles au chargement) : avenues, civic, lines, applied, budget.
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
-		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc}
+		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
+		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate()}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -746,6 +1256,29 @@ static func from_dict(d: Dictionary) -> City:
 	c.tier = int(d.get("tier", 0))
 	c.growth_cd = int(d.get("growth_cd", GROWTH_EVERY))
 	c.built_npc = int(d.get("built_npc", 0))
+	for k2: Variant in (d.get("avenues", []) as Array):
+		if c.roads.has(int(k2)):
+			c.roads[int(k2)] = ROAD_AVENUE
+	var cv: Dictionary = d.get("civic", {}) as Dictionary
+	for key2: Variant in cv:
+		var e: Dictionary = cv[key2] as Dictionary
+		var p: int = int(String(key2))
+		if p < 0 or p >= n:
+			continue
+		c.civic[str(p)] = {"id": String(e.get("id", "parc")), "left": int(e.get("left", 0)), "days": int(e.get("days", 30)),
+			"rot": float(e.get("rot", 0.0))}
+		c.feature[p] = F_CIVIC
+	for l: Variant in (d.get("lines", []) as Array):
+		var stops: Array = []
+		for q: Variant in (l as Array):
+			var qa: Array = q as Array
+			stops.append(Vector2i(int(qa[0]), int(qa[1])))
+		if stops.size() >= 2:
+			c.lines.append(stops)
+	var ap: Dictionary = d.get("applied", {}) as Dictionary
+	for key3: Variant in ap:
+		c.applied[String(key3)] = float(ap[key3])
+	c.budget = (d.get("budget", {}) as Dictionary).duplicate()
 	return c
 
 
@@ -777,6 +1310,8 @@ func autoplay(g: Game) -> void:
 				z = Z_TOUR
 			set_zone(g, p, z)
 			count += 1
+	# Équipements publics dans l'ordre des rangs, puis une ligne de navette.
+	_autoplay_civic(g)
 	# Achète une parcelle desservie et y construit.
 	var mine: int = -1
 	for p2: int in parcel_count():
@@ -797,3 +1332,56 @@ func autoplay(g: Game) -> void:
 			pick = "garage"
 		if can_build(g, pick, mine) == "":
 			start_build(g, pick, mine, facing(mine))
+
+
+const AUTO_CIVIC: Array[String] = ["mairie", "dechets", "ecole", "medical", "parc", "poste", "tourisme", "gare", "pompiers", "fetes"]
+
+
+## Parcelle communale libre et desservie la plus proche du centre (pour un équipement public).
+func civic_spot(g: Game, id: String) -> int:
+	var best: int = -1
+	var best_d: float = INF
+	for p: int in parcel_count():
+		if owner[p] != COMMUNE or can_build(g, id, p) != "":
+			continue
+		var dd: float = center(p).distance_to(CENTER)
+		if id == "dechets":
+			dd = 600.0 - dd   # la déchetterie à l'écart
+		if dd < best_d:
+			best_d = dd
+			best = p
+	return best
+
+
+func _autoplay_civic(g: Game) -> void:
+	for id: String in AUTO_CIVIC:
+		if has_civic(id, false):
+			continue
+		if g.cash < int(item(id)["cost"]) + (5000 if id == "mairie" else 30000):
+			return
+		var p: int = civic_spot(g, id)
+		if p >= 0:
+			start_build(g, id, p, facing(p))
+		return
+	if lines.is_empty() and has_civic("mairie") and g.cash > 80000:
+		var start: Vector2i = Vector2i(-1, -1)
+		var bd: float = INF
+		for k: Variant in roads:
+			var e: Vector2i = edge_ends(int(k))[0]
+			var dd: float = node_pos(e.x, e.y).distance_to(CENTER)
+			if dd < bd:
+				bd = dd
+				start = e
+		if start.x < 0:
+			return
+		# Arrêts : le centre, puis les nœuds les plus éloignés atteignables à 3 et 6 tronçons.
+		var far: Vector2i = start
+		var mid: Vector2i = start
+		for k2: Variant in roads:
+			var n: Vector2i = edge_ends(int(k2))[1]
+			var r: Array[Vector2i] = road_route(start, n)
+			if r.size() > road_route(start, far).size() and r.size() <= 9:
+				far = n
+				mid = r[r.size() / 2]
+		if far != start:
+			open_line(g, [start, mid, far] if mid != start and mid != far else [start, far])
