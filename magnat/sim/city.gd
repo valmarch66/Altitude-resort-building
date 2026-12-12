@@ -160,6 +160,7 @@ var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœu
 var applied: Dictionary = {}     ## id bâtiment (texte) -> coefficient de services déjà appliqué à ses lots
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
+var domain: SkiDomain = SkiDomain.hameau_start()   ## domaine skiable (sim/ski.gd), clé de sauvegarde `ski`
 
 
 # =============================================================================================
@@ -386,6 +387,7 @@ func parcel_price(g: Game, p: int) -> int:
 		if feature[q] == F_PLACE:
 			v *= 1.08
 	v *= 1.0 + service_bonus(p)
+	v *= 1.0 + domain.value_bonus(c)   # front de neige des remontées du joueur
 	v *= g.price_factor / 0.45
 	return int(round(v / 500.0)) * 500
 
@@ -1078,6 +1080,7 @@ func step_day(g: Game) -> void:
 			_update_demand(g)
 	if g.day % Catalog.DAYS_PER_MONTH == 0:
 		_close_month(g)
+	domain.step_day(g, self)
 	for key: Variant in sites.keys():
 		var b: Building = g.building(int(String(key)))
 		if b == null:
@@ -1109,6 +1112,7 @@ func _update_demand(g: Game) -> void:
 	for id: String in civic_types():
 		civ_attract += float(item(id)["attract"])
 	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(shops) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
+	g.attract = clampf(g.attract + domain.attract_bonus() * 0.15, 0.0, 100.0)   # domaine skiable du joueur
 	_apply_services(g)
 	version += 1
 
@@ -1145,6 +1149,7 @@ func compute(g: Game) -> void:
 	var winter: float = 1.0 if g.is_winter() else 0.45
 	tourists = int(bed * 0.7 * winter)
 	var ski: float = 150.0 + 90.0 * float(tier) + 25.0 * float(places)
+	ski += domain.ski_demand()   # clientèle des remontées du joueur
 	demand_res = clampf((job * 1.6 + 24.0 + float(places) * 4.0 - float(pop)) / maxf(30.0, float(pop) * 0.6), -1.0, 1.0)
 	demand_tour = clampf((ski - bed) / maxf(60.0, bed * 0.6), -1.0, 1.0)
 	demand_com = clampf(((float(pop) + bed * 0.4) / 32.0 - float(shop)) / maxf(2.0, float(shop) + 1.0), -1.0, 1.0)

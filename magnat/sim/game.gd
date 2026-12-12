@@ -1778,6 +1778,7 @@ func to_dict() -> Dictionary:
 	}
 	if city != null:
 		out["city"] = city.to_dict()
+		(out["city"] as Dictionary)["ski"] = city.domain.to_dict()   # clé optionnelle (cycle C)
 	return out
 
 
@@ -1843,6 +1844,8 @@ func from_dict(d: Dictionary) -> bool:
 	price_factor = float(d.get("price_factor", 1.0))
 	city = City.from_dict(d["city"] as Dictionary) if d.get("city", null) is Dictionary else null
 	if city != null:
+		city.domain = SkiDomain.from_dict(((d["city"] as Dictionary).get("ski", {}) as Dictionary))
+		city.domain.apply(city)
 		city.compute(self)
 	else:
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
