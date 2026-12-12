@@ -1191,6 +1191,8 @@ func _npc_item(g: Game, z: int) -> String:
 			# Le standing le plus demandé oriente les promoteurs (studios bon marché ou chalets cossus).
 			if people.tier_tension(Population.T_LOW) > 0.3 and r < 0.6:
 				return "immeuble"
+			if r < 0.45:
+				return "immeuble"   # studios et deux-pièces : le gros du marché, même dans un hameau
 			if tier >= 1 and people.tier_tension(Population.T_HIGH) > 0.5 and r < 0.5:
 				return "residence"
 			if tier >= 2 and r < 0.35:
@@ -1203,7 +1205,9 @@ func _npc_item(g: Game, z: int) -> String:
 		Z_TOUR:
 			if tier >= 1 and r < 0.3:
 				return "hotel"
-			return "residence" if tier >= 1 and r < 0.7 else "chalet"
+			if tier >= 1 and r < 0.7:
+				return "residence"
+			return "immeuble" if r < 0.6 else "chalet"
 		Z_ART:
 			return "parking" if r < 0.4 else "garage"
 	return "chalet"

@@ -6,7 +6,7 @@ extends RefCounted
 const STATION_NAME: String = "Val Sorbier 1850"
 ## Mode « Hameau » : nom du lieu et trésorerie de départ.
 const HAMEAU_NAME: String = "Arcelles"
-const HAMEAU_CASH: int = 80000
+const HAMEAU_CASH: int = 200000
 
 ## [nom, quartier, type, x, z, rot (°), largeur, profondeur, étages]
 const LAYOUT: Array[Array] = [
@@ -306,7 +306,56 @@ const HAMEAU_HOUSES: Array[Array] = [
 	["Chalet des Sources", "chalet", 12, 10, 1],
 	["Ferme Bellevue", "ferme", 13, 12, 1],
 	["Chalet du Torrent", "chalet", 15, 8, 2],
+	["Maison de village les Gentianes", "immeuble", 13, 7, 3],
+	["Immeuble de la Poste", "immeuble", 13, 5, 4],
 ]
+
+
+## Mise à niveau des parties du Hameau commencées avant la v12.1 (une seule fois) : aide à l'installation
+## (trésorerie de départ relevée de 80 000 à 200 000 €) et un immeuble de petits appartements à vendre.
+static func hameau_upgrade(g: Game) -> void:
+	var c: City = g.city
+	if c == null or g.flags.has("hameau_v121"):
+		return
+	g.flags["hameau_v121"] = true
+	g.cash += HAMEAU_CASH - 80000
+	g.push_news("La commune vous accorde une aide à l'installation de %s." % Catalog.money(HAMEAU_CASH - 80000), "good")
+	var has_flats: bool = false
+	for l: Lot in g.lots:
+		if l.kind in ["studio", "t2", "t3"]:
+			has_flats = true
+			break
+	if has_flats:
+		return
+	var rng: SimRng = g.rng
+	for p: int in City.parcel_count():
+		if c.owner[p] != City.COMMUNE or not c.is_empty(p) or (p < c.buildable.size() and not c.buildable[p]) or not c.road_access(p):
+			continue
+		if City.center(p).distance_to(City.CENTER) > 90.0:
+			continue
+		var at: Vector2 = City.center(p)
+		var b: Building = Building.new()
+		b.id = g.buildings.size()
+		b.name = "Immeuble de la Poste"
+		b.kind = "immeuble"
+		b.district = City.district_at(at)
+		b.x = at.x
+		b.z = at.y
+		b.rot = c.facing(p)
+		b.floors = 4
+		b.style_seed = int(rng.next_u32() & 0xFFFF)
+		g.buildings.append(b)
+		_make_lots(g, b, rng)
+		c.bld[p] = b.id
+		c.owner[p] = City.PRIVATE
+		var n: int = 0
+		for id: int in b.lots:
+			var l2: Lot = g.lots[id]
+			if l2.kind in ["studio", "t2"] and n < 3:
+				g.list_private(l2, "")
+				n += 1
+		c.version += 1
+		break
 
 
 static func populate_hameau(g: Game) -> void:
@@ -342,13 +391,14 @@ static func populate_hameau(g: Game) -> void:
 		_make_lots(g, b, rng)
 		c.bld[p2] = b.id
 		c.owner[p2] = City.PRIVATE
-	# Deux biens à vendre pour démarrer : une ferme à rénover et un chalet.
-	var wanted: Array[String] = ["ferme", "chalet"]
+	# Biens à vendre pour démarrer : des petits appartements abordables, une ferme à rénover et un chalet.
+	var wanted: Array[String] = ["studio", "studio", "t2", "ferme", "chalet"]
 	for w: String in wanted:
 		for l: Lot in g.lots:
 			if l.owner == -1 and not l.listed and l.kind == w:
 				g.list_private(l, "")
 				break
+	g.flags["hameau_v121"] = true
 	# Les parcelles autour du hameau sont zonées par la commune pour donner l'exemple.
 	for zp: Array in [[12, 4, City.Z_RES], [12, 5, City.Z_RES], [12, 9, City.Z_RES], [13, 9, City.Z_COM], [13, 6, City.Z_TOUR], [13, 10, City.Z_RES]]:
 		c.zone[City.pidx(int(zp[0]), int(zp[1]))] = int(zp[2])

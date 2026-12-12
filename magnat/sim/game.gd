@@ -1846,6 +1846,7 @@ func from_dict(d: Dictionary) -> bool:
 	if city != null:
 		city.domain = SkiDomain.from_dict(((d["city"] as Dictionary).get("ski", {}) as Dictionary))
 		city.domain.apply(city)
+		WorldGen.hameau_upgrade(self)
 		city.compute(self)
 	else:
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
