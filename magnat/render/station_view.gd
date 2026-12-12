@@ -11,22 +11,66 @@ uniform float glow = 0.5;
 uniform float summer = 0.0;
 uniform vec3 glow_color : source_color = vec3(1.0, 0.58, 0.26);
 varying float kind;
-void vertex() { kind = UV.y; }
+varying vec3 wpos;
+varying vec3 wnrm;
+float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	kind = UV.y;
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
 void fragment() {
 	vec3 c = COLOR.rgb;
 	// La neige des toits et des bas-côtés ne fond qu'en vraie saison d'été, comme celle du relief.
 	float melt = smoothstep(0.6, 1.0, summer);
+	// Matières procédurales (sans texture) : le détail s'efface avec la distance pour ne pas scintiller.
+	float fw = length(fwidth(wpos));
+	float fine = 1.0 - smoothstep(0.04, 0.16, fw);
+	vec2 wall = abs(wnrm.x) > abs(wnrm.z) ? wpos.zy : wpos.xy;
+	float lum = dot(c, vec3(0.299, 0.587, 0.114));
+	float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+	bool vertical = abs(wnrm.y) < 0.5;
+	if (kind < 0.5 || (kind > 0.5 && kind < 1.5)) {
+		// Variation douce de teinte à grande échelle (pas deux pans de mur identiques).
+		c *= 0.955 + 0.09 * vnoise(wpos.xz / 6.0 + wpos.y / 9.0);
+		if (vertical && c.r > c.b + 0.06 && lum < 0.42) {
+			// Bois : planches horizontales et veinage.
+			float plank = smoothstep(0.0, 0.08, fract(wpos.y * 4.0)) * smoothstep(1.0, 0.9, fract(wpos.y * 4.0));
+			float grain = vnoise(vec2(wall.x * 0.9, wpos.y * 22.0));
+			c *= mix(1.0, (0.80 + 0.20 * plank) * (0.93 + 0.12 * grain), fine);
+		} else if (sat < 0.10 && lum > 0.22 && lum < 0.62) {
+			// Pierre : moellons irréguliers, joints plus sombres.
+			vec2 q = wall * vec2(2.2, 3.4);
+			q.x += floor(q.y) * 0.5;
+			float st = hsh(floor(q));
+			vec2 fq = fract(q);
+			float joint = smoothstep(0.0, 0.10, fq.x) * smoothstep(1.0, 0.90, fq.x) * smoothstep(0.0, 0.12, fq.y) * smoothstep(1.0, 0.88, fq.y);
+			c *= mix(1.0, (0.86 + 0.20 * st) * (0.78 + 0.22 * joint), fine * (vertical ? 1.0 : 0.35));
+		} else if (lum >= 0.55 && vertical) {
+			// Crépi : grain fin et légères coulures.
+			c *= mix(1.0, 0.965 + 0.05 * vnoise(wall * 7.0) - 0.03 * vnoise(vec2(wall.x * 3.0, wpos.y * 0.6)), fine);
+		}
+	}
 	if (kind > 1.5 && kind < 2.15) {
 		c = mix(c, vec3(0.38, 0.30, 0.24), melt * 0.85);
-		// Neige des toits : léger rehaut pour rester blanche côté ombre.
-		EMISSION = c * 0.10 * (1.0 - melt);
+		// Neige des toits : bord bleuté côté ombre, ondulations légères.
+		c *= 0.97 + 0.05 * vnoise(wpos.xz * 0.7);
+		c = mix(c, c * vec3(0.88, 0.93, 1.0), clamp(1.0 - wnrm.y, 0.0, 1.0) * 0.6);
+		EMISSION = c * 0.08 * (1.0 - melt);
 	} else if (kind >= 2.15 && kind < 2.5) {
 		// Neige au sol (pistes, bas-côtés) : devient prairie l'été, un peu plus claire que l'herbe.
+		c *= 0.975 + 0.04 * vnoise(wpos.xz / 5.0);
 		c = mix(c, vec3(0.52, 0.60, 0.36), melt * 0.95);
 	}
 	ALBEDO = c;
-	ROUGHNESS = 0.92;
-	SPECULAR = 0.25;
+	ROUGHNESS = 0.88;
+	SPECULAR = 0.3;
 	if (kind > 2.5) {
 		ALBEDO = c * 0.5;
 		ROUGHNESS = 0.2;
@@ -39,10 +83,10 @@ const TERRAIN_SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float snowline = -9999.0;
-uniform vec3 snow_col : source_color = vec3(0.90, 0.885, 0.86);
-uniform vec3 rock_col : source_color = vec3(0.50, 0.47, 0.45);
+uniform vec3 snow_col : source_color = vec3(0.94, 0.945, 0.955);
+uniform vec3 snow_shade : source_color = vec3(0.80, 0.86, 0.97);
+uniform vec3 rock_col : source_color = vec3(0.47, 0.45, 0.44);
 uniform vec3 grass_col : source_color = vec3(0.47, 0.56, 0.33);
-uniform vec3 forest_floor : source_color = vec3(0.86, 0.86, 0.85);
 varying vec3 wpos;
 varying vec3 wn;
 float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -52,24 +96,43 @@ float vnoise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// Relief de détail (congères, bosses) : hauteur fictive dont on tire une normale, sans géométrie.
+float bumps(vec2 p) {
+	return vnoise(p / 9.0) * 0.18 + vnoise(p / 23.0 + vec2(3.1, 7.7)) * 0.7 + vnoise(p / 61.0) * 1.6;
+}
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 void fragment() {
+	float dist = length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+	float near = 1.0 - smoothstep(250.0, 900.0, dist);
+	vec2 p = wpos.xz;
+	float e = 1.2;
+	float b0 = bumps(p);
+	float bx = bumps(p + vec2(e, 0.0)) - b0;
+	float bz = bumps(p + vec2(0.0, e)) - b0;
+	vec3 n = normalize(wn + vec3(-bx, 0.0, -bz) * (1.1 * near + 0.35));
 	float slope = 1.0 - wn.y;
-	float n = vnoise(wpos.xz / 14.0) * 0.6 + vnoise(wpos.xz / 55.0) * 0.4;
-	// Ondulations douces de la neige (congères, traces) : légère ombre bleutée.
-	float drift = vnoise(wpos.xz / 23.0 + vec2(wpos.z / 90.0, 0.0));
-	float rock = smoothstep(0.36, 0.46, slope + (n - 0.5) * 0.08);
-	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (n - 0.5) * 30.0);
-	vec3 snowy = mix(snow_col, snow_col * vec3(0.93, 0.95, 1.0), smoothstep(0.55, 0.9, drift) * 0.8);
-	vec3 ground = mix(grass_col * (0.9 + n * 0.15), snowy * (0.975 + n * 0.035), snow);
-	vec3 c = mix(ground, rock_col * (0.85 + n * 0.25), rock * (1.0 - 0.35 * snow));
-	c *= COLOR.rgb;
+	float nz = vnoise(p / 14.0) * 0.6 + vnoise(p / 55.0) * 0.4;
+	float rock = smoothstep(0.38, 0.50, slope + (nz - 0.5) * 0.10);
+	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (nz - 0.5) * 30.0);
+	// Neige : légèrement bleutée dans les creux et sur les pentes, quelques plaques plus mates.
+	float hollow = clamp((1.0 - COLOR.r) * 5.0, 0.0, 1.0);
+	vec3 snowy = mix(snow_col, snow_shade, clamp(slope * 1.4 + hollow * 0.5 + (0.5 - b0 / 3.25) * 0.25, 0.0, 0.7));
+	snowy *= 0.975 + nz * 0.04;
+	vec3 grass = grass_col * (0.86 + nz * 0.22) * mix(vec3(1.0), vec3(1.06, 1.02, 0.86), vnoise(p / 31.0));
+	vec3 ground = mix(grass, snowy, snow);
+	// Rochers : strates légères, à moitié enfarinés en hiver.
+	float strata = 0.9 + 0.1 * sin(wpos.y * 0.45 + nz * 6.0);
+	vec3 rk = rock_col * (0.80 + nz * 0.30) * strata;
+	rk = mix(rk, snowy * 0.92, snow * 0.45 * smoothstep(0.3, 0.8, vnoise(p / 9.0)));
+	vec3 c = mix(ground, rk, rock * (1.0 - 0.30 * snow));
+	c *= mix(1.0, COLOR.r, 0.8);
 	ALBEDO = c;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.2;
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ROUGHNESS = mix(0.78, 0.95, rock);
+	SPECULAR = mix(0.35, 0.15, rock) * snow + 0.15 * (1.0 - snow);
 }
 """
 
@@ -194,38 +257,63 @@ func _build_environment() -> void:
 	env = Environment.new()
 	var sky: Sky = Sky.new()
 	var psm: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	psm.sky_top_color = Color(0.22, 0.42, 0.70)
-	psm.sky_horizon_color = Color(0.93, 0.84, 0.72)
-	psm.ground_horizon_color = Color(0.90, 0.84, 0.76)
-	psm.ground_bottom_color = Color(0.62, 0.66, 0.72)
-	psm.sun_angle_max = 20.0
-	psm.sky_curve = 0.12
+	# Ciel d'altitude : bleu profond au zénith, horizon doré pâle, voile laiteux près des crêtes.
+	psm.sky_top_color = Color(0.20, 0.40, 0.72)
+	psm.sky_horizon_color = Color(0.86, 0.87, 0.88)
+	psm.sky_curve = 0.09
+	psm.ground_horizon_color = Color(0.86, 0.87, 0.89)
+	psm.ground_bottom_color = Color(0.58, 0.64, 0.74)
+	psm.sun_angle_max = 18.0
+	psm.sun_curve = 0.08
 	sky.sky_material = psm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
+	# Ombre portée et faces à contre-jour : bleu ciel (neige crédible), soleil chaud de fin de matinée.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.61, 0.84)
-	env.ambient_light_energy = 0.42
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	env.tonemap_exposure = 1.0
+	env.ambient_light_color = Color(0.56, 0.66, 0.92)
+	env.ambient_light_energy = 0.32
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.86
+	env.tonemap_white = 1.25
+	# Brume atmosphérique : légère et bleutée au loin, pour la profondeur sans délaver le village.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.85, 0.86)
-	env.fog_density = 0.00032
-	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.3
+	env.fog_light_color = Color(0.74, 0.80, 0.90)
+	env.fog_density = 0.0002
+	env.fog_sky_affect = 0.35
+	env.fog_aerial_perspective = 0.45
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.04
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.83, 0.62)
-	sun.light_energy = 0.45
+	sun.light_color = Color(1.0, 0.88, 0.72)
+	sun.light_energy = 0.58
 	sun.shadow_enabled = true
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.2
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.0
 	sun.directional_shadow_max_distance = 700.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.shadow_blur = 1.2
+	sun.directional_shadow_split_1 = 0.18
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.85
+	sun.shadow_blur = 1.6
+	sun.shadow_opacity = 0.82
 	add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, Vector3(0.82, -0.36, -0.44), Vector3.UP)
+
+
+## Portée des ombres ajustée à la hauteur de la caméra : de près, toute la résolution sert au village
+## (bords nets, pas de crénelage) ; de loin, elles couvrent la vue.
+func _fit_shadows() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null or sun == null:
+		return
+	var cp: Vector3 = cam.global_position
+	var above: float = cp.y - Terrain.height(cp.x, cp.z)
+	var want: float = clampf(above * 3.4, 200.0, 820.0)
+	if absf(want - sun.directional_shadow_max_distance) > 12.0:
+		sun.directional_shadow_max_distance = want
 
 
 func set_summer(v: float) -> void:
@@ -241,35 +329,63 @@ func set_summer(v: float) -> void:
 # =============================================================================================
 
 func _build_terrain() -> void:
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var x0: float = -1500.0
 	var z0: float = -1600.0
 	var x1: float = 1500.0
 	var z1: float = 1300.0
-	# Maille fine au village, plus large au loin.
-	var xs: PackedFloat32Array = _axis(x0, x1, 420.0, 12.0, 34.0)
-	var zs: PackedFloat32Array = _axis(z0, z1, 420.0, 12.0, 34.0, -60.0)
-	var hgt: Array[PackedFloat32Array] = []
-	for zi: int in zs.size():
-		var row: PackedFloat32Array = PackedFloat32Array()
-		row.resize(xs.size())
-		for xi: int in xs.size():
-			row[xi] = Terrain.height(xs[xi], zs[zi])
-		hgt.append(row)
-	for zi: int in zs.size() - 1:
-		for xi: int in xs.size() - 1:
-			var a: Vector3 = Vector3(xs[xi], hgt[zi][xi], zs[zi])
-			var b: Vector3 = Vector3(xs[xi + 1], hgt[zi][xi + 1], zs[zi])
-			var c: Vector3 = Vector3(xs[xi + 1], hgt[zi + 1][xi + 1], zs[zi + 1])
-			var d: Vector3 = Vector3(xs[xi], hgt[zi + 1][xi], zs[zi + 1])
-			if (xi + zi) % 2 == 0:
-				_tri(st, a, c, b)
-				_tri(st, a, d, c)
+	# Maille fine au village, plus large au loin ; maillage indexé à normales lissées (plus de facettes) :
+	# le détail fin vient du shader (bosses de neige), pas de la géométrie.
+	var xs: PackedFloat32Array = _axis(x0, x1, 420.0, 10.0, 34.0)
+	var zs: PackedFloat32Array = _axis(z0, z1, 420.0, 10.0, 34.0, -60.0)
+	var nx: int = xs.size()
+	var nz: int = zs.size()
+	var verts: PackedVector3Array = PackedVector3Array()
+	var norms: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	verts.resize(nx * nz)
+	norms.resize(nx * nz)
+	cols.resize(nx * nz)
+	for zi: int in nz:
+		for xi: int in nx:
+			var x: float = xs[xi]
+			var z: float = zs[zi]
+			var h: float = Terrain.height(x, z)
+			verts[zi * nx + xi] = Vector3(x, h, z)
+			# Normale analytique lissée : écart proportionnel à la maille pour gommer le bruit des facettes.
+			var e: float = clampf(_cell(xs, xi) * 0.75, 3.0, 18.0)
+			var hx: float = Terrain.height(x + e, z) - Terrain.height(x - e, z)
+			var hz: float = Terrain.height(x, z + e) - Terrain.height(x, z - e)
+			norms[zi * nx + xi] = Vector3(-hx, 2.0 * e, -hz).normalized()
+			# Creux plus sombres, crêtes plus claires (occlusion douce peinte dans les sommets).
+			var r: float = 26.0
+			var lap: float = (Terrain.height(x + r, z) + Terrain.height(x - r, z) + Terrain.height(x, z + r) + Terrain.height(x, z - r)) * 0.25 - h
+			var cav: float = clampf(1.0 - lap * 0.010, 0.86, 1.0)
+			cols[zi * nx + xi] = Color(cav, cav, cav)
+	var idx: PackedInt32Array = PackedInt32Array()
+	idx.resize((nx - 1) * (nz - 1) * 6)
+	var w: int = 0
+	for zi: int in nz - 1:
+		for xi: int in nx - 1:
+			var a: int = zi * nx + xi
+			var b: int = a + 1
+			var c: int = a + nx + 1
+			var d: int = a + nx
+			# Diagonale choisie selon le relief (la plus courte en hauteur) : arêtes moins visibles.
+			if absf(verts[a].y - verts[c].y) <= absf(verts[b].y - verts[d].y):
+				idx[w] = a; idx[w + 1] = b; idx[w + 2] = c
+				idx[w + 3] = a; idx[w + 4] = c; idx[w + 5] = d
 			else:
-				_tri(st, a, d, b)
-				_tri(st, b, d, c)
-	var mesh: ArrayMesh = st.commit()
+				idx[w] = a; idx[w + 1] = b; idx[w + 2] = d
+				idx[w + 3] = b; idx[w + 4] = c; idx[w + 5] = d
+			w += 6
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	terrain_mat = ShaderMaterial.new()
 	var sh: Shader = Shader.new()
 	sh.code = TERRAIN_SHADER
@@ -281,6 +397,10 @@ func _build_terrain() -> void:
 	add_child(mi)
 
 
+static func _cell(xs: PackedFloat32Array, i: int) -> float:
+	return xs[mini(i + 1, xs.size() - 1)] - xs[maxi(i - 1, 0)]
+
+
 func _axis(a: float, b: float, near: float, fine: float, coarse: float, centre: float = 0.0) -> PackedFloat32Array:
 	var out: PackedFloat32Array = PackedFloat32Array()
 	var v: float = a
@@ -290,20 +410,6 @@ func _axis(a: float, b: float, near: float, fine: float, coarse: float, centre: 
 		v += fine if dd < near else lerpf(fine, coarse, clampf((dd - near) / 500.0, 0.0, 1.0))
 	out.append(b)
 	return out
-
-
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	var n: Vector3 = (b - a).cross(c - a).normalized()
-	if n.y < 0.0:
-		n = -n
-		var t: Vector3 = b
-		b = c
-		c = t
-	st.set_normal(n)
-	st.set_color(Color.WHITE)
-	st.add_vertex(a)
-	st.add_vertex(c)
-	st.add_vertex(b)
 
 
 # =============================================================================================
@@ -983,6 +1089,7 @@ func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
 
 
 func _process(delta: float) -> void:
+	_fit_shadows()
 	# Cabines.
 	_gondola_t = fmod(_gondola_t + delta * 5.0, maxf(_cable_len, 1.0))
 	if _cable_len > 0.0:
