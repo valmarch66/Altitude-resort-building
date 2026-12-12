@@ -709,17 +709,15 @@ func _update_header() -> void:
 	if c == null:
 		return
 	_badge_label.text = "  %s · %d habitants  " % [c.tier_name(), c.pop]
-	_rank_label.text = "%s · %d hab." % [c.tier_name(), c.pop]
+	_rank_label.text = c.tier_name()   # habitants : barre du haut (fiche Habitants)
 	for ch: Node in _demand.get_children():
 		_demand.remove_child(ch)
 		ch.queue_free()
-	for d: Array in [["H", c.demand_res, ZONE_UI[City.Z_RES]], ["C", c.demand_com, ZONE_UI[City.Z_COM]], ["T", c.demand_tour, ZONE_UI[City.Z_TOUR]]]:
-		var bar: DemandBar = DemandBar.new()
-		bar.letter = String(d[0])
-		bar.value = float(d[1])
-		bar.color = d[2] as Color
-		bar.custom_minimum_size = Vector2(20, 34)
-		_demand.add_child(bar)
+	# Cycle C : au lieu des barres H/C/T, ce qui manque le plus aux habitants, en clair (détail : fiche Habitants).
+	var need: Label = Kit.label(c.people.short_need(c), "Small")
+	need.add_theme_color_override("font_color", Kit.GREEN if c.people.advice(c).is_empty() else Kit.RED)
+	need.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_demand.add_child(need)
 
 
 func _process(_delta: float) -> void:

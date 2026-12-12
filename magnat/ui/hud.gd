@@ -42,6 +42,8 @@ var _dirty: bool = false
 var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
+var _pop_btn: Button   ## Hameau : habitants et humeur, ouvre la fiche Habitants
+var _pop_label: Label
 var sound: Sound
 ## Défilement tactile maison de la feuille (le ScrollContainer ne défile pas quand le doigt part d'un bouton).
 var _drag_on: bool = false
@@ -235,9 +237,23 @@ func _build_layer_btn() -> void:
 	sb.shadow_size = 5
 	_layer_btn.add_theme_stylebox_override("normal", sb)
 	_layer_btn.add_theme_stylebox_override("hover", sb)
-	_layer_btn.toggled.connect(func(on: bool) -> void: markers.price_layer = on)
+	_layer_btn.toggled.connect(_on_layer_toggled)
 	add_child(_layer_btn)
 	move_child(_layer_btn, markers.get_index() + 1)
+
+
+## Val Sorbier : prix au m² oui / non. Hameau : chaque appui passe au calque suivant (prix, satisfaction,
+## demande, aucun).
+func _on_layer_toggled(on: bool) -> void:
+	if game.city == null:
+		markers.layer = "price" if on else ""
+	else:
+		var order: Array[String] = ["", "price", "sat", "demand"]
+		markers.layer = order[(order.find(markers.layer) + 1) % order.size()]
+		_layer_btn.set_pressed_no_signal(markers.layer != "")
+	_layer_btn.text = {"": "Calques" if game.city != null else "Prix au m²", "price": "Prix au m²", "sat": "Satisfaction",
+		"demand": "Demande"}[markers.layer]
+	markers.queue_redraw()
 
 
 func _notification(what: int) -> void:
@@ -295,6 +311,27 @@ func _build_top() -> void:
 	_season = Kit.label("", "Caption")
 	row2.add_child(_season)
 	row2.add_child(Kit.spacer())
+	# Hameau : habitants et humeur (toucher : fiche Habitants).
+	_pop_btn = Button.new()
+	_pop_btn.theme_type_variation = "Ghost"
+	_pop_btn.focus_mode = Control.FOCUS_NONE
+	_pop_btn.custom_minimum_size = Vector2(0, 30)
+	var psb: StyleBoxFlat = Kit.flat(Color(Kit.CREAM_DEEP, 0.9), 15, Color(Kit.BRASS, 0.7), 1, 0.0)
+	psb.content_margin_left = 10.0
+	psb.content_margin_right = 10.0
+	for st: String in ["normal", "hover", "pressed"]:
+		_pop_btn.add_theme_stylebox_override(st, psb)
+	_pop_label = Kit.label("", "Small")
+	_pop_label.add_theme_color_override("font_color", Kit.INK)
+	_pop_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pop_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pop_btn.add_child(_pop_label)
+	_pop_btn.tooltip_text = "Habitants"
+	_pop_btn.pressed.connect(func() -> void: PagesCity.show_people(self, game))
+	_pop_btn.visible = false
+	row2.add_child(_pop_btn)
 	_rank = Kit.label("", "Brass")
 	row2.add_child(_rank)
 	_top.gui_input.connect(func(e: InputEvent) -> void: pass)
@@ -315,6 +352,14 @@ func refresh_bar() -> void:
 	_date.text = game.date_label()
 	_season.text = "· " + game.season_label()
 	_rank.text = game.rank_name().to_upper()
+	_pop_btn.visible = game.city != null
+	if markers.layer == "":
+		_layer_btn.text = "Calques" if game.city != null else "Prix au m²"
+	_rank.visible = game.city == null
+	if game.city != null:
+		var ms: int = int(game.city.people.resident_sat() * 100.0)
+		_pop_label.text = "%d hab. · %d %%" % [game.city.pop, ms]
+		_pop_btn.custom_minimum_size.x = Kit.base_font().get_string_size(_pop_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0
 	if game.objective < Game.OBJECTIVES.size():
 		_obj_label.text = String(Game.OBJECTIVES[game.objective]["text"])
 		_obj_hint.text = String(Game.OBJECTIVES[game.objective]["hint"])

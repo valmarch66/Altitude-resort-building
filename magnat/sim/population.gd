@@ -551,9 +551,11 @@ func advice(c: City) -> Array[Dictionary]:
 		out.append({"sev": 2.2, "need": "sante", "text": "Pas de médecin au village : un centre médical rassure familles et retraités."})
 	for t: int in [T_HIGH, T_MID, T_LOW]:
 		var short: float = res_demand[t] - res_supply[t]
+		if t == T_LOW and hs >= 5:
+			short -= float(hs)   # les saisonniers ont déjà leur conseil
 		if short >= 6.0:
-			var who: String = ["jeunes actifs et saisonniers", "familles", "acheteurs aisés"][t]
-			var what: String = ["un petit immeuble de studios", "des chalets ou un immeuble", "un chalet ou une résidence haut de gamme"][t]
+			var who: String = ["jeunes actifs et ménages modestes", "familles", "acheteurs aisés"][t]
+			var what: String = ["un petit immeuble de studios", "des chalets ou un petit immeuble", "une résidence (grands appartements, penthouse)"][t]
 			out.append({"sev": 1.8 + short / 30.0, "need": "logement", "text": "Logements %s introuvables : %d %s cherchent. Construisez %s, les loyers montent." % [TIER_NAMES[t], int(short), who, what]})
 		elif tier_vacancy(t) > 0.25 and res_supply[t] > 12.0:
 			out.append({"sev": 1.2, "need": "logement", "text": "Trop de logements %s vides (%d %%) : les loyers baissent. Visez un autre standing." % [TIER_NAMES[t], int(tier_vacancy(t) * 100.0)]})
@@ -570,6 +572,39 @@ func advice(c: City) -> Array[Dictionary]:
 		out.append({"sev": 1.3, "need": "transports", "text": "Saisonniers et jeunes actifs n'ont pas tous de voiture : ouvrez une ligne de navette (outil Navette)."})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["sev"]) > float(b["sev"]))
 	return out
+
+
+## Ce qui manque le plus, en deux ou trois mots (bandeau du mode Construire).
+func short_need(c: City) -> String:
+	var adv: Array[Dictionary] = advice(c)
+	if adv.is_empty():
+		return "Ville équilibrée"
+	var a: Dictionary = adv[0]
+	var t: String = String(a["text"])
+	match String(a["need"]):
+		"logement":
+			if t.contains("saisonniers") or t.contains("bas de gamme"):
+				return "Manque : studios"
+			if t.contains("skieurs") or t.contains("suites"):
+				return "Manque : lits touristes"
+			if t.contains("haut de gamme"):
+				return "Manque : haut de gamme"
+			if t.contains("vides"):
+				return "Logements vides"
+			return "Manque : logements"
+		"emploi":
+			return "Manque : bras" if vacant_jobs >= unemployed else "Manque : emplois"
+		"ecole":
+			return "Manque : école"
+		"sante":
+			return "Manque : médecin"
+		"commerces":
+			return "Manque : commerces"
+		"loisirs":
+			return "Manque : loisirs"
+		"transports":
+			return "Manque : navette"
+	return "Ville équilibrée"
 
 
 # =============================================================================================

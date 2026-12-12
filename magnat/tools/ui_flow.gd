@@ -169,6 +169,17 @@ func _find(prefix: String, n: Node = null) -> Button:
 	return null
 
 
+## Bouton à bascule (calques) : comme un vrai toucher, inverse l'état et émet « toggled ».
+func _toggle(prefix: String) -> void:
+	await _frames(2)
+	var b: Button = _find(prefix)
+	if b == null:
+		_check(false, "bouton « %s » introuvable" % prefix)
+		return
+	b.button_pressed = not b.button_pressed
+	await _frames(2)
+
+
 func _press(prefix: String) -> void:
 	await _frames(2)
 	var b: Button = _find(prefix)
@@ -290,4 +301,21 @@ func _infrastructures(bm: BuildMode) -> void:
 	PagesCity.show_city(hud, game)
 	await _frames(2)
 	_check(_find("Fermer") != null, "fiche Commune affichée")
+	# Cycle C (habitants) : fiche Habitants depuis la Commune et depuis la barre du haut, calques de la carte.
+	await _press("Voir les habitants")
+	_check(_find("Fermer") != null and hud.has_modal(), "fiche Habitants depuis la Commune")
+	await _press("Fermer")
+	await _press("Habitants")
+	_check(hud.has_modal(), "fiche Habitants depuis la barre du haut")
+	await _press("Fermer")
+	await _toggle("Calques")
+	_check(hud.markers.layer == "price", "calque Prix au m²")
+	await _toggle("Prix au m²")
+	_check(hud.markers.layer == "sat", "calque Satisfaction")
+	await _toggle("Satisfaction")
+	_check(hud.markers.layer == "demand", "calque Demande")
+	await _toggle("Demande")
+	_check(hud.markers.layer == "", "calques masqués")
+	PagesCity.show_city(hud, game)
+	await _frames(2)
 	await _press("Fermer")

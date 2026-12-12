@@ -8,7 +8,11 @@ var view: StationView
 var camera: Camera3D
 var selected: int = -1
 ## Calque « prix au m² » : une étiquette par quartier à la place des pastilles de bâtiments.
-var price_layer: bool = false
+var price_layer: bool = false   ## ancien nom, gardé : vrai si le calque des prix est affiché
+var layer: String = "":          ## "", "price", "sat" (satisfaction, Hameau), "demand" (demande, Hameau)
+	set(v):
+		layer = v
+		price_layer = v == "price"
 var _rects: Array[Rect2] = []
 var _ids: Array[int] = []
 
@@ -69,6 +73,9 @@ func _draw() -> void:
 	var fs: int = 12
 	if price_layer:
 		_draw_prices(font)
+		return
+	if layer == "sat" or layer == "demand":
+		_draw_people(font, layer == "sat")
 		return
 	var cam_pos: Vector3 = camera.global_position
 	var far: bool = false
@@ -261,3 +268,57 @@ func _draw_prices(font: Font) -> void:
 		draw_style_box(sb, r)
 		draw_string(font, Vector2(r.position.x + 14.0, r.position.y + 17.0), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Kit.SLATE)
 		draw_string(font, Vector2(r.position.x + 14.0, r.position.y + 35.0), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Kit.INK)
+
+
+## Calques du Hameau par quartier : satisfaction des habitants (et ce qui manque) ou demande de logements.
+func _draw_people(font: Font, sat_mode: bool) -> void:
+	var c: City = game.city
+	if c == null:
+		return
+	var pp: Population = c.people
+	for i: int in Catalog.DISTRICTS.size():
+		var did: String = String(Catalog.DISTRICTS[i]["id"])
+		var ctr: Vector3 = Vector3.ZERO
+		var n: int = 0
+		for b: Building in game.buildings:
+			if b.district == did and not b.lots.is_empty():
+				ctr += view.top_of(b)
+				n += 1
+		if n == 0 or pp.d_people[i] < 0.5:
+			continue
+		ctr /= float(n)
+		if camera.is_position_behind(ctr):
+			continue
+		var p: Vector2 = camera.unproject_position(ctr)
+		var l1: String = String(Catalog.DISTRICTS[i]["name"])
+		var l2: String = ""
+		var col: Color = Kit.SLATE
+		if sat_mode:
+			var s: float = pp.d_sat[i]
+			col = PagesCity.mood_color(s)
+			l2 = "%d hab. · %s %d %%" % [int(round(pp.d_people[i])), Population.mood_word(s), int(s * 100.0)]
+			if pp.d_missing[i] != "":
+				l2 += " · manque " + Population.need_name(pp.d_missing[i]).to_lower()
+		else:
+			var t: float = pp.d_tension[i]
+			col = Kit.RED if t > 0.4 else (Kit.GOLD if t > 0.1 else (Kit.SLATE_SOFT if t > -0.15 else Kit.SKY))
+			l2 = "Demande " + ("très forte" if t > 0.4 else ("forte" if t > 0.1 else ("calme" if t > -0.15 else "faible, logements vides")))
+			l2 += " · " + ("loyers ↑" if t > 0.1 else ("loyers ↓" if t < -0.15 else "loyers ="))
+		var w: float = maxf(font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, font.get_string_size(l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 30.0
+		var r: Rect2 = Rect2(p - Vector2(w * 0.5, 22.0), Vector2(w, 44.0))
+		# Gardée lisible : ni hors de l'écran, ni sous la barre du haut ou les boutons du bas.
+		r.position.x = clampf(r.position.x, 8.0, maxf(8.0, size.x - w - 8.0))
+		if r.position.y < size.y * 0.15 or r.position.y > size.y * 0.78:
+			continue
+		draw_style_box(_pill(Color(0, 0, 0, 0.2), Color(0, 0, 0, 0)), Rect2(r.position + Vector2(0, 3), r.size))
+		var sb: StyleBoxFlat = _pill(Kit.PAPER, col)
+		sb.border_width_left = 8
+		draw_style_box(sb, r)
+		draw_string(font, Vector2(r.position.x + 16.0, r.position.y + 17.0), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Kit.SLATE)
+		draw_string(font, Vector2(r.position.x + 16.0, r.position.y + 35.0), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col.darkened(0.15))
+	# Légende en haut de l'écran.
+	var leg: String = "Satisfaction des habitants par quartier" if sat_mode else "Demande de logements par quartier"
+	var lw: float = font.get_string_size(leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0
+	var lr: Rect2 = Rect2(Vector2((size.x - lw) * 0.5, size.y * 0.24), Vector2(lw, 28.0))
+	draw_style_box(_pill(Color(Kit.INK, 0.88), Color(0, 0, 0, 0)), lr)
+	draw_string(font, Vector2(lr.position.x + 12.0, lr.position.y + 19.0), leg, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Kit.CREAM)

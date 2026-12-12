@@ -108,10 +108,11 @@ static func show_city(hud: Hud, g: Game) -> void:
 		v.add_child(row)
 	if c.saturated():
 		v.add_child(Kit.label("La ville sature : sans déchetterie, plus personne ne veut s'installer.", "Small", true))
-	v.add_child(Kit.section("Demande"))
-	for d: Array in [["Logements", c.demand_res], ["Commerces", c.demand_com], ["Hébergements touristiques", c.demand_tour]]:
+	v.add_child(Kit.section("Ce que cherchent les gens"))
+	for d: Array in [["Logements", c.demand_res], ["Commerces", c.demand_com], ["Lits pour les touristes", c.demand_tour]]:
 		var val: float = float(d[1])
 		v.add_child(Kit.kv(String(d[0]), _demand_word(val), Kit.GREEN if val > 0.15 else (Kit.SLATE if val > -0.15 else Kit.RED)))
+	v.add_child(Kit.button("Voir les habitants", "Ghost", func() -> void: show_people(hud, g)))
 	var mine: int = 0
 	var npc: int = 0
 	for key: Variant in c.sites:
@@ -135,6 +136,9 @@ static func _advice(c: City) -> String:
 	var miss: Array[String] = c.missing_for(c.tier + 1)
 	if not miss.is_empty() and c.pop >= c.next_tier_pop() * 0.7:
 		return "Conseil : pour le rang suivant, il vous manque : %s." % ", ".join(PackedStringArray(miss)).to_lower()
+	var adv: Array[Dictionary] = c.people.advice(c)
+	if not adv.is_empty() and float(adv[0]["sev"]) >= 2.0:
+		return "Conseil : " + String(adv[0]["text"])
 	if c.demand_res > 0.15:
 		return "Conseil : zonez des parcelles en résidentiel le long des routes, les promoteurs suivront. Vos chalets se loueront vite."
 	if c.demand_tour > 0.15:
@@ -142,6 +146,118 @@ static func _advice(c: City) -> String:
 	if c.demand_com > 0.15:
 		return "Conseil : les habitants réclament des commerces. Zonez en commerce ou bâtissez des boutiques."
 	return "Conseil : tracez de nouvelles rues et une place publique pour relancer l'envie de s'installer."
+
+
+## Couleur d'une satisfaction (0-1).
+static func mood_color(x: float) -> Color:
+	if x >= 0.6:
+		return Kit.GREEN
+	if x >= 0.45:
+		return Kit.GOLD
+	return Kit.RED
+
+
+static func _tension_word(t: float) -> String:
+	if t > 0.5:
+		return "introuvables"
+	if t > 0.15:
+		return "recherchés"
+	if t > -0.15:
+		return "équilibre"
+	return "trop de vides"
+
+
+## Fiche « Habitants » : qui vit ici, ce qui leur manque (conseils concrets d'abord), logements par standing,
+## emplois et saison. Défile si elle dépasse l'écran.
+static func show_people(hud: Hud, g: Game) -> void:
+	var c: City = g.city
+	if c == null:
+		return
+	var pp: Population = c.people
+	pp.evaluate(c, g)
+	var outer: VBoxContainer = Kit.vbox(8)
+	_title(outer, "Habitants", "%s · %s" % [g.city_name(), g.season_label()])
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, clampf(hud.size.y - 250.0, 320.0, 620.0))
+	outer.add_child(scroll)
+	var v: VBoxContainer = Kit.vbox(8)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(v)
+	var ms: float = pp.resident_sat()
+	var work: Array = ["Postes libres", str(int(pp.vacant_jobs)), Kit.GOLD] if pp.vacant_jobs >= 1.0 else (["Chômeurs", str(int(pp.unemployed)), Kit.RED] if pp.unemployed >= 1.0 else ["Emploi", "plein", Kit.GREEN])
+	v.add_child(Kit.stats_row([["Habitants", str(c.pop)], ["Humeur", "%d %%" % int(ms * 100.0), mood_color(ms)], work]))
+	v.add_child(Kit.stats_row([["Touristes", str(c.tourists)], ["Saisonniers", str(int(round(pp.get_count("saisonniers"))))],
+		["Secondaires", str(int(round(pp.get_count("secondaires"))))]]))
+	# Ce qui manque : trois conseils concrets au plus.
+	v.add_child(Kit.section("Ce qui manque"))
+	var adv: Array[Dictionary] = pp.advice(c)
+	if adv.is_empty():
+		v.add_child(Kit.label("Rien d'urgent : les habitants sont bien logés et trouvent ce qu'il leur faut. Une place ou un parc les rendra encore plus heureux.", "Small", true))
+	for i: int in mini(3, adv.size()):
+		var card: PanelContainer = Kit.card()
+		var sb: StyleBoxFlat = Kit.flat(Kit.PAPER, 10, Kit.RED if float(adv[i]["sev"]) >= 2.5 else Kit.GOLD, 0, 10.0)
+		sb.border_width_left = 6
+		sb.border_color = Kit.RED if float(adv[i]["sev"]) >= 2.5 else Kit.GOLD
+		card.add_theme_stylebox_override("panel", sb)
+		var cv: VBoxContainer = Kit.vbox(2)
+		card.add_child(cv)
+		cv.add_child(Kit.label(Population.need_name(String(adv[i]["need"])).to_upper(), "Brass"))
+		cv.add_child(Kit.label(String(adv[i]["text"]), "Small", true))
+		v.add_child(card)
+	# Profils : effectif, humeur, besoin le moins couvert.
+	v.add_child(Kit.section("Qui vit ici"))
+	for p: Dictionary in Population.PROFILES:
+		var id: String = String(p["id"])
+		var n: int = int(round(pp.get_count(id)))
+		var want: int = int(round(float(pp.want.get(id, 0.0))))
+		if n == 0 and want == 0:
+			continue
+		var s: float = float(pp.sat.get(id, 0.5))
+		var row: VBoxContainer = Kit.vbox(2)
+		var head: HBoxContainer = Kit.hbox(6)
+		var nl: Label = Kit.label(String(p["name"]), "H2")
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(nl)
+		head.add_child(Kit.chip("%d · %s" % [n, Population.mood_word(s)], mood_color(s)))
+		row.add_child(head)
+		row.add_child(Kit.progress(s, mood_color(s)))
+		var line: String = String(p["blurb"])
+		var w: String = String(pp.worst.get(id, ""))
+		if w != "":
+			line += " Il leur manque surtout : %s." % Population.need_name(w).to_lower()
+		var miss: int = pp.unhoused(id)
+		if miss >= 3 and String(p["home"]) == "res":
+			line += (" %d cherchent encore à acheter." if id == "secondaires" else " %d cherchent encore un logement.") % miss
+		row.add_child(Kit.label(line, "Caption", true))
+		row.add_child(Kit.label("Budget : " + String(p["budget"]), "Caption"))
+		v.add_child(row)
+	# Logements par standing : demande, vacance, loyers.
+	v.add_child(Kit.section("Logements à l'année"))
+	for t: int in 3:
+		var tn: float = pp.tier_tension(t)
+		var col: Color = Kit.RED if tn > 0.5 else (Kit.GOLD if tn > 0.15 else (Kit.SLATE if tn > -0.15 else Kit.SKY))
+		var trend: String = "loyers en hausse" if tn > 0.15 else ("loyers en baisse" if tn < -0.15 else "loyers stables")
+		v.add_child(Kit.kv(Population.TIER_SHORT[t], "%s · %s" % [_tension_word(tn), trend], col))
+		v.add_child(Kit.label("%d places pour %d demandes, %d %% vides" % [int(pp.res_supply[t]), int(pp.res_demand[t]), int(pp.tier_vacancy(t) * 100.0)], "Caption"))
+	v.add_child(Kit.section("Emplois"))
+	v.add_child(Kit.kv("À l'année", str(int(round(pp.jobs_year)))))
+	v.add_child(Kit.kv("Saisonniers ce mois-ci", "%d (jusqu'à %d en hiver)" % [int(round(pp.jobs_season)), int(round(pp.jobs_peak))]))
+	v.add_child(Kit.kv("Actifs", str(int(round(pp.workers)))))
+	v.add_child(Kit.label("Commerces, hôtels, équipements, remontées et chantiers créent des emplois. Sans logement bon marché, les postes restent vides.", "Caption", true))
+	v.add_child(Kit.section("Besoins de la ville"))
+	for nd: Array in Population.NEEDS:
+		var nid: String = String(nd[0])
+		if not pp.cover.has(nid):
+			continue
+		var cv2: float = float(pp.cover[nid])
+		var r2: VBoxContainer = Kit.vbox(2)
+		r2.add_child(Kit.kv(String(nd[1]), "%d %%" % int(cv2 * 100.0), mood_color(cv2)))
+		r2.add_child(Kit.progress(cv2, mood_color(cv2)))
+		v.add_child(r2)
+	v.add_child(Kit.label("Calques « Satisfaction » et « Demande » : bouton en bas à droite de la carte.", "Caption", true))
+	_close(hud, outer)
+	hud.show_modal(outer)
 
 
 ## Fiche d'un chantier de la ville (le vôtre ou celui d'un promoteur).
