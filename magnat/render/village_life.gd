@@ -36,6 +36,11 @@ static func yard(k: MeshKit, b: Building, pad: float, cars: Array[Transform3D]) 
 		return Terrain.height(w.x, w.z) - pad
 	var hw: float = b.w * 0.5
 	var hd: float = b.d * 0.5
+	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+		var ch: Chalet = BuildingMesh.chalet_for(b, 3.0, 0.0)
+		_contact(k, gy, ch.width * 0.5 + 0.3, ch.depth * 0.5 + 0.3)
+	else:
+		_contact(k, gy, hw + 0.4, hd + 0.4)
 	var front: float = PARCEL_HALF - ROAD_SIDE   # bord du trottoir côté parcelle (repère local)
 	var side: float = 1.0 if _hash(b, 1) < 0.5 else -1.0
 	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
@@ -55,11 +60,11 @@ static func yard(k: MeshKit, b: Building, pad: float, cars: Array[Transform3D]) 
 			_fence(k, gy, Vector2(-fx, -fx), Vector2(fx, -fx))
 			_fence(k, gy, Vector2(-side * fx, -fx), Vector2(-side * fx, front - 0.5))
 		else:
-			var n: int = 4 + int(hk * 4.0)
+			var n: int = 8 + int(hk * 3.0)
 			for i: int in n:
 				var t: float = (float(i) + 0.5) / float(n)
-				var px: float = lerpf(-fx + 1.0, fx - 1.0, t)
-				var r: float = 0.7 + 0.5 * _hash(b, 20 + i)
+				var px: float = lerpf(-fx + 1.0, fx - 1.0, t) + (_hash(b, 40 + i) - 0.5) * 0.8
+				var r: float = 0.95 + 0.45 * _hash(b, 20 + i)
 				var by: float = float(gy.call(px, -fx + 0.6)) - 0.1
 				CivicMesh.dome(k, Vector3(px, by, -fx + 0.6), r, r * 1.1, 6, 2, HEDGE)
 				CivicMesh.dome(k, Vector3(px, by + r * 0.55, -fx + 0.6), r * 0.82, r * 0.6, 6, 1, SNOW, MeshKit.KIND_SNOW)
@@ -83,6 +88,48 @@ static func yard(k: MeshKit, b: Building, pad: float, cars: Array[Transform3D]) 
 		CivicMesh.dome(k, Vector3(hx * 0.95, float(gy.call(hx, -hd + 1.5)) - 0.2, -hd + 1.5), 1.2, 0.9, 6, 2, SNOW, MeshKit.KIND_SNOW)
 		if _hash(b, 9) < 0.7:
 			CivicMesh.fir(k, Vector3(hx, float(gy.call(hx, 0.0)), 0.0), 3.6 + _hash(b, 10) * 1.5)
+
+
+## Ombre de contact : la neige s'assombrit en bleu au pied des murs et retrouve sa teinte 2,2 m plus loin.
+static func _contact(k: MeshKit, gy: Callable, hx: float, hz: float) -> void:
+	var dark: Color = Color(0.66, 0.72, 0.86)
+	var clear: Color = Color(0.955, 0.94, 0.915)
+	var m: float = 2.2
+	var inner: Array[Vector2] = [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
+	var outer: Array[Vector2] = [Vector2(-hx - m, -hz - m), Vector2(hx + m, -hz - m), Vector2(hx + m, hz + m), Vector2(-hx - m, hz + m)]
+	for i: int in 4:
+		var j: int = (i + 1) % 4
+		var a: Vector3 = _gp(gy, inner[i], 0.05)
+		var b: Vector3 = _gp(gy, inner[j], 0.05)
+		var c: Vector3 = _gp(gy, outer[j], 0.05)
+		var d: Vector3 = _gp(gy, outer[i], 0.05)
+		_vtri(k, a, b, c, dark, dark, clear)
+		_vtri(k, a, c, d, dark, clear, clear)
+
+
+static func _gp(gy: Callable, q: Vector2, lift: float) -> Vector3:
+	return Vector3(q.x, float(gy.call(q.x, q.y)) + lift, q.y)
+
+
+## Triangle à couleurs par sommet (dégradé), face vers le haut, genre « neige au sol ».
+static func _vtri(k: MeshKit, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
+	var pa: Vector3 = k.xform * a
+	var pb: Vector3 = k.xform * b
+	var pc: Vector3 = k.xform * c
+	var n: Vector3 = (pc - pa).cross(pb - pa)
+	if n.y < 0.0:
+		var t: Vector3 = pb
+		pb = pc
+		pc = t
+		var tc: Color = cb
+		cb = cc
+		cc = tc
+	for v: Array in [[pa, ca], [pb, cb], [pc, cc]]:
+		k.st.set_color(v[1] as Color)
+		k.st.set_normal(Vector3.UP)
+		k.st.set_uv(Vector2(0.0, MeshKit.KIND_GROUND))
+		k.st.add_vertex(v[0] as Vector3)
+	k.tri_count += 1
 
 
 ## Bande de neige tassée de a à b (repère local), largeur w, qui suit le relief.
@@ -420,7 +467,20 @@ static func meadow_fence_mesh() -> ArrayMesh:
 	return k.commit()
 
 
-## Candidats décor des prés : [0 = mazot | 1 = clôture, Transform3D] pour chaque parcelle (tirage fixe).
+## Blocs de rocher enneigés et deux arbustes (groupe d'environ 6 m).
+static func boulders_mesh() -> ArrayMesh:
+	var k: MeshKit = MeshKit.new()
+	var rock: Color = Color(0.50, 0.48, 0.47)
+	for e: Vector4 in [Vector4(0.0, 0.0, 1.3, 0.9), Vector4(1.7, 0.8, 0.8, 0.6), Vector4(-1.4, 1.1, 0.6, 0.45)]:
+		CivicMesh.dome(k, Vector3(e.x, -0.1, e.y), e.z, e.w * 1.3, 5, 2, rock)
+		CivicMesh.dome(k, Vector3(e.x - 0.08, e.w * 0.75, e.y + 0.05), e.z * 0.78, e.w * 0.5, 5, 1, SNOW, MeshKit.KIND_SNOW)
+	for t: Vector3 in [Vector3(-2.4, 0.0, -1.2), Vector3(2.2, 0.0, -1.6)]:
+		CivicMesh.dome(k, t, 0.9, 1.1, 6, 2, HEDGE)
+		CivicMesh.dome(k, t + Vector3(0.0, 0.6, 0.0), 0.75, 0.55, 6, 1, SNOW, MeshKit.KIND_SNOW)
+	return k.commit()
+
+
+## Candidats décor des prés : [0 = mazot | 1 = clôture | 2 = rochers, Transform3D] pour chaque parcelle (tirage fixe).
 static func meadow_candidates() -> Array[Array]:
 	var out: Array[Array] = []
 	for p: int in City.parcel_count():
@@ -432,7 +492,10 @@ static func meadow_candidates() -> Array[Array]:
 			var at: Vector2 = c + o
 			var rot: float = (0.0 if h2 < 0.5 else PI * 0.5) + (h2 - 0.5) * 0.3
 			out.append([0, Transform3D(Basis(Vector3.UP, rot), Vector3(at.x, Terrain.height(at.x, at.y) - 0.1, at.y))])
-		elif h < 0.30:
+		elif h < 0.21:
+			var at3: Vector2 = c + Vector2(h2 - 0.5, float(SimRng.hash2(p, 4, 3131) % 1000) / 1000.0 - 0.5) * 12.0
+			out.append([2, Transform3D(Basis(Vector3.UP, h2 * TAU), Vector3(at3.x, Terrain.height(at3.x, at3.y) - 0.2, at3.y))])
+		elif h < 0.36:
 			var along_x: bool = h2 < 0.5
 			var off: float = (h2 * 2.0 - floorf(h2 * 2.0) - 0.5) * 12.0
 			var at2: Vector2 = c + (Vector2(0.0, off) if along_x else Vector2(off, 0.0))

@@ -352,12 +352,12 @@ const HOME_YAW: float = -28.0
 
 
 func _home() -> Vector3:
-	return Vector3(14.0, 0.0, -40.0) if game.city != null else Vector3(0.0, 0.0, -90.0)
+	return Vector3(32.0, 0.0, -72.0) if game.city != null else Vector3(0.0, 0.0, -90.0)
 
 
 ## Distance de départ : le Hameau est petit, on le cadre de près (hameau + montagne + un peu de ciel).
 func _home_distance() -> float:
-	return 235.0 if game.city != null else 330.0
+	return 205.0 if game.city != null else 330.0
 
 
 func _start_game(fresh: bool) -> void:

@@ -102,7 +102,7 @@ const TERRAIN_SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 uniform float snowline = -9999.0;
-uniform vec3 snow_col : source_color = vec3(0.975, 0.955, 0.93);
+uniform vec3 snow_col : source_color = vec3(0.955, 0.94, 0.915);
 uniform vec3 snow_shade : source_color = vec3(0.70, 0.79, 0.97);
 uniform vec3 rock_col : source_color = vec3(0.47, 0.45, 0.44);
 uniform vec3 grass_col : source_color = vec3(0.47, 0.56, 0.33);
@@ -141,6 +141,9 @@ void fragment() {
 	float slope = 1.0 - wn.y;
 	float nz = vnoise(p / 14.0) * 0.6 + vnoise(p / 55.0) * 0.4;
 	float rock = smoothstep(0.38, 0.50, slope + (nz - 0.5) * 0.10);
+	// Barres rocheuses et affleurements sur les versants raides (loin du village) : structure de la montagne.
+	float crag = smoothstep(0.60, 0.74, vnoise(p / 38.0) * 0.65 + vnoise(p / 9.0) * 0.35) * smoothstep(0.20, 0.34, slope);
+	rock = max(rock, crag * 0.9);
 	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (nz - 0.5) * 30.0);
 	// Neige : légèrement bleutée dans les creux et sur les pentes, quelques plaques plus mates.
 	float hollow = clamp((1.0 - COLOR.r) * 5.0, 0.0, 1.0);
@@ -155,8 +158,8 @@ void fragment() {
 	vec3 c = mix(ground, rk, rock * (1.0 - 0.30 * snow));
 	c *= mix(1.0, COLOR.r, 0.8);
 	// Ombres de nuages qui glissent lentement sur la neige (taches bleutées à grande échelle).
-	float cloud = smoothstep(0.52, 0.78, vnoise((p + vec2(TIME * 1.6, TIME * 0.7)) / 150.0) * 0.7 + vnoise(p / 55.0) * 0.3);
-	c = mix(c, c * vec3(0.80, 0.86, 0.98), cloud * 0.55);
+	float cloud = smoothstep(0.46, 0.74, vnoise((p + vec2(TIME * 1.6, TIME * 0.7)) / 150.0) * 0.7 + vnoise(p / 55.0) * 0.3);
+	c = mix(c, c * vec3(0.78, 0.85, 0.99), cloud * 0.75);
 	ALBEDO = c;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(0.78, 0.95, rock);
@@ -1356,7 +1359,7 @@ func _tree_allowed(p: Vector2) -> bool:
 func _rebuild_meadow() -> void:
 	if _meadow_mm.is_empty():
 		_meadow = VillageLife.meadow_candidates()
-		for m: ArrayMesh in [VillageLife.mazot_mesh(), VillageLife.meadow_fence_mesh()]:
+		for m: ArrayMesh in [VillageLife.mazot_mesh(), VillageLife.meadow_fence_mesh(), VillageLife.boulders_mesh()]:
 			m.surface_set_material(0, building_mat)
 			var mm0: MultiMesh = MultiMesh.new()
 			mm0.transform_format = MultiMesh.TRANSFORM_3D
@@ -1366,7 +1369,7 @@ func _rebuild_meadow() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 			_meadow_mm.append(mi)
-	var keep: Array[Array] = [[], []]
+	var keep: Array[Array] = [[], [], []]
 	for e: Array in _meadow:
 		var t: Transform3D = e[1]
 		var ok: bool = true
@@ -1377,7 +1380,7 @@ func _rebuild_meadow() -> void:
 				break
 		if ok:
 			(keep[int(e[0])] as Array).append(t)
-	for i: int in 2:
+	for i: int in _meadow_mm.size():
 		var mm: MultiMesh = _meadow_mm[i].multimesh
 		var arr: Array = keep[i]
 		mm.instance_count = arr.size()
