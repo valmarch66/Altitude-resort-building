@@ -137,6 +137,7 @@ func _initialize() -> void:
 		hud.open_page(tab, -1)
 		await _frames(2)
 	_check(true, "tous les onglets s'affichent")
+	await _hameau()
 	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -149,7 +150,8 @@ func _frames(n: int) -> void:
 func _find(prefix: String, n: Node = null) -> Button:
 	if n == null:
 		n = hud
-	if n is Button and (n as Button).is_visible_in_tree() and (n as Button).text.begins_with(prefix):
+	if n is Button and (n as Button).is_visible_in_tree() and ((n as Button).text.begins_with(prefix) or
+			((n as Button).text == "" and (n as Button).tooltip_text.begins_with(prefix))):
 		return n as Button
 	for c: Node in n.get_children():
 		var r: Button = _find(prefix, c)
@@ -175,3 +177,59 @@ func _check(ok: bool, what: String) -> void:
 	print(("  OK    " if ok else "  ÉCHEC ") + what)
 	if not ok:
 		fails += 1
+
+
+## Mode Hameau : nouvelle partie, tracer une route, zoner, acheter, construire, un mois, location du chalet livré.
+func _hameau() -> void:
+	main.call("_launch", true, true)
+	await _frames(3)
+	var bm: BuildMode = main.get("build_mode")
+	_check(game.city != null and game.buildings.size() == WorldGen.HAMEAU_HOUSES.size(), "partie Hameau lancée")
+	await _press("Construire")
+	_check(bm.active, "mode Construire ouvert")
+	# Route : deux points touchés sur la carte, puis Tracer.
+	await _press("Route")
+	var n0: int = game.city.roads.size()
+	var a: Vector2 = City.node_pos(13, 14)
+	var b: Vector2 = City.node_pos(17, 14)
+	bm.on_map_tap(Vector2(195, 200), Vector3(a.x, 0.0, a.y))
+	bm.on_map_tap(Vector2(195, 200), Vector3(b.x, 0.0, b.y))
+	await _press("Tracer ·")
+	_check(game.city.roads.size() == n0 + 4, "route tracée (%d tronçons)" % (game.city.roads.size() - n0))
+	# Zonage.
+	await _press("Zoner")
+	await _press("Commerce")
+	var zp: int = City.pidx(15, 14)
+	var zc: Vector2 = City.center(zp)
+	bm.on_map_tap(Vector2(195, 200), Vector3(zc.x, 0.0, zc.y))
+	_check(game.city.zone[zp] == City.Z_COM, "parcelle zonée en commerce")
+	# Achat d'une parcelle.
+	await _press("Acheter")
+	var bp: int = City.pidx(16, 13)
+	var bc: Vector2 = City.center(bp)
+	bm.on_map_tap(Vector2(195, 200), Vector3(bc.x, 0.0, bc.y))
+	await _press("Acheter ·")
+	_check(game.city.owner[bp] == City.PLAYER, "parcelle achetée (%s restants)" % Catalog.money(game.cash))
+	# Construction : catalogue, fantôme, rotation, validation.
+	await _press("Bâtir")
+	await _press("Chalet")
+	bm.on_map_tap(Vector2(195, 200), Vector3(bc.x, 0.0, bc.y))
+	await _press("Tourner")
+	await _press("Construire ·")
+	var bid: int = game.city.bld[bp]
+	_check(bid >= 0 and game.building(bid).kind == "site", "chantier lancé")
+	await _press("Terminer")
+	_check(not bm.active, "mode Construire fermé")
+	for i: int in 31:
+		game.step_day()
+	hud.close_modal()
+	_check(game.building(bid).progress() > 0.4, "un mois de chantier (%d %%)" % int(game.building(bid).progress() * 100.0))
+	for i2: int in 31:
+		game.step_day()
+	hud.close_modal()
+	var bb: Building = game.building(bid)
+	_check(bb.kind == "chalet" and game.lots[bb.lots[0]].owner == 0, "chalet livré, à vous")
+	hud.open_page("lot", bb.lots[0])
+	await _press("Gérer la location")
+	await _press("Appliquer")
+	_check(game.lots[bb.lots[0]].rent_mode != "", "chalet neuf mis en location")

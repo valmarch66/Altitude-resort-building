@@ -10,7 +10,7 @@ const X0: float = -312.0
 const Z0: float = -216.0
 const NX: int = 26   ## parcelles en x
 const NZ: int = 25   ## parcelles en z
-const ROAD_COST: int = 6000          ## par tronçon de 24 m
+const ROAD_COST: int = 2500          ## par tronçon de 24 m
 const DOWN_PCT: float = 0.15         ## apport exigé sur un chantier, le reste financé par la banque à la livraison
 const GROWTH_EVERY: int = 6          ## jours entre deux décisions des promoteurs
 

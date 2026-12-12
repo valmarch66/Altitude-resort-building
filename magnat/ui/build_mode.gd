@@ -239,7 +239,7 @@ func set_active(on: bool) -> void:
 	else:
 		_clear_selection()
 		view.set_ghost("", -1, 0.0, false)
-		view.set_preview([], [], true)
+		view.set_preview([] as Array[int], [] as Array[int], true)
 	view.set_overlay(on)
 	sync_visibility()
 	toggled.emit(on)
@@ -283,7 +283,7 @@ func _clear_selection() -> void:
 	road_b = Vector2i(-1, -1)
 	if view != null:
 		view.set_ghost("", -1, 0.0, false)
-		view.set_preview([], [], true)
+		view.set_preview([] as Array[int], [] as Array[int], true)
 
 
 func _say(text: String, bad: bool = false) -> void:
@@ -331,6 +331,7 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 				var cost: int = game.city.road_cost(City.road_path(road_a, road_b))
 				_say("Tracé de %d m · %s. Validez ou touchez un autre point." % [City.road_path(road_a, road_b).size() * int(City.CELL), Catalog.money(cost)])
 			_show_road_preview()
+			_rebuild_ctx()
 		"zone":
 			var p: int = City.parcel_at(g.x, g.z)
 			if p < 0:
@@ -342,7 +343,7 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 			_after_action(err, "%s : parcelle %s." % [City.ZONE_NAMES[z], "zonée" if z != City.Z_NONE else "sans zone"])
 		"buy":
 			sel_parcel = City.parcel_at(g.x, g.z)
-			view.set_preview([], [sel_parcel] if sel_parcel >= 0 else [], game.city.can_buy(sel_parcel) == "")
+			view.set_preview([] as Array[int], _one(sel_parcel), game.city.can_buy(sel_parcel) == "")
 			_say(game.city.can_buy(sel_parcel) if game.city.can_buy(sel_parcel) != "" else "Parcelle à vendre par la commune.", game.city.can_buy(sel_parcel) != "")
 			_rebuild_ctx()
 		"build":
@@ -356,9 +357,16 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 			sel_edge = _edge_near(g)
 			sel_parcel = City.parcel_at(g.x, g.z) if sel_edge < 0 else -1
 			var what: String = _demolish_label()
-			view.set_preview([sel_edge] if sel_edge >= 0 else [], [sel_parcel] if sel_parcel >= 0 and what != "" else [], what != "")
+			view.set_preview(_one(sel_edge), _one(sel_parcel if what != "" else -1), what != "")
 			_say(what if what != "" else "Rien à démolir ici.", what == "")
 			_rebuild_ctx()
+
+
+static func _one(v: int) -> Array[int]:
+	var out: Array[int] = []
+	if v >= 0:
+		out.append(v)
+	return out
 
 
 func _edge_near(g: Vector3) -> int:
@@ -467,7 +475,7 @@ func _rebuild_ctx() -> void:
 					var p: int = sel_parcel
 					var err: String = game.city.buy_parcel(game, p)
 					if err == "":
-						view.set_preview([], [], true)
+						view.set_preview([] as Array[int], [] as Array[int], true)
 						sel_parcel = -1
 					_after_action(err, "Parcelle à vous. Passez à « Bâtir » pour y construire."))
 				_ctx.add_child(bb)
@@ -531,6 +539,7 @@ func _item_card(it: Dictionary) -> Button:
 	v.add_child(c)
 	b.add_child(v)
 	b.set_meta("item", id)
+	b.tooltip_text = String(it["name"])
 	b.pressed.connect(func() -> void:
 		item_pick = id
 		if sel_parcel >= 0:
