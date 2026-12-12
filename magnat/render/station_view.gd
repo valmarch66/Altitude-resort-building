@@ -136,6 +136,10 @@ var _city_ver: int = -1
 var overlay_on: bool = false
 var _grid_trees: Array[Transform3D] = []   ## sapins candidats dans la vallée constructible
 var _grid_forest: MultiMeshInstance3D
+const CHUNK: float = 144.0
+var _bmesh: Dictionary = {}        ## id bâtiment -> maillage (Hameau, bâtiments fusionnés)
+var _chunks: Dictionary = {}       ## carré de 144 m -> MeshInstance3D fusionné
+var _dirty_chunks: Dictionary = {}
 
 
 func setup(g: Game) -> void:
@@ -1117,6 +1121,15 @@ func refresh() -> void:
 		var n: float = maxf(1.0, float(b.lots.size()))
 		var mesh: ArrayMesh = BuildingMesh.build(b, st / n if not b.lots.is_empty() else 3.0, cond / n if not b.lots.is_empty() else 80.0, works)
 		mesh.surface_set_material(0, building_mat)
+		if game.city != null and b.kind != "site":
+			# Ville du Hameau : les bâtiments terminés sont fusionnés par quartier (peu d'appels de dessin).
+			_bmesh[b.id] = mesh
+			var old: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
+			if old != null:
+				old.queue_free()
+				_nodes.erase(b.id)
+			_dirty_chunks[_chunk_key(b)] = true
+			continue
 		var mi: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
 		if mi == null:
 			mi = MeshInstance3D.new()
@@ -1124,7 +1137,40 @@ func refresh() -> void:
 			_nodes[b.id] = mi
 		mi.mesh = mesh
 		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+	if not _dirty_chunks.is_empty():
+		_rebuild_chunks()
 	_place_ring()
+
+
+func _chunk_key(b: Building) -> Vector2i:
+	return Vector2i(floori(b.x / CHUNK), floori(b.z / CHUNK))
+
+
+func _rebuild_chunks() -> void:
+	var members: Dictionary = {}
+	for b: Building in game.buildings:
+		if _bmesh.has(b.id):
+			var key: Vector2i = _chunk_key(b)
+			if _dirty_chunks.has(key):
+				if not members.has(key):
+					members[key] = []
+				(members[key] as Array).append(b)
+	for key2: Vector2i in _dirty_chunks:
+		var st: SurfaceTool = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for b2: Building in (members.get(key2, []) as Array):
+			var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b2.rot)), Vector3(b2.x, _pad_height(b2), b2.z))
+			st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf)
+		var mi: MeshInstance3D = _chunks.get(key2, null) as MeshInstance3D
+		if mi == null:
+			mi = MeshInstance3D.new()
+			add_child(mi)
+			_chunks[key2] = mi
+		var mesh: ArrayMesh = st.commit()
+		if mesh.get_surface_count() > 0:
+			mesh.surface_set_material(0, building_mat)
+		mi.mesh = mesh
+	_dirty_chunks.clear()
 
 
 func _pad_height(b: Building) -> float:

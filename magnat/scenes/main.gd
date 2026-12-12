@@ -469,6 +469,8 @@ func capture_setup(opts: Dictionary) -> void:
 			_capture_hameau(int(opts.get("days", "720")))
 			if opts.has("cx"):
 				rig.focus_on(Vector3(float(opts["cx"]), 0.0, float(opts.get("cz", "0"))), float(opts.get("dist", "300")), 0.0)
+			if opts.has("nohud"):
+				hud.visible = false
 			if p == "hameau_2y_build":
 				build_mode.set_active(true)
 				build_mode.set_tool("zone")

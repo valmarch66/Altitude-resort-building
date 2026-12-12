@@ -755,7 +755,7 @@ static func from_dict(d: Dictionary) -> City:
 
 func autoplay(g: Game) -> void:
 	# Prolonge le réseau : une rue perpendiculaire depuis un nœud de route existant.
-	if g.cash > 60000 and g.rng.next_float() < 0.6:
+	if g.cash > 15000:
 		var keys: Array = roads.keys()
 		var k: int = int(keys[g.rng.range_int(0, keys.size() - 1)])
 		var a: Vector2i = edge_ends(k)[0]
