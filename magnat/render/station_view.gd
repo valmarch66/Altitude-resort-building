@@ -623,32 +623,6 @@ func _face_road(p: Vector2, paths: Array[PackedVector2Array]) -> float:
 # Forêt
 # =============================================================================================
 
-func _tree_mesh() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	k.box(Vector3(0.0, 0.8, 0.0), Vector3(0.25, 0.8, 0.25), Color(0.32, 0.22, 0.15))
-	var green: Color = Color(0.10, 0.25, 0.19)
-	# Épicéa élancé : 4 étages de branches chargées de neige.
-	var tiers: int = 4
-	for t: int in tiers:
-		var y0: float = 1.0 + float(t) * 2.05
-		var r: float = 2.7 - float(t) * 0.58
-		var hgt: float = 3.1 - float(t) * 0.3
-		var sides: int = 6
-		for s: int in sides:
-			var a0: float = TAU * float(s) / float(sides)
-			var a1: float = TAU * float(s + 1) / float(sides)
-			var p0: Vector3 = Vector3(cos(a0) * r, y0, sin(a0) * r)
-			var p1: Vector3 = Vector3(cos(a1) * r, y0, sin(a1) * r)
-			var top: Vector3 = Vector3(0.0, y0 + hgt, 0.0)
-			var m0: Vector3 = p0.lerp(top, 0.45)
-			var m1: Vector3 = p1.lerp(top, 0.45)
-			var gc: Color = green * (0.85 + 0.25 * float(s % 2))
-			gc.a = 1.0
-			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, Vector3((p0 + p1).x, 0.4, (p0 + p1).z))
-			k.tri(m0, m1, top, Color(0.95, 0.95, 0.94), MeshKit.KIND_SNOW, Vector3((p0 + p1).x, 1.2, (p0 + p1).z))
-	return k.commit()
-
-
 func _build_forest() -> void:
 	var rng: SimRng = SimRng.new(4242)
 	var xf: Array[Transform3D] = []
@@ -700,8 +674,8 @@ func _build_forest() -> void:
 			xf.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
 		z += spacing
 	# Forêt découpée en carrés de 320 m : culling par carré, sapin détaillé de près, simplifié au loin.
-	var near_mesh: ArrayMesh = _tree_mesh()
-	var far_mesh: ArrayMesh = _tree_mesh_far()
+	var near_mesh: ArrayMesh = Props.fir(true)
+	var far_mesh: ArrayMesh = Props.fir(false)
 	near_mesh.surface_set_material(0, building_mat)
 	far_mesh.surface_set_material(0, building_mat)
 	var chunks: Dictionary = {}
@@ -730,30 +704,6 @@ func _build_forest() -> void:
 				mmi.visibility_range_end_margin = 40.0
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(mmi)
-
-
-## Sapin lointain : deux étages à 5 pans (30 triangles au lieu de 66), même silhouette.
-func _tree_mesh_far() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	var green: Color = Color(0.10, 0.25, 0.19)
-	for t: int in 2:
-		var y0: float = 1.2 + float(t) * 3.4
-		var r: float = 2.9 - float(t) * 0.95
-		var hgt: float = 4.4 - float(t) * 0.6
-		var sides: int = 5
-		for s: int in sides:
-			var a0: float = TAU * float(s) / float(sides)
-			var a1: float = TAU * float(s + 1) / float(sides)
-			var p0: Vector3 = Vector3(cos(a0) * r, y0, sin(a0) * r)
-			var p1: Vector3 = Vector3(cos(a1) * r, y0, sin(a1) * r)
-			var top: Vector3 = Vector3(0.0, y0 + hgt, 0.0)
-			var m0: Vector3 = p0.lerp(top, 0.45)
-			var m1: Vector3 = p1.lerp(top, 0.45)
-			var gc: Color = green * (0.85 + 0.25 * float(s % 2))
-			gc.a = 1.0
-			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, Vector3((p0 + p1).x, 0.4, (p0 + p1).z))
-			k.tri(m0, m1, top, Color(0.95, 0.95, 0.94), MeshKit.KIND_SNOW, Vector3((p0 + p1).x, 1.2, (p0 + p1).z))
-	return k.commit()
 
 
 func _near_paths(p: Vector2, paths: Array[PackedVector2Array], widths: Array[float], margin: float) -> bool:
@@ -917,11 +867,8 @@ func _build_cars() -> void:
 				length += q.distance_to(path2[j - 1])
 		_car_paths.append(path3)
 		_car_lengths.append(length)
-	var k: MeshKit = MeshKit.new()
-	k.box(Vector3(0.0, 0.55, 0.0), Vector3(0.9, 0.35, 2.1), Color.WHITE, MeshKit.KIND_TINT)
-	k.box(Vector3(0.0, 1.05, -0.15), Vector3(0.8, 0.28, 1.15), Color(0.22, 0.27, 0.32))
-	k.box(Vector3(0.0, 1.36, -0.15), Vector3(0.82, 0.05, 1.18), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
-	var mesh: ArrayMesh = k.commit()
+	Props.add_lamps(self, _car_paths, building_mat, Rect2(-350.0, -222.0, 695.0, 512.0))
+	var mesh: ArrayMesh = Props.car()
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.6
