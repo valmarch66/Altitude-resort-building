@@ -7,6 +7,16 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-yghg44`
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Cycle C, habitants (phase 4, 12 déc. 2026, branche magnat-habitants)
+- `sim/population.gd` : population agrégée par quartier et 6 profils (+ résidences secondaires), budget, besoins
+  (logement par standing, emploi, école, santé, commerces, transports, loisirs), satisfaction, emplois/chômage,
+  demande par standing (bas/moyen/haut) qui fait bouger loyers et prix par quartier, saisonnalité.
+- Fiche « Habitants » (barre du haut « N hab. · humeur % » ou bouton de la fiche Commune) : profils, besoins non
+  couverts avec conseils concrets. Calques carte (bouton Calques) : Prix au m², Satisfaction, Demande.
+- Mode Construire : les barres H/C/T sont remplacées par « Manque : … » en clair.
+- Sauvegarde : clé optionnelle `people` dans `city` ; sans elle (ancien Hameau), équilibre recalculé (testé).
+- Captures : `tools/people_capture.gd`, préfixe H_ dans captures/cycleC/.
+
 ## Ce qui est jouable (nuit du 11 au 12 déc. 2026)
 - Station fictive « Val Sorbier 1850 » en 3D carte postale : 25 bâtiments, 5 terrains, 5 quartiers aux prix au m² différents.
 - Marché : annonces de particuliers et de rivaux (vendeur pressé, succession), offre, contre-offre, refus.
