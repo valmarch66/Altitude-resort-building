@@ -725,6 +725,10 @@ func _update_header() -> void:
 func _process(_delta: float) -> void:
 	if game == null or game.city == null:
 		return
+	# Le bouton Construire et le badge s'effacent quand une fiche est ouverte (ils la recouvraient).
+	var sheet_open: bool = hud._sheet != null and hud._sheet.visible
+	_fab.visible = not active and not sheet_open
+	_badge.visible = not active and not sheet_open
 	if game.city.version != _last_ver:
 		_last_ver = game.city.version
 		_update_header()

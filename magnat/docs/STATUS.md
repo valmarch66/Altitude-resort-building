@@ -105,3 +105,16 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
 - 32 tests, PARCOURS OK, DÉFILEMENT OK. Captures : /mnt/project-files/altitude/magnat/captures/cycleB/P_*.png.
 - Restes : routes encore en aplat (fichier de l'agent infrastructures), pas d'ombre de contact au pied des bâtiments,
   dans le Hameau le bouton « Construire » chevauche la feuille ouverte (ui/build_mode.gd).
+
+## Cycle B (12 déc. 2026, version 11 de la démo) — docs/CYCLE_B_BRIEF.md
+- Chantiers du Hameau de 1 à 2 mois (chalet 40 j ... hôtel 60 j). MSAA 2× sur le web.
+- Infrastructures (sim/city.gd, render/civic_mesh.gd, render/city_roads.gd) : 10 équipements publics avec coût, chantier,
+  entretien, rayon d'effet (valeur, demande), conditions de rang (Village : mairie ; Commune : école + médical ; Station :
+  office de tourisme + gare routière, 400 hab.), budget communal mensuel (taxe foncière, subventions, navettes), fiche
+  Commune ; rues et avenues ; lignes de navette avec bus. Clés optionnelles city.avenues/civic/lines/applied/budget.
+- Banque : tableau de bord, carte par prêt, échéancier, simulateur (Val Sorbier et Hameau).
+- Rendu : relief lisse (maille 10 m au village, détail par shader), neige bleutée, ombres suivant la caméra, matériaux
+  procéduraux (bois, pierre, crépi), sapins en touffes.
+- 38 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 181 appels / 488 k ; Hameau 2 ans 166 / 408 k.
+- Restes : toucher un équipement n'ouvre pas de fiche ; panneau Bâtir haut ; page Banque ~260-340 appels (interface) ;
+  pas d'ombre de contact ; objectifs pas encore adaptés au Hameau.
