@@ -11,6 +11,7 @@ var rig: CameraRig
 var hud: Hud
 var layer: CanvasLayer
 var title: Control
+var build_mode: BuildMode
 var _acc: float = 0.0
 var _save_cd: float = 25.0
 var _focused: int = -1
@@ -23,6 +24,7 @@ const OFFLINE_MAX_DAYS: int = 30
 
 
 func _ready() -> void:
+	City.relief = Terrain.height  # la ville du Hameau lit le relief (la simulation ne dépend pas du rendu)
 	game = Game.new()
 	var data: Dictionary = SaveStore.read()
 	var loaded: bool = not data.is_empty() and game.from_dict(data)
@@ -59,6 +61,9 @@ func _ready() -> void:
 	hud.focus_building.connect(_on_focus)
 	hud.speed_changed.connect(func(_s: int) -> void: pass)
 	hud.set_speed(1)
+	build_mode = BuildMode.new()
+	hud.add_child(build_mode)
+	build_mode.setup(game, view, hud, rig.camera)
 	game.month_closed.connect(func(_r: Dictionary) -> void: SaveStore.write(game))
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
@@ -83,6 +88,8 @@ func _on_resize() -> void:
 				top = float(parts[0]) * k
 				bottom = float(parts[1]) * k
 	hud.set_safe(top, maxf(bottom, 6.0))
+	if build_mode != null:
+		build_mode.set_safe(maxf(bottom, 6.0))
 
 
 # =============================================================================================
@@ -130,6 +137,9 @@ func _notification(what: int) -> void:
 func _on_tap(pos: Vector2) -> void:
 	if title != null or hud.has_modal():
 		return
+	if build_mode.active:
+		build_mode.on_map_tap(pos, rig.screen_to_ground(pos))
+		return
 	if pos.y > hud.sheet_top() - 2.0:
 		return
 	var id: int = hud.markers.pick(pos, rig.screen_to_ground(pos))
@@ -141,6 +151,9 @@ func _on_tap(pos: Vector2) -> void:
 
 func open_building(id: int) -> void:
 	var b: Building = game.building(id)
+	if game.city != null and not game.city.site_of(id).is_empty():
+		PagesCity.show_site(hud, game, id)
+		return
 	hud._stack.clear()
 	if b.is_plot():
 		hud.open_page("plot", id)
@@ -221,7 +234,7 @@ func _show_title(has_save: bool) -> void:
 	var v: VBoxContainer = Kit.vbox(10)
 	v.alignment = BoxContainer.ALIGNMENT_END
 	m.add_child(v)
-	var kicker: Label = Kit.label(WorldGen.STATION_NAME.to_upper() + "  ·  ALPES", "Brass")
+	var kicker: Label = Kit.label("ALPES  ·  DU HAMEAU À LA STATION", "Brass")
 	kicker.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	v.add_child(kicker)
 	var t1: Label = Kit.label("Pierre", "Title")
@@ -252,20 +265,7 @@ func _show_title(has_save: bool) -> void:
 	var sp: Control = Control.new()
 	sp.custom_minimum_size = Vector2(0, 14)
 	v.add_child(sp)
-	if has_save:
-		var cont: Button = Kit.button("Continuer · %s · %s" % [game.date_label(), Kit.short_money(game.net_worth())], "Accent", _start_game.bind(false))
-		v.add_child(cont)
-		var nb: Button = Kit.button("Nouvelle partie", "Seg")
-		nb.add_theme_color_override("font_color", Kit.CREAM)
-		nb.pressed.connect(func() -> void:
-			if nb.has_meta("armed"):
-				_start_game(true)
-			else:
-				nb.set_meta("armed", true)
-				nb.text = "Toucher encore : la partie en cours sera effacée")
-		v.add_child(nb)
-	else:
-		v.add_child(Kit.button("Commencer", "Accent", _start_game.bind(true)))
+	_title_buttons(v, has_save)
 	var foot: Label = Kit.label("Démo · progression sauvegardée sur cet appareil", "Caption")
 	foot.add_theme_color_override("font_color", Color(Kit.CREAM, 0.6))
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -273,19 +273,92 @@ func _show_title(has_save: bool) -> void:
 	rig.focus_on(Vector3(-10.0, 0.0, 30.0), 330.0, 0.0)
 
 
-func _start_game(fresh: bool) -> void:
-	if fresh:
-		SaveStore.erase()
+## Boutons de l'écran titre : le Hameau (recommandé) et Val Sorbier, chacun avec sa sauvegarde.
+func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
+	var hd: Dictionary = SaveStore.read(true)
+	var hg: Game = Game.new()
+	var has_hameau: bool = not hd.is_empty() and hg.from_dict(hd) and hg.city != null
+	if has_hameau:
+		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.net_worth())], "Accent", _launch.bind(true, false)))
+	var nh: Button = Kit.button("Nouvelle partie : le Hameau · recommandé", "Primary" if has_hameau else "Accent")
+	nh.pressed.connect(func() -> void:
+		if has_hameau and not nh.has_meta("armed"):
+			nh.set_meta("armed", true)
+			nh.text = "Toucher encore : le hameau en cours sera effacé"
+			return
+		_launch(true, true))
+	v.add_child(nh)
+	var vs: Button = Kit.button(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", "Seg", _launch.bind(false, false))
+	vs.add_theme_color_override("font_color", Kit.CREAM)
+	v.add_child(vs)
+	if has_save:
+		var nb: Button = Kit.button("Recommencer Val Sorbier", "Seg")
+		nb.add_theme_color_override("font_color", Color(Kit.CREAM, 0.7))
+		nb.pressed.connect(func() -> void:
+			if nb.has_meta("armed"):
+				_launch(false, true)
+			else:
+				nb.set_meta("armed", true)
+				nb.text = "Toucher encore : Val Sorbier sera effacé")
+		v.add_child(nb)
+
+
+## Lance une partie : le Hameau (nouveau ou repris) ou Val Sorbier. Les sauvegardes restent séparées.
+func _launch(hameau: bool, fresh: bool) -> void:
+	var was_city: bool = game.city != null
+	if hameau:
 		var g2: Game = Game.new()
-		g2.new_game()
+		var data: Dictionary = {} if fresh else SaveStore.read(true)
+		if data.is_empty() or not g2.from_dict(data) or g2.city == null:
+			g2 = Game.new()
+			g2.new_hameau()
+			fresh = true
+			_saved_at = 0.0
+		else:
+			_saved_at = float(data.get("saved_at", 0.0))
 		game.from_dict(g2.to_dict())
-		view.refresh()
-		hud.refresh_bar()
-	title.queue_free()
-	title = null
+	else:
+		var g3: Game = Game.new()
+		var d3: Dictionary = {} if fresh else SaveStore.read(false)
+		if d3.is_empty() or not g3.from_dict(d3):
+			g3 = Game.new()
+			g3.new_game()
+			fresh = true
+			_saved_at = 0.0
+		else:
+			_saved_at = float(d3.get("saved_at", 0.0))
+		game.from_dict(g3.to_dict())
+	if (game.city != null) != was_city or fresh:
+		_rebuild_view()
+	_start_game(fresh)
+
+
+func _rebuild_view() -> void:
+	var old: StationView = view
+	view = StationView.new()
+	add_child(view)
+	view.setup(game)
+	if old != null:
+		old.queue_free()
+	hud.markers.view = view
+	build_mode.view = view
+	view.set_summer(_summer)
+	hud.refresh_bar()
+	build_mode.sync_visibility()
+
+
+func _home() -> Vector3:
+	return Vector3(12.0, 0.0, -30.0) if game.city != null else Vector3(0.0, 0.0, -90.0)
+
+
+func _start_game(fresh: bool) -> void:
+	if title != null:
+		title.queue_free()
+		title = null
 	hud.visible = true
 	rig.yaw_deg = 0.0
-	rig.focus_on(Vector3(0.0, 0.0, -90.0), 340.0, 1.2)
+	rig.focus_on(_home(), 340.0, 1.2)
+	build_mode.sync_visibility()
 	if fresh:
 		_welcome()
 	else:
@@ -316,7 +389,7 @@ func _catch_up() -> void:
 	var t: Label = Kit.label("Pendant votre absence", "Title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var sub: Label = Kit.label("%s à Val Sorbier · nous sommes le %s" % [Catalog.days(days), game.date_label()], "Caption")
+	var sub: Label = Kit.label("%s à %s · nous sommes le %s" % [Catalog.days(days), game.city_name(), game.date_label()], "Caption")
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
 	var dc: int = game.cash - cash0
@@ -334,6 +407,9 @@ func _catch_up() -> void:
 
 func _welcome() -> void:
 	hud.set_speed(0)
+	if game.city != null:
+		_welcome_hameau()
+		return
 	var v: VBoxContainer = Kit.vbox(10)
 	var t: Label = Kit.label("Bienvenue à Val Sorbier", "Title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -349,10 +425,77 @@ func _welcome() -> void:
 	hud.show_modal(v)
 
 
+func _welcome_hameau() -> void:
+	var v: VBoxContainer = Kit.vbox(10)
+	var t: Label = Kit.label("Bienvenue aux %s" % WorldGen.HAMEAU_NAME, "Title")
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	v.add_child(Kit.label("Une chapelle, quelques fermes, une route et un vieux téléski. Vous avez %s et un banquier patient." % Catalog.money(game.cash), "Body", true))
+	v.add_child(Kit.label("Touchez « Construire » : tracez une rue, zonez des parcelles, achetez-en une à la commune et bâtissez votre premier chalet. Le hameau deviendra village, puis commune.", "Body", true))
+	v.add_child(Kit.label("Vos bâtiments se louent, se rénovent et se revendent comme à Val Sorbier.", "Small", true))
+	v.add_child(Kit.button("Construire", "Primary", func() -> void:
+		hud.close_modal()
+		hud.set_speed(1)
+		build_mode.set_active(true)))
+	hud.show_modal(v)
+
+
+## Prépare une partie du Hameau pour une capture : n jours de jeu automatique (routes, zonage, chantiers).
+func _capture_hameau(days: int) -> void:
+	_launch(true, true)
+	hud.close_modal()
+	hud.clear_toasts()
+	for d: int in days:
+		if d % 30 == 0:
+			game.city.autoplay(game)
+		if d % 10 == 0:
+			AutoPlayer.play(game)
+		game.step_day()
+	view.refresh()
+	hud.close_modal()
+	hud.clear_toasts()
+	print("hameau : %s, %d habitants, %d bâtiments, %d tronçons, trésorerie %s" % [game.city.tier_name(), game.city.pop,
+		game.buildings.size(), game.city.roads.size(), Catalog.money(game.cash)])
+
+
 ## Préparation d'une capture (outil tools/capture.gd).
 func capture_setup(opts: Dictionary) -> void:
 	if opts.has("page"):
 		var p: String = String(opts["page"])
+		if p == "hameau":
+			_capture_hameau(0)
+			return
+		if p == "hameau_2y" or p == "hameau_2y_build":
+			_capture_hameau(720)
+			if p == "hameau_2y_build":
+				build_mode.set_active(true)
+				build_mode.set_tool("zone")
+			return
+		if p == "hameau_build":
+			_capture_hameau(0)
+			build_mode.set_active(true)
+			build_mode.set_tool("build")
+			var target: int = -1
+			for q: int in City.parcel_count():
+				if game.city.can_buy(q) == "" and game.city.road_access(q) and City.center(q).distance_to(City.CENTER) < 60.0:
+					target = q
+					break
+			game.city.buy_parcel(game, target)
+			view.refresh()
+			var c: Vector2 = City.center(target)
+			build_mode.on_map_tap(Vector2(10, 10), Vector3(c.x, 0.0, c.y))
+			rig.focus_on(Vector3(c.x + 10.0, 0.0, c.y + 75.0), 190.0, 0.0)
+			return
+		if p == "hameau_road":
+			_capture_hameau(0)
+			build_mode.set_active(true)
+			build_mode.set_tool("road")
+			var a: Vector2 = City.node_pos(13, 14)
+			var b: Vector2 = City.node_pos(18, 16)
+			build_mode.on_map_tap(Vector2(10, 10), Vector3(a.x, 0.0, a.y))
+			build_mode.on_map_tap(Vector2(10, 10), Vector3(b.x, 0.0, b.y))
+			rig.focus_on(Vector3(40.0, 0.0, 180.0), 300.0, 0.0)
+			return
 		if p == "title":
 			_show_title(true)
 			return

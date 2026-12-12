@@ -1842,7 +1842,9 @@ func from_dict(d: Dictionary) -> bool:
 	markets.from_dict(d.get("markets", {}) as Dictionary, int(d.get("rng", 1)))
 	price_factor = float(d.get("price_factor", 1.0))
 	city = City.from_dict(d["city"] as Dictionary) if d.get("city", null) is Dictionary else null
-	if city == null:
+	if city != null:
+		city.compute(self)
+	else:
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
 	Ventures.refresh_effects(self)
 	if worth_history.is_empty():

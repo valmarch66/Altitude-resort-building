@@ -49,21 +49,21 @@ const TIERS: Array[Dictionary] = [
 
 ## Catalogue de construction. cost : coût du chantier (€) ; days : durée ; prog : gabarit du chantier au rendu.
 const ITEMS: Array[Dictionary] = [
-	{"id": "chalet", "name": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 60,
+	{"id": "chalet", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 60,
 		"prog": "chalet", "zone": Z_RES, "blurb": "Chalet familial bois et pierre, se loue à la semaine l'hiver."},
-	{"id": "immeuble", "name": "Petit immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 110,
+	{"id": "immeuble", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 110,
 		"prog": "saisonniers", "zone": Z_RES, "blurb": "Un local au rez-de-chaussée et quatre appartements."},
-	{"id": "residence", "name": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 150,
+	{"id": "residence", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 150,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Grands appartements et penthouse, clientèle touristique."},
-	{"id": "hotel", "name": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 180,
+	{"id": "hotel", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 180,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Quarante chambres : beaucoup de touristes et d'emplois."},
-	{"id": "commerce", "name": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 45,
+	{"id": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 45,
 		"prog": "chalet", "zone": Z_COM, "blurb": "Un local de plain-pied : boulangerie, bar, boutique..."},
-	{"id": "garage", "name": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
+	{"id": "garage", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Cinq boxes fermés, petits loyers réguliers."},
-	{"id": "parking", "name": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 40,
+	{"id": "parking", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 40,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Dix places couvertes louées à l'année."},
-	{"id": "place", "name": "Place publique", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 0,
+	{"id": "place", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 0,
 		"prog": "", "zone": Z_NONE, "blurb": "Fontaine, bancs et sapin décoré : le quartier gagne en attrait."},
 ]
 
@@ -284,7 +284,7 @@ static func district_at(c: Vector2) -> String:
 func parcel_price(g: Game, p: int) -> int:
 	var c: Vector2 = center(p)
 	var d: Dictionary = Catalog.district(district_at(c))
-	var v: float = CELL * CELL * 26.0 * float(d["price"]) / 11200.0
+	var v: float = CELL * CELL * 18.0 * float(d["price"]) / 11200.0
 	v *= 1.0 + 0.4 * clampf(1.0 - c.distance_to(CENTER) / 380.0, 0.0, 1.0)
 	v *= 1.35 if road_access(p) else 0.8
 	v *= 1.0 + 0.3 * clampf(1.0 - c.distance_to(LIFT_BOTTOM) / 260.0, 0.0, 1.0)
@@ -609,6 +609,31 @@ func step_day(g: Game) -> void:
 
 ## Population, touristes, emplois, commerces, puis demande (-1 à 1) et rang de la ville.
 func _update_demand(g: Game) -> void:
+	compute(g)
+	var t: int = 0
+	for i: int in TIERS.size():
+		if pop >= int(TIERS[i]["pop"]):
+			t = i
+	if t > tier:
+		tier = t
+		g.push_news("%s devient un %s ! Les prix du foncier et de l'immobilier montent." % [g.city_name(), tier_name().to_lower()], "good")
+		g.flags["city_tier_%d" % tier] = true
+	# Le foncier suit la taille de la ville ; l'attractivité suit les places et les commerces.
+	g.price_factor = clampf(0.45 + float(pop) / 900.0, 0.45, 0.95)
+	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(shops) * 1.5 + float(tier) * 6.0, 0.15), 0.0, 100.0)
+	version += 1
+
+
+func _places() -> int:
+	var n: int = 0
+	for f: int in feature:
+		if f == F_PLACE:
+			n += 1
+	return n
+
+
+## Chiffres de la ville recalculés depuis les bâtiments (sans rien changer à la partie).
+func compute(g: Game) -> void:
 	var cap: float = 0.0
 	var bed: float = 0.0
 	var job: float = 6.0  # téléski et services du hameau
@@ -622,10 +647,7 @@ func _update_demand(g: Game) -> void:
 				bed += 84.0
 			if l.kind == "commerce" or l.kind == "venue":
 				shop += 1
-	var places: int = 0
-	for f: int in feature:
-		if f == F_PLACE:
-			places += 1
+	var places: int = _places()
 	pop = int(cap * 0.8)
 	bed += cap * 0.6
 	beds = int(bed)
@@ -637,18 +659,6 @@ func _update_demand(g: Game) -> void:
 	demand_res = clampf((job * 1.6 + 24.0 + float(places) * 4.0 - float(pop)) / maxf(30.0, float(pop) * 0.6), -1.0, 1.0)
 	demand_tour = clampf((ski - bed) / maxf(60.0, bed * 0.6), -1.0, 1.0)
 	demand_com = clampf(((float(pop) + bed * 0.4) / 32.0 - float(shop)) / maxf(2.0, float(shop) + 1.0), -1.0, 1.0)
-	var t: int = 0
-	for i: int in TIERS.size():
-		if pop >= int(TIERS[i]["pop"]):
-			t = i
-	if t > tier:
-		tier = t
-		g.push_news("%s devient un %s ! Les prix du foncier et de l'immobilier montent." % [g.city_name(), tier_name().to_lower()], "good")
-		g.flags["city_tier_%d" % tier] = true
-	# Le foncier suit la taille de la ville ; l'attractivité suit les places et les commerces.
-	g.price_factor = clampf(0.45 + float(pop) / 900.0, 0.45, 0.95)
-	g.attract = clampf(lerpf(g.attract, 34.0 + float(places) * 3.0 + float(shop) * 1.5 + float(tier) * 6.0, 0.15), 0.0, 100.0)
-	version += 1
 
 
 ## Les promoteurs du coin construisent sur les parcelles zonées et desservies, selon la demande.
