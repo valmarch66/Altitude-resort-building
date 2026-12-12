@@ -118,3 +118,17 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
 - 38 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 181 appels / 488 k ; Hameau 2 ans 166 / 408 k.
 - Restes : toucher un équipement n'ouvre pas de fiche ; panneau Bâtir haut ; page Banque ~260-340 appels (interface) ;
   pas d'ombre de contact ; objectifs pas encore adaptés au Hameau.
+
+## Cycle C, agent « domaine » (12 déc. 2026, branche magnat-domaine) — docs/CYCLE_C_BRIEF.md
+- Pistes refaites (render/ski_view.gd, deux modes) : couloir damé clair (velours et raccords de dameuse, traces de ski,
+  bosses sur rouges/noires), bourrelet de bord bleuté, liseré fin de couleur, voile pastel très léger, piquets de
+  balisage, panneau de départ, forêt dégagée le long des pistes. Plus de bandes de couleur.
+- Remontées : gares aval/amont modelées (toit, poulie, quai), pylônes sur le relief, câbles en chaînette, sièges,
+  cabines et perches animés ; skieurs modelés qui descendent en courbes.
+- Phase 9 au Hameau : outil « Ski » dans Construire (ui/ski_mode.gd) : téléski 90 k€, télésiège 320 k€, télécabine
+  900 k€ (gare aval puis gare amont, chantier 1-2 mois), puis pistes verte/bleue/rouge/noire tracées seules depuis la
+  gare amont selon la pente. Effets : attractivité, clientèle (demande touristique), valeur des parcelles proches de la
+  gare (jusqu'à +35 %), quartier de front de neige zoné à l'ouverture, forfaits et entretien au bilan mensuel.
+- Sauvegarde : clé optionnelle `ski` dans `city` (absente = vieux téléski et sa verte).
+- Tests : tests/test_ski.gd (4 tests, 42 au total) ; tools/ui_flow.gd étendu (télésiège + piste rouge par les boutons).
+- Captures : /mnt/project-files/altitude/magnat/captures/cycleC/S_avant_* et S_apres_* ; outil tools/ski_capture.gd.

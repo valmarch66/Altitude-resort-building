@@ -112,11 +112,11 @@ void fragment() {
 	// y deviennent invisibles).
 	float bw = max(0.30, v_dist * 0.0021) / v_half;
 	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.925 - bw * 0.5)));
-	float edge_k = mix(0.45, 0.85, smoothstep(180.0, 900.0, v_dist));
+	float edge_k = mix(0.45, 0.75, smoothstep(180.0, 900.0, v_dist));
 	vec3 tint = COLOR.rgb;
 	// Voile pastel très léger de la couleur sur le damé, un peu plus présent au loin : la piste se lit comme
 	// un couloir, jamais comme une bande criarde.
-	float wash = mix(0.10, 0.26, smoothstep(150.0, 900.0, v_dist));
+	float wash = mix(0.06, 0.15, smoothstep(150.0, 900.0, v_dist));
 	vec3 pastel = mix(vec3(1.0), tint * 1.25 + vec3(0.12), 0.5);
 	col = mix(col, col * pastel, wash * (1.0 - smoothstep(0.9, 0.97, e)));
 	// La neige ne fond qu'en vraie saison d'été, comme celle du relief et des toits.
@@ -151,7 +151,7 @@ void fragment() {
 }
 """
 
-const PREVIEW_OK: Color = Color(1.0, 1.0, 1.0, 0.75)
+const PREVIEW_OK: Color = Color(1.0, 0.62, 0.12, 0.85)
 const PREVIEW_BAD: Color = Color(0.95, 0.22, 0.18, 0.75)
 
 var view: StationView
@@ -209,6 +209,7 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, skiers: int) -> 
 	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	pm.no_depth_test = true
 	pm.render_priority = 2
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_preview_mi.material_override = pm
 	_preview_mi.visible = false
 	add_child(_preview_mi)
@@ -991,7 +992,7 @@ func preview_lift(kind: String, a: Vector2, b: Vector2, ok: bool) -> void:
 		var p1: Vector2 = a.lerp(b, float(i + 1) / float(n))
 		var y0: float = _gy(p0.x, p0.y) + tower
 		var y1: float = _gy(p1.x, p1.y) + tower
-		_pv_quad(st, Vector3(p0.x + s.x, y0, p0.y + s.y), Vector3(p1.x + s.x, y1, p1.y + s.y), Vector3(p1.x - s.x, y1, p1.y - s.y), Vector3(p0.x - s.x, y0, p0.y - s.y), col)
+		_pv_quad(st, Vector3(p0.x + s.x * 1.6, y0, p0.y + s.y * 1.6), Vector3(p1.x + s.x * 1.6, y1, p1.y + s.y * 1.6), Vector3(p1.x - s.x * 1.6, y1, p1.y - s.y * 1.6), Vector3(p0.x - s.x * 1.6, y0, p0.y - s.y * 1.6), col)
 		var c0: Vector2 = p0 + s * 6.0
 		var c1: Vector2 = p1 + s * 6.0
 		var c2: Vector2 = p1 - s * 6.0
@@ -1019,16 +1020,26 @@ func preview_piste(pts: PackedVector2Array, color: int, w: float, ok: bool) -> v
 	for q: Vector2 in pts:
 		arr.append(q)
 	var path: PackedVector2Array = StationView.catmull(arr, 6.0)
-	var col: Color = Color(TINTS[color].lightened(0.25), 0.6) if ok else PREVIEW_BAD
+	var col: Color = Color(TINTS[color].lightened(0.45), 0.42) if ok else Color(PREVIEW_BAD, 0.45)
+	var rim: Color = Color(TINTS[color], 0.9) if ok else PREVIEW_BAD
+	# Côtés calculés par sommet (tangente moyenne) : bande continue, sans recouvrement aux virages
+	# (les quads superposés se doublaient en stries avec la transparence).
+	var side: PackedVector2Array = PackedVector2Array()
+	for i: int in path.size():
+		var t: Vector2 = path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]
+		t = t.normalized()
+		side.append(Vector2(-t.y, t.x))
+	var hw: float = w * 0.5
 	for i: int in path.size() - 1:
-		var d: Vector2 = (path[i + 1] - path[i]).normalized()
-		var s: Vector2 = Vector2(-d.y, d.x) * w * 0.5
-		var l0: Vector2 = path[i] + s
-		var r0: Vector2 = path[i] - s
-		var l1: Vector2 = path[i + 1] + s
-		var r1: Vector2 = path[i + 1] - s
-		_pv_quad(st, Vector3(l0.x, _gy(l0.x, l0.y) + 0.4, l0.y), Vector3(l1.x, _gy(l1.x, l1.y) + 0.4, l1.y),
-			Vector3(r1.x, _gy(r1.x, r1.y) + 0.4, r1.y), Vector3(r0.x, _gy(r0.x, r0.y) + 0.4, r0.y), col)
+		for band: Array in [[-hw + 1.8, hw - 1.8, col], [hw - 1.8, hw, rim], [-hw, -hw + 1.8, rim]]:
+			var o0: float = band[0]
+			var o1: float = band[1]
+			var a0: Vector2 = path[i] + side[i] * o1
+			var b0: Vector2 = path[i] + side[i] * o0
+			var a1: Vector2 = path[i + 1] + side[i + 1] * o1
+			var b1: Vector2 = path[i + 1] + side[i + 1] * o0
+			_pv_quad(st, Vector3(a0.x, _gy(a0.x, a0.y) + 0.4, a0.y), Vector3(a1.x, _gy(a1.x, a1.y) + 0.4, a1.y),
+				Vector3(b1.x, _gy(b1.x, b1.y) + 0.4, b1.y), Vector3(b0.x, _gy(b0.x, b0.y) + 0.4, b0.y), band[2] as Color)
 	_preview_mi.mesh = st.commit()
 	_preview_mi.visible = true
 

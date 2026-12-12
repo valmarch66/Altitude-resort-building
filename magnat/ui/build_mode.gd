@@ -6,7 +6,7 @@ extends Control
 
 signal toggled(on: bool)
 
-const TOOLS: Array[Array] = [["road", "Route"], ["zone", "Zoner"], ["buy", "Acheter"], ["build", "Bâtir"], ["line", "Navette"], ["demolish", "Démolir"]]
+const TOOLS: Array[Array] = [["road", "Route"], ["zone", "Zoner"], ["buy", "Acheter"], ["build", "Bâtir"], ["line", "Navette"], ["ski", "Ski"], ["demolish", "Démolir"]]
 const ZONE_UI: Array[Color] = [Color("9AA3A8"), Color("4E9A57"), Color("3F78C8"), Color("D98A35"), Color("8C735A"), Color("2F6B45")]
 
 var game: Game
@@ -39,6 +39,7 @@ var _rank_label: Label
 var _msg: Label
 var _safe_bottom: float = 0.0
 var _last_ver: int = -1
+var ski_mode: SkiMode   ## outil « Domaine » (ui/ski_mode.gd)
 
 
 func setup(g: Game, v: StationView, h: Hud, cam: Camera3D) -> void:
@@ -46,6 +47,7 @@ func setup(g: Game, v: StationView, h: Hud, cam: Camera3D) -> void:
 	view = v
 	hud = h
 	camera = cam
+	ski_mode = SkiMode.new(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_fab()
@@ -277,6 +279,8 @@ func set_tool(key: String) -> void:
 			_say("Choisissez une catégorie, un bâtiment, puis touchez une parcelle. Les services publics se posent sur une parcelle de la commune.")
 		"line":
 			_say("Touchez les arrêts dans l'ordre, sur les routes. Le bus suit la route d'un arrêt à l'autre.")
+		"ski":
+			_say(ski_mode.hint())
 		"demolish":
 			_say("Touchez une route, une place ou une zone à effacer.")
 	_rebuild_ctx()
@@ -288,6 +292,8 @@ func _clear_selection() -> void:
 	road_a = Vector2i(-1, -1)
 	road_b = Vector2i(-1, -1)
 	line_stops = []
+	if ski_mode != null:
+		ski_mode.clear()
 	if view != null:
 		view.set_ghost("", -1, 0.0, false)
 		view.set_preview([] as Array[int], [] as Array[int], true)
@@ -372,6 +378,8 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 				line_stops.append(n2)
 			_show_line_preview()
 			_rebuild_ctx()
+		"ski":
+			ski_mode.on_tap(g)
 		"demolish":
 			sel_edge = _edge_near(g)
 			sel_parcel = City.parcel_at(g.x, g.z) if sel_edge < 0 else -1
@@ -471,6 +479,8 @@ func _rebuild_ctx() -> void:
 		_ctx.remove_child(c)
 		c.queue_free()
 	match tool:
+		"ski":
+			ski_mode.build_ctx(_ctx)
 		"road":
 			var gauge: HBoxContainer = Kit.hbox(6)
 			for gk: Array in [[City.ROAD_STREET, "Rue · %s" % Kit.short_money(City.ROAD_COST)], [City.ROAD_AVENUE, "Avenue · %s" % Kit.short_money(City.AVENUE_COST)]]:
@@ -816,6 +826,8 @@ class ToolGlyph extends Control:
 		var c: Color = color
 		var P: Callable = func(x: float, y: float) -> Vector2: return o + Vector2(x, y) * s
 		match glyph:
+			"ski":
+				SkiMode.draw_glyph(self, o, s, c, w)
 			"road":
 				draw_line(P.call(0.3, 0.95), P.call(0.42, 0.05), c, w, true)
 				draw_line(P.call(0.7, 0.95), P.call(0.58, 0.05), c, w, true)

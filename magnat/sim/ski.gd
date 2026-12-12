@@ -21,7 +21,7 @@ const LIFTS: Array[Dictionary] = [
 ]
 const COLOR_NAMES: Array[String] = ["Verte", "Bleue", "Rouge", "Noire"]
 ## Pente visée par le tracé automatique (dénivelé / distance), et largeur damée (m).
-const COLOR_SLOPE: Array[float] = [0.13, 0.22, 0.32, 0.46]
+const COLOR_SLOPE: Array[float] = [0.18, 0.30, 0.44, 0.60]
 const COLOR_WIDTH: Array[float] = [34.0, 32.0, 28.0, 24.0]
 const PISTE_BASE: int = 10000
 const PISTE_PER_M: Array[int] = [18, 20, 24, 28]

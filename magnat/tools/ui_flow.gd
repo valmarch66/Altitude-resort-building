@@ -291,3 +291,66 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _frames(2)
 	_check(_find("Fermer") != null, "fiche Commune affichée")
 	await _press("Fermer")
+	await _domaine(bm)
+
+
+func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
+	if n == null:
+		n = hud
+	if n is Button and (n as Button).is_visible_in_tree() and n.has_meta(key) and n.get_meta(key) == val:
+		return n as Button
+	for c: Node in n.get_children():
+		var r: Button = _find_meta(key, val, c)
+		if r != null:
+			return r
+	return null
+
+
+func _press_meta(key: String, val: Variant) -> void:
+	await _frames(2)
+	var b: Button = _find_meta(key, val)
+	if b == null or b.disabled:
+		_check(false, "bouton %s=%s introuvable ou désactivé" % [key, str(val)])
+		return
+	b.pressed.emit()
+	await _frames(2)
+
+
+## Cycle C : outil Ski, télésiège (gare aval puis amont), ouverture, piste rouge tracée depuis la gare amont.
+func _domaine(bm: BuildMode) -> void:
+	hud.close_modal()
+	hud.close_sheet()
+	await _frames(3)
+	game.cash += 3000000
+	var dom: SkiDomain = game.city.domain
+	var ab: Array[Vector2] = []
+	for cand: Array in [[Vector2(-110, -208), Vector2(-150, -640)], [Vector2(-160, -208), Vector2(-200, -640)],
+			[Vector2(150, -215), Vector2(190, -640)], [Vector2(-60, -230), Vector2(-90, -640)]]:
+		if dom.lift_error(game, game.city, "telesiege", cand[0] as Vector2, cand[1] as Vector2) == "":
+			ab = [cand[0] as Vector2, cand[1] as Vector2]
+			break
+	_check(ab.size() == 2, "tracé de télésiège libre")
+	if ab.size() < 2:
+		return
+	await _press("Construire")
+	await _press("Ski")
+	_check(bm.tool == "ski", "outil Ski ouvert")
+	await _press_meta("ski_mode", "telesiege")
+	bm.on_map_tap(Vector2(195, 200), Vector3(ab[0].x, 0.0, ab[0].y))
+	bm.on_map_tap(Vector2(195, 200), Vector3(ab[1].x, 0.0, ab[1].y))
+	var n0: int = dom.lifts.size()
+	await _press_meta("ski_validate", true)
+	_check(dom.lifts.size() == n0 + 1, "télésiège lancé (%s)" % bm.message)
+	var li: int = dom.lifts.size() - 1
+	for i: int in int(dom.lifts[li]["days"]) + 1:
+		game.step_day()
+	hud.close_modal()
+	_check(dom.is_open(li), "télésiège ouvert")
+	await _press_meta("ski_mode", "piste")
+	await _press_meta("ski_color", 2)
+	bm.on_map_tap(Vector2(195, 200), Vector3(ab[1].x, 0.0, ab[1].y))
+	var p0: int = dom.pistes.size()
+	await _press_meta("ski_validate", true)
+	_check(dom.pistes.size() == p0 + 1 and int(dom.pistes[p0]["color"]) == 2, "piste rouge lancée (%s)" % bm.message)
+	await _press("Terminer")
+	_check(not bm.active, "mode Construire fermé")
