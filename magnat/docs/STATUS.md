@@ -59,3 +59,18 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
   nouveaux bâtiments une seule fois (drapeau content2).
 - 25 tests verts, ui_flow PARCOURS OK. Worktree neuf : lancer `godot --headless --path . --import` avant les tests.
 - Restes : fumée de cheminée, traces de pas, village encore aéré, marges des programmes larges (palace très rentable).
+
+## Cycle A, phase 1 « identité » (12 déc. 2026, branche magnat-identite)
+- Chargement web (web/shell.html) : village alpin au crépuscule en SVG, fenêtres qui s'allument avec la jauge, cheminées,
+  neige, blason et marque « Pierre & Poudreuse », jauge laiton avec pourcentage, astuces qui défilent. Mécanismes gardés
+  (altitudeDownload, watchdog 45 s, Réessayer, zones sûres --sat/--sab).
+- Achat en un écran : la fiche d'un bien en vente propose « Acheter au prix » (apport 10/20/40 %/comptant pré-rempli au
+  plus juste, crédit 20 ans, tuiles À sortir / Crédit / Solde par mois) ; « Faire une offre plus basse » ouvre la
+  négociation habituelle. Terrain : bouton d'achat avec le total frais compris.
+- Identité : vignettes illustrées par type de bien (ui/icon.gd, rendues une fois en texture : pas d'appel de dessin en
+  plus), en-têtes de fiches avec chiffre clé en grand (Kit.hero, Kit.stat), coins plus ronds, boutons 50 px, segments
+  et curseurs 44 px, boutons de vitesse et de fiche 44 px. Lignes de listes sans trou d'appui entre deux cartes.
+- Formes douces : render/props.gd (sapins à étages bombés et bord festonné, voitures galbées, lampadaires le long des
+  routes du village) ; neige des toits aux coins arrondis et rives à festons adoucis (chalet.gd, aussi pour les immeubles).
+- Perf carte (page=map, échelle 2) : 160 appels / 528 k primitives (avant 159 / 476 k). Vue large : 178 / 495 k.
+- Captures : /mnt/project-files/altitude/magnat/captures/cycleA/I_*.png.

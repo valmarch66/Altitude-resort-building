@@ -4,6 +4,10 @@ extends Control
 
 var icon: String = "market"
 var color: Color = Kit.INK
+## Vrai : dessine la vignette en vectoriel (rendu du cache). Faux : affiche la texture en cache.
+var raw: bool = false
+## Vignettes rendues une seule fois dans une SubViewport : un seul appel de dessin par vignette affichée.
+static var _vcache: Dictionary = {}
 
 
 static func make(name: String, col: Color, px: float = 22.0) -> Icon:
@@ -24,6 +28,9 @@ func set_icon(name: String, col: Color) -> void:
 func _draw() -> void:
 	var s: float = minf(size.x, size.y)
 	var o: Vector2 = (size - Vector2(s, s)) * 0.5
+	if icon.begins_with("v_") and not raw:
+		draw_texture_rect(_vtex(icon), Rect2(o, Vector2(s, s)), false)
+		return
 	if icon.begins_with("v_"):
 		# Vignettes illustrées (en-têtes de fiches, lignes de listes) : repère 48 × 48.
 		draw_set_transform(o, 0.0, Vector2(s / 48.0, s / 48.0))
@@ -126,6 +133,26 @@ const V_STONE: Color = Color("A39C92")
 const V_WALL: Color = Color("EBDDC2")
 const V_WARM: Color = Color("FFC27A")
 const V_FIR: Color = Color("2E5446")
+
+
+static func _vtex(name: String) -> Texture2D:
+	if _vcache.has(name):
+		return _vcache[name] as Texture2D
+	var px: int = 168
+	var vp: SubViewport = SubViewport.new()
+	vp.size = Vector2i(px, px)
+	vp.transparent_bg = true
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var ic: Icon = Icon.new()
+	ic.icon = name
+	ic.raw = true
+	ic.size = Vector2(px, px)
+	vp.add_child(ic)
+	(Engine.get_main_loop() as SceneTree).root.add_child(vp)
+	var tex: Texture2D = vp.get_texture()
+	_vcache[name] = tex
+	return tex
 
 
 ## Vignette correspondant à un type de lot (Lot.kind).
