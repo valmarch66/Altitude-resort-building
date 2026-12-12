@@ -132,6 +132,13 @@ var _overlay: MeshInstance3D
 var _ghost: MeshInstance3D
 var _preview: MeshInstance3D
 var _road_ver: int = -1
+var _line_ver: int = -1
+var _bus_road_ver: int = -1
+var _buses: MultiMeshInstance3D
+var _bus_paths: Array[PackedVector3Array] = []
+var _bus_stops: Array[PackedFloat32Array] = []   ## distances des arrêts le long de chaque parcours
+var _bus_t: PackedFloat32Array = PackedFloat32Array()
+var _bus_wait: PackedFloat32Array = PackedFloat32Array()
 var _city_ver: int = -1
 var overlay_on: bool = false
 var _grid_trees: Array[Transform3D] = []   ## sapins candidats dans la vallée constructible
@@ -1012,6 +1019,8 @@ func _process(delta: float) -> void:
 			mm.set_instance_transform(i, Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1.4, 1.4, 1.4)), pos))
 	if _cars != null:
 		_step_cars(delta)
+	if _buses != null and _buses.visible:
+		_step_buses(delta)
 	if _ghost != null and _ghost.visible:
 		var a: float = 0.68 + 0.14 * sin(Time.get_ticks_msec() * 0.006)
 		var gm: StandardMaterial3D = _ghost.material_override as StandardMaterial3D
@@ -1319,24 +1328,14 @@ func _refresh_city() -> void:
 		if _city_roads != null:
 			_city_roads.queue_free()
 		var k: MeshKit = MeshKit.new()
-		for i: int in _road_paths.size():
-			var path: PackedVector2Array = _road_paths[i]
-			var lift: float = 0.02 * float(i % 2)
-			_ribbon(k, path, 11.0, 0.35 + lift, Color(0.90, 0.89, 0.87), KIND_GROUND_SNOW)
-			_ribbon(k, path, 7.0, 0.45 + lift, Color(0.72, 0.68, 0.64), MeshKit.KIND_PLAIN)
-			var acc: float = 0.0
-			for j: int in range(1, path.size()):
-				acc += path[j].distance_to(path[j - 1])
-				if acc > 46.0:
-					acc = 0.0
-					var d: Vector2 = (path[j] - path[j - 1]).normalized()
-					var p: Vector2 = path[j] + Vector2(-d.y, d.x) * 5.6
-					var y: float = Terrain.height(p.x, p.y)
-					k.box(Vector3(p.x, y + 2.2, p.y), Vector3(0.09, 2.2, 0.09), Color(0.2, 0.22, 0.24))
-					k.box(Vector3(p.x, y + 4.5, p.y), Vector3(0.22, 0.25, 0.22), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+		CityRoads.build(k, c)
 		_city_roads = _add_mesh(k, false)
 		if _cars != null:
 			_set_car_paths()
+	if c.line_version != _line_ver or c.road_version != _bus_road_ver:
+		_line_ver = c.line_version
+		_bus_road_ver = c.road_version
+		_set_bus_paths()
 	if c.version != _city_ver:
 		_city_ver = c.version
 		_rebuild_feats()
@@ -1357,6 +1356,15 @@ func _rebuild_feats() -> void:
 			_chapel(k, City.center(p), c.facing(p))
 		elif f == City.F_PLACE:
 			_place(k, City.center(p), p)
+		elif f == City.F_CIVIC:
+			var e: Dictionary = c.civic_at(p)
+			if not e.is_empty():
+				var ctr: Vector2 = City.center(p)
+				CivicMesh.emit(k, String(e["id"]), Vector3(ctr.x, Terrain.height(ctr.x, ctr.y), ctr.y), float(e["rot"]), c.civic_progress(p), p)
+	# Abris des arrêts de navette, posés à l'angle du carrefour le plus dégagé.
+	for n: Vector2i in c.all_stops():
+		var sp: Vector3 = CityRoads.stop_spot(c, n)
+		CivicMesh.shelter(k, Vector3(sp.x, Terrain.height(sp.x, sp.z), sp.z), sp.y)
 	_city_feats = _add_mesh(k, true)
 
 
@@ -1495,7 +1503,13 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 	var key: String = "%s|%d" % [item_id, p]
 	if String(_ghost.get_meta("key", "")) != key:
 		_ghost.set_meta("key", key)
-		if String(it["kind"]) == "place":
+		if String(it["kind"]) == "civic":
+			var kc: MeshKit = MeshKit.new()
+			CivicMesh.emit(kc, item_id, Vector3.ZERO, 0.0, 1.0, p)
+			CityRoads.radius_ring(kc, float(it["radius"]))
+			_ghost.mesh = kc.commit()
+			_ghost.position = Vector3(ctr.x, Terrain.height(ctr.x, ctr.y), ctr.y)
+		elif String(it["kind"]) == "place":
 			var k: MeshKit = MeshKit.new()
 			_place(k, Vector2.ZERO, 0)
 			_ghost.mesh = k.commit()
@@ -1550,3 +1564,122 @@ func set_preview(edges: Array[int], parcels: Array[int], ok: bool, node: Vector2
 		_ov_rect(st, np, 4.5, Color(0.98, 0.82, 0.40, 0.95), 1.3)
 	_preview.mesh = st.commit()
 	_preview.visible = true
+
+
+# =============================================================================================
+# Navettes : bus qui suivent chaque ligne (aller-retour) et marquent l'arrêt
+# =============================================================================================
+
+const BUS_SPEED: float = 11.0
+const BUS_DWELL: float = 2.6
+
+
+func _set_bus_paths() -> void:
+	var c: City = game.city
+	_bus_paths.clear()
+	_bus_stops.clear()
+	for l: Array in c.lines:
+		var route: Array[Vector2i] = c.line_route(l)
+		if route.size() < 2:
+			continue
+		var nodes: Array[Vector2i] = route.duplicate()
+		var back: Array[Vector2i] = route.duplicate()
+		back.reverse()
+		back.pop_front()
+		nodes.append_array(back)
+		var pts: PackedVector2Array = PackedVector2Array()
+		for n: Vector2i in nodes:
+			pts.append(City.node_pos(n.x, n.y))
+		pts = _densify(pts, 4.0)
+		var path: PackedVector3Array = PackedVector3Array()
+		var stops: PackedFloat32Array = PackedFloat32Array()
+		var acc: float = 0.0
+		for i: int in pts.size():
+			if i > 0:
+				acc += pts[i].distance_to(pts[i - 1])
+			path.append(Vector3(pts[i].x, Terrain.height(pts[i].x, pts[i].y), pts[i].y))
+			for sn: Variant in l:
+				var sv: Vector2i = sn as Vector2i
+				if City.node_pos(sv.x, sv.y).distance_to(pts[i]) < 0.5:
+					stops.append(acc)
+		_bus_paths.append(path)
+		_bus_stops.append(stops)
+	var count: int = 0
+	for p2: PackedVector3Array in _bus_paths:
+		count += 2 if p2.size() > 40 else 1
+	if _buses == null:
+		_buses = MultiMeshInstance3D.new()
+		_buses.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mesh: ArrayMesh = CivicMesh.bus()
+		mesh.surface_set_material(0, building_mat)
+		var mm0: MultiMesh = MultiMesh.new()
+		mm0.transform_format = MultiMesh.TRANSFORM_3D
+		mm0.mesh = mesh
+		_buses.multimesh = mm0
+		add_child(_buses)
+	_buses.multimesh.instance_count = count
+	_buses.visible = count > 0
+	_bus_t.resize(count)
+	_bus_wait.resize(count)
+	var bi: int = 0
+	for li: int in _bus_paths.size():
+		var n2: int = 2 if _bus_paths[li].size() > 40 else 1
+		for j: int in n2:
+			_bus_t[bi] = _path_len(_bus_paths[li]) * float(j) / float(n2)
+			_bus_wait[bi] = 0.0
+			bi += 1
+	if count > 0:
+		_step_buses(0.0)
+
+
+func _path_len(path: PackedVector3Array) -> float:
+	var l: float = 0.0
+	for i: int in range(1, path.size()):
+		l += Vector2(path[i].x, path[i].z).distance_to(Vector2(path[i - 1].x, path[i - 1].z))
+	return l
+
+
+## Point du parcours à la distance d (et direction).
+func _path_at(path: PackedVector3Array, d: float) -> Array[Vector3]:
+	var acc: float = 0.0
+	for i: int in range(1, path.size()):
+		var l: float = Vector2(path[i].x, path[i].z).distance_to(Vector2(path[i - 1].x, path[i - 1].z))
+		if acc + l >= d or i == path.size() - 1:
+			var t: float = clampf((d - acc) / maxf(l, 0.001), 0.0, 1.0)
+			return [path[i - 1].lerp(path[i], t), path[i] - path[i - 1]]
+		acc += l
+	return [path[0], Vector3.FORWARD]
+
+
+func _step_buses(delta: float) -> void:
+	var mm: MultiMesh = _buses.multimesh
+	var bi: int = 0
+	for li: int in _bus_paths.size():
+		var path: PackedVector3Array = _bus_paths[li]
+		var total: float = _path_len(path)
+		var n2: int = 2 if path.size() > 40 else 1
+		for j: int in n2:
+			var t: float = _bus_t[bi]
+			if _bus_wait[bi] > 0.0:
+				_bus_wait[bi] -= delta
+			else:
+				var nt: float = t + delta * BUS_SPEED
+				# Arrêt marqué : le bus s'immobilise quelques secondes à chaque arrêt franchi.
+				for sd: float in _bus_stops[li]:
+					if t < sd and nt >= sd:
+						nt = sd + 0.01
+						_bus_wait[bi] = BUS_DWELL
+						break
+				t = fposmod(nt, maxf(total, 1.0))
+				_bus_t[bi] = t
+			var pa: Array[Vector3] = _path_at(path, t)
+			var dir: Vector3 = pa[1]
+			dir.y = 0.0
+			if dir.length() < 0.001:
+				dir = Vector3.FORWARD
+			dir = dir.normalized()
+			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
+			var pos: Vector3 = pa[0] - side * 1.9
+			pos.y = Terrain.height(pos.x, pos.z) + 0.45
+			mm.set_instance_transform(bi, Transform3D(Basis.looking_at(dir, Vector3.UP), pos))
+			bi += 1
