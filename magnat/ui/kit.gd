@@ -416,12 +416,17 @@ static func hero(vignette: String, eyebrow: String, value: String, caption: Stri
 
 
 ## Tuile de chiffre clé (titre court, valeur en gras).
-static func stat(title: String, value: String, col: Color = INK) -> PanelContainer:
+static func stat(title: String, value: String, col: Color = INK, dark: bool = false) -> PanelContainer:
 	var p: PanelContainer = card("Tile")
+	if dark:
+		p.add_theme_stylebox_override("panel", flat(Color(PAPER, 0.07), 12, Color(BRASS_LIGHT, 0.30), 1, 8.0))
+		col = CREAM if col == INK else col
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v: VBoxContainer = vbox(1)
 	p.add_child(v)
 	var t: Label = label(title, "Caption")
+	if dark:
+		t.add_theme_color_override("font_color", BRASS_LIGHT)
 	t.clip_text = true
 	v.add_child(t)
 	var val: Label = label(value, "H2")
@@ -432,9 +437,9 @@ static func stat(title: String, value: String, col: Color = INK) -> PanelContain
 
 
 ## Rangée de tuiles : [[titre, valeur, couleur?], ...].
-static func stats_row(items: Array) -> HBoxContainer:
+static func stats_row(items: Array, dark: bool = false) -> HBoxContainer:
 	var h: HBoxContainer = hbox(8)
 	for it: Variant in items:
 		var a: Array = it as Array
-		h.add_child(stat(String(a[0]), String(a[1]), a[2] as Color if a.size() > 2 else INK))
+		h.add_child(stat(String(a[0]), String(a[1]), a[2] as Color if a.size() > 2 else INK, dark))
 	return h

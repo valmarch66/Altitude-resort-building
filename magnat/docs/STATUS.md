@@ -86,3 +86,22 @@ Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
 - 32 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 175 appels / 495 k ; Hameau 97-191 appels / 140-360 k.
 - Restes : objectifs, onglet Chantiers et page Station pas encore adaptés au Hameau ; bâtiments sur une seule
   parcelle ; pas de démolition de bâtiment ni de permis dans le Hameau ; onglets sans icônes redessinées.
+
+## Cycle B, agent « premium » (12 déc. 2026, branche magnat-premium)
+- Fin de l'effet « Game Boy » : relief en maillage indexé à normales lissées (maille 10 m au village, diagonale choisie
+  selon la pente), occlusion douce des creux peinte dans les sommets, bosses et congères par le shader (s'estompent au
+  loin), neige bleutée dans les pentes et les creux, rochers à strates. Lumière filmique (exposition 0,86), ambiance bleu
+  ciel, soleil chaud, brume bleutée plus légère, saturation +8 %. Ombres : portée ajustée à la hauteur de la caméra
+  (200-820 m, bords nets de près), 1re cascade resserrée, fondu entre cascades, flou 1,6. Matières procédurales dans le
+  shader des bâtiments (bois en planches veinées, pierre en moellons, crépi grainé, neige des toits bleutée côté ombre,
+  feuillage des sapins en touffes) qui s'effacent avec la distance. Sapins proches à 10 pans (au lieu de 8), LOD à 600 m.
+- Banque : tableau de bord (dette totale, mensualités, intérêts restants, jauge du taux d'endettement avec la limite de
+  40 %, capacité restante), un encart par prêt (bien et type de prêt, taux, capital restant, mensualité, date de fin,
+  barre « remboursé », Renégocier / Solder), échéancier de la dette jusqu'à extinction (repères 5/10/15/20 ans),
+  simulateur « Combien puis-je emprunter ? » (montant, 15/20/25 ans → mensualité, taux, coût du crédit, avis de la
+  banque). Marche aussi dans le Hameau (prêts de construction). Aucune donnée de sauvegarde ajoutée.
+- Perf (échelle 2) : carte page=map 158 → 140 appels, 528 k → 534 k primitives ; vue large 175 → 181 appels, 495 k → 488 k ;
+  village rapproché 60 → 40 appels, 546 k → 500 k ; Hameau 97 appels, 198 k → 233 k.
+- 32 tests, PARCOURS OK, DÉFILEMENT OK. Captures : /mnt/project-files/altitude/magnat/captures/cycleB/P_*.png.
+- Restes : routes encore en aplat (fichier de l'agent infrastructures), pas d'ombre de contact au pied des bâtiments,
+  dans le Hameau le bouton « Construire » chevauche la feuille ouverte (ui/build_mode.gd).

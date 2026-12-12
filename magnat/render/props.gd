@@ -115,7 +115,7 @@ static func ring(c: Vector3, r: float, n: int, phase: float = 0.0, rz: float = -
 static func fir(near: bool) -> ArrayMesh:
 	var s: Soft = Soft.new()
 	var trunk: Color = Color(0.32, 0.22, 0.15)
-	var sides: int = 8 if near else 6
+	var sides: int = 10 if near else 6
 	if near:
 		var t0: PackedVector3Array = ring(Vector3(0, 0.0, 0), 0.28, 5)
 		var t1: PackedVector3Array = ring(Vector3(0, 1.7, 0), 0.22, 5)
