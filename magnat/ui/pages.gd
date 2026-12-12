@@ -19,7 +19,7 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 		"mine":
 			return _mine(body)
 		"bank":
-			return _bank(body)
+			return _bank(state, body)
 		"works":
 			return _works(body)
 		"station":
@@ -346,69 +346,87 @@ func _mine(body: VBoxContainer) -> Dictionary:
 # Banque
 # =============================================================================================
 
-func _bank(body: VBoxContainer) -> Dictionary:
+func _bank(state: Dictionary, body: VBoxContainer) -> Dictionary:
+	var loans: Array[Lot] = []
+	for l: Lot in game.my_lots():
+		if l.loan_left > 0:
+			loans.append(l)
+	var income: int = game.monthly_income()
+	var debt_m: int = game.monthly_debt()
+	var interest_left: int = 0
+	for l0: Lot in loans:
+		interest_left += maxi(0, l0.loan_monthly * _months_left(l0) - l0.loan_left)
+	# --- Tableau de bord ---
 	var c: PanelContainer = Kit.card("Ink")
-	var v: VBoxContainer = Kit.vbox(4)
+	var v: VBoxContainer = Kit.vbox(6)
 	c.add_child(v)
-	var k: Label = Kit.label("CAPACITÉ D'EMPRUNT RESTANTE", "Caption")
+	var k: Label = Kit.label("DETTE TOTALE", "Caption")
 	k.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	v.add_child(k)
+	var big: Label = Kit.label(Catalog.money(game.total_debt()), "Big")
+	big.add_theme_color_override("font_color", Kit.CREAM)
+	v.add_child(big)
+	v.add_child(Kit.stats_row([["Mensualités", Catalog.money(debt_m) + " / mois"], ["Intérêts restants", Kit.short_money(interest_left)]], true))
+	var ratio: float = float(debt_m) / float(maxi(income, 1))
+	var rh: HBoxContainer = Kit.hbox(6)
+	var rl: Label = Kit.label("Taux d'endettement", "Light")
+	rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rh.add_child(rl)
+	var rv: Label = Kit.label("%s  /  limite %s" % [Catalog.pct(ratio), Catalog.pct(Catalog.DEBT_RATIO)], "Light")
+	rv.add_theme_color_override("font_color", Kit.BRASS_LIGHT if ratio <= Catalog.DEBT_RATIO * 0.8 else Color("F0A36B"))
+	rh.add_child(rv)
+	v.add_child(rh)
+	var gauge: Chart.Gauge = Chart.Gauge.new()
+	gauge.value = ratio / 0.6
+	gauge.limit = Catalog.DEBT_RATIO / 0.6
+	gauge.dark = true
+	v.add_child(gauge)
 	var room: int = game.room_monthly()
 	var cap: int = _capital_for(room, game.loan_rate(20), 20)
-	v.add_child(Kit.label("%s / mois  ≈  %s sur 20 ans" % [Catalog.money(room), Kit.short_money(cap)], "LightValue"))
-	var n: Label = Kit.label("Taux à 20 ans : %s · la banque prête jusqu'à %s de vos revenus." % [Catalog.pct(game.rate / 100.0, 2),
-		Catalog.pct(Catalog.DEBT_RATIO)], "Caption", true)
-	n.add_theme_color_override("font_color", Kit.CREAM_DEEP)
-	v.add_child(n)
+	var capl: Label = Kit.label("Capacité restante : %s / mois, soit environ %s sur 20 ans à %s." % [Kit.short_money(room),
+		Kit.short_money(cap), Catalog.pct(game.loan_rate(20) / 100.0, 2)], "Light", true)
+	capl.add_theme_color_override("font_color", Kit.CREAM_DEEP)
+	v.add_child(capl)
 	body.add_child(c)
-	body.add_child(_invest_card())
+	# --- Un encart par prêt ---
+	if loans.is_empty():
+		body.add_child(_note("Aucun prêt en cours. La banque finance jusqu'à 90 % d'un achat ou d'une construction."))
+	else:
+		body.add_child(Kit.section("Vos prêts · %d" % loans.size()))
+		for l2: Lot in loans:
+			body.add_child(_loan_card(l2))
+		body.add_child(_note("Renégocier : possible quand les taux baissent d'au moins 0,4 point (1 % du capital + 1 500 € de frais). Solder coûte 2 % de pénalité."))
+		# --- Échéancier ---
+		body.add_child(Kit.section("Échéancier de la dette"))
+		var proj: Array[int] = _debt_schedule(loans)
+		var ch: Chart = Chart.new()
+		ch.values = proj
+		ch.accent_last = false
+		ch.fill_color = Color(Kit.RED, 0.10)
+		ch.line_color = Kit.RED
+		ch.left_label = "Aujourd'hui · " + Kit.short_money(proj[0])
+		ch.right_label = "Dette soldée · %s" % _month_label(proj.size() - 1)
+		for yr: int in range(5, int((proj.size() - 1) / 12) + 1, 5):
+			ch.marks.append([yr * 12, "%d ans" % yr])
+		ch.custom_minimum_size = Vector2(0, 150)
+		body.add_child(ch)
+		var in5: int = proj[mini(60, proj.size() - 1)]
+		body.add_child(_note("Dans 5 ans, il restera %s à rembourser si vous n'empruntez plus." % Catalog.money(in5)))
+	# --- Simulateur ---
+	body.add_child(Kit.section("Combien puis-je emprunter ?"))
+	body.add_child(_borrow_sim(state))
+	# --- Revenus retenus ---
 	var card: PanelContainer = Kit.card()
 	var v2: VBoxContainer = Kit.vbox(5)
 	card.add_child(v2)
-	v2.add_child(Kit.kv("Revenus retenus par la banque", Catalog.money(game.monthly_income()) + " / mois"))
+	v2.add_child(Kit.kv("Revenus retenus par la banque", Catalog.money(income) + " / mois"))
 	v2.add_child(_note("Revenus d'activité %s + 80 %% des loyers et des bénéfices de vos commerces." % Catalog.money(Catalog.SALARY)))
-	v2.add_child(Kit.kv("Mensualités en cours", Catalog.money(game.monthly_debt()) + " / mois"))
-	v2.add_child(Kit.kv("Dette totale", Catalog.money(game.total_debt())))
 	v2.add_child(Kit.kv("Trésorerie", Catalog.money(game.cash), Kit.RED if game.cash < 0 else Kit.SLATE))
 	if game.cash < 0:
 		v2.add_child(_note("Découvert : agios de %s par an, et au-delà de %s la banque finit par vendre un bien." % [
 			Catalog.pct(Catalog.OVERDRAFT_RATE), Catalog.money(-Catalog.OVERDRAFT_LIMIT)], Kit.RED))
 	body.add_child(card)
-	var loans: Array[Lot] = []
-	for l: Lot in game.my_lots():
-		if l.loan_left > 0:
-			loans.append(l)
-	if not loans.is_empty():
-		body.add_child(Kit.section("Vos prêts · %d" % loans.size()))
-		for l2: Lot in loans:
-			var lc: PanelContainer = Kit.card()
-			var lv: VBoxContainer = Kit.vbox(5)
-			lc.add_child(lv)
-			var lh: HBoxContainer = Kit.hbox(6)
-			var lt: Label = Kit.label(l2.title(), "H2")
-			lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lh.add_child(lt)
-			lh.add_child(Kit.label(Catalog.pct(l2.loan_rate / 100.0, 2), "H2"))
-			lv.add_child(lh)
-			lv.add_child(Kit.kv("Capital restant · mensualité", "%s · %s / mois" % [Catalog.money(l2.loan_left), Catalog.money(l2.loan_monthly)]))
-			var row: HBoxContainer = Kit.hbox(8)
-			var lid: int = l2.id
-			if game.can_renegotiate(l2):
-				var rb: Button = Kit.button("Renégocier à %s · %s" % [Catalog.pct(game.loan_rate(20) / 100.0, 2), Kit.short_money(game.renegotiate_fee(l2))], "Primary", func() -> void:
-					var err: String = game.renegotiate(game.lot(lid))
-					if err != "":
-						_err(err))
-				rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				row.add_child(rb)
-			var pb: Button = Kit.button("Solder · %s" % Kit.short_money(l2.loan_left + int(float(l2.loan_left) * 0.02)), "", func() -> void:
-				var err2: String = game.repay_loan(game.lot(lid))
-				if err2 != "":
-					_err(err2))
-			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(pb)
-			lv.add_child(row)
-			body.add_child(lc)
-		body.add_child(_note("Quand les taux baissent d'au moins 0,4 point, renégociez (1 % du capital + 1 500 € de frais). Solder coûte 2 % de pénalité."))
+	body.add_child(_invest_card())
 	body.add_child(Kit.section("Patrimoine net, mois par mois"))
 	var chart: Chart = Chart.new()
 	chart.values = game.worth_history
@@ -419,11 +437,146 @@ func _bank(body: VBoxContainer) -> Dictionary:
 	return {"title": "Banque", "sub": "Banque des Cimes · conseiller M. Perrin", "live": true}
 
 
-func _capital_for(monthly: int, rate_pct: float, years: int) -> int:
+## Encart d'un prêt : bien financé, capital restant, mensualité, taux, fin, progression, actions.
+func _loan_card(l: Lot) -> PanelContainer:
+	var lc: PanelContainer = Kit.card()
+	var lv: VBoxContainer = Kit.vbox(6)
+	lc.add_child(lv)
+	var lh: HBoxContainer = Kit.hbox(6)
+	var lt: Label = Kit.label(l.title(), "H2")
+	lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lt.clip_text = true
+	lh.add_child(lt)
+	lh.add_child(Kit.chip(Catalog.pct(l.loan_rate / 100.0, 2), Kit.INK, Kit.BRASS_LIGHT))
+	lv.add_child(lh)
+	var b: Building = game.building(l.building)
+	var what: String = "Prêt de construction" if l.is_new else "Prêt immobilier"
+	lv.add_child(_note("%s · %s" % [what, b.name if b != null else ""]))
+	var left: int = _months_left(l)
+	var elapsed: int = maxi(0, (game.day - l.buy_day) / Catalog.DAYS_PER_MONTH)
+	var total: int = maxi(1, elapsed + left)
+	var p0: int = _capital_for(l.loan_monthly, l.loan_rate, 0, total)
+	var paid: float = clampf(1.0 - float(l.loan_left) / float(maxi(maxi(p0, l.loan_left), 1)), 0.0, 1.0)
+	lv.add_child(Kit.stats_row([["Capital restant", Kit.short_money(l.loan_left)], ["Mensualité", Catalog.money(l.loan_monthly)],
+		["Fin", _month_label(left)]]))
+	var ph: HBoxContainer = Kit.hbox(6)
+	var pl: Label = Kit.label("Remboursé %s" % Catalog.pct(paid), "Caption")
+	pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ph.add_child(pl)
+	ph.add_child(Kit.label("encore %s" % _duration(left), "Caption"))
+	lv.add_child(ph)
+	lv.add_child(Kit.progress(paid, Kit.GREEN))
+	var row: HBoxContainer = Kit.hbox(8)
+	var lid: int = l.id
+	if game.can_renegotiate(l):
+		var rb: Button = Kit.button("Renégocier à %s" % Catalog.pct(game.loan_rate(20) / 100.0, 2), "Primary", func() -> void:
+			_err(game.renegotiate(game.lot(lid))))
+		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(rb)
+	var pb: Button = Kit.button("Solder · %s" % Kit.short_money(l.loan_left + int(float(l.loan_left) * 0.02)), "", func() -> void:
+		_err(game.repay_loan(game.lot(lid))))
+	pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(pb)
+	lv.add_child(row)
+	return lc
+
+
+## Simulateur d'emprunt : montant et durée → mensualité, taux, coût du crédit, avis de la banque.
+func _borrow_sim(state: Dictionary) -> PanelContainer:
+	var cardc: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(6)
+	cardc.add_child(v)
+	var years: int = int(state.get("sim_years", 20))
+	if not state.has("sim_amount"):
+		# Par défaut : ce que la banque accorderait aujourd'hui sur 20 ans (arrondi à 10 000 €).
+		state["sim_amount"] = clampi(_capital_for(game.room_monthly(), game.loan_rate(20), 20) / 10000 * 10000, 20000, 2000000)
+	var amount: int = int(state["sim_amount"])
+	var amt_l: Label = Kit.label("", "Value")
+	v.add_child(amt_l)
+	var res: HBoxContainer = Kit.hbox(8)
+	var verdict: Label = _note("")
+	var refresh: Callable = func() -> void:
+		var a: int = int(state["sim_amount"])
+		var y: int = int(state.get("sim_years", 20))
+		var r: float = game.loan_rate(y)
+		var m: int = Catalog.monthly_payment(a, r, y)
+		amt_l.text = "Emprunter %s sur %d ans" % [Catalog.money(a), y]
+		for ch: Node in res.get_children():
+			ch.queue_free()
+		res.add_child(Kit.stat("Mensualité", Catalog.money(m)))
+		res.add_child(Kit.stat("Taux", Catalog.pct(r / 100.0, 2)))
+		res.add_child(Kit.stat("Coût du crédit", Kit.short_money(m * y * 12 - a)))
+		var room: int = game.room_monthly()
+		var max_a: int = _capital_for(room, r, y)
+		if m <= room:
+			verdict.text = "Accord probable : il reste %s / mois de marge (jusqu'à %s sur %d ans)." % [Kit.short_money(room - m), Kit.short_money(max_a), y]
+			verdict.add_theme_color_override("font_color", Kit.GREEN)
+		else:
+			verdict.text = "Refus probable : mensualité au-delà de %s de vos revenus. Maximum sur %d ans : %s." % [
+				Catalog.pct(Catalog.DEBT_RATIO), y, Kit.short_money(max_a)]
+			verdict.add_theme_color_override("font_color", Kit.RED)
+	var sl: HSlider = _slider(20000.0, 2000000.0, 10000.0, float(amount), func(val: float) -> void:
+		state["sim_amount"] = int(val)
+		refresh.call())
+	v.add_child(sl)
+	v.add_child(_seg([[15, "15 ans"], [20, "20 ans"], [25, "25 ans"]], years, func(key: Variant) -> void:
+		state["sim_years"] = int(key)
+		hud.rerender()))
+	v.add_child(res)
+	v.add_child(verdict)
+	refresh.call()
+	return cardc
+
+
+## Nombre de mensualités restantes (même calcul que le bilan mensuel, donc même date que l'échéancier).
+func _months_left(l: Lot) -> int:
+	var one: Array[Lot] = [l]
+	return _debt_schedule(one).size() - 1
+
+
+## Dette totale projetée mois par mois (mêmes règles que le bilan mensuel), jusqu'à extinction.
+func _debt_schedule(loans: Array[Lot]) -> Array[int]:
+	var left: Array[int] = []
+	for l: Lot in loans:
+		left.append(l.loan_left)
+	var out: Array[int] = []
+	for _m: int in 481:
+		var tot: int = 0
+		for i: int in loans.size():
+			tot += left[i]
+		out.append(tot)
+		if tot <= 0:
+			break
+		for i2: int in loans.size():
+			if left[i2] > 0:
+				var it: int = int(float(left[i2]) * loans[i2].loan_rate / 1200.0)
+				left[i2] -= mini(left[i2], maxi(1, loans[i2].loan_monthly - it))
+	return out
+
+
+## Mois de jeu dans `months` mois : « mars an 14 ».
+func _month_label(months: int) -> String:
+	var mi: int = 10 + game.day / Catalog.DAYS_PER_MONTH + months
+	return "%s an %d" % [Catalog.MONTH_SHORT[mi % 12], 1 + mi / 12]
+
+
+func _duration(months: int) -> String:
+	var y: int = months / 12
+	var m: int = months % 12
+	if y == 0:
+		return "%d mois" % m
+	if m == 0:
+		return "%d an%s" % [y, "s" if y > 1 else ""]
+	return "%d an%s %d mois" % [y, "s" if y > 1 else "", m]
+
+
+func _capital_for(monthly: int, rate_pct: float, years: int, months: int = 0) -> int:
 	if monthly <= 0:
 		return 0
 	var r: float = rate_pct / 1200.0
-	var n: float = float(years * 12)
+	var n: float = float(months if months > 0 else years * 12)
+	if r <= 0.0:
+		return int(float(monthly) * n)
 	return int(float(monthly) * (1.0 - pow(1.0 + r, -n)) / r)
 
 
