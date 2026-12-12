@@ -527,6 +527,7 @@ func _rebuild_ctx() -> void:
 					b.add_theme_stylebox_override("normal", dot)
 					b.add_theme_stylebox_override("hover", dot)
 				var zz: int = z
+				b.set_meta("zone", z)
 				b.pressed.connect(func() -> void:
 					zone_pick = zz
 					_say("Touchez les parcelles à passer en « %s »." % City.ZONE_NAMES[zz].to_lower() if zz != City.Z_NONE else "Touchez les parcelles dont on efface la zone.")
@@ -726,6 +727,10 @@ func _update_header() -> void:
 	# Cycle C : au lieu des barres H/C/T, ce qui manque le plus aux habitants, en clair (détail : fiche Habitants).
 	var need: Label = Kit.label(c.people.short_need(c), "Small")
 	need.add_theme_color_override("font_color", Kit.GREEN if c.people.advice(c).is_empty() else Kit.RED)
+	if hud.guide != null and hud.guide.in_tutorial():
+		# Parcours guidé : une seule consigne à la fois (les besoins des habitants viendront après).
+		need.text = "Étape %d / %d" % [game.guide + 1, Game.GUIDE_STEPS]
+		need.add_theme_color_override("font_color", Kit.BRASS_DARK)
 	need.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_demand.add_child(need)
 

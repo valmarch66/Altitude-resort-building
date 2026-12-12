@@ -12,6 +12,7 @@ var hud: Hud
 var layer: CanvasLayer
 var title: Control
 var build_mode: BuildMode
+var guide: Guide   ## parcours guidé du Hameau (ui/guide.gd)
 var _acc: float = 0.0
 var _save_cd: float = 25.0
 var _focused: int = -1
@@ -64,6 +65,9 @@ func _ready() -> void:
 	build_mode = BuildMode.new()
 	hud.add_child(build_mode)
 	build_mode.setup(game, view, hud, rig.camera)
+	guide = Guide.new()
+	hud.add_child(guide)
+	guide.setup(game, hud, build_mode, rig)
 	game.month_closed.connect(func(_r: Dictionary) -> void: SaveStore.write(game))
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
@@ -426,18 +430,7 @@ func _welcome() -> void:
 
 
 func _welcome_hameau() -> void:
-	var v: VBoxContainer = Kit.vbox(10)
-	var t: Label = Kit.label("Bienvenue aux %s" % WorldGen.HAMEAU_NAME, "Title")
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	v.add_child(Kit.label("Une chapelle, quelques fermes, une route et un vieux téléski. Vous avez %s et un banquier patient." % Catalog.money(game.cash), "Body", true))
-	v.add_child(Kit.label("Touchez « Construire » : tracez une rue, zonez des parcelles, achetez-en une à la commune et bâtissez votre premier chalet. Le hameau deviendra village, puis commune.", "Body", true))
-	v.add_child(Kit.label("Vos bâtiments se louent, se rénovent et se revendent comme à Val Sorbier.", "Small", true))
-	v.add_child(Kit.button("Construire", "Primary", func() -> void:
-		hud.close_modal()
-		hud.set_speed(1)
-		build_mode.set_active(true)))
-	hud.show_modal(v)
+	guide.welcome(0)
 
 
 ## Prépare une partie du Hameau pour une capture : n jours de jeu automatique (routes, zonage, chantiers).

@@ -13,6 +13,8 @@ var layer: String = "":          ## "", "price", "sat" (satisfaction, Hameau), "
 	set(v):
 		layer = v
 		price_layer = v == "price"
+## Parcours guidé : bâtiment mis en avant (halo pulsé, étiquette toujours affichée), -1 sinon.
+var highlight: int = -1
 var _rects: Array[Rect2] = []
 var _ids: Array[int] = []
 
@@ -60,7 +62,7 @@ func _status(b: Building) -> Dictionary:
 		var t: String = "À vendre · " + Kit.short_money(min_ask)
 		if listed > 1:
 			t = "%d à vendre · dès %s" % [listed, Kit.short_money(min_ask)]
-		return {"kind": "sale", "text": t, "mine": mine}
+		return {"kind": "sale", "text": t, "mine": mine, "ask": min_ask}
 	return {}
 
 
@@ -84,6 +86,9 @@ func _draw() -> void:
 		var st: Dictionary = _status(b)
 		var is_sel: bool = b.id == selected
 		if st.is_empty() and not is_sel:
+			continue
+		# Hameau : on n'affiche pas les annonces hors de portée (apport et frais au-delà de la trésorerie).
+		if game.city != null and not is_sel and b.id != highlight and String(st.get("kind", "")) == "sale" and float(st.get("ask", 0)) * 0.3 > float(game.cash):
 			continue
 		var top: Vector3 = view.top_of(b)
 		if camera.is_position_behind(top):
@@ -157,7 +162,13 @@ func _draw() -> void:
 			bg = Kit.RED
 			fg = Kit.PAPER
 			edge = Kit.PAPER
-		if (far or mode2 == 2) and not is_sel2:
+		if b2.id == highlight and not is_sel2:
+			var pulse: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.005)
+			var hr: Rect2 = (pl[2] as Rect2).grow(3.0 + 3.0 * pulse)
+			var hs: StyleBoxFlat = _pill(Color(0, 0, 0, 0), Color(Color("F2C46B"), 0.5 + 0.5 * pulse))
+			hs.set_border_width_all(3)
+			draw_style_box(hs, hr)
+		if (far or mode2 == 2) and not is_sel2 and b2.id != highlight:
 			draw_circle(p2, 6.5, edge)
 			draw_circle(p2, 4.5, bg)
 			_rects.append(Rect2(p2 - Vector2(16, 16), Vector2(32, 32)))
@@ -191,7 +202,7 @@ func _draw() -> void:
 
 
 func _prio(it: Array) -> int:
-	if bool(it[4]):
+	if bool(it[4]) or (it[1] as Building).id == highlight:
 		return 0
 	var k: String = String((it[2] as Dictionary).get("kind", ""))
 	return 1 if k in ["mine", "works", "site", "auction"] else 2

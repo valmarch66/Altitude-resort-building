@@ -1725,10 +1725,10 @@ func guide_progress() -> String:
 	if id == "village" or id == "commune" or id == "station":
 		var ti: int = {"village": 1, "commune": 2, "station": 3}[id]
 		var need: int = int(City.TIERS[ti]["pop"])
-		var miss: Array[String] = city.missing_for(ti)
 		var txt: String = "%d / %d habitants" % [mini(city.pop, need), need]
-		if not miss.is_empty():
-			txt += " · manque : " + ", ".join(miss).to_lower()
+		for cid: Variant in (City.TIERS[ti]["need"] as Array):
+			if not city.has_civic(String(cid)):
+				txt += " · %s %s" % [String(City.item(String(cid))["name"]).to_lower(), "en chantier" if city.has_civic(String(cid), false) else "à bâtir"]
 		return txt
 	return ""
 

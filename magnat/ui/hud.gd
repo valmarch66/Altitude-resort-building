@@ -27,6 +27,12 @@ var _speed_btns: Array[Button] = []
 var _objective: PanelContainer
 var _obj_label: Label
 var _obj_hint: Label
+var _obj_kick: Label
+var _obj_star: Icon
+var _obj_info: Icon
+var _obj_go: Button
+## Parcours guidé du Hameau (ui/guide.gd), posé par scenes/main.gd.
+var guide: Guide
 var _tabbar: PanelContainer
 var _tab_btns: Array[Button] = []
 var _sheet: PanelContainer
@@ -90,7 +96,7 @@ func _layout() -> void:
 	_top.position = Vector2(10.0, safe_top + 8.0)
 	_top.size = Vector2(size.x - 20.0, 0.0)
 	_objective.position = Vector2(10.0, _top.position.y + _top.size.y + 6.0)
-	_obj_hint.custom_minimum_size.x = size.x - 46.0
+	_obj_hint.custom_minimum_size.x = size.x - 46.0 - ((_obj_go.get_combined_minimum_size().x + 8.0) if _obj_go.visible else 0.0)
 	_objective.size = Vector2(size.x - 20.0, 0.0)
 	_toasts.position = Vector2(14.0, _objective.position.y + _objective.size.y + 6.0)
 	_toasts.size = Vector2(size.x - 28.0, 0.0)
@@ -299,6 +305,7 @@ func _build_top() -> void:
 		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
 		b.add_child(ic)
 		var idx: int = [0, 1, 2][i]
+		b.set_meta("guide_speed", idx)
 		b.pressed.connect(func() -> void: set_speed(idx))
 		speeds.add_child(b)
 		_speed_btns.append(b)
@@ -360,12 +367,48 @@ func refresh_bar() -> void:
 		var ms: int = int(game.city.people.resident_sat() * 100.0)
 		_pop_label.text = "%d hab. · %d %%" % [game.city.pop, ms]
 		_pop_btn.custom_minimum_size.x = Kit.base_font().get_string_size(_pop_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0
-	if game.objective < Game.OBJECTIVES.size():
+	if game.city != null:
+		_refresh_guide()
+	elif game.objective < Game.OBJECTIVES.size():
 		_obj_label.text = String(Game.OBJECTIVES[game.objective]["text"])
 		_obj_hint.text = String(Game.OBJECTIVES[game.objective]["hint"])
 	else:
 		_obj_label.text = "Val Sorbier est à vous. Continuez à bâtir votre empire."
 		_obj_hint.text = ""
+	if game.city == null and _obj_kick.visible:
+		_obj_kick.visible = false
+		_obj_go.visible = false
+		_obj_star.visible = true
+		_obj_info.visible = true
+		call_deferred("_layout")
+
+
+## Bandeau du Hameau : étape du parcours, prime, avancement chiffré et bouton « Y aller ».
+func _refresh_guide() -> void:
+	var g: Dictionary = game.guide_goal()
+	var was: String = _obj_kick.text + _obj_hint.text + str(_obj_go.visible)
+	_obj_star.visible = false
+	_obj_info.visible = false
+	_obj_kick.visible = true
+	if g.is_empty():
+		_obj_kick.text = "STATION"
+		_obj_label.text = "Les Arcelles sont devenues une station. Continuez à bâtir !"
+		_obj_hint.visible = false
+		_obj_go.visible = false
+	else:
+		var tut: bool = game.guide < Game.GUIDE_STEPS
+		var kick: String = ("ÉTAPE %d / %d" % [game.guide + 1, Game.GUIDE_STEPS]) if tut else "OBJECTIF"
+		if int(g["reward"]) > 0:
+			kick += "  ·  PRIME " + Catalog.money(int(g["reward"])).to_upper()
+		_obj_kick.text = kick
+		_obj_label.text = String(g["text"])
+		_obj_hint.text = game.guide_progress()
+		_obj_hint.visible = _obj_hint.text != ""
+		_obj_go.text = (guide.go_label() if guide != null else String(g["go"])) + "  ›"
+		_obj_go.visible = true
+	if was != _obj_kick.text + _obj_hint.text + str(_obj_go.visible):
+		_objective.reset_size()
+		call_deferred("_layout")
 
 
 # =============================================================================================
@@ -379,26 +422,56 @@ func _build_objective() -> void:
 	_objective.add_theme_stylebox_override("panel", st)
 	_objective.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_objective)
-	var v: VBoxContainer = Kit.vbox(2)
-	_objective.add_child(v)
+	var row: HBoxContainer = Kit.hbox(8)
+	_objective.add_child(row)
+	var v: VBoxContainer = Kit.vbox(1)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(v)
+	# Hameau : « ÉTAPE 2 / 9 · PRIME 2 000 € » au-dessus de la phrase de l'étape.
+	_obj_kick = Kit.label("", "Caption")
+	_obj_kick.add_theme_color_override("font_color", Kit.BRASS)
+	_obj_kick.visible = false
+	v.add_child(_obj_kick)
 	var h: HBoxContainer = Kit.hbox(8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(h)
-	h.add_child(Icon.make("star", Kit.BRASS, 16.0))
+	_obj_star = Icon.make("star", Kit.BRASS, 16.0)
+	h.add_child(_obj_star)
 	_obj_label = Kit.label("", "Light")
 	_obj_label.clip_text = true
 	_obj_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_obj_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(_obj_label)
-	h.add_child(Icon.make("info", Kit.BRASS_LIGHT, 16.0))
+	_obj_info = Icon.make("info", Kit.BRASS_LIGHT, 16.0)
+	h.add_child(_obj_info)
 	_obj_hint = Kit.label("", "Caption", true)
 	_obj_hint.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	_obj_hint.visible = false
 	v.add_child(_obj_hint)
+	# Hameau : bouton de l'étape, qui ouvre directement la bonne fiche ou le bon outil (ui/guide.gd).
+	_obj_go = Kit.button("Y aller", "Accent")
+	_obj_go.custom_minimum_size = Vector2(0, 44)
+	_obj_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_obj_go.set_meta("guide_go", true)
+	_obj_go.visible = false
+	_obj_go.pressed.connect(func() -> void:
+		if guide != null:
+			guide.go())
+	row.add_child(_obj_go)
 	_objective.gui_input.connect(func(e: InputEvent) -> void:
 		if _is_tap(e):
+			if game.city != null and guide != null:
+				guide.show_advice()
+				return
 			_obj_hint.visible = not _obj_hint.visible
 			_objective.reset_size()
 			call_deferred("_layout"))
+
+
+## Bouton « Y aller » de l'étape en cours (cible du halo quand rien d'autre n'est ouvert).
+func guide_button() -> Button:
+	return _obj_go if _obj_go.is_visible_in_tree() else null
 
 
 func _is_tap(e: InputEvent) -> bool:
@@ -431,6 +504,9 @@ func _on_news(text: String, kind: String) -> void:
 		elif kind == "good":
 			sound.play("coins", 0.8)
 	if kind == "info" and _stack.size() > 0:
+		return
+	# Parcours guidé du Hameau : on garde l'écran calme (annonces, rivaux, événements restent dans le journal).
+	if guide != null and guide.in_tutorial() and kind in ["deal", "rival", "event"]:
 		return
 	toast(text, kind)
 
@@ -775,15 +851,19 @@ func has_modal() -> bool:
 	return _modal != null
 
 
-func show_report(r: Dictionary) -> void:
+func show_report(r: Dictionary, detail: bool = false) -> void:
 	var v: VBoxContainer = Kit.vbox(6)
 	var t: Label = Kit.label(String(r.get("title", "Bilan du mois")), "Title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var sub: Label = Kit.label(game.date_label() + " · " + String(r.get("rank", "")), "Caption")
+	var sub: Label = Kit.label(game.date_label() + " · " + (game.city.tier_name() if game.city != null else String(r.get("rank", ""))), "Caption")
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
 	v.add_child(Kit.separator())
+	if game.city != null and r.has("pop") and not detail:
+		_report_hameau(v, r)
+		show_modal(v)
+		return
 	v.add_child(Kit.section("Entrées"))
 	v.add_child(Kit.kv("Loyers encaissés", Catalog.money(int(r["rent"])), Kit.GREEN))
 	v.add_child(Kit.kv("Revenus d'activité", Catalog.money(int(r["salary"])), Kit.GREEN))
@@ -824,3 +904,50 @@ func show_report(r: Dictionary) -> void:
 	var b: Button = Kit.button("Continuer", "Primary", close_modal)
 	v.add_child(b)
 	show_modal(v)
+
+
+## Bilan du Hameau en quatre lignes : vos locations (nettes du crédit), vos chantiers, la commune, les habitants.
+func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
+	var net_rent: int = int(r["rent"]) - int(r["rent_costs"]) - int(r["charges"]) - int(r["interest"]) - int(r["principal"]) - int(r["tax"])
+	var nr: int = int(r.get("rented", 0))
+	var rows: Array[Array] = [
+		["Vos locations", ("Loyers %s − crédit et charges %s%s" % [Catalog.money(int(r["rent"])), Catalog.money(int(r["rent"]) - net_rent),
+			" · l'hiver rapporte bien plus" if net_rent < 0 and not ((game.month_index() + 11) % 12 in [11, 0, 1, 2]) else ""]) if nr > 0 else "Aucun bien loué : louez pour encaisser", net_rent],
+		["Vos chantiers", ("%d en cours · apports versés" % int(r.get("sites", 0))) if int(r.get("sites", 0)) > 0 else "Aucun chantier en cours", -int(r["build"])],
+		["La commune", "Taxes reversées, subventions, entretien", int(r.get("city_net", 0))],
+	]
+	for row: Array in rows:
+		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
+			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))
+	var dp: int = int(r.get("pop_delta", 0))
+	v.add_child(_report_line("Habitants", "%d au total" % int(r["pop"]), ("+%d" % dp) if dp >= 0 else str(dp), Kit.GREEN if dp > 0 else (Kit.RED if dp < 0 else Kit.SLATE_SOFT)))
+	v.add_child(Kit.separator())
+	var dc: int = int(r.get("cash_delta", 0))
+	v.add_child(Kit.kv("Trésorerie", "%s  (%s%s ce mois)" % [Catalog.money(int(r["cash"])), "+" if dc >= 0 else "", Catalog.money(dc)], Kit.RED if int(r["cash"]) < 0 else Kit.INK, true))
+	for e: Variant in (r.get("events", []) as Array):
+		var ev: PanelContainer = Kit.card("Ink")
+		ev.add_child(Kit.label(String(e), "Light", true))
+		v.add_child(ev)
+	var g: Dictionary = game.guide_goal()
+	if not g.is_empty():
+		var nx: Label = Kit.label("Prochaine étape : " + String(g["text"]), "Small", true)
+		nx.add_theme_color_override("font_color", Kit.BRASS_DARK)
+		nx.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(nx)
+	v.add_child(Kit.button("Continuer", "Primary", close_modal))
+	v.add_child(Kit.button("Voir le détail", "Ghost", func() -> void: show_report(r, true)))
+
+
+func _report_line(title: String, sub: String, value: String, col: Color) -> HBoxContainer:
+	var h: HBoxContainer = Kit.hbox(8)
+	var tv: VBoxContainer = Kit.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(Kit.label(title, "H2"))
+	var sl: Label = Kit.label(sub, "Caption", true)
+	tv.add_child(sl)
+	h.add_child(tv)
+	var vl: Label = Kit.label(value, "Value")
+	vl.add_theme_color_override("font_color", col)
+	vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(vl)
+	return h
