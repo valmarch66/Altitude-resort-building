@@ -45,3 +45,17 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Types de clientèle (familles, aisés, internationaux) et avis détaillés ; agence de gestion.
 - Calque d'occupation sur la carte.
 - Autres stations, scénarios, sons.
+
+## Étape 2 (12 déc. 2026, version 9 de la démo)
+Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
+- **Prestige** : chalets à 3 habillages (madriers, crépi + bois, crépi), volets, encadrements, toits épais à stalactites,
+  guirlandes ; immeubles en 3 standings ; place en marché de Noël, chapelle refaite ; titres de section laiton (Kit.section
+  renvoie un Control). Perf carte : ~137-158 appels, ~440-464 k primitives.
+- **Contenu** : placements (sim/markets.gd : livret, obligations, indice Europe 50, 3 actions tourisme, courtage, flat tax),
+  résidence sociale et résidence palace, garages et parkings, parking souterrain, activités (sim/ventures.gd : boulangerie,
+  bar, location de skis, restaurant, spa, patinoire ; gamme, personnel, améliorations, gérance, revente), 8 défis,
+  bâtiments 3D dans render/extra_mesh.gd.
+- Sauvegarde : clés optionnelles (markets, acc.ventures/invest, lot.social/venture/v_*) ; anciennes parties reçoivent les
+  nouveaux bâtiments une seule fois (drapeau content2).
+- 25 tests verts, ui_flow PARCOURS OK. Worktree neuf : lancer `godot --headless --path . --import` avant les tests.
+- Restes : fumée de cheminée, traces de pas, village encore aéré, marges des programmes larges (palace très rentable).
