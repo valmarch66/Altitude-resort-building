@@ -860,3 +860,111 @@ static func bus() -> ArrayMesh:
 	var k: MeshKit = MeshKit.new()
 	bus_into(k, NAVETTE)
 	return k.commit()
+
+
+# ---- Église du village (Hameau) : nef crépie à chaînes d'angle, clocher-porche à bulbe savoyard, abside -------
+static func church(k: MeshKit, base: Transform3D, key: int) -> void:
+	k.xform = base
+	_pad(k, 8.5, 11.5, GRAVEL)
+	var hx: float = 4.6
+	var hz: float = 6.5
+	var wh: float = 7.0
+	var nave: Transform3D = base * Transform3D(Basis(), Vector3(0.0, 0.0, -1.0))
+	house(k, nave, hx, hz, wh, 38.0, 0.7, RENDER, key, false, false, 1.1)
+	k.xform = nave
+	# Chaînes d'angle en pierre et corniche.
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			for i: int in 6:
+				var long: bool = i % 2 == 0
+				k.box(Vector3(sx * (hx + 0.02), 1.5 + float(i) * 0.95, sz * (hz - (0.4 if long else 0.28))), Vector3(0.05, 0.36, 0.5 if long else 0.32), STONE)
+	# Hautes baies cintrées éclairées, trois par côté.
+	for sx2: float in [-1.0, 1.0]:
+		var n: Vector3 = Vector3(sx2, 0.0, 0.0)
+		var o: Vector3 = Vector3(sx2 * hx, 0.0, -hz)
+		var r: Vector3 = Vector3(0.0, 0.0, 1.0)
+		for j: int in 3:
+			var uc: float = 2.6 + float(j) * 4.0
+			window(k, o, r, n, uc, 2.3, 1.05, 2.5, STONE)
+			cyl(k, Vector3(sx2 * (hx + 0.02), 4.8, -hz + uc), n, 0.66, 0.05, 12, STONE, MeshKit.KIND_PLAIN, true)
+			cyl(k, Vector3(sx2 * (hx + 0.05), 4.8, -hz + uc), n, 0.52, 0.06, 12, GLASS, MeshKit.KIND_GLOW, true)
+	# Abside en demi-rond au chevet, toit conique enneigé.
+	cyl(k, Vector3(0.0, -0.6, -hz), Vector3.UP, 3.75, 1.7, 16, STONE, MeshKit.KIND_PLAIN, false)
+	cyl(k, Vector3(0.0, 1.1, -hz), Vector3.UP, 3.6, 4.9, 16, RENDER, MeshKit.KIND_PLAIN, false)
+	cyl(k, Vector3(0.0, 6.0, -hz), Vector3.UP, 4.1, 0.35, 16, ROOF, MeshKit.KIND_PLAIN, false)
+	cyl(k, Vector3(0.0, 6.35, -hz), Vector3.UP, 4.0, 2.4, 16, SNOW, MeshKit.KIND_SNOW, true, SNOW, 0.35)
+	for a: float in [-0.9, 0.0, 0.9]:
+		var d: Vector3 = Vector3(sin(a), 0.0, -cos(a))
+		var p: Vector3 = Vector3(0.0, 0.0, -hz) + d * 3.62
+		k.wall_rect(p - Vector3(-d.z, 0.0, d.x) * 0.4, Vector3(-d.z, 0.0, d.x), d, 0.0, 2.6, 0.8, 4.4, 0.02, GLASS, MeshKit.KIND_GLOW)
+	k.xform = base
+	# Clocher-porche : tour crépie à chaînes d'angle, horloges, abat-sons, bulbe à lanternon.
+	var tz: float = hz - 1.0 + 1.6
+	var th: float = 17.0
+	rbox(k, Vector3(0.0, 0.2, tz), Vector3(2.15, 1.0, 2.15), 0.2, STONE)
+	rbox(k, Vector3(0.0, th * 0.5, tz), Vector3(1.95, th * 0.5, 1.95), 0.18, RENDER)
+	for sx3: float in [-1.0, 1.0]:
+		for sz3: float in [-1.0, 1.0]:
+			for i2: int in 15:
+				var lg: bool = i2 % 2 == 0
+				var y2: float = 1.6 + float(i2) * 1.0
+				k.box(Vector3(sx3 * (1.96 - (0.3 if lg else 0.22)), y2, sz3 * 1.97 + tz), Vector3(0.36 if lg else 0.24, 0.4, 0.04), STONE)
+	k.box(Vector3(0.0, 9.0, tz), Vector3(2.05, 0.14, 2.05), STONE)
+	k.box(Vector3(0.0, th, tz), Vector3(2.2, 0.22, 2.2), STONE)
+	k.box(Vector3(0.0, th + 0.3, tz), Vector3(2.25, 0.1, 2.25), SNOW, MeshKit.KIND_SNOW)
+	for f: int in 4:
+		var ang: float = PI * 0.5 * float(f)
+		var nf: Vector3 = Vector3(sin(ang), 0.0, cos(ang))
+		var rf: Vector3 = Vector3(cos(ang), 0.0, -sin(ang))
+		var face: Vector3 = Vector3(0.0, 0.0, tz) + nf * 1.96
+		# Baies du beffroi (abat-sons en bois) et arc.
+		k.wall_rect(face - rf * 0.6, rf, nf, 0.0, 13.0, 1.2, 15.2, 0.02, WOOD_DARK)
+		cyl(k, face + Vector3(0.0, 15.2, 0.0), nf, 0.6, 0.03, 10, WOOD_DARK, MeshKit.KIND_PLAIN, true)
+		for sl: int in 4:
+			k.wall_rect(face - rf * 0.55, rf, nf, 0.0, 13.2 + 0.5 * float(sl), 1.1, 13.35 + 0.5 * float(sl), 0.05, WOOD)
+		# Horloge cerclée de laiton.
+		cyl(k, face + Vector3(0.0, 11.4, 0.0), nf, 0.85, 0.1, 20, BRASS, MeshKit.KIND_PLAIN, true, BRASS)
+		cyl(k, face + nf * 0.08 + Vector3(0.0, 11.4, 0.0), nf, 0.7, 0.05, 20, Color(0.98, 0.96, 0.9), MeshKit.KIND_GLOW, true)
+		k.wall_rect(face - rf * 0.03, rf, nf, 0.0, 11.4, 0.06, 11.95, 0.16, IRON)
+		k.wall_rect(face, rf, nf, 0.0, 11.36, 0.4, 11.43, 0.16, IRON)
+	# Bulbe savoyard : collerette, bulbe, col, lanternon éclairé, petit bulbe, flèche et croix.
+	var bt: Vector3 = Vector3(0.0, th + 0.4, tz)
+	var tin: Color = Color(0.38, 0.43, 0.46)
+	cyl(k, bt, Vector3.UP, 2.0, 0.9, 16, tin, MeshKit.KIND_PLAIN, false, Color(0, 0, 0, 0), 1.45)
+	dome(k, bt + Vector3(0.0, 0.9, 0.0), 1.7, 1.6, 16, 4, tin, MeshKit.KIND_PLAIN)
+	cyl(k, bt + Vector3(0.0, 0.85, 0.0), Vector3.UP, 1.7, 0.06, 16, tin)
+	dome(k, bt + Vector3(0.0, 1.75, 0.0), 1.05, 0.8, 14, 2, SNOW, MeshKit.KIND_SNOW)
+	cyl(k, bt + Vector3(0.0, 2.35, 0.0), Vector3.UP, 0.62, 0.5, 12, tin, MeshKit.KIND_PLAIN, false, Color(0, 0, 0, 0), 0.45)
+	rbox(k, bt + Vector3(0.0, 3.35, 0.0), Vector3(0.5, 0.55, 0.5), 0.1, RENDER)
+	for f2: int in 4:
+		var a2: float = PI * 0.5 * float(f2)
+		var n2: Vector3 = Vector3(sin(a2), 0.0, cos(a2))
+		var r2: Vector3 = Vector3(cos(a2), 0.0, -sin(a2))
+		k.wall_rect(bt + n2 * 0.5 - r2 * 0.2, r2, n2, 0.0, 3.05, 0.4, 3.65, 0.02, GLASS, MeshKit.KIND_GLOW)
+	cyl(k, bt + Vector3(0.0, 3.9, 0.0), Vector3.UP, 0.7, 0.12, 12, tin)
+	dome(k, bt + Vector3(0.0, 4.0, 0.0), 0.62, 0.95, 12, 3, tin)
+	dome(k, bt + Vector3(0.0, 4.4, 0.0), 0.42, 0.58, 10, 2, SNOW, MeshKit.KIND_SNOW)
+	cyl(k, bt + Vector3(0.0, 4.9, 0.0), Vector3.UP, 0.09, 1.3, 6, BRASS, MeshKit.KIND_PLAIN, true, BRASS, 0.04)
+	dome(k, bt + Vector3(0.0, 5.45, 0.0), 0.16, 0.16, 8, 2, BRASS)
+	k.box(bt + Vector3(0.0, 6.6, 0.0), Vector3(0.05, 0.42, 0.05), BRASS)
+	k.box(bt + Vector3(0.0, 6.77, 0.0), Vector3(0.26, 0.05, 0.05), BRASS)
+	# Portail cintré, imposte éclairée, marches, auvent enneigé.
+	var fz: float = tz + 1.97
+	k.wall_rect(Vector3(-1.0, 0.0, fz), Vector3(1, 0, 0), Vector3(0, 0, 1), 0.0, 0.4, 2.0, 3.3, 0.02, STONE)
+	k.wall_rect(Vector3(-0.8, 0.0, fz), Vector3(1, 0, 0), Vector3(0, 0, 1), 0.0, 0.4, 1.6, 2.8, 0.05, WOOD_DARK)
+	cyl(k, Vector3(0.0, 3.3, fz + 0.02), Vector3(0, 0, 1), 1.0, 0.03, 14, STONE, MeshKit.KIND_PLAIN, true)
+	cyl(k, Vector3(0.0, 3.0, fz + 0.06), Vector3(0, 0, 1), 0.7, 0.03, 14, GLASS, MeshKit.KIND_GLOW, true)
+	k.wall_rect(Vector3(-0.8, 0.0, fz), Vector3(1, 0, 0), Vector3(0, 0, 1), 0.78, 0.4, 0.82, 2.8, 0.07, IRON)
+	for i3: int in 3:
+		rbox(k, Vector3(0.0, 0.15 + 0.2 * float(i3), fz + 1.3 - 0.35 * float(i3)), Vector3(1.8 - 0.2 * float(i3), 0.11, 0.35), 0.12, STONE)
+	k.box(Vector3(0.0, 4.6, fz + 0.5), Vector3(1.5, 0.1, 0.55), ROOF)
+	k.box(Vector3(0.0, 4.78, fz + 0.5), Vector3(1.55, 0.1, 0.6), SNOW, MeshKit.KIND_SNOW)
+	# Parvis : murets de pierre coiffés de neige, réverbères, sapins décorés, banc.
+	for sx4: float in [-1.0, 1.0]:
+		k.box(Vector3(sx4 * 7.2, 0.45, 1.0), Vector3(0.3, 0.55, 8.5), STONE_DARK)
+		k.box(Vector3(sx4 * 7.2, 1.05, 1.0), Vector3(0.36, 0.1, 8.6), SNOW, MeshKit.KIND_SNOW)
+		lamp(k, Vector3(sx4 * 3.2, 0.1, fz + 2.6))
+		fir(k, Vector3(sx4 * 5.6, 0.1, fz + 1.2), 3.2)
+	bench(k, Vector3(-4.6, 0.1, -4.0), PI * 0.5)
+	bench(k, Vector3(4.6, 0.1, -4.0), -PI * 0.5)
+	k.xform = Transform3D()

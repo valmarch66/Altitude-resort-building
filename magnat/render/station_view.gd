@@ -1478,30 +1478,7 @@ func _rebuild_feats() -> void:
 
 func _chapel(k: MeshKit, at: Vector2, rot_deg: float) -> void:
 	var y: float = Terrain.height(at.x, at.y)
-	k.xform = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, y, at.y))
-	var wall: Color = Color(0.93, 0.89, 0.80)
-	k.box(Vector3(0.0, 0.6, 0.0), Vector3(4.6, 1.2, 8.0), BuildingMesh.STONE)
-	k.box(Vector3(0.0, 3.6, 0.0), Vector3(4.2, 2.6, 7.6), wall)
-	# Toit à deux pans enneigé.
-	k.quad(Vector3(-5.0, 6.0, -8.2), Vector3(0.0, 9.0, -8.2), Vector3(0.0, 9.0, 8.2), Vector3(-5.0, 6.0, 8.2), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(-1, 1, 0))
-	k.quad(Vector3(5.0, 6.0, 8.2), Vector3(0.0, 9.0, 8.2), Vector3(0.0, 9.0, -8.2), Vector3(5.0, 6.0, -8.2), BuildingMesh.SNOW, MeshKit.KIND_SNOW, Vector3(1, 1, 0))
-	k.tri(Vector3(-4.2, 6.2, 7.6), Vector3(4.2, 6.2, 7.6), Vector3(0.0, 8.8, 7.6), wall, MeshKit.KIND_PLAIN, Vector3(0, 0, 1))
-	k.tri(Vector3(4.2, 6.2, -7.6), Vector3(-4.2, 6.2, -7.6), Vector3(0.0, 8.8, -7.6), wall, MeshKit.KIND_PLAIN, Vector3(0, 0, -1))
-	# Porche et rosace.
-	k.box(Vector3(0.0, 1.8, 7.65), Vector3(1.0, 1.6, 0.06), Color(0.36, 0.22, 0.14))
-	k.box(Vector3(0.0, 5.2, 7.66), Vector3(0.6, 0.6, 0.04), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
-	# Clocher à bulbe simplifié.
-	k.box(Vector3(0.0, 7.0, -5.6), Vector3(1.8, 7.0, 1.8), wall)
-	k.box(Vector3(0.0, 12.2, -5.6), Vector3(1.9, 0.8, 1.9), Color(0.36, 0.22, 0.14))
-	var tip: Vector3 = Vector3(0.0, 17.5, -5.6)
-	var ring: Array[Vector3] = [Vector3(-2.0, 13.0, -7.6), Vector3(2.0, 13.0, -7.6), Vector3(2.0, 13.0, -3.6), Vector3(-2.0, 13.0, -3.6)]
-	for i: int in 4:
-		var a2: Vector3 = ring[i]
-		var b2: Vector3 = ring[(i + 1) % 4]
-		var mid: Vector3 = (a2 + b2) * 0.5
-		var out: Vector3 = Vector3(mid.x, 0.4, mid.z + 5.6).normalized()
-		k.tri(a2, b2, tip, Color(0.30, 0.34, 0.38), MeshKit.KIND_PLAIN, out)
-	k.box(Vector3(0.0, 18.2, -5.6), Vector3(0.08, 0.7, 0.08), BuildingMesh.BRASS)
+	CivicMesh.church(k, Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, y, at.y)), int(at.x * 7.0 + at.y))
 	k.xform = Transform3D()
 
 
