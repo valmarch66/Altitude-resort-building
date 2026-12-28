@@ -286,6 +286,8 @@ func fair_month(l: Lot) -> int:
 	elif l.social:
 		y = 0.0026  # loyer plafonné
 	var f: float = float(value_of(l)) * y
+	if city != null and l.can_season():
+		f *= 1.0 + 0.06 * city.people.tier_tension(Population.tier_of(l.standing))   # pénurie ou vacance dans ce standing
 	if l.venture != "":
 		# Location-gérance : loyer des murs plus 40 % du résultat de l'affaire.
 		var walls: float = float(value_of(l) - Ventures.goodwill(self, l))
@@ -691,6 +693,8 @@ func works_for(l: Lot) -> Array[Dictionary]:
 			continue
 		if String(w["id"]) == "extend" and l.extended:
 			continue
+		if String(w["id"]) == "convert" and l.venture != "":
+			continue
 		out.append(w)
 	return out
 
@@ -760,6 +764,10 @@ func _finish_works(l: Lot) -> void:
 	if String(w["id"]) == "split":
 		twin = _split_lot(l)
 		flags["split_done"] = true
+	if String(w["id"]) == "convert":
+		l.kind = home_kind(l.surface)
+		l.rent_mode = ""
+		flags["converted"] = true
 	l.invested += l.work_cost
 	var extra: String = ""
 	if l.work_cost > works_cost(l, w, l.work_artisan):
@@ -821,6 +829,11 @@ func restore_building(b: Building) -> String:
 	return ""
 
 
+## Type de logement selon la surface.
+static func home_kind(surface: int) -> String:
+	return "studio" if surface < 30 else ("t2" if surface < 50 else ("t3" if surface < 76 else "duplex"))
+
+
 ## Estimation (totale) du bien une fois les travaux finis, pour aider à choisir.
 func value_after(l: Lot, wid: String) -> int:
 	var w: Dictionary = Catalog.work(wid)
@@ -833,6 +846,8 @@ func value_after(l: Lot, wid: String) -> int:
 		c.has_spa = true
 	if wid == "extend":
 		c.surface = int(round(float(c.surface) * 1.25))
+	if wid == "convert":
+		c.kind = home_kind(c.surface)
 	if wid == "split":
 		var half: int = c.surface / 2
 		c.kind = "studio" if half < 30 else ("t2" if half < 50 else "t3")
@@ -1216,6 +1231,8 @@ func _step_rentals() -> void:
 			if not l.tenant:
 				var p: float = float(l.rent_price) / maxf(1.0, float(fair_month(l)))
 				var chance: float = 0.07 * clampf(1.0 - 2.5 * (p - 1.0), 0.0, 1.6)
+				if city != null and l.can_season():
+					chance *= clampf(1.0 + 0.8 * city.people.tier_tension(Population.tier_of(l.standing)), 0.25, 1.8)
 				if rng.next_float() < chance:
 					l.tenant = true
 					push_news("Nouveau locataire à l'année : %s, %s, %s par mois." % [l.title(), building_of(l).name, Catalog.money(l.rent_price)], "info")

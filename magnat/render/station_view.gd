@@ -252,7 +252,7 @@ func _place_shafts() -> void:
 		return
 	var blocks: Array[Vector4] = []
 	for b: Building in game.buildings:
-		if b.kind != "plot" and b.kind != "site":
+		if not b.kind in ["plot", "site", "gone"]:
 			blocks.append(Vector4(b.x, b.z, maxf(b.w, b.d) * 0.5, top_of(b).y - _pad_height(b) - 2.0))
 	var spots: PackedVector3Array = PackedVector3Array()
 	for path: PackedVector2Array in _road_paths:
@@ -900,6 +900,8 @@ func _near_buildings(p: Vector2) -> bool:
 		if dc.distance_to(p) < 16.0:
 			return true
 	for b: Building in game.buildings:
+		if b.kind == "gone":
+			continue
 		var r: float = maxf(b.w, b.d) * 0.5 + 12.0
 		if b.kind in ["chalet", "chalet_luxe", "ferme"]:
 			r = 22.0
@@ -1053,6 +1055,8 @@ func _signature(b: Building) -> String:
 	for id: int in b.lots:
 		var l: Lot = game.lots[id]
 		s += "|%d,%d,%d" % [l.standing, int(l.condition / 20.0), 1 if l.in_works() else 0]
+	if game.city != null and game.city.raises.has(str(b.id)):
+		s += "|haut"
 	return s
 
 
@@ -1066,6 +1070,9 @@ func refresh() -> void:
 		if _sig.get(b.id, "") == sig:
 			continue
 		_sig[b.id] = sig
+		if b.kind == "gone":
+			_forget(b)
+			continue
 		var st: float = 0.0
 		var cond: float = 0.0
 		var works: bool = false
@@ -1074,6 +1081,8 @@ func refresh() -> void:
 			st += float(l.standing)
 			cond += l.condition
 			works = works or l.in_works()
+		if game.city != null and game.city.raises.has(str(b.id)):
+			works = true
 		var n: float = maxf(1.0, float(b.lots.size()))
 		var model: String = KitLook.model_for(b)
 		if model != "":
@@ -1103,6 +1112,20 @@ func refresh() -> void:
 	if _life_dirty:
 		_rebuild_life()
 	_place_ring()
+
+
+## Bâtiment démoli : plus rien à l'écran.
+func _forget(b: Building) -> void:
+	houses.remove(b.id)
+	_park.erase(b.id)
+	_chim.erase(b.id)
+	_life_dirty = true
+	if _bmesh.erase(b.id):
+		_dirty_chunks[_chunk_key(b)] = true
+	var old: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
+	if old != null:
+		old.queue_free()
+		_nodes.erase(b.id)
 
 
 ## Bâtiment dessiné avec un modèle du kit ; seul un échafaudage éventuel reste fait en code.
@@ -1230,7 +1253,7 @@ func roof_at(x: float, z: float) -> float:
 		_roofs_n = n
 		_roofs.clear()
 		for b: Building in game.buildings:
-			if b.kind != "plot":
+			if b.kind != "plot" and b.kind != "gone":
 				_add_roof(Vector2(b.x, b.z), maxf(maxf(b.w, b.d), 12.0) * 0.5 + 2.0, top_of(b).y)
 		if game.city != null:
 			for key: Variant in game.city.civic:
@@ -1253,7 +1276,7 @@ func top_of(b: Building) -> Vector3:
 		"plot":
 			h = 4.0
 		"site":
-			h = 30.0
+			h = 10.0 if b.phase == "sale" else 30.0
 		"chalet", "ferme":
 			h = 13.0
 		"chalet_luxe":
@@ -1615,6 +1638,27 @@ func _ov_frame(st: SurfaceTool, ctr: Vector2, h: float, t: float, col: Color) ->
 			st.set_color(col)
 			st.set_normal(Vector3.UP)
 			st.add_vertex(w)
+
+
+## Aperçu fidèle d'un projet composé : le vrai modèle, avec sa façade et sa hauteur. it vide : on l'efface.
+func set_project(it: Dictionary, p: int, rot_deg: float) -> void:
+	if it.is_empty() or p < 0:
+		houses.remove("project")
+		return
+	var spec: Dictionary = it["spec"] as Dictionary
+	var ctr: Vector2 = City.center(p)
+	var b: Building = Building.new()
+	b.kind = String(it["kind"])
+	b.floors = int(it["floors"])
+	b.w = float(it["w"])
+	b.d = float(it["d"])
+	b.x = ctr.x
+	b.z = ctr.y
+	b.style_seed = 0
+	b.facade = int(spec.get("facade", 0))
+	var model: String = KitLook.model_for(b)
+	var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)).scaled_local(KitLook.scale_for(b, model)), Vector3(b.x, _pad_height(b), b.z))
+	houses.put("project", model, xf, Color(float(KitLook.row_for(b, float(int(spec.get("standing", 3))))), 0.0, 0.4, 0.0), 15.0)
 
 
 ## Fantôme translucide du bâtiment à construire (vert si possible, rouge sinon). id vide : on l'efface.

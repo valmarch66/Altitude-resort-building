@@ -806,6 +806,12 @@ func _render(reset_scroll: bool) -> void:
 
 
 ## Re-dessine la fiche courante (après une action du joueur).
+## Pendant la composition d'un projet, le bandeau d'étape laisse la place au bâtiment.
+func set_quiet(on: bool) -> void:
+	_objective.visible = not on
+	guide.visible = not on
+
+
 func rerender() -> void:
 	_render(false)
 

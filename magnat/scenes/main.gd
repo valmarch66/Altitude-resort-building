@@ -12,6 +12,7 @@ var hud: Hud
 var layer: CanvasLayer
 var title: Control
 var build_mode: BuildMode
+var _compose_tilt: float = 0.0   ## inclinaison ajoutée pendant la composition d'un projet
 var guide: Guide   ## parcours guidé du Hameau (ui/guide.gd)
 var _acc: float = 0.0
 var _save_cd: float = 25.0
@@ -69,6 +70,18 @@ func _ready() -> void:
 	build_mode = BuildMode.new()
 	hud.add_child(build_mode)
 	build_mode.setup(game, view, hud, rig.camera)
+	build_mode.compose_view.connect(func(p: int) -> void:
+		# Le futur bâtiment reste visible au-dessus de la fiche, vu d'un peu plus haut.
+		if p < 0:
+			rig.orbit(0.0, -_compose_tilt)
+			_compose_tilt = 0.0
+			return
+		if _compose_tilt == 0.0:
+			_compose_tilt = 20.0
+			rig.orbit(0.0, _compose_tilt)
+		var at: Vector2 = City.center(p)
+		var yaw: float = deg_to_rad(rig.yaw_deg)
+		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * 34.0, 84.0, 0.7))
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
@@ -168,6 +181,8 @@ func open_building(id: int) -> void:
 		PagesCity.show_site(hud, game, id)
 		return
 	hud._stack.clear()
+	if b.kind == "gone":
+		return
 	if b.is_plot():
 		hud.open_page("plot", id)
 	elif b.lots.size() == 1:
@@ -204,7 +219,7 @@ func _village_center() -> Vector3:
 	var c: Vector3 = Vector3.ZERO
 	var n: int = 0
 	for b: Building in game.buildings:
-		if b.kind != "plot":
+		if b.kind != "plot" and b.kind != "gone":
 			c += Vector3(b.x, 0.0, b.z)
 			n += 1
 	return c / maxf(1.0, float(n))
@@ -506,6 +521,24 @@ func capture_setup(opts: Dictionary) -> void:
 			var c: Vector2 = City.center(target)
 			build_mode.on_map_tap(Vector2(10, 10), Vector3(c.x, 0.0, c.y))
 			rig.focus_on(Vector3(c.x + 10.0, 0.0, c.y + 75.0), 190.0, 0.0)
+			if opts.has("compose"):
+				game.cash += 3000000
+				build_mode.item_pick = String(opts["compose"])
+				if opts.has("sale"):
+					build_mode.set_spec("sale", true)
+					build_mode.set_spec("standing", 4)
+				build_mode.compose()
+				if opts.has("launch"):
+					var site: int = game.buildings.size()
+					build_mode.launch()
+					build_mode.set_active(false)
+					for d9: int in int(opts["launch"]):
+						game.step_day()
+					hud.close_modal()
+					view.refresh()
+					rig.focus_on(Vector3(c.x, 0.0, c.y + 12.0), 90.0, 0.0)
+					if opts.has("fiche"):
+						PagesCity.show_site(hud, game, site)
 			return
 		if p == "hameau_train":
 			_capture_hameau(0)

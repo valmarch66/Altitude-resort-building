@@ -42,6 +42,8 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return _plot(id, body)
 		"program":
 			return _program(id, state, body)
+		"project":
+			return PagesPromo.project(hud, game, id, body)
 		"journal":
 			return _journal(body)
 		"invest":
@@ -251,6 +253,8 @@ func _market(state: Dictionary, body: VBoxContainer) -> Dictionary:
 		body.add_child(_note("Prix au m² : Front de neige %s · Centre %s · Adret %s · Granges %s" % [
 			Kit.short_money(game.district_price("front")), Kit.short_money(game.district_price("centre")),
 			Kit.short_money(game.district_price("adret")), Kit.short_money(game.district_price("granges"))]))
+		if game.city != null:
+			PagesPromo.demand(game, body)
 		if lots.is_empty():
 			body.add_child(_note("Aucune annonce pour l'instant. Revenez dans quelques jours."))
 		var list: VBoxContainer = _rows(body)
@@ -603,6 +607,8 @@ func _works(body: VBoxContainer) -> Dictionary:
 			v.add_child(Kit.progress(1.0 - float(l.work_days_left) / float(maxi(1, l.work_days_total)), Kit.GOLD))
 			v.add_child(Kit.kv("Fin prévue", "dans " + Catalog.days(l.work_days_left)))
 			body.add_child(c)
+	if PagesPromo.sites(hud, game, body):
+		any = true
 	for p: Building in game.my_plots():
 		any = true
 		body.add_child(_plot_row(p))
@@ -767,6 +773,7 @@ func _building(id: int, body: VBoxContainer) -> Dictionary:
 		else:
 			v.add_child(_note("Détenez la moitié des lots pour décider des gros travaux de l'immeuble."))
 		body.add_child(c)
+	PagesPromo.whole_building(hud, game, b, body)
 	return {"title": b.name, "sub": String(d["name"]) + " · " + str(Terrain.altitude(Terrain.height(b.x, b.z))) + " m", "live": true, "building": b.id}
 
 

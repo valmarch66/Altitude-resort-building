@@ -499,13 +499,39 @@ static func _plot(k: MeshKit, b: Building) -> void:
 	k.box(Vector3(-h + 4.0, 2.2, h + 0.6), Vector3(1.1, 0.12, 0.02), RED)
 
 
+## Terrain en commercialisation : bureau de vente en bois, grand panneau du programme, fanions.
+static func _sales_office(k: MeshKit, b: Building) -> void:
+	var hz: float = b.d * 0.5
+	k.box(Vector3(-3.0, 1.5, 0.0), Vector3(3.4, 1.5, 2.3), WOOD)
+	k.box(Vector3(-3.0, 1.55, 2.33), Vector3(2.5, 1.0, 0.04), Color(1.0, 0.84, 0.55))
+	k.box(Vector3(-3.0, 3.12, 0.1), Vector3(3.8, 0.12, 2.8), WOOD_DARK)
+	k.box(Vector3(-3.0, 3.34, 0.1), Vector3(3.8, 0.14, 2.8), SNOW, MeshKit.KIND_SNOW)
+	for sx: float in [2.6, 7.0]:
+		k.box(Vector3(sx, 2.4, hz * 0.4), Vector3(0.1, 2.4, 0.1), WOOD_DARK)
+	k.box(Vector3(4.8, 3.6, hz * 0.4 + 0.1), Vector3(2.7, 1.5, 0.07), Color(0.95, 0.94, 0.90))
+	k.box(Vector3(4.8, 4.75, hz * 0.4 + 0.18), Vector3(2.7, 0.32, 0.04), RED)
+	k.box(Vector3(4.3, 3.35, hz * 0.4 + 0.18), Vector3(1.1, 0.75, 0.03), Color(0.62, 0.45, 0.30))
+	k.box(Vector3(6.2, 3.35, hz * 0.4 + 0.18), Vector3(0.5, 0.5, 0.03), Color(0.35, 0.48, 0.40))
+	for i: int in 5:
+		var fx: float = -b.w * 0.5 + b.w * float(i) / 4.0
+		k.box(Vector3(fx, 2.2, hz + 1.0), Vector3(0.05, 2.2, 0.05), STEEL)
+		k.box(Vector3(fx + 0.45, 3.9, hz + 1.0), Vector3(0.42, 0.4, 0.02), RED if i % 2 == 0 else Color(0.95, 0.93, 0.88))
+
+
 static func _site(k: MeshKit, b: Building) -> void:
+	if b.phase == "sale":
+		_sales_office(k, b)
+		return
 	var p: Dictionary = Catalog.program(b.program)
-	var floors: int = int(p["floors"])
+	var town: bool = b.plot_area == 0   # chantier du Hameau : gabarit du projet lui-même
+	var floors: int = b.floors if town else int(p["floors"])
 	var built: int = clampi(int(ceil(b.progress() * float(floors + 1))), 1, floors)
 	var w: float = 16.0
 	var d: float = 12.0
-	if String(p["kind"]).begins_with("chalet"):
+	if town:
+		w = b.w * 0.92
+		d = b.d * 0.92
+	elif String(p["kind"]).begins_with("chalet"):
 		w = 13.0
 		d = 14.0
 	else:

@@ -2,6 +2,10 @@ extends SceneTree
 ## Partie automatique simple pour juger l'équilibrage : achète, loue, rénove, revend, construit.
 
 func _initialize() -> void:
+	if "--promo" in OS.get_cmdline_user_args():
+		_promo()
+		quit()
+		return
 	if "--hameau" in OS.get_cmdline_user_args():
 		_hameau()
 		quit()
@@ -63,3 +67,48 @@ func _hameau() -> void:
 					c.beds, int(pp.ski_cap), Catalog.money(g.cash)])
 				print("    ", prof)
 		print("graine %d : rangs %s" % [sd, ", ".join(PackedStringArray(reached))])
+
+
+## Promotion : 3 ans de joueur attentif, selon qu'il construit pour vendre sur plan ou pour louer.
+## godot --headless --path . --script res://tools/balance.gd -- --promo
+func _promo() -> void:
+	City.relief = Terrain.height
+	for sale: bool in [true, false]:
+		for sd: int in [11, 12, 13]:
+			var g: Game = Game.new()
+			g.new_hameau(sd)
+			var line: String = ""
+			var built: int = 0
+			for d: int in 360 * 3:
+				if d % 10 == 0:
+					built += _promo_turn(g, sale)
+				g.step_day()
+				if g.day % 180 == 0:
+					line += "  %s (dispo %s)" % [Catalog.money(g.net_worth()), Catalog.money(g.cash)]
+			print("%s graine %d, tous les 6 mois :%s  · %d projets, %s" % ["vendre" if sale else "louer ", sd, line, built, g.city.tier_name()])
+
+
+func _promo_turn(g: Game, sale: bool) -> int:
+	for l: Lot in g.my_lots():
+		if l.rent_mode == "" and not l.selling:
+			if sale and l.is_new:
+				g.list_for_sale(l, g.value_of(l))
+			else:
+				var m: String = g.rent_modes(l)[0]
+				g.set_rent(l, m, g.fair_week(l, m) if m != "annee" else g.fair_month(l))
+	AutoPlayer._zone_by_demand(g)
+	for id: String in ["residence", "immeuble", "chalet"]:
+		var spec: Dictionary = {"standing": 3, "sale": sale, "price": 0.96, "floors": 5}
+		for p: int in City.parcel_count():
+			if g.city.owner[p] == City.PLAYER and g.city.is_empty(p):
+				if g.city.can_build(g, id, p, spec) == "":
+					g.city.start_build(g, id, p, 0.0, spec)
+					return 1
+	for p2: int in City.parcel_count():
+		if g.city.owner[p2] == City.PLAYER and g.city.is_empty(p2):
+			return 0
+	for p3: int in City.parcel_count():
+		if g.city.can_buy(p3) == "" and g.city.road_access(p3) and g.cash > g.city.parcel_price(g, p3) + 120000:
+			g.city.buy_parcel(g, p3)
+			return 0
+	return 0

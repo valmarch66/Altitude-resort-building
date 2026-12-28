@@ -5,6 +5,7 @@ extends Control
 ## translucide), le coût s'affiche, on valide. La simulation reste dans City ; ce nœud ne fait que l'appeler.
 
 signal toggled(on: bool)
+signal compose_view(parcel: int)   ## la caméra doit montrer la parcelle au-dessus de la fiche
 
 const TOOLS: Array[Array] = [["road", "Route"], ["zone", "Zoner"], ["buy", "Acheter"], ["build", "Bâtir"], ["line", "Lignes"], ["ski", "Ski"], ["demolish", "Démolir"]]
 const ZONE_UI: Array[Color] = [Color("9AA3A8"), Color("4E9A57"), Color("3F78C8"), Color("D98A35"), Color("8C735A"), Color("2F6B45")]
@@ -24,6 +25,8 @@ var round_at: Vector2i = Vector2i(-1, -1)
 var line_kind: String = "bus"   ## outil Transports : bus ou train
 var line_stops: Array = []      ## arrêts touchés pour la ligne en préparation (Vector2i)
 var rot: float = 0.0
+var specs: Dictionary = {}      ## réglages du joueur par type de bâtiment (voir Promo)
+var composing: bool = false     ## la fiche « Votre projet » est ouverte
 var sel_parcel: int = -1
 var sel_edge: int = -1
 var road_a: Vector2i = Vector2i(-1, -1)
@@ -40,6 +43,7 @@ var _ctx: VBoxContainer
 var _demand: HBoxContainer
 var _rank_label: Label
 var _msg: Label
+var _launch: Button            ## action principale de la fiche projet, toujours sous le pouce
 var _safe_bottom: float = 0.0
 var _last_ver: int = -1
 var ski_mode: SkiMode   ## outil « Domaine » (ui/ski_mode.gd)
@@ -56,6 +60,10 @@ func setup(g: Game, v: StationView, h: Hud, cam: Camera3D) -> void:
 	_build_fab()
 	_build_panel()
 	_panel.visible = false
+	_launch = _button("", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0), 50.0)
+	_launch.visible = false
+	_launch.pressed.connect(launch)
+	add_child(_launch)
 	sync_visibility()
 
 
@@ -85,6 +93,8 @@ func _layout() -> void:
 	var tab_h: float = 62.0 + _safe_bottom
 	_fab.position = Vector2(12.0, size.y - tab_h - 12.0 - 52.0)
 	_badge.position = Vector2(12.0, _fab.position.y - 34.0)
+	_launch.position = Vector2(14.0, size.y - _safe_bottom - 58.0)
+	_launch.size = Vector2(size.x - 28.0, 50.0)
 	var ph: float = _panel.get_combined_minimum_size().y
 	_panel.size = Vector2(size.x, ph)
 	_panel.position = Vector2(0.0, size.y - ph)
@@ -318,6 +328,7 @@ func _clear_selection() -> void:
 	if ski_mode != null:
 		ski_mode.clear()
 	if view != null:
+		view.set_project({}, -1, 0.0)
 		view.set_ghost("", -1, 0.0, false)
 		view.set_preview([] as Array[int], [] as Array[int], true)
 
@@ -364,7 +375,7 @@ func open_parcel(p: int) -> void:
 
 
 func on_map_tap(screen: Vector2, ground: Variant) -> void:
-	if not active or ground == null or (_panel.position.y > 0.0 and screen.y >= panel_top()):
+	if not active or composing or ground == null or (_panel.position.y > 0.0 and screen.y >= panel_top()):
 		return
 	var g: Vector3 = ground
 	match tool:
@@ -440,7 +451,10 @@ func on_map_tap(screen: Vector2, ground: Variant) -> void:
 			sel_parcel = City.parcel_at(g.x, g.z) if sel_edge < 0 else -1
 			var what: String = _demolish_label()
 			view.set_preview(_one(sel_edge), _one(sel_parcel if what != "" else -1), what != "")
-			_say(what if what != "" else "Rien à démolir ici.", what == "")
+			var why: String = "Rien à démolir ici."
+			if sel_parcel >= 0 and game.city.bld[sel_parcel] >= 0:
+				why = Promo.wreck_error(game, game.building(game.city.bld[sel_parcel]))
+			_say(what if what != "" else why, what == "")
 			_rebuild_ctx()
 
 
@@ -475,6 +489,11 @@ func _demolish_label() -> String:
 		return "Chemin de fer sélectionné : la gare et toute la voie seront démontées."
 	if game.city.feature[sel_parcel] == City.F_CIVIC:
 		return "%s sélectionnée : ses effets disparaîtront." % String(City.item(String(game.city.civic_at(sel_parcel)["id"]))["name"])
+	if game.city.bld[sel_parcel] >= 0:
+		var b: Building = game.building(game.city.bld[sel_parcel])
+		if Promo.wreck_error(game, b) != "":
+			return ""
+		return "%s : démolition et prêts à solder, %s. La parcelle reste à vous." % [b.name, Catalog.money(Promo.wreck_cost(game, b))]
 	if game.city.bld[sel_parcel] < 0 and game.city.zone[sel_parcel] != City.Z_NONE and game.city.owner[sel_parcel] in [City.COMMUNE, City.PLAYER]:
 		return "Zone %s sélectionnée." % City.ZONE_NAMES[game.city.zone[sel_parcel]].to_lower()
 	return ""
@@ -557,12 +576,21 @@ func _show_line_preview() -> void:
 
 
 func _show_ghost() -> void:
+	view.set_project({}, -1, 0.0)
 	if sel_parcel < 0:
 		view.set_ghost("", -1, 0.0, false)
 		return
-	var err: String = game.city.can_build(game, item_pick, sel_parcel)
-	view.set_ghost(item_pick, sel_parcel, rot, err == "")
-	var it: Dictionary = City.item(item_pick)
+	var err: String = game.city.can_build(game, item_pick, sel_parcel, spec())
+	var it: Dictionary = game.city.project(item_pick, spec())
+	# Un projet possible se voit tel qu'il sera ; un projet refusé reste un fantôme rouge.
+	var free: bool = Promo.COMPOSABLE.has(item_pick) and game.city.is_empty(sel_parcel) and game.city.buildable[sel_parcel]
+	if free and (err == "" or composing):
+		view.set_ghost("", -1, 0.0, false)
+		view.set_project(it, sel_parcel, rot)
+		view.set_preview([] as Array[int], _one(sel_parcel), err == "")
+	else:
+		view.set_ghost(item_pick, sel_parcel, rot, err == "")
+		view.set_preview([] as Array[int], [] as Array[int], true)
 	if err != "":
 		_say(err, true)
 	elif String(it["kind"]) == "civic":
@@ -697,16 +725,22 @@ func _rebuild_ctx() -> void:
 			_ctx.add_child(grid2)
 			var row3: HBoxContainer = Kit.hbox(8)
 			var rb: Button = _button("Tourner", Kit.PAPER, Kit.INK, Kit.LINE)
-			rb.custom_minimum_size.x = 96
+			rb.custom_minimum_size.x = 84
 			rb.disabled = sel_parcel < 0
 			rb.pressed.connect(func() -> void:
 				rot = fmod(rot + 90.0, 360.0)
 				_show_ghost())
 			row3.add_child(rb)
-			var it2: Dictionary = City.item(item_pick)
+			if Promo.COMPOSABLE.has(item_pick):
+				var pb: Button = _button("Composer", Kit.PAPER, Kit.INK, Kit.LINE)
+				pb.custom_minimum_size.x = 104
+				pb.disabled = sel_parcel < 0 or not game.city.is_empty(sel_parcel) or game.city.owner[sel_parcel] != City.PLAYER
+				pb.pressed.connect(compose)
+				row3.add_child(pb)
+			var it2: Dictionary = game.city.project(item_pick, spec())
 			var vb: Button = _button("Construire · %s" % Kit.short_money(int(game.city.finance(game, it2)["down"])), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			vb.disabled = sel_parcel < 0 or game.city.can_build(game, item_pick, sel_parcel) != ""
+			vb.disabled = sel_parcel < 0 or game.city.can_build(game, item_pick, sel_parcel, spec()) != ""
 			vb.pressed.connect(_validate_build)
 			row3.add_child(vb)
 			_ctx.add_child(row3)
@@ -786,7 +820,7 @@ func _item_card(it: Dictionary) -> Button:
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n.add_theme_color_override("font_color", Kit.PAPER if on else Kit.INK)
 	v.add_child(n)
-	var c: Label = Kit.label(Kit.short_money(int(it["cost"])), "Caption")
+	var c: Label = Kit.label(Kit.short_money(game.city.priced(it)), "Caption")
 	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	c.add_theme_color_override("font_color", Kit.BRASS_LIGHT if on else Kit.SLATE_SOFT)
 	v.add_child(c)
@@ -836,10 +870,70 @@ func _validate_road() -> void:
 
 func _validate_build() -> void:
 	var it: Dictionary = City.item(item_pick)
-	var err: String = game.city.start_build(game, item_pick, sel_parcel, rot)
+	var err: String = game.city.start_build(game, item_pick, sel_parcel, rot, spec())
+	if err == "" and bool(spec().get("sale", false)):
+		_clear_selection()
+		_after_action(err, "Bureau de vente ouvert. Le chantier démarre dès les premières réservations.")
+		return
 	if err == "":
 		_clear_selection()
 	_after_action(err, "%s : %s." % [String(it["name"]), "inaugurée" if int(it["days"]) == 0 else "chantier lancé, ouverture dans " + Catalog.days(int(it["days"]))])
+
+
+# =============================================================================================
+# Projet composé (fiche « Votre projet », ui/pages.gd)
+# =============================================================================================
+
+## Réglages du bâtiment choisi. Tant que le joueur n'a rien décidé, la façade varie d'une parcelle à l'autre.
+func spec() -> Dictionary:
+	if not Promo.COMPOSABLE.has(item_pick):
+		return {}
+	var d: Dictionary = Promo.default_spec(item_pick)
+	if sel_parcel >= 0:
+		d["facade"] = SimRng.hash2(sel_parcel, 5, 71) % 4
+	d.merge(specs.get(item_pick, {}) as Dictionary, true)
+	return Promo.clean(game.city, item_pick, d)
+
+
+func set_spec(key: String, val: Variant) -> void:
+	if not specs.has(item_pick):
+		specs[item_pick] = {}
+	(specs[item_pick] as Dictionary)[key] = val
+	_show_ghost()
+
+
+func compose() -> void:
+	if sel_parcel < 0 or not Promo.COMPOSABLE.has(item_pick):
+		return
+	composing = true
+	hud.set_quiet(true)
+	_launch.visible = true
+	_panel.visible = false
+	_show_ghost()
+	hud.open_page("project", sel_parcel)
+	compose_view.emit(sel_parcel)
+
+
+## Libellé et état du bouton de lancement, tenus à jour par la fiche.
+func set_launch(text: String, ok: bool) -> void:
+	_launch.text = text
+	_launch.disabled = not ok
+
+
+func launch() -> void:
+	_validate_build()
+	if sel_parcel < 0:
+		hud.close_sheet()
+
+
+func _end_compose() -> void:
+	composing = false
+	hud.set_quiet(false)
+	_launch.visible = false
+	compose_view.emit(-1)
+	_panel.visible = active
+	if active:
+		_rebuild_ctx()
 
 
 # =============================================================================================
@@ -869,6 +963,8 @@ func _update_header() -> void:
 func _process(_delta: float) -> void:
 	if game == null or game.city == null:
 		return
+	if composing and (hud._stack.is_empty() or not hud._sheet.visible):
+		_end_compose()
 	# Le bouton Construire et le badge s'effacent quand une fiche est ouverte (ils la recouvraient).
 	var sheet_open: bool = hud._sheet != null and hud._sheet.visible
 	_fab.visible = not active and not sheet_open
@@ -887,7 +983,7 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	# Étiquettes des chantiers du joueur (le système d'étiquettes de la carte ne les connaît pas).
-	if game == null or game.city == null or camera == null or not camera.is_inside_tree():
+	if game == null or game.city == null or camera == null or not camera.is_inside_tree() or hud._modal != null:
 		return
 	var font: Font = Kit.base_font()
 	for key: Variant in game.city.sites:
@@ -904,6 +1000,8 @@ func _draw() -> void:
 		if p.y > panel_top() - 10.0:
 			continue
 		var txt: String = "Chantier %d %%" % int(b.progress() * 100.0)
+		if Promo.is_waiting(s):
+			txt = "Réservations %d / %d" % [Promo.sold_count(s), Promo.needed(s)]
 		var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 18.0
 		var r: Rect2 = Rect2(p - Vector2(w * 0.5, 26.0), Vector2(w, 22.0))
 		draw_style_box(Kit.flat(Kit.INK, 11, Kit.BRASS, 1, 4.0), r)
@@ -979,11 +1077,13 @@ class ToolGlyph extends Control:
 				draw_line(P.call(0.52, 0.5), P.call(0.95, 0.5), c, w, true)
 				draw_line(P.call(0.82, 0.5), P.call(0.82, 0.68), c, w, true)
 				draw_line(P.call(0.92, 0.5), P.call(0.92, 0.64), c, w, true)
-			"build", "item_chalet":
+			"build", "item_chalet", "item_chalet_luxe":
 				var roof: PackedVector2Array = PackedVector2Array([P.call(0.05, 0.5), P.call(0.5, 0.1), P.call(0.95, 0.5)])
 				draw_polyline(roof, c, w * 1.2, true)
 				draw_rect(Rect2(P.call(0.2, 0.48), Vector2(0.6, 0.44) * s), c, false, w)
 				draw_rect(Rect2(P.call(0.42, 0.64), Vector2(0.16, 0.28) * s), c)
+				if glyph == "item_chalet_luxe":
+					draw_circle(P.call(0.5, 0.34), s * 0.07, c)
 			"demolish":
 				draw_line(P.call(0.15, 0.15), P.call(0.85, 0.85), c, w * 1.3, true)
 				draw_line(P.call(0.85, 0.15), P.call(0.15, 0.85), c, w * 1.3, true)

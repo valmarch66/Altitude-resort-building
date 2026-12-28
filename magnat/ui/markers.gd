@@ -54,6 +54,8 @@ func _status(b: Building) -> Dictionary:
 	var al: Lot = game.auction_lot()
 	if al != null and al.building == b.id:
 		return {"kind": "auction", "text": "Enchères · " + Kit.short_money(int(game.auction["bid"]))}
+	if game.city != null and game.city.raises.has(str(b.id)):
+		return {"kind": "works", "text": "Surélévation"}
 	if works > 0:
 		return {"kind": "works", "text": "Travaux"}
 	if mine > 0 and listed == 0:
@@ -237,6 +239,8 @@ func pick(pos: Vector2, ground: Variant) -> int:
 	var best: int = -1
 	var bd: float = INF
 	for b: Building in game.buildings:
+		if b.kind == "gone":
+			continue
 		var r: float = maxf(b.w, b.d) * 0.6 + 4.0
 		if b.kind in ["chalet", "chalet_luxe", "ferme"]:
 			r = 14.0
@@ -255,7 +259,7 @@ func _draw_prices(font: Font) -> void:
 		var c: Vector3 = Vector3.ZERO
 		var n: int = 0
 		for b: Building in game.buildings:
-			if b.district == did:
+			if b.district == did and b.kind != "gone":
 				c += view.top_of(b)
 				n += 1
 		if n == 0:

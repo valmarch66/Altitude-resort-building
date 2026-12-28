@@ -67,6 +67,8 @@ const TIERS: Array[Dictionary] = [
 const ITEMS: Array[Dictionary] = [
 	{"id": "chalet", "cat": "logement", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 480000, "rent": 4500, "days": 40,
 		"prog": "chalet", "zone": Z_RES, "blurb": "Chalet familial bois et pierre, se loue à la semaine l'hiver."},
+	{"id": "chalet_luxe", "cat": "logement", "name": "Chalet de prestige", "short": "Prestige", "kind": "chalet_luxe", "floors": 3, "w": 15.0, "d": 15.0, "cost": 1900000, "rent": 14000, "days": 60,
+		"prog": "chalet_luxe", "zone": Z_RES, "tier": 1, "blurb": "250 m² de vieux bois et de pierre pour une clientèle aisée."},
 	{"id": "immeuble", "cat": "logement", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 1200000, "rent": 8800, "days": 50,
 		"prog": "saisonniers", "zone": Z_RES, "blurb": "Un local au rez-de-chaussée et quatre appartements."},
 	{"id": "residence", "cat": "logement", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 2300000, "rent": 18500, "days": 55,
@@ -164,11 +166,13 @@ var demand_res: float = 0.0
 var demand_com: float = 0.0
 var demand_tour: float = 0.0
 var tier: int = 0
+var cost_index: float = 1.0     ## prix de la construction (1 au hameau, jusqu'à 1,36), suit la population
 var growth_cd: int = GROWTH_EVERY
 var built_npc: int = 0
 var version: int = 0            ## change à chaque modification visible (le rendu se met à jour)
 var road_version: int = 0
 var civic: Dictionary = {}       ## parcelle (texte) -> équipement {id, left, days, rot} (left > 0 : en chantier)
+var raises: Dictionary = {}      ## surélévations en cours : id de bâtiment (texte) -> {left, days, cost}
 var rounds: Dictionary = {}      ## ronds-points : nœud (round_key) -> true
 var rail: Dictionary = {}        ## ligne de train : {i, j (parcelle de la gare), left, days}, vide sans ligne
 var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœuds Vector2i)
@@ -673,7 +677,7 @@ func demolish(g: Game, p: int, edge: int) -> String:
 		g.changed.emit()
 		return ""
 	if bld[p] >= 0:
-		return "Les bâtiments ne se démolissent pas : revendez-les."
+		return Promo.wreck(g, g.building(bld[p]))
 	if zone[p] != Z_NONE and (owner[p] == COMMUNE or owner[p] == PLAYER):
 		zone[p] = Z_NONE
 		version += 1
@@ -696,6 +700,10 @@ func down_payment(it: Dictionary) -> int:
 ## rembourser (même règle que pour un achat) ; le joueur apporte le reste. {down, loan, monthly, capped}
 func finance(g: Game, it: Dictionary) -> Dictionary:
 	var cost: int = int(it["cost"])
+	if bool((it.get("spec", {}) as Dictionary).get("sale", false)):
+		# Vente sur plan : ce sont les réservations qui rassurent la banque, pas les loyers.
+		var own: int = int(ceil(float(cost) * Promo.SALE_DOWN / 1000.0)) * 1000
+		return {"down": own, "loan": cost - own, "monthly": 0, "capped": false}
 	var down: int = down_payment(it)
 	var loan: int = cost - down
 	var r: float = g.loan_rate(20)
@@ -718,18 +726,41 @@ func pending(g: Game) -> Dictionary:
 		var s: Dictionary = sites[k]
 		if int(s["owner"]) != PLAYER:
 			continue
-		var debt: int = maxi(0, int(s["cost"]) - int(s["down"]))
-		out["debt"] = int(out["debt"]) + debt
-		out["monthly"] = int(out["monthly"]) + Catalog.monthly_payment(debt, g.loan_rate(20), 20)
-		out["rent"] = int(out["rent"]) + int(item(String(s["item"])).get("rent", 0))
 		out["paid"] = int(out["paid"]) + int(s["down"])
+		if Promo.is_waiting(s):
+			continue   # rien n'est encore emprunté
+		var debt: int = maxi(0, int(s["cost"]) - int(s["down"]))
+		var keep: float = 1.0
+		if Promo.is_sale(s):
+			debt = maxi(0, debt - int(float(Promo.sold_total(s)) * Promo.SALE_DEPOSIT))
+			keep = Promo.unsold_share(s)   # les lots réservés se remboursent tout seuls à la livraison
+		out["debt"] = int(out["debt"]) + debt
+		out["monthly"] = int(out["monthly"]) + int(float(Catalog.monthly_payment(debt, g.loan_rate(20), 20)) * keep)
+		out["rent"] = int(out["rent"]) + int(float(int(Promo.item_for(String(s["item"]), s.get("spec", {}) as Dictionary).get("rent", 0))) * keep)
 	return out
 
 
-func can_build(g: Game, id: String, p: int) -> String:
+## Coût du jour : les entreprises augmentent leurs prix quand la ville grandit (services publics et places exceptés).
+func priced(it: Dictionary) -> int:
+	var cost: int = int(it["cost"])
+	if String(it["kind"]) in ["civic", "place"] or cost_index <= 1.0:
+		return cost
+	return int(round(float(cost) * cost_index / 5000.0)) * 5000
+
+
+## Fiche d'un projet, réglages compris (voir Promo) : c'est elle qui donne coût, durée et financement.
+func project(id: String, spec: Dictionary) -> Dictionary:
+	var sp: Dictionary = Promo.clean(self, id, spec)
+	var it: Dictionary = Promo.item_for(id, sp)
+	it["cost"] = priced(it)
+	it["spec"] = sp
+	return it
+
+
+func can_build(g: Game, id: String, p: int, spec: Dictionary = {}) -> String:
 	if p < 0:
 		return "Touchez une de vos parcelles."
-	var it: Dictionary = item(id)
+	var it: Dictionary = project(id, spec)
 	if not buildable[p]:
 		return "Terrain trop pentu."
 	if not is_empty(p):
@@ -747,6 +778,8 @@ func can_build(g: Game, id: String, p: int) -> String:
 	var permit: String = permit_error(id)
 	if permit != "":
 		return permit
+	if bool((it["spec"] as Dictionary).get("sale", false)) and Promo.running_sales(self) >= Promo.sales_allowed(self):
+		return "La banque ne suit que %d programme%s sur plan à la fois à ce rang." % [Promo.sales_allowed(self), "s" if tier > 0 else ""]
 	var plan: Dictionary = finance(g, it)
 	if g.cash < int(plan["down"]):
 		if bool(plan["capped"]):
@@ -759,17 +792,19 @@ func can_build(g: Game, id: String, p: int) -> String:
 func permit_error(id: String) -> String:
 	if (id == "residence" or id == "hotel") and not has_civic("mairie"):
 		return "Permis refusé : il faut d'abord une mairie."
+	if tier < int(item(id).get("tier", 0)):
+		return "La clientèle aisée attend un vrai village : grandissez encore."
 	if id == "hotel" and not has_civic("pompiers"):
 		return "Sécurité incendie : il faut une caserne de pompiers."
 	return ""
 
 
 ## Lance un chantier du joueur (apport payé tout de suite, le reste financé par un prêt à la livraison).
-func start_build(g: Game, id: String, p: int, rot: float) -> String:
-	var err: String = can_build(g, id, p)
+func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {}) -> String:
+	var err: String = can_build(g, id, p, spec)
 	if err != "":
 		return err
-	var it: Dictionary = item(id)
+	var it: Dictionary = project(id, spec)
 	var down: int = int(finance(g, it)["down"])
 	g.cash -= down
 	g.acc["build"] = int(g.acc["build"]) + down
@@ -790,7 +825,24 @@ func start_build(g: Game, id: String, p: int, rot: float) -> String:
 		g.changed.emit()
 		return ""
 	var b: Building = _new_site(g, it, p, rot, PLAYER)
-	sites[str(b.id)]["down"] = down
+	var s: Dictionary = sites[str(b.id)]
+	s["down"] = down
+	var sp: Dictionary = it["spec"] as Dictionary
+	if not sp.is_empty():
+		s["spec"] = sp
+		s["seed"] = Promo.seed_for(p, id)
+		b.facade = posmod(int(sp["facade"]) - b.style_seed, 4)   # la façade affichée est (facade + style_seed) % 4
+		if bool(sp["sale"]):
+			s["plan"] = Promo.preview(g, id, p, sp)["lots"]
+			s["sold"] = {}
+			s["wait"] = true
+			b.phase = "sale"   # bureau de vente sur le terrain, pas encore de grue
+			s["land"] = parcel_price(g, p)
+			g.flags["city_house"] = true
+			g.push_news("Bureau de vente ouvert : %s. Le chantier démarre à %d réservation%s." % [String(it["name"]).to_lower(), Promo.needed(s),
+				"s" if Promo.needed(s) > 1 else ""], "info")
+			g.changed.emit()
+			return ""
 	g.flags["city_house"] = true   # parcours guidé : premier bâtiment privé du joueur
 	g.push_news("Chantier lancé : %s, livraison dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
 	g.changed.emit()
@@ -837,7 +889,7 @@ func is_player_site(bid: int) -> bool:
 
 func _finish_site(g: Game, b: Building) -> void:
 	var s: Dictionary = site_of(b.id)
-	var it: Dictionary = item(String(s["item"]))
+	var it: Dictionary = Promo.item_for(String(s["item"]), s.get("spec", {}) as Dictionary)
 	var who: int = int(s["owner"])
 	sites.erase(str(b.id))
 	b.kind = String(it["kind"])
@@ -848,52 +900,34 @@ func _finish_site(g: Game, b: Building) -> void:
 	b.program = ""
 	b.days_left = 0
 	b.name = _name_for(b, String(it["id"]))
-	var rng: SimRng = g.rng
-	match String(it["id"]):
-		"chalet":
-			WorldGen._add_lot(g, b, "chalet", "Chalet entier", rng, 3, 100.0, 100.0, 1, 1, 1.0)
-		"garage":
-			for i: int in 5:
-				WorldGen._add_lot(g, b, "garage", "Box %d" % (i + 1), rng, 3, 100.0, 100.0, 2, 2, 1.0)
-		"parking":
-			for i2: int in 10:
-				WorldGen._add_lot(g, b, "parking", "Place %d" % (i2 + 1), rng, 3, 100.0, 100.0, 2, 2, 1.0)
-		_:
-			WorldGen._make_lots(g, b, rng)
-	# Programmes neufs plus compacts que les bâtisses anciennes (les biens déjà livrés ne changent pas).
-	var lot0: Lot = g.lots[b.lots[0]]
-	if String(it["id"]) == "chalet":
-		lot0.surface = rng.range_int(90, 110)
-	elif String(it["id"]) == "hotel":
-		lot0.surface = rng.range_int(860, 1000)
+	var spec: Dictionary = s.get("spec", {}) as Dictionary
+	var rng: SimRng = g.rng if spec.is_empty() else SimRng.new(int(s["seed"]))
+	Promo.make_lots(g, b, String(it["id"]), rng, spec)
 	var n: int = b.lots.size()
 	var cost: int = int(s["cost"])
-	var down: int = int(s.get("down", 0))
-	var financed: int = maxi(0, cost - down)
-	for id: int in b.lots:
-		var l: Lot = g.lots[id]
-		l.condition = 100.0
-		l.dpe = 1
-		l.is_new = true
-		if who == PLAYER:
-			l.owner = 0
-			l.buy_price = int(float(cost) / float(n))
-			l.buy_day = g.day
-			l.loan_left = int(float(financed) / float(n))
-			l.loan_rate = g.loan_rate(20)
-			l.loan_monthly = Catalog.monthly_payment(l.loan_left, l.loan_rate, 20)
-		else:
-			l.owner = who if rng.next_float() < 0.5 else PRIVATE
+	var financed: int = maxi(0, cost - int(s.get("down", 0)))
 	if who == PLAYER:
 		g.stats["programs"] = int(g.stats["programs"]) + 1
 		g.flags["delivered"] = true
-		g.push_news("Livraison : %s est terminé, %d lot%s à vous (prêt de %s sur 20 ans)." % [b.name, n, "s" if n > 1 else "",
-			Catalog.money(financed)], "good")
+		if Promo.is_sale(s):
+			Promo.deliver(g, b, s)
+		else:
+			for id: int in b.lots:
+				var l: Lot = g.lots[id]
+				l.owner = 0
+				l.buy_price = int(float(cost) / float(n))
+				l.buy_day = g.day
+				l.loan_left = int(float(financed) / float(n))
+				l.loan_rate = g.loan_rate(20)
+				l.loan_monthly = Catalog.monthly_payment(l.loan_left, l.loan_rate, 20)
+			g.push_news("Livraison : %s est terminé, %d lot%s à vous (prêt de %s sur 20 ans)." % [b.name, n, "s" if n > 1 else "",
+				Catalog.money(financed)], "good")
 	else:
 		built_npc += 1
 		# Les promoteurs revendent une partie des lots neufs : de nouvelles annonces au marché.
 		for id2: int in b.lots:
 			var l2: Lot = g.lots[id2]
+			l2.owner = who if rng.next_float() < 0.5 else PRIVATE
 			if l2.owner == PRIVATE and rng.next_float() < 0.4:
 				g.list_private(l2, "")
 	Ventures.refresh_effects(g)
@@ -903,7 +937,7 @@ func _finish_site(g: Game, b: Building) -> void:
 func _name_for(b: Building, id: String) -> String:
 	var n: String = NAMES[(b.id * 7 + b.style_seed) % NAMES.size()]
 	match id:
-		"chalet":
+		"chalet", "chalet_luxe":
 			return "Chalet " + n
 		"immeuble":
 			return "Immeuble " + n
@@ -1291,9 +1325,13 @@ func step_day(g: Game) -> void:
 		if b == null:
 			sites.erase(key)
 			continue
+		var s: Dictionary = sites[key]
+		if Promo.is_sale(s) and Promo.step_sale(g, b, s):
+			continue   # le bureau de vente cherche encore ses premiers acquéreurs
 		b.days_left -= 1
 		if b.days_left <= 0:
 			_finish_site(g, b)
+	Promo.step_raises(g)
 	growth_cd -= 1
 	if growth_cd <= 0:
 		growth_cd = GROWTH_EVERY
@@ -1314,6 +1352,7 @@ func _update_demand(g: Game) -> void:
 		g.flags["city_tier_%d" % tier] = true
 	# Le foncier suit la taille de la ville ; l'attractivité suit les places et les commerces.
 	g.price_factor = clampf(0.45 + float(pop) / 900.0, 0.45, 0.95)
+	cost_index = clampf(1.0 + 0.8 * (g.price_factor - 0.5), 1.0, 1.36)
 	var civ_attract: float = 0.0
 	for id: String in civic_types():
 		civ_attract += float(item(id)["attract"])
@@ -1441,8 +1480,8 @@ func to_dict() -> Dictionary:
 	# Clés ajoutées au cycle B (toutes optionnelles au chargement) : avenues, civic, lines, applied, budget.
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
 		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
-		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(),
-		"people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate()}
+		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(), "cost_index": cost_index,
+		"people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate(), "raises": raises.duplicate(true)}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -1457,11 +1496,12 @@ static func from_dict(d: Dictionary) -> City:
 		c.roads[int(k)] = true
 	var st: Dictionary = d.get("sites", {}) as Dictionary
 	for key: Variant in st:
-		var s: Dictionary = (st[key] as Dictionary).duplicate()
+		var s: Dictionary = (st[key] as Dictionary).duplicate(true)
 		for f: String in ["owner", "parcel", "cost", "down"]:
 			s[f] = int(s.get(f, 0))
 		c.sites[str(key)] = s
 	c.tier = int(d.get("tier", 0))
+	c.cost_index = float(d.get("cost_index", 1.0))
 	c.growth_cd = int(d.get("growth_cd", GROWTH_EVERY))
 	c.built_npc = int(d.get("built_npc", 0))
 	for k2: Variant in (d.get("avenues", []) as Array):
@@ -1478,6 +1518,7 @@ static func from_dict(d: Dictionary) -> City:
 		c.feature[p] = F_CIVIC
 	for rk: Variant in (d.get("rounds", []) as Array):
 		c.rounds[int(rk)] = true
+	c.raises = (d.get("raises", {}) as Dictionary).duplicate(true)
 	var rl: Dictionary = d.get("rail", {}) as Dictionary
 	if rl.has("i") and rl.has("j"):
 		c.rail = {"i": clampi(int(rl["i"]), 0, NX - 1), "j": clampi(int(rl["j"]), 0, NZ - 1), "left": int(rl.get("left", 0)), "days": int(rl.get("days", RAIL_DAYS))}

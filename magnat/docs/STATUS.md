@@ -7,6 +7,22 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : première livraison, EN ATTENTE DE VALIDATION de Valentin
+- Règles : `sim/promo.gd` (fonctions pures), appelées par `City`. Projet composé (« spec » : standing 2-5, niveaux selon le rang de la ville,
+  façade, destination, prix). Un projet vide garde l'ancien comportement (promoteurs, anciennes sauvegardes, tests).
+- Aperçu fidèle : le tirage dépend de la parcelle (`Promo.seed_for`), les lots annoncés sont les lots livrés.
+- Vente sur plan : apport 25 %, bureau de vente, chantier à 40 % de réservations, un programme à la fois par rang ; à la livraison les ventes paient
+  frais (5 %), impôt et chantier, les invendus reviennent au joueur avec le solde du prêt. Abandon possible avant le chantier (3 % perdus).
+- Immeuble entier : surélever (`City.raises`), démolir (bâtiment `kind = "gone"`, lots neutralisés car indexés par identifiant).
+- Local commercial transformable en logement (`Catalog.WORKS`, `convert`). Chalet de prestige au catalogue dès le rang Village.
+- Marché : la pénurie ou la vacance d'un standing joue sur le loyer (±6 %) et le temps de relocation. Le coût des chantiers suit la ville
+  (`City.cost_index`, 1 à 1,36).
+- Écrans : `ui/pages_promo.gd` (fiche « Votre projet » avec le vrai bâtiment sur la parcelle, suivi des réservations, chantiers, demande).
+- Équilibrage : `tools/balance.gd -- --promo`. Sur 3 ans et 3 graines, patrimoine de 200 k€ à 2,4-3,0 M€ en vendant, 0,9-1,0 M€ en louant.
+- Clés de sauvegarde ajoutées, toutes optionnelles : `raises`, `cost_index`, et dans un chantier `spec`, `seed`, `plan`, `sold`, `wait`, `land`.
+- Vérifié : 71 tests, parcours complet au doigt (`tools/ui_flow.gd`, étape `_vente`).
+- Reste de la phase 3 : bâtir sur plusieurs parcelles, choix du plan des logements, modèles 3D des services publics.
+
 ## Phase 2 bis, circulation, montagne et interface (28 déc. 2026, soir) : livrée, EN ATTENTE DE VALIDATION de Valentin
 - Circulation (`render/traffic.gd`) : voies, priorités, distances de sécurité, demi-tours, ronds-points ; `tests/test_traffic.gd` vérifie qu'aucun
   véhicule n'en recouvre un autre. Bus sur les lignes de navette.

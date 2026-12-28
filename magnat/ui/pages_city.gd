@@ -267,7 +267,10 @@ static func show_site(hud: Hud, g: Game, bid: int) -> void:
 	var b: Building = g.building(bid)
 	if s.is_empty() or b == null:
 		return
-	var it: Dictionary = City.item(String(s["item"]))
+	if int(s["owner"]) == City.PLAYER and Promo.is_sale(s):
+		PagesPromo.show_sale(hud, g, bid)
+		return
+	var it: Dictionary = Promo.item_for(String(s["item"]), s.get("spec", {}) as Dictionary)
 	var mine: bool = int(s["owner"]) == City.PLAYER
 	var v: VBoxContainer = Kit.vbox(8)
 	_title(v, "Chantier · %s" % String(it["name"]), "Votre chantier" if mine else "Promoteur du coin")

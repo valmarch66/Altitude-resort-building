@@ -149,6 +149,7 @@ func _initialize() -> void:
 	await _parcours()
 	await _hameau()
 	await _transports()
+	await _vente()
 	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -516,3 +517,74 @@ func _transports() -> void:
 		await _frames(1)
 	_check(absf(rig.yaw_deg - yaw0) > 60.0, "la boussole tourne la vue (%d°)" % int(rig.yaw_deg - yaw0))
 	_check(Vector2(rig.target.x - at0.x, rig.target.z - at0.z).length() < 1.0, "la carte ne glisse pas en même temps")
+
+
+## Phase 3 : projet composé, bureau de vente, suivi des réservations, puis démolition d'un immeuble à soi.
+func _vente() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	var c: City = game.city
+	hud.close_modal()
+	hud.close_sheet()
+	game.cash = 6000000
+	var p: int = -1
+	for q: int in City.parcel_count():
+		if c.can_buy(q) == "" and c.road_access(q):
+			c.buy_parcel(game, q)
+			p = q
+			break
+	var at: Vector2 = City.center(p)
+	bm.set_active(true)
+	bm.set_tool("build")
+	bm._pick_cat("logement")
+	bm.item_pick = "immeuble"
+	bm.on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+	await _press("Composer")
+	_check(bm.composing and hud._sheet.visible, "fiche projet ouverte")
+	await _press("Vendre sur plan")
+	await _press("Supérieur")
+	await _press_meta("facade", 2)
+	_check(int(bm.spec()["standing"]) == 4 and int(bm.spec()["facade"]) == 2 and bool(bm.spec()["sale"]), "réglages retenus")
+	await _press("Ouvrir le bureau de vente")
+	await _frames(40)
+	var bid: int = c.bld[p]
+	_check(bid >= 0 and Promo.is_waiting(c.site_of(bid)), "bureau de vente ouvert (%s)" % bm.message)
+	_check(not bm.composing and bm.active and bm._panel.visible, "retour au bandeau Construire")
+	await _press("Terminer")
+	PagesCity.show_site(hud, game, bid)
+	await _press("Lancement")
+	_check(is_equal_approx(float((c.site_of(bid)["spec"] as Dictionary)["price"]), 0.9), "prix baissé depuis la fiche")
+	for i: int in 900:
+		if c.site_of(bid).is_empty():
+			break
+		game.step_day()
+	hud.close_modal()
+	await _frames(3)
+	var b: Building = game.building(bid)
+	_check(not b.is_plot() and not b.lots.is_empty(), "programme livré")
+	for id: int in b.lots:
+		game.lots[id].owner = 0
+	hud.open_page("building", bid)
+	await _frames(3)
+	hud.close_sheet()
+	bm.set_active(true)
+	bm.set_tool("demolish")
+	game.cash = 6000000
+	bm.on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+	await _press_last("Démolir")
+	_check(b.kind == "gone" and c.is_empty(p), "immeuble démoli, parcelle libre (%s)" % bm.message)
+	await _frames(5)
+	await _press("Terminer")
+
+
+## Dernier bouton visible portant ce texte (l'outil et l'action ont parfois le même nom).
+func _press_last(text: String) -> void:
+	await _frames(2)
+	var last: Button = null
+	for n: Node in root.find_children("*", "Button", true, false):
+		if (n as Button).text == text and (n as Button).is_visible_in_tree():
+			last = n as Button
+	if last == null or last.disabled:
+		_check(false, "bouton « %s » introuvable ou désactivé" % text)
+		return
+	last.pressed.emit()
+	await _frames(2)

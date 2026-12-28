@@ -55,6 +55,8 @@ const WORKS: Array[Dictionary] = [
 		"blurb": "+25 % de surface habitable. Permis nécessaire : la mairie doit vous apprécier.", "only": ["chalet", "chalet_luxe", "ferme"]},
 	{"id": "split", "name": "Division en deux lots", "cost": 900, "days": 60, "cond": 100, "standing": 0, "dpe": -1,
 		"blurb": "Deux logements plus petits, plus faciles à louer et à revendre, au plan optimisé.", "only": ["t3", "duplex", "penthouse", "ferme"]},
+	{"id": "convert", "name": "Transformer en logement", "cost": 950, "days": 45, "cond": 100, "standing": 0, "dpe": -1,
+		"blurb": "Un local qui ne se loue pas devient un appartement de plain-pied. Un commerce de moins pour la ville.", "only": ["commerce"]},
 ]
 
 ## Artisans : coût, délai, risque d'aléa de chantier (retard + surcoût).
