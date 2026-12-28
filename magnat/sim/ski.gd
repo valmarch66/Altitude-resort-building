@@ -9,10 +9,10 @@ extends RefCounted
 ## Types de remontées. cap : skieurs par jour ; spacing / tower : écart et hauteur des pylônes (rendu) ;
 ## value : poids de l'effet sur la valeur des parcelles autour de la gare aval.
 const LIFTS: Array[Dictionary] = [
-	{"id": "teleski", "name": "Téléski", "cost": 90000, "days": 30, "upkeep": 900, "cap": 320, "min_len": 120.0, "max_len": 520.0,
+	{"id": "teleski", "name": "Télésiège 2 places", "cost": 90000, "days": 30, "upkeep": 900, "cap": 320, "min_len": 120.0, "max_len": 520.0,
 		"attract": 2.0, "value": 0.6, "spacing": 44.0, "tower": 7.0,
-		"blurb": "Perches pour débutants, pas cher et vite monté."},
-	{"id": "telesiege", "name": "Télésiège", "cost": 320000, "days": 45, "upkeep": 2600, "cap": 900, "min_len": 200.0, "max_len": 950.0,
+		"blurb": "Petits sièges à deux pour débutants, pas cher et vite monté."},
+	{"id": "telesiege", "name": "Télésiège 4 places", "cost": 320000, "days": 45, "upkeep": 2600, "cap": 900, "min_len": 200.0, "max_len": 950.0,
 		"attract": 4.0, "value": 1.0, "spacing": 64.0, "tower": 10.0,
 		"blurb": "Sièges quatre places : le cœur d'un vrai domaine."},
 	{"id": "telecabine", "name": "Télécabine", "cost": 900000, "days": 60, "upkeep": 6500, "cap": 1500, "min_len": 300.0, "max_len": 1600.0,
@@ -50,11 +50,11 @@ static func lift_def(kind: String) -> Dictionary:
 	return LIFTS[0]
 
 
-## Domaine de départ du Hameau : le vieux téléski de la commune et sa piste verte.
+## Domaine de départ du Hameau : le petit télésiège de la commune et sa piste verte.
 static func hameau_start() -> SkiDomain:
 	var s: SkiDomain = SkiDomain.new()
 	s.lifts.append({"kind": "teleski", "a": City.LIFT_BOTTOM, "b": City.LIFT_TOP, "left": 0, "days": 1,
-		"name": "Téléski des Arcelles", "orig": true})
+		"name": "Télésiège des Arcelles", "orig": true})
 	s.pistes.append({"lift": 0, "color": 0, "pts": trace(City.LIFT_TOP, City.LIFT_BOTTOM, 0, 1.0, [[City.LIFT_BOTTOM, City.LIFT_TOP]]), "w": COLOR_WIDTH[0],
 		"left": 0, "days": 1, "name": "Les Arcelles", "orig": true})
 	return s
@@ -113,7 +113,7 @@ func upkeep() -> int:
 	return t
 
 
-## Attractivité apportée par le domaine du joueur (le vieux téléski compte déjà dans le hameau).
+## Attractivité apportée par le domaine du joueur (le petit télésiège compte déjà dans le hameau).
 func attract_bonus() -> float:
 	var a: float = 0.0
 	for i: int in lifts.size():
@@ -185,7 +185,7 @@ func build_lift(g: Game, city: City, kind: String, a: Vector2, b: Vector2) -> St
 	var d: Dictionary = lift_def(kind)
 	g.cash -= int(d["cost"])
 	var n: int = lifts.size()
-	var nm: String = "%s %s" % [String(d["name"]), LIFT_NAMES[n % LIFT_NAMES.size()]]
+	var nm: String = "%s %s" % [String(d["name"]).get_slice(" ", 0), LIFT_NAMES[n % LIFT_NAMES.size()]]
 	lifts.append({"kind": kind, "a": a, "b": b, "left": int(d["days"]), "days": int(d["days"]), "name": nm, "orig": false})
 	apply(city)
 	version += 1
@@ -527,7 +527,7 @@ static func from_dict(d: Dictionary) -> SkiDomain:
 		var e: Dictionary = v
 		s.lifts.append({"kind": String(lift_def(String(e.get("kind", "teleski")))["id"]), "a": _v2(e.get("a"), City.LIFT_BOTTOM),
 			"b": _v2(e.get("b"), City.LIFT_TOP), "left": int(e.get("left", 0)), "days": maxi(1, int(e.get("days", 1))),
-			"name": String(e.get("name", "Téléski")), "orig": bool(e.get("orig", false))})
+			"name": String(e.get("name", "Télésiège")).replace("Téléski", "Télésiège"), "orig": bool(e.get("orig", false))})
 	for v2: Variant in (d.get("pistes", []) as Array):
 		if not v2 is Dictionary:
 			continue

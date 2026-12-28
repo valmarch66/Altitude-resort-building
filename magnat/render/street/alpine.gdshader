@@ -16,12 +16,14 @@ varying flat vec2 inst;           // usure, graine des fenêtres
 varying flat float layer;
 varying flat float kind;
 varying float extra;
+varying flat float tone;          // nuance propre à chaque arbre
 varying vec3 wpos;
 varying vec3 wnrm;
 const float TILE[12] = float[12](2.6, 1.7, 1.3, 2.1, 2.2, 2.4, 3.2, 2.5, 2.4, 1.25, 1.0, 2.6);
 
 void vertex() {
 	inst = vec2(0.0);
+	tone = fract(sin(dot(floor(MODEL_MATRIX[3].xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
 	layer = UV2.x;
 	kind = floor(UV2.y);
 	extra = fract(UV2.y) * 1.02;
@@ -187,20 +189,25 @@ void fragment() {
 	} else if (kind < 4.5) {
 		float dirt = smoothstep(0.75, 0.2, wpos.y) * 0.55 * (0.6 + 0.4 * vnoise(wpos.xz * 6.0 + wpos.y * 9.0));
 		vec3 c = mix(tint, vec3(0.42, 0.41, 0.40), dirt * 0.6);
-		float s = smoothstep(0.86, 0.99, wn.y + (vnoise(wpos.xz * 7.0) - 0.5) * 0.12) * cover * 0.85;
+		float s = smoothstep(0.86, 0.99, wn.y + (vnoise(wpos.xz * 7.0) - 0.5) * 0.12) * cover * 0.28;
 		ALBEDO = mix(c, vec3(0.86, 0.88, 0.92), s);
-		METALLIC = 0.30 * (1.0 - s) * (1.0 - dirt);
+		METALLIC = 0.10 * (1.0 - s) * (1.0 - dirt);
 		ROUGHNESS = mix(mix(0.24, 0.7, dirt), 0.85, s);
 		SPECULAR = 0.6;
 	} else if (kind < 5.5) {
 		// Épicéa : aiguilles sombres, bout des rameaux plus clair, neige portée selon l'enneigement.
 		// Rameaux découpés dans la palme : dents obliques, plus fines vers le bord.
-		float comb = abs(fract(UV.x * mix(6.5, 10.0, tree) - UV.y * 0.9) * 2.0 - 1.0);
-		if (UV.y > 0.30 + 0.70 * comb && dist < 45.0) { discard; }
+		float phase_ = UV.x * mix(6.5, 7.0, tree) - UV.y * 1.15;
+		float sharp = 1.0 - smoothstep(0.25, 0.9, fwidth(phase_));
+		float comb = mix(0.5, abs(fract(phase_) * 2.0 - 1.0), sharp);
+		if (UV.y > 0.26 + 0.74 * mix(1.0, comb, sharp)) { discard; }
 		float tuft = vnoise(vec2(wpos.x * 3.1 + wpos.z * 2.3, wpos.y * 4.0) * 2.2);
-		vec3 c = tint * (0.90 + 1.0 * tuft) * (0.60 + 0.60 * ao) * (0.8 + 0.4 * comb);
-		float s = smoothstep(0.42, 0.82, wn.y * 0.55 + ao * 0.50 + (vnoise(wpos.xz * 4.2 + wpos.y * 2.7) - 0.5) * 0.75);
-		c = mix(c, vec3(0.84, 0.87, 0.92), s * smoothstep(0.0, 0.9, cover) * 0.92);
+		vec3 green = tint * mix(vec3(0.72, 0.86, 0.98), vec3(1.22, 1.08, 0.72), tone);
+		vec3 c = green * (0.55 + 0.85 * tuft) * (0.35 + 0.85 * ao) * (0.75 + 0.5 * comb);
+		// Paquets de neige : posés sur le dessus des rameaux, glissés au bord ; certains arbres en ont perdu.
+		float clump = vnoise(wpos.xz * 2.3 + wpos.y * 1.9) * 0.6 + vnoise(wpos.xz * 6.1 - wpos.y * 4.3) * 0.4;
+		float s = smoothstep(0.50, 0.66, wn.y * 0.34 + ao * 0.30 + (clump - 0.5) * 0.95 + 0.20 - 0.16 * tone - UV.y * 0.10);
+		c = mix(c, vec3(0.83, 0.86, 0.91) * (0.72 + 0.28 * ao), s * smoothstep(0.0, 0.9, cover) * 0.94);
 		if (tree > 0.5) { NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz); }
 		else if (!FRONT_FACING) { c *= 0.7; }
 		ALBEDO = c;
@@ -216,10 +223,14 @@ void fragment() {
 		EMISSION = vec3(1.0, 0.06, 0.04) * (0.05 + night * 1.6);
 		ROUGHNESS = 0.2;
 	} else if (kind < 9.5) {
-		ALBEDO = vec3(0.012, 0.016, 0.022);
-		ROUGHNESS = 0.07;
-		SPECULAR = 0.8;
-		METALLIC = 0.2;
+		// Pare-brise : habitacle sombre, ciel réfléchi selon l'angle, reflet doux vers le haut.
+		vec3 rd = normalize((INV_VIEW_MATRIX * vec4(reflect(-VIEW, n), 0.0)).xyz);
+		float fres = 0.10 + 0.55 * pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.0);
+		vec3 sky = mix(vec3(0.16, 0.17, 0.18), vec3(0.62, 0.70, 0.78), smoothstep(-0.05, 0.55, rd.y)) * (1.0 - 0.9 * night);
+		ALBEDO = vec3(0.020, 0.022, 0.026);
+		EMISSION = sky * fres;
+		ROUGHNESS = 0.18;
+		SPECULAR = 0.25;
 	} else if (kind < 10.5) {
 		ALBEDO = vec3(0.70, 0.82, 0.92);
 		ROUGHNESS = 0.12;

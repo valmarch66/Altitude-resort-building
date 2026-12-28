@@ -12,48 +12,59 @@ LITE = False          # version lointaine des voitures et des passants
 
 
 def epicea(seed, h=9., tiers=13, per=11, segs=3, base=.9, spread=.30, trunk=6, fat=1.):
-    """Épicéa : étages de rameaux retombants, plus courts vers la cime. Feuillage à deux faces (matière sans élimination)."""
+    """Épicéa : rameaux inégaux et retombants en étages décalés, plus courts vers la cime. Feuillage à deux faces
+    (matière sans élimination) ; uv = (longueur, 0 à l'axe et 1 au bord), le shader y découpe les aiguilles."""
     m = Mesh(seed)
     g = m.rng
     m.tube([V(0, -.3, 0), V(0, h * .5, 0), V(0, h * .97, 0)], [h * .020, h * .012, .01], "bark", trunk, False)
+    lean = V(.012 * (g.random() - .5), 0, .012 * (g.random() - .5)) * h
+    side = 1 + .16 * np.sin(np.arange(12) / 12 * math.tau + g.random() * 6)       # un flanc plus fourni que l'autre
     for t in range(tiers):
         f = t / (tiers - 1)
-        y = base + (h - base) * f ** .92 * .97
-        R = h * spread * (1 - f) ** .85 * (.92 + .16 * g.random()) + .12
+        y = base + (h - base) * f ** .90 * .97
+        R = h * spread * (1 - f) ** .80 * (.84 + .30 * g.random()) + .10
         n = max(4, round(per * (1 - .55 * f)))
         a0 = g.random() * 6.28
         for k in range(n):
-            a = a0 + math.tau * (k + .5 * (g.random() - .5)) / n
+            a = a0 + math.tau * (k + .7 * (g.random() - .5)) / n
             d = V(math.cos(a), 0, math.sin(a))
             s = V(-d[2], 0, d[0])
-            L = R * (.80 + .35 * g.random())
-            droop = .30 + .22 * (1 - f)
-            pt = lambda q: d * (L * q) + UP * (y + L * (.10 * q - droop * q ** 1.7 + .10 * max(0, q - .75)))
-            wd = lambda q: fat * L * .34 * (math.sin(math.pi * min(1, .16 + q * .86)) ** .8) * (1 - .25 * q) + .015
+            L = R * (.62 + .56 * g.random()) * side[int(a / math.tau * 12) % 12]
+            droop = .22 + .34 * (1 - f) + .14 * g.random()
+            y1 = y + (g.random() - .5) * .30 * (h - base) / tiers
+            c = lean * f
+            pt = lambda q: c + d * (L * q) + UP * (y1 + L * (.14 * q - droop * q ** 1.6 + .16 * max(0, q - .70)))
+            wd = lambda q: fat * L * .36 * (math.sin(math.pi * min(1, .14 + q * .86)) ** .7) * (1 - .30 * q) + .02
             for i in range(segs):
                 q0, q1 = i / segs, (i + 1) / segs
                 c0, c1 = pt(q0), pt(q1)
                 w0, w1 = wd(q0), wd(q1) if i < segs - 1 else 0.
-                dz0, dz1 = UP * w0 * .55, UP * w1 * .55
+                dz0, dz1 = UP * w0 * .50, UP * w1 * .50
                 nn = unit(UP * .8 + d * .6)
                 for sg in (1, -1):
                     q = [c0, c0 + s * w0 * sg - dz0, c1 + s * w1 * sg - dz1, c1]
                     sn = unit(nn + s * sg * .55)
-                    uv = [(L * q0, 0), (L * q0, 1), (L * q1, 1), (L * q1, 0)]    # le shader y découpe les rameaux
+                    uv = [(L * q0, 0), (L * q0, 1), (L * q1, 1), (L * q1, 0)]
                     if sg > 0:
                         q.reverse()
                         uv.reverse()
-                    m.quad(*q, "foliage", uv, [unit(nn + s * sg * .2)] * 4 if False else [nn if j in ((0, 3)) else sn for j in range(4)])
+                    m.quad(*q, "foliage", uv, [nn if j in ((0, 3)) else sn for j in range(4)])
     return m
 
 
 def sapin_loin(seed):
+    """Silhouette lointaine : sept jupes en étoile irrégulière, la neige et l'ombre viennent de la matière."""
     m = Mesh(seed)
-    for i, (y, r, h) in enumerate(((.10, .235, .42), (.34, .18, .38), (.58, .12, .42))):
-        for k in range(6):
-            a, b = math.tau * (k + i * .5) / 6, math.tau * (k + 1 + i * .5) / 6
-            p = lambda q, j: V(math.cos(q) * r, y + (.03 if j else -.02), math.sin(q) * r)
-            m.tri(p(b, k % 2), p(a, 1 - k % 2), V(0, y + h, 0), "foliage", [(0, 0)] * 3)
+    g = m.rng
+    for i in range(7):
+        f = i / 7
+        y, r, n = .07 + .83 * f ** .95, .150 * (1 - f) ** .75 + .022, 9 if i < 4 else 7
+        a0 = g.random() * 6
+        rr = [r * (1.12 if k % 2 else .62) * (.82 + .36 * g.random()) for k in range(2 * n)]
+        p = [V(math.cos(a0 + math.pi * k / n) * rr[k], y - rr[k] * .55, math.sin(a0 + math.pi * k / n) * rr[k]) for k in range(2 * n)]
+        top = V(0, min(1., y + .20 - .05 * f), 0)
+        for k in range(2 * n):
+            m.tri(p[(k + 1) % (2 * n)], p[k], top, "foliage", [(0, 0)] * 3)
     return m
 
 
@@ -91,127 +102,6 @@ def hameau():
                       (-35, -235, 12), (108, -130, -65), (38, -260, -10), (-110, -250, 40), (120, -240, -45), (15, -330, 0), (-60, -350, 15)):
         out.append((x, float(height(x, z)), z, yaw))
     return np.array(out, "<f4")
-
-
-# ------------------------------------------------------------------------------------------------ véhicules
-def voiture(kind, seed=1):
-    """kind : 'citadine', 'suv' ou 'fourgon'. Avant vers +z, sol à y = 0. Carrosserie en sections arrondies."""
-    m = Mesh(seed)
-    P = {"citadine": dict(L=4.0, W=1.76, belt=.92, roof=1.47, hood=.86, ws=(1.02, .30), rear=(-1.62, -1.28), wb=(1.24, -1.26), r=.315, gap=.22),
-         "suv": dict(L=4.7, W=1.90, belt=1.08, roof=1.72, hood=1.03, ws=(1.18, .48), rear=(-2.12, -1.78), wb=(1.42, -1.40), r=.375, gap=.30),
-         "fourgon": dict(L=5.2, W=1.98, belt=1.22, roof=2.12, hood=1.10, ws=(1.95, 1.18), rear=(-2.52, -2.44), wb=(1.72, -1.60), r=.355, gap=.26)}[kind]
-    L, W, belt, roof_, hood, r = P["L"], P["W"], P["belt"], P["roof"], P["hood"], P["r"]
-    zf, zr = L / 2, -L / 2
-    lerp = lambda a, b, t: a + (b - a) * min(1, max(0, t))
-    # Coque basse : sections superelliptiques le long de z.
-    N, K = (10, 10) if LITE else (26, 20)
-    zs = [zr + L * (.5 - .5 * math.cos(math.pi * i / N)) for i in range(N + 1)]
-
-    def top(z):
-        if z > P["ws"][0]:
-            return lerp(belt, hood - .10, ((z - P["ws"][0]) / (zf - P["ws"][0])) ** 1.6)
-        return belt
-
-    def sec(i, j):
-        z = zs[i]
-        e = min((zf - z) / .55, (z - zr) / .40, 1)
-        e = math.sqrt(max(0, 1 - (1 - max(e, 0)) ** 2))
-        hw = W / 2 * (.80 + .20 * e) * (1 if 0 < i < N else .92)
-        y1, y0 = top(z) - (1 - e) * .16, P["gap"] + (1 - e) * .10
-        a = math.tau * j / K
-        ca, sa = math.cos(a), math.sin(a)
-        p = 3.6
-        x = hw * abs(ca) ** (2 / p) * (1 if ca > 0 else -1)
-        y = (y0 + y1) / 2 + (y1 - y0) / 2 * abs(sa) ** (2 / p) * (1 if sa > 0 else -1)
-        x *= 1 - .05 * max(0, (y - y0) / (y1 - y0) - .55)
-        return V(x, y, z)
-
-    skirt = lambda i, j: "tyre" if math.sin(math.tau * (j + .5) / K) < -.80 else "paint"
-    m.surface(sec, N, K, skirt, flip=True)
-    for i, sg in ((0, -1), (N, 1)):
-        c = (sec(i, 0) + sec(i, K // 2)) / 2
-        for j in range(K):
-            a, b = sec(i, j), sec(i, j + 1)
-            m.tri(*((a, b, c) if sg > 0 else (b, a, c)), "paint")
-    # Pavillon et vitrages.
-    w0, w1 = W / 2 * .93, W / 2 * .77
-    zb = [P["rear"][0], P["rear"][1], P["ws"][1], P["ws"][0]]       # bas arrière, haut arrière, haut avant, bas avant
-    ny, nz = 5, 12
-
-    def cab(i, j):                                                    # i : le long de z ; j : contour gauche -> toit -> droite
-        t = i / nz
-        s = j / (2 * ny + 6)
-        prof = [(-w0, 0), (-lerp(w0, w1, .5) - .015, .5), (-w1 - .02, .86), (-w1 + .10, .985), (-w1 * .45, 1.02),
-                (0, 1.03), (w1 * .45, 1.02), (w1 - .10, .985), (w1 + .02, .86), (lerp(w0, w1, .5) + .015, .5), (w0, 0)]
-        x, k = prof[j]
-        y = belt - .03 + (roof_ - belt + .03) * k
-        kk = min(k, 1)
-        za, zc = lerp(zb[0], zb[1], kk ** 1.15), lerp(zb[3], zb[2], kk ** .95)
-        return V(x, y, za + (zc - za) * t)
-
-    pil = {"citadine": (0, 5, 6, 11), "suv": (0, 4, 8, 11), "fourgon": (0, 1, 2, 3, 4, 5, 6, 7, 11)}[kind]
-
-    def cslot(i, j):
-        if 2 <= j <= 7:
-            return "paint"
-        return "paint" if i in pil and not (kind != "fourgon" and i not in (0, 11)) else ("tyre" if i in pil else "carglass")
-
-    m.surface(cab, nz, 10, cslot, flip=False)
-    for i, sg in ((0, -1), (nz, 1)):                                  # lunette arrière et pare-brise
-        ring = [cab(i, j) for j in range(11)]
-        cen = V(0, belt + (roof_ - belt) * .5, (ring[0][2] + ring[5][2]) / 2)
-        inner = [cen + (q - cen) * .86 for q in ring]
-        gl = "carglass" if not (kind == "fourgon" and sg < 0) else "paint"
-        for j in range(10):
-            a, b, c, d = ring[j], ring[j + 1], inner[j + 1], inner[j]
-            m.quad(*((a, b, c, d) if sg < 0 else (b, a, d, c)), "tyre" if gl == "carglass" else "paint")
-            m.tri(*((inner[j], inner[j + 1], cen) if sg < 0 else (inner[j + 1], inner[j], cen)), gl)
-        a, b, c, d = ring[10], ring[0], inner[0], inner[10]
-        m.quad(*((a, b, c, d) if sg < 0 else (b, a, d, c)), "tyre")
-        m.tri(*((inner[10], inner[0], cen) if sg < 0 else (inner[0], inner[10], cen)), gl)
-    # Roues, passages de roues, boucliers, feux, plaques, rétroviseurs.
-    for z in P["wb"]:
-        for s in (-1, 1):
-            x = s * (W / 2 - .10)
-            if LITE:
-                m.tube([V(x - s * .10, r, z), V(x + s * .115, r, z)], r, "tyre", 9)
-                m.tube([V(x + s * .11, r, z), V(x + s * .125, r, z)], [r * .6, r * .5], "chrome", 6)
-                continue
-            arc = [V(s * (W / 2 + .012), r + (r + .07) * math.sin(math.pi * k / 12), z + (r + .07) * math.cos(math.pi * k / 12)) for k in range(13)]
-            c = V(s * (W / 2 + .012), r, z)
-            for a, b in zip(arc, arc[1:]):
-                m.tri(*((a, b, c) if s < 0 else (b, a, c)), "tyre")
-            m.tube([V(x - s * .10, r, z), V(x + s * .085, r, z), V(x + s * .125, r, z)], [r, r, r * .90], "tyre", 18)
-            m.tube([V(x + s * .11, r, z), V(x + s * .132, r, z)], [r * .66, r * .60], "chrome", 12)
-            for k in range(5):
-                a = math.tau * k / 5
-                d = V(0, math.sin(a), math.cos(a))
-                m.obox(V(x + s * .136, r, z) + d * r * .38, (V(1, 0, 0), d, np.cross(V(1, 0, 0), d)), (.006, r * .16, r * .09), "tyre")
-    y = P["gap"] + .16
-    m.box(V(-W * .40, y - .10, zf - .10), V(W * .40, y + .10, zf + .03), "tyre", .03)
-    m.box(V(-W * .28, hood - .34, zf - .10), V(W * .28, hood - .22, zf + .012), "tyre", .01)
-    m.box(V(-.26, y - .06, zf), V(.26, y + .06, zf + .045), "letters" if False else "snow")
-    m.box(V(-W * .40, y - .10, zr - .03), V(W * .40, y + .10, zr + .10), "tyre", .03)
-    m.box(V(-.26, y + .20, zr - .02), V(.26, y + .32, zr + .05), "snow")
-    for s in (-1, 1):
-        m.box(V(s * W * .30, hood - .36, zf - .22), V(s * W * .455, hood - .20, zf - .045), "headlight", .03)
-        yt = belt - .22 if kind != "fourgon" else belt - .1
-        m.box(V(s * W * .36, yt - (.10 if kind == "citadine" else .22), zr + .02), V(s * W * .462, yt + .06, zr + .16), "taillight", .02)
-        m.box(V(s * (W / 2 - .02), belt + .02, P["ws"][0] - .42), V(s * (W / 2 + .17), belt + .17, P["ws"][0] - .30), "paint", .03)
-        m.box(V(s * (W / 2 - .012), belt - .20, -.05), V(s * (W / 2 + .010), belt - .17, .14), "chrome")
-    if kind == "suv":
-        for s in (-1, 1):
-            m.beam(V(s * .66, roof_ + .05, -1.5), V(s * .66, roof_ + .05, .35), .04, .05, "tyre")
-        for z in (-1.1, -.1):
-            m.beam(V(-.70, roof_ + .09, z), V(.70, roof_ + .09, z), .06, .03, "chrome")
-        m.box(V(-.42, roof_ + .11, -1.75), V(.34, roof_ + .42, .35), "tyre", .10)
-    if kind == "fourgon":
-        m.box(V(-.012, .45, zr - .012), V(.012, roof_ - .15, zr + .05), "tyre")
-    m.push((0, roof_ + (.43 if kind == "suv" else .015), (zb[1] + zb[2]) / 2))
-    snow_cap(m, V(-.04 if kind == "suv" else 0, 0, -.1 if kind == "suv" else 0), .36 if kind == "suv" else w1 * .86,
-             1.0 if kind == "suv" else (zb[2] - zb[1]) / 2 * .93, .10 if kind == "suv" else .15, 3 if LITE else 8)
-    m.pop()
-    return m
 
 
 # ------------------------------------------------------------------------------------------------ passants et mobilier

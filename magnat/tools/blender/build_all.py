@@ -6,6 +6,7 @@ import numpy as np
 
 import batiments as B
 import decor as D
+import engins as E
 from kit import Mesh, bake, write
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/street")
@@ -26,10 +27,19 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "chalet_luxe": lambda: B.chalet(13, 13.2, 13.5, luxe=True), "ferme": lambda: B.chalet(17, 13.0, 14.5, farm=True),
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
+def skier(pose):
+    m = Mesh(3)
+    E.skieur(m, (0, 0, 0), 0, pose)
+    return m
+
+
 GEN = {**BLD, **{k + "_l": coarse(g) for k, g in BLD.items()},
-       "epicea_a": lambda: D.epicea(1, 10.5, 14, 12), "epicea_b": lambda: D.epicea(2, 7.6, 11, 10, base=.6, spread=.33),
-       "epicea_c": lambda: D.epicea(3, 9.4, 10, 8, segs=2, trunk=4, fat=1.25), "sapin_loin": lambda: D.sapin_loin(1), "chalet_loin": D.chalet_loin,
-       "citadine": lambda: D.voiture("citadine"), "suv": lambda: D.voiture("suv"), "fourgon": lambda: D.voiture("fourgon"),
+       "epicea_a": lambda: D.epicea(1, 10.5, 17, 13), "epicea_b": lambda: D.epicea(2, 7.6, 13, 11, base=.6, spread=.33),
+       "epicea_c": lambda: D.epicea(3, 9.4, 12, 9, segs=2, trunk=4, fat=1.35), "sapin_loin": lambda: D.sapin_loin(1), "chalet_loin": D.chalet_loin,
+       **{k: (lambda k=k: E.voiture(k)) for k in E.CARS}, "bus": E.bus, "train_tete": lambda: E.train(True), "train_voiture": lambda: E.train(False),
+       "siege2": lambda: E.siege(2, 0), "siege2_plein": lambda: E.siege(2, 1), "siege4": lambda: E.siege(4, 0), "siege4_plein": lambda: E.siege(4, 1),
+       "cabine": E.cabine, "pylone_mat": E.pylone_mat, "pylone_tete": E.pylone_tete, "gare_ts": E.gare_ts, "canon": E.canon, "dameuse": E.dameuse,
+       "skieur": lambda: skier("ski"), "skieur_debout": lambda: skier("debout"),
        "passant_a": lambda: D.passant(1), "passant_b": lambda: D.passant(2, 1.66, bag=True), "passant_c": lambda: D.passant(3, 1.80, skis=True),
        "passant_d": lambda: D.passant(4, 1.22), "lampadaire": D.lampadaire, "banc": D.banc, "guirlande": D.guirlande, "buisson": lambda: D.buisson(1)}
 
@@ -38,16 +48,16 @@ GEN = {**BLD, **{k + "_l": coarse(g) for k, g in BLD.items()},
 
 def lite(g):
     def h():
-        D.LITE = True
+        D.LITE = E.LITE = True
         try:
             return g()
         finally:
-            D.LITE = False
+            D.LITE = E.LITE = False
     return h
 
 
-GEN.update({k + "_l": lite(GEN[k]) for k in ("citadine", "suv", "fourgon", "passant_a", "passant_b", "passant_c")})
-GEN["epicea_d"] = lambda: D.epicea(4, 9.4, 8, 6, segs=1, trunk=3, fat=2.1)
+GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "train_voiture", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine",
+                                          "pylone_mat", "pylone_tete", "gare_ts", "skieur", "skieur_debout", "passant_a", "passant_b", "passant_c")})
 
 
 def main(names):

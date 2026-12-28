@@ -142,7 +142,7 @@ static func _advice(c: City) -> String:
 	if c.demand_res > 0.15:
 		return "Conseil : zonez des parcelles en résidentiel le long des routes, les promoteurs suivront. Vos chalets se loueront vite."
 	if c.demand_tour > 0.15:
-		return "Conseil : la clientèle de ski manque de lits. Une résidence ou un hôtel près du téléski se remplira."
+		return "Conseil : la clientèle de ski manque de lits. Une résidence ou un hôtel près du télésiège se remplira."
 	if c.demand_com > 0.15:
 		return "Conseil : les habitants réclament des commerces. Zonez en commerce ou bâtissez des boutiques."
 	return "Conseil : tracez de nouvelles rues et une place publique pour relancer l'envie de s'installer."

@@ -41,19 +41,34 @@ static func height(x: float, z: float) -> float:
 	# Adret (est) : pente douce habitée, puis crête.
 	var e: float = x - 150.0
 	if e > 0.0:
-		h += e * 0.16 + maxf(0.0, x - 370.0) * 0.55 + maxf(0.0, x - 520.0) * 0.9
+		h += e * 0.16 + _flank(maxf(0.0, x - 370.0) * 0.55 + maxf(0.0, x - 520.0) * 0.9, x, z)
 	# Ouest : versant boisé.
 	var wv: float = -330.0 - x
 	if wv > 0.0:
-		h += wv * 0.45 + maxf(0.0, -480.0 - x) * 0.8
+		h += _flank(wv * 0.45 + maxf(0.0, -480.0 - x) * 0.8, x, z)
 	# Sud lointain : la vallée descend.
 	h -= maxf(0.0, z - 380.0) * 0.12
 	# Massifs d'arrière-plan au sud-est et au sud-ouest (cadre de carte postale).
-	var sw: float = maxf(0.0, (absf(x) - 420.0)) * _sstep(300.0, 700.0, z)
-	h += sw * 0.6
+	var sw: float = maxf(0.0, absf(x) - 420.0) * _sstep(300.0, 700.0, z)
+	if sw > 0.0:
+		# Crêtes et couloirs : un versant plan se lirait comme un mur quand la caméra se tourne vers la vallée.
+		var r1: float = 1.0 - absf(noise(x, z, 330.0, 17))
+		var r2: float = 1.0 - absf(noise(x + z * 0.4, z, 130.0, 19))
+		h += sw * (0.22 + 0.42 * r1 * r1 + 0.10 * r2) + _sstep(40.0, 260.0, sw) * (r1 * r1 * 95.0 + r2 * r2 * 34.0 - 50.0)
 	# Petites ondulations du plateau.
 	h += noise(x, z, 90.0, 11) * 2.5
 	return h
+
+
+## Versant latéral : la pente régulière s'incurve en crête découpée au-delà de 60 m, au lieu de monter en plan incliné.
+static func _flank(lin: float, x: float, z: float) -> float:
+	if lin < 60.0:
+		return lin
+	var r1: float = 1.0 - absf(noise(x * 0.8, z, 380.0, 23))
+	var r2: float = 1.0 - absf(noise(x + z * 0.35, z - x * 0.35, 150.0, 29))
+	var top: float = 170.0 + 330.0 * r1 * r1
+	var over: float = lin - 60.0
+	return 60.0 + top * (1.0 - exp(-over / top)) + _sstep(20.0, 260.0, over) * (r2 * r2 * 90.0 - 45.0)
 
 
 static func normal(x: float, z: float) -> Vector3:

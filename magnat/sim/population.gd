@@ -323,7 +323,7 @@ func _needs(c: City, g: Game) -> void:
 	cover["ecole"] = c.coverage(g, "ecole") if c.has_civic("ecole") else 0.0
 	cover["sante"] = c.coverage(g, "medical") if c.has_civic("medical") else 0.15
 	cover["commerces"] = clampf((float(shops) * 45.0 + 12.0) / maxf(1.0, pop + 0.5 * visitors + 0.3 * get_count("secondaires")), 0.0, 1.0)
-	var tr: float = 0.35 + 0.2 * minf(2.0, float(c.lines.size())) + (0.15 if c.has_civic("gare") else 0.0)
+	var tr: float = 0.35 + 0.2 * minf(2.0, float(c.lines.size())) + (0.15 if c.has_civic("gare") else 0.0) + (0.2 if c.rail_open() else 0.0)
 	cover["transports"] = clampf(tr, 0.0, 1.0)
 	var lo: float = 0.25 + 0.12 * float(c._places()) + 0.07 * float(venues)
 	lo += (0.15 if c.has_civic("parc") else 0.0) + (0.15 if c.has_civic("fetes") else 0.0)
@@ -561,7 +561,7 @@ func advice(c: City) -> Array[Dictionary]:
 			out.append({"sev": 1.2, "need": "logement", "text": "Trop de logements %s vides (%d %%) : les loyers baissent. Visez un autre standing." % [TIER_NAMES[t], int(tier_vacancy(t) * 100.0)]})
 	var beds: float = tour_supply[0] + tour_supply[1] + tour_supply[2]
 	if ski_cap - beds > 30.0:
-		out.append({"sev": 1.7 + (ski_cap - beds) / 150.0, "need": "logement", "text": "%d skieurs repartent faute de lits en hiver : une résidence ou un hôtel près du téléski se remplira." % int(ski_cap - beds)})
+		out.append({"sev": 1.7 + (ski_cap - beds) / 150.0, "need": "logement", "text": "%d skieurs repartent faute de lits en hiver : une résidence ou un hôtel près du télésiège se remplira." % int(ski_cap - beds)})
 	if tour_tension(T_HIGH) > 0.3 and tour_demand[T_HIGH] - tour_supply[T_HIGH] > 10.0:
 		out.append({"sev": 1.5, "need": "logement", "text": "La clientèle premium ne trouve pas de suites : un hôtel ou un penthouse haut de gamme."})
 	if float(cover.get("commerces", 1.0)) < 0.6:

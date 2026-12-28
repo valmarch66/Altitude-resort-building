@@ -17,6 +17,12 @@ const ROWS: int = 32
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["8d1f22", "24424a", "c9c2b4", "2a3550", "17181a", "6f7478", "39543f", "a97b34", "d8d2c4"]
 
+## Tenues de ski : veste, pantalon, casque (une ligne de palette chacune).
+const OUTFIT_ROW: int = 21
+const OUTFITS: Array[Array] = [["b3262a", "23252c", "e9e6df"], ["1f4e8c", "2b2f3a", "d8a02a"], ["e2a32b", "1d1f26", "1d1f26"], ["1f6b52", "c9c4b8", "2a2c33"],
+	["e8e6e1", "394456", "b3262a"], ["5a3a72", "1f2128", "e9e6df"], ["1a93ab", "2a2c33", "f0eee8"], ["26282e", "5b2f2c", "c8552a"], ["d9668a", "e6e3dc", "3a3d48"],
+	["d2571f", "28303f", "28303f"], ["6f8f3a", "3b3632", "e2a32b"]]
+
 static var _tex: ImageTexture
 static var _arr_a: TextureLayered
 static var _arr_n: TextureLayered
@@ -43,6 +49,12 @@ static func palette_texture() -> ImageTexture:
 		var pal: Dictionary = StreetView.palette(int(row / 4.0), row % 4) if row < PAINT_ROW else {}
 		if row >= PAINT_ROW and row - PAINT_ROW < PAINTS.size():
 			pal = {"paint": [KitMesh.L_PLAIN, KitMesh.K_PAINT, Color(PAINTS[row - PAINT_ROW])]}
+		elif row >= OUTFIT_ROW:
+			var o: Array = OUTFITS[row - OUTFIT_ROW]
+			var o2: Array = OUTFITS[(row - OUTFIT_ROW + 4) % OUTFITS.size()]
+			pal = {}
+			for e2: Array in [["coat", o[0]], ["trousers", o[1]], ["fabric_a", o[2]], ["fabric_b", o2[2]], ["shutter", o2[0]], ["door", o2[1]]]:
+				pal[e2[0]] = [KitMesh.L_PLAIN, KitMesh.K_STD, Color(String(e2[1]))]
 		for s: int in KitMesh.SLOTS.size():
 			var e: Array = pal.get(KitMesh.SLOTS[s], KitMesh.BASE[KitMesh.SLOTS[s]]) as Array
 			var c: Color = e[2] as Color

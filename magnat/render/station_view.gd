@@ -5,7 +5,8 @@ extends Node3D
 ## reconstruit quand son état change). Lit la simulation, ne l'écrit jamais.
 
 ## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
-const CAR_MODELS: Array[String] = ["citadine", "suv", "citadine", "fourgon", "suv"]
+const CAR_MODELS: Array[String] = ["citadine", "suv", "break", "fourgon", "citadine", "suv", "break"]
+const CAR_HALF: Array[float] = [2.05, 2.35, 2.4, 2.65, 2.05, 2.35, 2.4]
 const CAR_COUNT: int = 18
 const FIR: Dictionary = {"foliage": [KitMesh.L_PLAIN, KitMesh.K_FOLIAGE, Color("40603c")]}
 const TREE_LOD: Array[float] = [0.0, 120.0, 0.0]
@@ -57,9 +58,8 @@ var _txs: PackedFloat32Array = PackedFloat32Array()   ## axes de la maille du re
 var _tzs: PackedFloat32Array = PackedFloat32Array()
 var _forest: Array[MultiMeshInstance3D] = []
 var _forest_xf: Array[Array] = []
-var _car_paths: Array[PackedVector3Array] = []
-var _car_lengths: Array[float] = []
-var _car_state: PackedFloat32Array = PackedFloat32Array()
+var net: Traffic                   ## réseau de voies et véhicules (render/traffic.gd)
+var rail: RailView
 var selected: int = -1
 var _decor: PackedVector2Array = PackedVector2Array()
 var summer: float = 0.0
@@ -76,11 +76,6 @@ var _preview: MeshInstance3D
 var _road_ver: int = -1
 var _line_ver: int = -1
 var _bus_road_ver: int = -1
-var _buses: MultiMeshInstance3D
-var _bus_paths: Array[PackedVector3Array] = []
-var _bus_stops: Array[PackedFloat32Array] = []   ## distances des arrêts le long de chaque parcours
-var _bus_t: PackedFloat32Array = PackedFloat32Array()
-var _bus_wait: PackedFloat32Array = PackedFloat32Array()
 var _city_ver: int = -1
 var overlay_on: bool = false
 var _grid_trees: Array[Transform3D] = []   ## sapins candidats dans la vallée constructible
@@ -956,70 +951,74 @@ func _clear_forest_for_ski() -> void:
 
 ## Voitures : petites berlines qui circulent sur les routes du village, dans les deux sens.
 func _build_cars() -> void:
-	_set_car_paths()
 	if game.city == null:
-		Props.add_lamps(self, _car_paths, building_mat, Rect2(-350.0, -222.0, 695.0, 512.0))
+		var paths3: Array[PackedVector3Array] = []
+		for src: PackedVector2Array in _road_paths:
+			var path3: PackedVector3Array = PackedVector3Array()
+			for q: Vector2 in src:
+				path3.append(Vector3(q.x, Terrain.height(q.x, q.y), q.y))
+			paths3.append(path3)
+		Props.add_lamps(self, paths3, building_mat, Rect2(-350.0, -222.0, 695.0, 512.0))
+	_reset_traffic()
+
+
+## Réseau et véhicules refaits quand les rues, les lignes ou la voie ferrée changent.
+func _reset_traffic() -> void:
+	var c: City = game.city
+	var count: int = CAR_COUNT
+	if c == null:
+		net = Traffic.from_paths(_road_paths, [] as Array[Vector2], 0.0, 1.75)
+	else:
+		net = Traffic.from_city(c)
+		count = clampi(5 + int(float(c.roads.size()) / 7.0) + int(float(c.pop + c.tourists) / 40.0), 0, 30)
+	traffic.items.clear()
+	traffic.touch()
+	if net.lane_count == 0:
+		return
+	if c != null:
+		for l: Array in c.lines:
+			var goals: Array[int] = []
+			for n: Variant in l:
+				goals.append(Traffic.key(n as Vector2i))
+			for back: int in range(l.size() - 2, 0, -1):
+				goals.append(Traffic.key(l[back] as Vector2i))
+			for j: int in 2 if l.size() > 2 else 1:
+				var b: Traffic.Car = Traffic.Car.new()
+				b.half = 3.8
+				b.top = 8.5
+				b.model = -1
+				b.paint = 1
+				b.goals = goals
+				b.goal = j * int(float(goals.size()) / 2.0)
+				net.spawn(b)
 	var rng: SimRng = SimRng.new(515)
-	_car_state.resize(CAR_COUNT * 4)
-	for i: int in CAR_COUNT:
-		_car_state[i * 4] = float(i % maxi(1, _car_paths.size()))
-		_car_state[i * 4 + 1] = rng.next_float()
-		_car_state[i * 4 + 2] = 1.0 if rng.next_float() < 0.5 else -1.0
-		_car_state[i * 4 + 3] = float(rng.range_int(0, KitLook.PAINTS.size() - 1))
-
-
-## Trajets des voitures : routes de Val Sorbier, ou rues de la ville (aller puis retour sur chaque rue droite).
-func _set_car_paths() -> void:
-	_car_paths.clear()
-	_car_lengths.clear()
-	for src: PackedVector2Array in _road_paths:
-		var path2: PackedVector2Array = src
-		if game.city != null:
-			if src.size() < 9:
-				continue
-			path2 = src.duplicate()
-			var back: PackedVector2Array = src.duplicate()
-			back.reverse()
-			path2.append_array(back)
-		var path3: PackedVector3Array = PackedVector3Array()
-		var length: float = 0.0
-		for j: int in path2.size():
-			var q: Vector2 = path2[j]
-			path3.append(Vector3(q.x, Terrain.height(q.x, q.y), q.y))
-			if j > 0:
-				length += q.distance_to(path2[j - 1])
-		_car_paths.append(path3)
-		_car_lengths.append(length)
+	for i: int in count:
+		var car: Traffic.Car = Traffic.Car.new()
+		car.model = i % CAR_MODELS.size()
+		car.half = CAR_HALF[car.model]
+		car.top = rng.range_float(7.5, 10.5)
+		car.paint = rng.range_int(0, KitLook.PAINTS.size() - 1)
+		if not net.spawn(car):
+			break
+	net.step(0.01)
 
 
 func _step_cars(delta: float) -> void:
-	if _car_paths.is_empty():
+	if net == null or net.cars.is_empty():
 		traffic.visible = false
 		return
 	traffic.visible = true
-	for i: int in CAR_COUNT:
-		var ri: int = int(_car_state[i * 4]) % _car_paths.size()
-		var dirn: float = _car_state[i * 4 + 2]
-		var t: float = fposmod(_car_state[i * 4 + 1] + dirn * delta * 6.5 / maxf(1.0, _car_lengths[ri]), 1.0)
-		_car_state[i * 4 + 1] = t
-		var path: PackedVector3Array = _car_paths[ri]
-		var p: Vector3 = _sample_path(path, t)
-		var dir: Vector3 = _sample_path(path, clampf(t + 0.002 * dirn, 0.0, 0.9999)) - p
-		dir.y = 0.0
-		if dir.length() < 0.001:
-			continue
-		dir = dir.normalized()
-		# On roule à droite.
-		var pos: Vector3 = p - Vector3(-dir.z, 0.0, dir.x) * 1.7
-		pos.y = Terrain.height(pos.x, pos.z) + 0.50
-		traffic.put(i, CAR_MODELS[i % CAR_MODELS.size()], Transform3D(Basis.looking_at(-dir, Vector3.UP).scaled(Vector3.ONE * 1.12), pos),
-			Color(float(KitLook.PAINT_ROW) + _car_state[i * 4 + 3], 0.0, 0.0, 0.0), 3.0)
-
-
-func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
-	var f: float = clampf(t, 0.0, 0.9999) * float(path.size() - 1)
-	var i: int = int(f)
-	return path[i].lerp(path[mini(i + 1, path.size() - 1)], f - float(i))
+	if rail != null:
+		net.closed = rail.closed
+	net.step(delta)
+	for i: int in net.cars.size():
+		var car: Traffic.Car = net.cars[i]
+		var a: Vector2 = car.pos + car.dir * car.half * 0.62
+		var b: Vector2 = car.pos - car.dir * car.half * 0.62
+		var pa: Vector3 = Vector3(a.x, Terrain.height(a.x, a.y), a.y)
+		var pb: Vector3 = Vector3(b.x, Terrain.height(b.x, b.y), b.y)
+		traffic.put(i, "bus" if car.model < 0 else CAR_MODELS[car.model], Transform3D(Basis.looking_at(pb - pa, Vector3.UP), (pa + pb) * 0.5 + Vector3.UP * 0.50),
+			Color(float(KitLook.PAINT_ROW + car.paint), 0.0, 0.2, 0.0), car.half + 0.6)
 
 
 func _process(delta: float) -> void:
@@ -1029,11 +1028,8 @@ func _process(delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	houses.update(cam, delta)
 	parked.update(cam, delta)
+	_step_cars(delta)
 	traffic.update(cam, delta, true)
-	if not _car_state.is_empty():
-		_step_cars(delta)
-	if _buses != null and _buses.visible:
-		_step_buses(delta)
 	if _ghost != null and _ghost.visible:
 		var a: float = 0.68 + 0.14 * sin(Time.get_ticks_msec() * 0.006)
 		var gm: StandardMaterial3D = _ghost.material_override as StandardMaterial3D
@@ -1380,6 +1376,12 @@ func _rebuild_grid_trees() -> void:
 		mm0.transform_format = MultiMesh.TRANSFORM_3D
 		mm0.mesh = mesh
 		_grid_forest.multimesh = mm0
+	# Un épicéa sur l'îlot de chaque rond-point.
+	for rk: Variant in game.city.rounds:
+		var n: Vector2i = Vector2i(int(rk) % (City.NX + 1), int(float(int(rk)) / float(City.NX + 1)))
+		if game.city.is_round(n):
+			var np: Vector2 = City.node_pos(n.x, n.y)
+			keep.append(Transform3D(Basis(Vector3.UP, float(n.x)).scaled(Vector3.ONE * 0.72), Vector3(np.x, Terrain.height(np.x, np.y) + 1.1, np.y)))
 	var mm: MultiMesh = _grid_forest.multimesh
 	mm.instance_count = keep.size()
 	for i: int in keep.size():
@@ -1433,12 +1435,15 @@ func _refresh_city() -> void:
 			_walkers.queue_free()
 		_walkers = VillageLife.walkers(_road_paths, 70)
 		add_child(_walkers)
-		if not _car_state.is_empty():
-			_set_car_paths()
+		if rail == null:
+			rail = RailView.new()
+			add_child(rail)
+			rail.setup(kit_mat, building_mat, houses)
+		rail.rebuild(c)
 	if c.line_version != _line_ver or c.road_version != _bus_road_ver:
 		_line_ver = c.line_version
 		_bus_road_ver = c.road_version
-		_set_bus_paths()
+		_reset_traffic()
 	if c.domain.version != _ski_ver:
 		_ski_ver = c.domain.version
 		ski.refresh()
@@ -1650,122 +1655,3 @@ func set_preview(edges: Array[int], parcels: Array[int], ok: bool, node: Vector2
 		_ov_rect(st, np, 4.5, Color(0.98, 0.82, 0.40, 0.95), 1.3)
 	_preview.mesh = st.commit()
 	_preview.visible = true
-
-
-# =============================================================================================
-# Navettes : bus qui suivent chaque ligne (aller-retour) et marquent l'arrêt
-# =============================================================================================
-
-const BUS_SPEED: float = 11.0
-const BUS_DWELL: float = 2.6
-
-
-func _set_bus_paths() -> void:
-	var c: City = game.city
-	_bus_paths.clear()
-	_bus_stops.clear()
-	for l: Array in c.lines:
-		var route: Array[Vector2i] = c.line_route(l)
-		if route.size() < 2:
-			continue
-		var nodes: Array[Vector2i] = route.duplicate()
-		var back: Array[Vector2i] = route.duplicate()
-		back.reverse()
-		back.pop_front()
-		nodes.append_array(back)
-		var pts: PackedVector2Array = PackedVector2Array()
-		for n: Vector2i in nodes:
-			pts.append(City.node_pos(n.x, n.y))
-		pts = _densify(pts, 4.0)
-		var path: PackedVector3Array = PackedVector3Array()
-		var stops: PackedFloat32Array = PackedFloat32Array()
-		var acc: float = 0.0
-		for i: int in pts.size():
-			if i > 0:
-				acc += pts[i].distance_to(pts[i - 1])
-			path.append(Vector3(pts[i].x, Terrain.height(pts[i].x, pts[i].y), pts[i].y))
-			for sn: Variant in l:
-				var sv: Vector2i = sn as Vector2i
-				if City.node_pos(sv.x, sv.y).distance_to(pts[i]) < 0.5:
-					stops.append(acc)
-		_bus_paths.append(path)
-		_bus_stops.append(stops)
-	var count: int = 0
-	for p2: PackedVector3Array in _bus_paths:
-		count += 2 if p2.size() > 40 else 1
-	if _buses == null:
-		_buses = MultiMeshInstance3D.new()
-		_buses.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mesh: ArrayMesh = CivicMesh.bus()
-		mesh.surface_set_material(0, building_mat)
-		var mm0: MultiMesh = MultiMesh.new()
-		mm0.transform_format = MultiMesh.TRANSFORM_3D
-		mm0.mesh = mesh
-		_buses.multimesh = mm0
-		add_child(_buses)
-	_buses.multimesh.instance_count = count
-	_buses.visible = count > 0
-	_bus_t.resize(count)
-	_bus_wait.resize(count)
-	var bi: int = 0
-	for li: int in _bus_paths.size():
-		var n2: int = 2 if _bus_paths[li].size() > 40 else 1
-		for j: int in n2:
-			_bus_t[bi] = _path_len(_bus_paths[li]) * float(j) / float(n2)
-			_bus_wait[bi] = 0.0
-			bi += 1
-	if count > 0:
-		_step_buses(0.0)
-
-
-func _path_len(path: PackedVector3Array) -> float:
-	var l: float = 0.0
-	for i: int in range(1, path.size()):
-		l += Vector2(path[i].x, path[i].z).distance_to(Vector2(path[i - 1].x, path[i - 1].z))
-	return l
-
-
-## Point du parcours à la distance d (et direction).
-func _path_at(path: PackedVector3Array, d: float) -> Array[Vector3]:
-	var acc: float = 0.0
-	for i: int in range(1, path.size()):
-		var l: float = Vector2(path[i].x, path[i].z).distance_to(Vector2(path[i - 1].x, path[i - 1].z))
-		if acc + l >= d or i == path.size() - 1:
-			var t: float = clampf((d - acc) / maxf(l, 0.001), 0.0, 1.0)
-			return [path[i - 1].lerp(path[i], t), path[i] - path[i - 1]]
-		acc += l
-	return [path[0], Vector3.FORWARD]
-
-
-func _step_buses(delta: float) -> void:
-	var mm: MultiMesh = _buses.multimesh
-	var bi: int = 0
-	for li: int in _bus_paths.size():
-		var path: PackedVector3Array = _bus_paths[li]
-		var total: float = _path_len(path)
-		var n2: int = 2 if path.size() > 40 else 1
-		for j: int in n2:
-			var t: float = _bus_t[bi]
-			if _bus_wait[bi] > 0.0:
-				_bus_wait[bi] -= delta
-			else:
-				var nt: float = t + delta * BUS_SPEED
-				# Arrêt marqué : le bus s'immobilise quelques secondes à chaque arrêt franchi.
-				for sd: float in _bus_stops[li]:
-					if t < sd and nt >= sd:
-						nt = sd + 0.01
-						_bus_wait[bi] = BUS_DWELL
-						break
-				t = fposmod(nt, maxf(total, 1.0))
-				_bus_t[bi] = t
-			var pa: Array[Vector3] = _path_at(path, t)
-			var dir: Vector3 = pa[1]
-			dir.y = 0.0
-			if dir.length() < 0.001:
-				dir = Vector3.FORWARD
-			dir = dir.normalized()
-			var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
-			var pos: Vector3 = pa[0] - side * 1.9
-			pos.y = Terrain.height(pos.x, pos.z) + 0.45
-			mm.set_instance_transform(bi, Transform3D(Basis.looking_at(dir, Vector3.UP), pos))
-			bi += 1

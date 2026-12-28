@@ -35,8 +35,20 @@ const F_PLACE: int = 1
 const F_CHAPEL: int = 2
 const F_LIFT: int = 3
 const F_CIVIC: int = 4   ## équipement public (le détail est dans `civic`)
+const F_RAIL: int = 5    ## voie ferrée ou gare (le détail est dans `rail`)
 
-## Téléski du hameau (gare aval, gare amont).
+# Ronds-points et chemin de fer
+const ROUND_COST: int = 15000
+const ROUND_BONUS: float = 0.04        ## parcelles qui touchent un rond-point : circulation apaisée
+const RAIL_BASE: int = 380000          ## gare, signalisation et rame
+const RAIL_COST: int = 12000           ## par parcelle traversée
+const RAIL_MONTH: int = 5200
+const RAIL_DAYS: int = 60
+const RAIL_RADIUS: float = 110.0
+const RAIL_BONUS: float = 0.10
+const RAIL_FARE: float = 6.5
+
+## Remontée du hameau (gare aval, gare amont).
 const LIFT_BOTTOM: Vector2 = Vector2(48.0, -200.0)
 const LIFT_TOP: Vector2 = Vector2(22.0, -440.0)
 ## Centre du hameau (la chapelle).
@@ -157,6 +169,8 @@ var built_npc: int = 0
 var version: int = 0            ## change à chaque modification visible (le rendu se met à jour)
 var road_version: int = 0
 var civic: Dictionary = {}       ## parcelle (texte) -> équipement {id, left, days, rot} (left > 0 : en chantier)
+var rounds: Dictionary = {}      ## ronds-points : nœud (round_key) -> true
+var rail: Dictionary = {}        ## ligne de train : {i, j (parcelle de la gare), left, days}, vide sans ligne
 var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœuds Vector2i)
 var applied: Dictionary = {}     ## id bâtiment (texte) -> coefficient de services déjà appliqué à ses lots
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
@@ -489,6 +503,107 @@ func build_road(g: Game, a: Vector2i, b: Vector2i, kind: int = ROAD_STREET) -> S
 	return ""
 
 
+static func round_key(n: Vector2i) -> int:
+	return n.y * (NX + 1) + n.x
+
+
+## Rond-point en service : il lui faut encore au moins trois branches.
+func is_round(n: Vector2i) -> bool:
+	return rounds.has(round_key(n)) and node_edges(n).size() >= 3
+
+
+func round_error(g: Game, n: Vector2i) -> String:
+	if not node_ok(n) or node_edges(n).size() < 3:
+		return "Un rond-point se pose sur un carrefour d'au moins trois rues."
+	if rounds.has(round_key(n)):
+		return "Ce carrefour a déjà son rond-point."
+	if g.cash < ROUND_COST:
+		return "Il vous manque %s." % Catalog.money(ROUND_COST - g.cash)
+	return ""
+
+
+func build_round(g: Game, n: Vector2i) -> String:
+	var err: String = round_error(g, n)
+	if err != "":
+		return err
+	g.cash -= ROUND_COST
+	g.acc["build"] = int(g.acc["build"]) + ROUND_COST
+	rounds[round_key(n)] = true
+	g.flags["city_round"] = true
+	_apply_services(g)
+	road_version += 1
+	version += 1
+	g.changed.emit()
+	return ""
+
+
+# ---- Chemin de fer ----------------------------------------------------------------------------
+
+## Parcelles prises par une ligne dont la gare est en p : la voie arrive de la vallée, plein sud.
+static func rail_path(p: int) -> Array[int]:
+	var out: Array[int] = []
+	if p >= 0:
+		for j: int in range(p_j(p), NZ):
+			out.append(pidx(p_i(p), j))
+	return out
+
+
+static func rail_cost(p: int) -> int:
+	return RAIL_BASE + RAIL_COST * rail_path(p).size()
+
+
+func rail_error(g: Game, p: int) -> String:
+	if not rail.is_empty():
+		return "La ville a déjà sa gare : une seule ligne suffit."
+	if p < 0:
+		return "Touchez la parcelle où poser la gare."
+	if p_j(p) > NZ - 6:
+		return "La gare doit être plus près du village."
+	if not road_access(p):
+		return "La gare doit toucher une rue."
+	for q: int in rail_path(p):
+		if not is_empty(q):
+			return "La voie descend plein sud depuis la gare : une construction la bloque."
+		if owner[q] != COMMUNE and owner[q] != PLAYER:
+			return "La voie traverserait une parcelle privée."
+	if g.cash < rail_cost(p):
+		return "Il vous manque %s." % Catalog.money(rail_cost(p) - g.cash)
+	return ""
+
+
+func build_rail(g: Game, p: int) -> String:
+	var err: String = rail_error(g, p)
+	if err != "":
+		return err
+	var cost: int = rail_cost(p)
+	g.cash -= cost
+	g.acc["build"] = int(g.acc["build"]) + cost
+	for q: int in rail_path(p):
+		feature[q] = F_RAIL
+		zone[q] = Z_NONE
+	rail = {"i": p_i(p), "j": p_j(p), "left": RAIL_DAYS, "days": RAIL_DAYS}
+	road_version += 1
+	version += 1
+	g.push_news("Le chantier du chemin de fer commence : premier train dans %s." % Catalog.days(RAIL_DAYS), "good")
+	g.changed.emit()
+	return ""
+
+
+func rail_open() -> bool:
+	return not rail.is_empty() and int(rail["left"]) <= 0
+
+
+func station_parcel() -> int:
+	return pidx(int(rail["i"]), int(rail["j"])) if not rail.is_empty() else -1
+
+
+func _remove_rail() -> void:
+	for q: int in rail_path(station_parcel()):
+		if feature[q] == F_RAIL:
+			feature[q] = F_NONE
+	rail = {}
+
+
 func set_zone(g: Game, p: int, z: int) -> String:
 	if p < 0:
 		return "Touchez une parcelle."
@@ -513,6 +628,9 @@ func demolish(g: Game, p: int, edge: int) -> String:
 		if edge_in_line(edge):
 			return "Une ligne de navette emprunte ce tronçon : fermez-la d'abord."
 		roads.erase(edge)
+		for n: Vector2i in edge_ends(edge):
+			if node_edges(n).size() < 3:
+				rounds.erase(round_key(n))
 		road_version += 1
 		version += 1
 		g.changed.emit()
@@ -531,6 +649,14 @@ func demolish(g: Game, p: int, edge: int) -> String:
 		_update_demand(g)
 		version += 1
 		g.push_news("%s démolie : ses effets disparaissent." % String(it["name"]), "bad")
+		g.changed.emit()
+		return ""
+	if feature[p] == F_RAIL:
+		_remove_rail()
+		_update_demand(g)
+		road_version += 1
+		version += 1
+		g.push_news("La ligne de chemin de fer est démontée.", "bad")
 		g.changed.emit()
 		return ""
 	if bld[p] >= 0:
@@ -846,6 +972,12 @@ func service_bonus(p: int) -> float:
 	if served_by_line(p):
 		v += STOP_BONUS * (1.5 if has_civic("gare") else 1.0)
 	var c: Vector2 = center(p)
+	for rn: Vector2i in [Vector2i(p_i(p), p_j(p)), Vector2i(p_i(p) + 1, p_j(p)), Vector2i(p_i(p), p_j(p) + 1), Vector2i(p_i(p) + 1, p_j(p) + 1)]:
+		if is_round(rn):
+			v += ROUND_BONUS
+			break
+	if rail_open() and center(station_parcel()).distance_to(c) <= RAIL_RADIUS:
+		v += RAIL_BONUS
 	for k: Variant in civic:
 		var e: Dictionary = civic[k]
 		if String(e["id"]) == "dechets" and int(String(k)) != p and center(int(String(k))).distance_to(c) < 40.0:
@@ -862,6 +994,8 @@ func civic_demand() -> Vector3:
 	var nl: int = lines.size()
 	var mult: float = 1.5 if has_civic("gare") else 1.0
 	d += Vector3(minf(0.04 * float(nl), 0.12), minf(0.03 * float(nl), 0.09), minf(0.06 * float(nl), 0.18)) * mult
+	if rail_open():
+		d += Vector3(0.12, 0.10, 0.30)
 	if saturated():
 		d += Vector3(-0.35, -0.15, -0.1)
 	return d
@@ -1087,19 +1221,24 @@ func month_budget(g: Game) -> Dictionary:
 	var run: int = LINE_MONTH * lines.size() + STOP_MONTH * ns
 	var riders: float = minf(float(ns) * 160.0, float(pop + tourists) * 0.6) * (1.3 if has_civic("gare") else 1.0)
 	var fares: int = int(riders * FARE) if not lines.is_empty() else 0
+	var train: int = 0
+	if rail_open():
+		fares += int((60.0 + float(pop) * 0.5 + float(tourists) * 1.6) * RAIL_FARE)
+		train = RAIL_MONTH
+	run += train
 	var tax: int = int(float(tax_total) * share)
 	return {"tax_total": tax_total, "share": share, "tax": tax, "sub": sub, "fares": fares, "upkeep": up, "lines": run,
 		"net": tax + sub + fares - up - run}
 
 
 func _close_month(g: Game) -> void:
-	if civic.is_empty() and lines.is_empty():
+	if civic.is_empty() and lines.is_empty() and not rail_open():
 		budget = {}
 		return
 	budget = month_budget(g)
 	var net: int = int(budget["net"])
 	g.cash += net
-	g.push_news("Commune : %s ce mois (taxe foncière reversée %s, subventions %s, navettes %s, entretien %s)." % [
+	g.push_news("Commune : %s ce mois (taxe foncière reversée %s, subventions %s, transports %s, entretien %s)." % [
 		("+" if net >= 0 else "") + Catalog.money(net), Catalog.money(int(budget["tax"])), Catalog.money(int(budget["sub"])),
 		Catalog.money(int(budget["fares"]) - int(budget["lines"])), Catalog.money(int(budget["upkeep"]))], "good" if net >= 0 else "info")
 
@@ -1124,6 +1263,13 @@ func step_day(g: Game) -> void:
 			g.push_news("%s ouvre ses portes. %s" % [String(it["name"]), String(it["effect"])], "good")
 			g.flags["civic_" + String(e["id"])] = true
 			_update_demand(g)
+	if not rail.is_empty() and int(rail["left"]) > 0:
+		rail["left"] = int(rail["left"]) - 1
+		if int(rail["left"]) <= 0:
+			g.flags["city_rail"] = true
+			g.push_news("Le premier train entre en gare ! Les vacanciers arrivent sans voiture et le quartier prend de la valeur.", "good")
+			_update_demand(g)
+			road_version += 1
 	if g.day % Catalog.DAYS_PER_MONTH == 0:
 		_close_month(g)
 	domain.step_day(g, self)
@@ -1158,6 +1304,8 @@ func _update_demand(g: Game) -> void:
 	var civ_attract: float = 0.0
 	for id: String in civic_types():
 		civ_attract += float(item(id)["attract"])
+	if rail_open():
+		civ_attract += 8.0
 	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(mini(shops, 16)) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
 	g.attract = clampf(g.attract + domain.attract_bonus() * 0.15, 0.0, 100.0)   # domaine skiable du joueur
 	_apply_services(g)
@@ -1281,7 +1429,7 @@ func to_dict() -> Dictionary:
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
 		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
 		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(),
-		"people": people.to_dict()}
+		"people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate()}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -1315,6 +1463,11 @@ static func from_dict(d: Dictionary) -> City:
 		c.civic[str(p)] = {"id": String(e.get("id", "parc")), "left": int(e.get("left", 0)), "days": int(e.get("days", 30)),
 			"rot": float(e.get("rot", 0.0))}
 		c.feature[p] = F_CIVIC
+	for rk: Variant in (d.get("rounds", []) as Array):
+		c.rounds[int(rk)] = true
+	var rl: Dictionary = d.get("rail", {}) as Dictionary
+	if rl.has("i") and rl.has("j"):
+		c.rail = {"i": clampi(int(rl["i"]), 0, NX - 1), "j": clampi(int(rl["j"]), 0, NZ - 1), "left": int(rl.get("left", 0)), "days": int(rl.get("days", RAIL_DAYS))}
 	for l: Variant in (d.get("lines", []) as Array):
 		var stops: Array = []
 		for q: Variant in (l as Array):

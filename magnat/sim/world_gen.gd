@@ -315,6 +315,9 @@ const HAMEAU_HOUSES: Array[Array] = [
 ## (trésorerie de départ relevée de 80 000 à 200 000 €) et un immeuble de petits appartements à vendre.
 static func hameau_upgrade(g: Game) -> void:
 	var c: City = g.city
+	if c != null and not g.flags.has("hameau_round"):
+		g.flags["hameau_round"] = true
+		_main_round(c)   # cadeau de la commune : le carrefour central devient un rond-point
 	if c == null or g.flags.has("hameau_v121"):
 		return
 	g.flags["hameau_v121"] = true
@@ -358,6 +361,13 @@ static func hameau_upgrade(g: Game) -> void:
 		break
 
 
+## Rond-point du carrefour de la chapelle, si le carrefour existe encore.
+static func _main_round(c: City) -> void:
+	var n: Vector2i = Vector2i(13, 8)
+	if c.node_edges(n).size() >= 3:
+		c.rounds[City.round_key(n)] = true
+
+
 static func populate_hameau(g: Game) -> void:
 	var rng: SimRng = g.rng
 	g.buildings.clear()
@@ -367,6 +377,8 @@ static func populate_hameau(g: Game) -> void:
 	for r: Array in HAMEAU_ROADS:
 		for k: int in City.road_path(r[0] as Vector2i, r[1] as Vector2i):
 			c.roads[k] = true
+	_main_round(c)
+	g.flags["hameau_round"] = true
 	var chapel: int = City.parcel_at(City.CENTER.x, City.CENTER.y)
 	c.feature[chapel] = City.F_CHAPEL
 	c.owner[chapel] = City.COMMUNE

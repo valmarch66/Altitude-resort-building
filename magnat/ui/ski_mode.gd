@@ -4,7 +4,7 @@ extends RefCounted
 ## amont) ou tracer une piste depuis la gare amont d'une remontée en choisissant sa couleur (tracé automatique
 ## selon la pente). Ne fait qu'appeler SkiDomain (sim/ski.gd) ; l'aperçu est dessiné par SkiView.
 
-const MODES: Array[Array] = [["teleski", "Téléski"], ["telesiege", "Télésiège"], ["telecabine", "Télécabine"], ["piste", "Piste"]]
+const MODES: Array[Array] = [["teleski", "2 places"], ["telesiege", "4 places"], ["telecabine", "Télécabine"], ["piste", "Piste"]]
 const COLOR_UI: Array[Color] = [Color("2E9A4E"), Color("2C6FD6"), Color("D0302C"), Color("1B1C20")]
 
 var bm: BuildMode

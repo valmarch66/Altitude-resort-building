@@ -9,6 +9,11 @@ const STREET_SIDE: float = 5.2
 const AVENUE_PAVED: float = 5.0
 const AVENUE_SIDE: float = 7.0
 const FILLET: float = 2.6
+## Rond-point : rayon suivi par les véhicules, chaussée, trottoir, îlot.
+const RING: float = 5.5
+const RING_PAVED: float = 7.7
+const RING_SIDE: float = 9.2
+const RING_ISLE: float = 3.0
 const ASPHALT: Color = Color(0.47, 0.47, 0.49)
 const ASPHALT_AV: Color = Color(0.42, 0.42, 0.45)
 const SIDEWALK: Color = Color(0.80, 0.77, 0.72)
@@ -136,6 +141,37 @@ static func _fillet(k: MeshKit, corner: Vector2, d1: Vector2, d2: Vector2, r: fl
 			k.quad(_p(q0, L_CURB), _p(q1, L_CURB), _p(i1, L_CURB), _p(i0, L_CURB), CURB, CROSS_SIDE, Vector3.UP)
 
 
+## Anneau plat entre deux rayons ; `kind` : genre lu par la matière de rue, `u` : distance à l'axe (0 : lue au sol).
+static func _annulus(k: MeshKit, c: Vector2, r0: float, r1: float, l0: float, l1: float, kind: float, u: float = 0.0) -> void:
+	var seg: int = 40
+	for i: int in seg:
+		var a0: Vector2 = Vector2.from_angle(TAU * float(i) / float(seg))
+		var a1: Vector2 = Vector2.from_angle(TAU * float(i + 1) / float(seg))
+		_quad(k, [_p(c + a0 * r0, l0), _p(c + a1 * r0, l0), _p(c + a1 * r1, l1), _p(c + a0 * r1, l1)], [u, u, u, u], kind, Vector3((a0 + a1).x * (l0 - l1), r1 - r0, (a0 + a1).y * (l0 - l1)))
+
+
+## Rond-point : trottoir, chaussée, bordures coupées devant chaque branche, îlot bombé enneigé.
+static func _ring(k: MeshKit, c: City, n: Vector2i) -> void:
+	var np: Vector2 = City.node_pos(n.x, n.y)
+	_annulus(k, np, RING_PAVED - 0.1, RING_SIDE, L_SIDE, L_SIDE, CROSS_SIDE)
+	_annulus(k, np, 0.0, RING_PAVED, L_PAVED + 0.02, L_PAVED + 0.02, CROSS)
+	_annulus(k, np, RING_ISLE, RING_ISLE + 0.35, 0.68, 0.68, CROSS_SIDE)
+	_annulus(k, np, RING_ISLE + 0.35, RING_ISLE + 0.42, 0.68, 0.46, CROSS_SIDE)
+	for q: Array in [[RING_ISLE, 0.66, 2.1, 1.02], [2.1, 1.02, 1.1, 1.24], [1.1, 1.24, 0.0, 1.30]]:
+		_annulus(k, np, float(q[2]), float(q[0]), float(q[3]), float(q[1]), RUN_X, 8.4)
+	for qi: int in 4:
+		var hole0: float = 0.0
+		var hole1: float = 0.0
+		var k0: int = edge_dir(c, n, DIRS[qi])
+		var k1: int = edge_dir(c, n, DIRS[(qi + 1) % 4])
+		if k0 >= 0:
+			hole0 = asin(_hw(c, k0).x / RING_PAVED)
+		if k1 >= 0:
+			hole1 = asin(_hw(c, k1).x / RING_PAVED)
+		var a: float = PI * 0.5 * float(qi)
+		_arc_band(k, np, RING_PAVED - 0.16, RING_PAVED + 0.16, a + hole0, a + PI * 0.5 - hole1, L_CURB, CURB)
+
+
 ## `lamps` reçoit la position des lampadaires (dessinés à part, avec le modèle du kit).
 static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 	# 1. Tronçons : trottoir, chaussée, bordures (raccourcies là où un congé arrondit l'angle), axe des avenues.
@@ -151,6 +187,8 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 		_strip(k, a, b, 0.0, w.x, L_PAVED, 0.0, 3.21)
 		for sw: float in [-1.0, 1.0]:
 			_strip(k, a, b, sw * (w.x - 0.1), sw * w.y, L_SIDE, sw * 3.52, sw * 5.77)
+		var ra: bool = c.is_round(na)
+		var rb: bool = c.is_round(nb)
 		var d: Vector2 = (b - a).normalized()
 		var nrm: Vector2 = Vector2(-d.y, d.x)
 		var len: float = a.distance_to(b)
@@ -164,12 +202,20 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 			var kb: int = edge_dir(c, nb, sd)
 			if kb >= 0:
 				s1 = len - _hw(c, kb).x - FILLET
+			if ra:
+				s0 = sqrt(RING_PAVED * RING_PAVED - w.x * w.x)
+			if rb:
+				s1 = len - sqrt(RING_PAVED * RING_PAVED - w.x * w.x)
 			if s1 > s0:
 				var o: float = side * w.x
 				_strip(k, a + d * s0, a + d * s1, o - 0.16, o + 0.16, L_CURB, side * 3.24, side * 3.49)
 			# Neige déblayée en bourrelet au bord du trottoir (coupée aux carrefours).
 			var b0: float = (_hw(c, ka).y + 1.6) if ka >= 0 else 0.0
 			var b1: float = (len - _hw(c, kb).y - 1.6) if kb >= 0 else len
+			if ra:
+				b0 = RING_SIDE + 0.5
+			if rb:
+				b1 = len - RING_SIDE - 0.5
 			if b1 - b0 > 2.0:
 				_berm(k, a, b, b0, b1, w.y, side)
 		# Lampadaires : un par tronçon (côté alterné), des deux côtés sur les avenues.
@@ -187,6 +233,9 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 				continue
 			seen[n] = true
 			var np: Vector2 = City.node_pos(n.x, n.y)
+			if c.is_round(n):
+				_ring(k, c, n)
+				continue
 			var w2: Vector2 = node_hw(c, n)
 			_disc(k, np, w2.y, L_SIDE, SIDEWALK)
 			_disc(k, np, w2.x, L_PAVED, ASPHALT)

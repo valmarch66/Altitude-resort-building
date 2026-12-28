@@ -6,54 +6,43 @@ extends Node3D
 ## relief et décalé en profondeur vers la caméra, velours de dameuse et traces dans le shader, liseré discret de
 ## la couleur, câbles en chaînette, transports et skieurs en MultiMesh (un tampon par image).
 ##
-## Appels de dessin : pistes 1 (transparent), balisage et remontées 2 (+ ombres), sièges / cabines / perches 4,
-## skieurs 1, aperçu 1 (seulement pendant un tracé).
+## Appels de dessin : pistes 1 (transparent), balisage et câbles 2, un par modèle du kit employé (gares, pylônes,
+## sièges, cabines, skieurs, enneigeurs), aperçu 1 (seulement pendant un tracé).
 
 const TINTS: Array[Color] = [Color(0.15, 0.62, 0.30), Color(0.13, 0.42, 0.86), Color(0.86, 0.15, 0.15), Color(0.07, 0.07, 0.09)]
 const FLUO: Color = Color(1.0, 0.52, 0.08)
-const STEEL: Color = Color(0.45, 0.51, 0.58)
-const STEEL_DARK: Color = Color(0.22, 0.25, 0.30)
 const CABLE_COL: Color = Color(0.12, 0.125, 0.14)
-const CONCRETE: Color = Color(0.70, 0.69, 0.66)
-const WOOD: Color = Color(0.50, 0.32, 0.19)
 const WOOD_DARK: Color = Color(0.36, 0.23, 0.14)
-const ACCENT: Color = Color(0.70, 0.16, 0.14)
-const BELT: Color = Color(0.17, 0.19, 0.22)
 const SNOW: Color = Color(0.96, 0.96, 0.955)
-const GLASS: Color = Color(0.62, 0.76, 0.86)
-const SEAT_COL: Color = Color(0.20, 0.24, 0.34)
-const CABIN_COL: Color = Color(0.78, 0.13, 0.13)
-const PANTS: Color = Color(0.17, 0.19, 0.25)
-const SKIN: Color = Color(0.92, 0.74, 0.60)
-const SKI_COL: Color = Color(0.20, 0.21, 0.26)
-const JACKETS: Array[Color] = [Color(0.78, 0.13, 0.14), Color(0.12, 0.30, 0.62), Color(0.95, 0.70, 0.14), Color(0.13, 0.52, 0.40),
-	Color(0.94, 0.94, 0.92), Color(0.42, 0.28, 0.58), Color(0.10, 0.62, 0.78), Color(0.13, 0.13, 0.15), Color(0.93, 0.40, 0.55),
-	Color(0.98, 0.45, 0.10)]
-const SKIER_SCALE: float = 1.5
+const SKIER_SCALE: float = 1.25
 const ROW_STEP: float = 5.0
-const ACROSS: Array[float] = [-1.12, -0.97, -0.62, -0.22, 0.22, 0.62, 0.97, 1.12]
+const ACROSS: Array[float] = [-1.14, -0.97, -0.62, -0.22, 0.22, 0.62, 0.97, 1.14]
 const POLE_STEP: float = 24.0
 ## Réglages par type de remontée : demi-écart des câbles, hauteur du câble en gare, dégagement sous le câble,
 ## espacement des transports et vitesse (m/s, accélérée pour la lisibilité).
+## `size` : échelle des modèles du kit (gare et pylônes dessinés pour un demi-écart de 2,6 m) ; `row` : peinture.
 const KINDS: Dictionary = {
-	"teleski": {"gauge": 1.5, "station_h": 4.4, "clear": 3.6, "spacing": 12.0, "speed": 3.2},
-	"telesiege": {"gauge": 2.6, "station_h": 5.2, "clear": 6.2, "spacing": 17.0, "speed": 3.6},
-	"telecabine": {"gauge": 3.0, "station_h": 6.0, "clear": 7.4, "spacing": 34.0, "speed": 4.6},
+	"teleski": {"gauge": 2.2, "station_h": 4.4, "clear": 5.4, "spacing": 13.0, "speed": 2.6, "size": 0.846, "car": "siege2", "row": 13},
+	"telesiege": {"gauge": 2.6, "station_h": 5.2, "clear": 6.2, "spacing": 17.0, "speed": 3.6, "size": 1.0, "car": "siege4", "row": 12},
+	"telecabine": {"gauge": 3.25, "station_h": 6.5, "clear": 7.6, "spacing": 34.0, "speed": 4.6, "size": 1.25, "car": "cabine", "row": 12},
 }
 
 const PISTE_SHADER: String = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform, diffuse_burley;
+// Neige damée : même blanc que le relief, relief du velours et des bosses éclairé par le soleil, bords fondus.
+#include "res://render/street/common.gdshaderinc"
 uniform float summer = 0.0;
 varying float v_dist;
 varying float v_half;
 varying float v_diff;
 varying float v_steep;
-float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+varying vec3 wpos;
 void vertex() {
 	v_half = UV2.x;
 	v_diff = floor(UV2.y);
 	v_steep = fract(UV2.y);
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	// Décalage vers la caméra le long du rayon de vue (la position à l'écran ne change pas) : le ruban
 	// passe devant les facettes du relief sans scintiller.
 	vec4 vv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -63,91 +52,76 @@ void vertex() {
 	VERTEX = vv.xyz;
 	NORMAL = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
+vec3 relief(vec3 n, vec3 vpos, float h) {
+	vec3 px = dFdx(vpos);
+	vec3 py = dFdy(vpos);
+	vec3 r1 = cross(py, n);
+	vec3 r2 = cross(n, px);
+	float det = dot(px, r1);
+	return normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+// Bosses : dômes décalés d'un rang à l'autre, creux polis entre eux.
+float moguls(float m, float along) {
+	float row = floor(along / 4.6);
+	vec2 cell = vec2(m / 3.8 + 0.5 * mod(row, 2.0), along / 4.6);
+	vec2 id = floor(cell);
+	vec2 f = fract(cell) - 0.5 - (vec2(hsh(id + 3.1), hsh(id + 7.7)) - 0.5) * 0.25;
+	return smoothstep(0.62, 0.0, length(f * vec2(1.0, 0.95))) * (0.7 + 0.5 * hsh(id));
+}
 void fragment() {
 	float u = UV.x;
 	float along = UV.y;
 	float m = u * v_half;
-	float fw = max(fwidth(m), 1e-4);
-	vec3 groomed = vec3(0.845, 0.848, 0.86);
-	// Velours de dameuse (~0,8 m) et raccords entre passages (~4,6 m), dans le sens de la pente.
-	float fine = 0.5 + 0.5 * sin(m * 6.2832 / 0.8);
-	float fine_k = 1.0 - smoothstep(0.10, 0.32, fw);
-	float seam = 1.0 - smoothstep(0.0, max(0.2, fw * 1.2), abs(fract(m / 4.6 + 0.5) - 0.5) * 4.6);
-	float seam_k = 1.0 - smoothstep(0.2, 0.6, fw);
-	// Bosses dans les passages raides des rouges et des noires.
-	float mog = step(1.5, v_diff) * (v_diff > 2.5 ? 1.0 : 0.5) * smoothstep(0.30, 0.50, v_steep) * (1.0 - smoothstep(0.25, 0.7, fw));
-	float groom_k = 1.0 - mog * 0.85;
-	vec3 col = groomed * (1.0 - 0.05 * fine * fine_k * groom_k - 0.04 * seam * seam_k * groom_k);
-	if (mog > 0.001) {
-		// Bosses irrégulières (taille et place tirées par cellule) : flanc amont éclairé, aval bleuté.
-		float row = floor(along / 5.0);
-		vec2 cell = vec2(m / 3.6 + 0.5 * mod(row, 2.0), along / 5.0);
-		vec2 id = floor(cell);
-		float rnd = hsh(id);
-		vec2 f = fract(cell) - 0.5 - (vec2(hsh(id + 3.1), hsh(id + 7.7)) - 0.5) * 0.3;
-		float hb = clamp(1.0 - length(f * vec2(2.2, 2.0)) * (0.8 + 0.4 * rnd), 0.0, 1.0);
-		float dhy = -f.y * 2.0 * hb;
-		vec3 lit = mix(vec3(0.88, 0.92, 0.99), vec3(1.03), hb) * (1.0 + 0.14 * dhy);
-		col = mix(col, col * lit, mog * (0.3 + 0.4 * rnd));
-	}
-	// Traces de ski qui serpentent (plus nombreuses sur les pistes difficiles), de près seulement.
+	float fw = max(fwidth(m), fwidth(along) * 0.35);
+	vec2 g = wpos.xz;
+	float n1 = fbm(g / 26.0);
+	float n2 = vnoise(g / 3.1);
+	float n3 = vnoise(g * 1.7);
+	// Passages de dameuse : bandes de 5,2 m, légèrement décalées, avec leur arête entre deux.
+	float lane = m / 5.2 + 0.12 * sin(along / 38.0);
+	float pass_ = floor(lane);
+	float lf = fract(lane);
+	float tone = hsh(vec2(pass_, floor(along / 190.0))) - 0.5;
+	float ridge = smoothstep(0.045, 0.0, min(lf, 1.0 - lf));
+	float cord = 0.5 + 0.5 * sin(m * 6.2832 / 0.34);
+	float ck = 1.0 - smoothstep(0.05, 0.20, fw);
+	float mog = step(1.5, v_diff) * smoothstep(0.26, 0.46, v_steep) * (v_diff > 2.5 ? 1.0 : 0.65) * (1.0 - smoothstep(0.8, 2.4, fw));
+	float worn = smoothstep(0.35, 0.75, n1 + 0.25 * v_steep) * (1.0 - mog);
+	// Virages laissés par les skieurs : sillons qui serpentent et se croisent.
 	float tr = 0.0;
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		float fi = float(i);
-		float on = i < 3 ? 1.0 : step(fi - 2.5, v_diff * 0.7);
-		float c = (fi - 2.0) * 0.3 * v_half + sin(along / (12.0 + fi * 3.0 - v_diff) + fi * 2.1) * (2.4 + v_diff * 0.5);
-		tr += on * (1.0 - smoothstep(0.0, max(0.16, fw), abs(m - c)));
+		float c = (fi - 2.5) * 0.27 * v_half + sin(along / (8.5 + fi * 1.7 - v_diff * 0.8) + fi * 2.1) * (2.2 + fi * 0.35);
+		tr = max(tr, (1.0 - smoothstep(0.05, 0.16 + fw, abs(abs(m - c) - 0.16))) * (0.55 + 0.45 * hsh(vec2(fi, floor(along / 40.0)))));
 	}
-	col *= 1.0 - 0.07 * min(tr, 1.0) * (1.0 - smoothstep(0.25, 0.8, fw));
-	// Bord irrégulier : la neige repoussée par la dameuse forme un bourrelet clair, flanc extérieur bleuté.
-	float wob = sin(along / 7.3) * 0.02 + sin(along / 2.9 + 1.3) * 0.011;
+	float tk = 1.0 - smoothstep(0.35, 1.3, fw);
+	float h = 0.030 * cord * ck * (1.0 - mog) * (1.0 - 0.7 * worn) + 0.07 * ridge * (1.0 - smoothstep(0.3, 0.9, fw)) * (1.0 - mog)
+		+ mog * 0.85 * moguls(m, along) - 0.05 * tr * tk + 0.05 * n2 * worn + 0.012 * n3 * tk;
+	vec3 n = relief(normalize(NORMAL), VERTEX, h);
+	NORMAL = n;
+	vec3 snow = vec3(0.845, 0.845, 0.85) * (0.96 + 0.05 * n1);
+	vec3 col = snow * (1.0 + 0.035 * tone * (1.0 - mog)) * (1.0 - 0.035 * ridge);
+	col *= 1.0 - 0.09 * tr * tk - 0.04 * worn * n3;
+	col = mix(col, col * vec3(0.86, 0.92, 1.04), clamp(tr * tk * 0.5 + mog * (1.0 - moguls(m, along)) * 0.55, 0.0, 0.8));
+	// Bord : bourrelet poussé par la lame, puis fondu irrégulier dans la neige vierge.
+	float wob = (vnoise(vec2(along / 6.0, u > 0.0 ? 3.0 : 9.0)) - 0.5) * 0.10 + (n3 - 0.5) * 0.03;
 	float e = abs(u) + wob;
-	float crest = 1.0 - smoothstep(0.0, 0.04, abs(e - 0.96));
-	// Flanc extérieur : ombre bleutée qui s'élargit au loin (le couloir damé se détache de la neige vierge).
-	float fl = max(1.2, v_dist * 0.005) / v_half;
-	float flank = smoothstep(0.955, 0.955 + fl * 0.35, e) * (1.0 - smoothstep(0.955 + fl * 0.35, min(0.955 + fl * 1.2, 1.1), e));
-	col *= 1.0 + 0.05 * crest;
-	col = mix(col, col * vec3(0.84, 0.89, 0.98), flank * 0.7);
-	// Liseré de difficulté, fin, au pied intérieur du bourrelet ; un peu plus présent au loin (les jalons
-	// y deviennent invisibles).
-	float bw = max(0.30, v_dist * 0.0021) / v_half;
-	float edge = 1.0 - smoothstep(bw * 0.35, bw * 0.5 + fwidth(u), abs(e - (0.925 - bw * 0.5)));
-	float edge_k = mix(0.45, 0.75, smoothstep(180.0, 900.0, v_dist));
-	vec3 tint = COLOR.rgb;
-	// Voile pastel très léger de la couleur sur le damé, un peu plus présent au loin : la piste se lit comme
-	// un couloir, jamais comme une bande criarde.
-	float wash = mix(0.03, 0.09, smoothstep(150.0, 900.0, v_dist));
-	vec3 pastel = mix(vec3(1.0), tint * 1.25 + vec3(0.12), 0.5);
-	col = mix(col, col * pastel, wash * (1.0 - smoothstep(0.9, 0.97, e)));
-	// La neige ne fond qu'en vraie saison d'été, comme celle du relief et des toits.
+	float bank = smoothstep(0.88, 0.94, e) * (1.0 - smoothstep(0.94, 1.03, e));
+	col *= 1.0 + 0.05 * bank;
+	col = mix(col, col * vec3(0.80, 0.87, 1.0), smoothstep(0.93, 1.02, e) * 0.55);
+	// Couleur de la piste : invisible de près (les jalons suffisent), léger filet au loin pour lire le domaine.
+	float far = smoothstep(220.0, 700.0, v_dist);
+	float bw = max(0.5, v_dist * 0.0016) / v_half;
+	float edge = 1.0 - smoothstep(bw * 0.4, bw * 0.6 + fwidth(u), abs(e - 0.93));
 	float melt = smoothstep(0.6, 1.0, summer);
-	col = mix(col, tint, edge * edge_k * (1.0 - melt));
-	// L'été, la piste redevient un alpage un peu plus clair que les prés.
-	col = mix(col, vec3(0.55, 0.63, 0.38), melt * 0.92);
-	float alpha = (1.0 - smoothstep(0.98, 1.10, e)) * COLOR.a * mix(1.0, 0.55, melt);
+	col = mix(col, mix(col, COLOR.rgb, 0.75), edge * far * 0.55 * (1.0 - melt));
+	col = mix(col, vec3(0.20, 0.25, 0.08) * (0.8 + 0.5 * n2), melt * 0.92);
+	float alpha = (1.0 - smoothstep(0.96, 1.10, e)) * COLOR.a * mix(1.0, 0.55, melt);
+	float gl = step(0.990, hsh(floor(g * 18.0) + floor(VIEW.xy * 16.0))) * (1.0 - melt) * (1.0 - smoothstep(30.0, 110.0, v_dist));
 	ALBEDO = col;
 	ALPHA = alpha;
-	ROUGHNESS = mix(0.42, 0.85, melt);
-	SPECULAR = mix(0.55, 0.2, melt);
-}
-"""
-
-const SKIER_SHADER: String = """
-shader_type spatial;
-render_mode cull_back, diffuse_burley;
-varying vec3 col;
-void vertex() {
-	col = COLOR.rgb;
-	if (UV.y > 0.5 && UV.y < 1.5) {
-		col = INSTANCE_CUSTOM.rgb;
-	} else if (UV.y > 4.5) {
-		col = mix(vec3(0.93, 0.93, 0.95), vec3(0.10, 0.11, 0.14), INSTANCE_CUSTOM.a);
-	}
-}
-void fragment() {
-	ALBEDO = pow(col, vec3(1.9));
-	ROUGHNESS = 0.62;
-	SPECULAR = 0.4;
+	ROUGHNESS = mix(0.66, 0.9, melt) - gl * 0.45;
+	SPECULAR = mix(0.32, 0.2, melt) + gl * 0.6;
 }
 """
 
@@ -158,18 +132,14 @@ var view: StationView
 var domain: SkiDomain
 var building_mat: ShaderMaterial
 var piste_mat: ShaderMaterial
-var skier_mat: ShaderMaterial
 var summer: float = 0.0
 var _ver: int = -1
 var _pistes_mi: MeshInstance3D
 var _props_mi: MeshInstance3D
 var _lifts_mi: MeshInstance3D
 var _preview_mi: MeshInstance3D
-var _mm_chair: MultiMeshInstance3D
-var _mm_chair_full: MultiMeshInstance3D
-var _mm_cabin: MultiMeshInstance3D
-var _mm_tbar: MultiMeshInstance3D
-var _mm_skier: MultiMeshInstance3D
+var _kit: Dictionary = {}          ## modèle -> MultiMeshInstance3D (gares, pylônes, transports, skieurs, enneigeurs)
+var _put_kit: Dictionary = {}      ## modèle -> [transformations, lignes de palette], pièces fixes en cours de pose
 ## Boucle de câble de chaque remontée ouverte : {kind, pts, cum, len, up_len, spacing, speed}
 var _loops: Array[Dictionary] = []
 var _loop_t: float = 0.0
@@ -178,8 +148,7 @@ var _runs: Array[Dictionary] = []
 var _sk: PackedFloat32Array = PackedFloat32Array()   ## par skieur : piste, distance, phase, amplitude, période, vitesse, décalage
 const SK: int = 7
 var _queue: Array[Transform3D] = []
-var _queue_custom: Array[Color] = []
-var _rider_max: int = 0
+var _queue_rows: PackedFloat32Array = PackedFloat32Array()
 var _boxes: Array[Rect2] = []      ## emprise de chaque couloir (piste ou remontée), pour la forêt
 var _corr: Array[Dictionary] = []  ## {path: PackedVector2Array, half: float}
 var _skier_count: int = 0
@@ -194,10 +163,6 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, skiers: int) -> 
 	var sh: Shader = Shader.new()
 	sh.code = PISTE_SHADER
 	piste_mat.shader = sh
-	skier_mat = ShaderMaterial.new()
-	var sh2: Shader = Shader.new()
-	sh2.code = SKIER_SHADER
-	skier_mat.shader = sh2
 	_pistes_mi = _new_mi(false)
 	_props_mi = _new_mi(true)
 	_lifts_mi = _new_mi(true)
@@ -213,12 +178,6 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, skiers: int) -> 
 	_preview_mi.material_override = pm
 	_preview_mi.visible = false
 	add_child(_preview_mi)
-	_mm_chair = _new_mm(_chair_mesh(false), false)
-	_mm_chair_full = _new_mm(_chair_mesh(true), false)
-	_mm_cabin = _new_mm(_cabin_mesh(), false)
-	_mm_tbar = _new_mm(_tbar_mesh(), false)
-	_mm_skier = _new_mm(_skier_mesh(), true)
-	_mm_skier.material_override = skier_mat
 	rebuild()
 
 
@@ -229,16 +188,47 @@ func _new_mi(shadows: bool) -> MeshInstance3D:
 	return mi
 
 
-func _new_mm(mesh: ArrayMesh, custom: bool) -> MultiMeshInstance3D:
+## Modèle du kit alpin en MultiMesh (teintes par instance : ligne de palette dans INSTANCE_CUSTOM.x).
+static func kit_mm(model: String, mat: Material, count: int = 0) -> MultiMeshInstance3D:
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = custom
-	mm.mesh = mesh
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
-	return mmi
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = KitField.mesh_of(model)
+	mm.instance_count = count
+	for i: int in count:
+		mm.set_instance_color(i, Color.WHITE)
+	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	return mi
+
+
+## Tampon d'un modèle, créé à la demande.
+func _pool(model: String, shadows: bool = false) -> MultiMeshInstance3D:
+	if not _kit.has(model):
+		var mi: MultiMeshInstance3D = kit_mm(model, view.kit_mat)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_kit[model] = mi
+	return _kit[model] as MultiMeshInstance3D
+
+
+## Pose une pièce fixe (gare, pylône, enneigeur).
+func _fix(model: String, xf: Transform3D, row: float) -> void:
+	if not _put_kit.has(model):
+		_put_kit[model] = [[] as Array[Transform3D], PackedFloat32Array()]
+	(_put_kit[model][0] as Array[Transform3D]).append(xf)
+	var rows: PackedFloat32Array = _put_kit[model][1]
+	rows.append(row)
+	_put_kit[model][1] = rows
+
+
+func _commit_fixed() -> void:
+	for model: String in ["gare_ts", "pylone_mat", "pylone_tete", "canon", "dameuse"]:
+		var e: Array = _put_kit.get(model, [[] as Array[Transform3D], PackedFloat32Array()])
+		_fill_mm(_pool(model, true), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
+	_put_kit.clear()
 
 
 ## Hauteur exacte de la surface affichée du relief (mêmes facettes que le maillage du terrain).
@@ -255,15 +245,16 @@ func set_summer(v: float) -> void:
 	summer = v
 	piste_mat.set_shader_parameter("summer", v)
 	_props_mi.visible = v < 0.5
-	_mm_skier.visible = v < 0.5
-	_mm_chair_full.visible = v < 0.5
-	_mm_tbar.visible = v < 0.5
+	for model: String in _kit:
+		if model.begins_with("skieur") or model.ends_with("_plein"):
+			(_kit[model] as MultiMeshInstance3D).visible = v < 0.5
 
 
 func rebuild() -> void:
 	_ver = domain.version
 	_build_pistes()
 	_build_lifts()
+	_commit_fixed()
 	_build_skiers()
 
 
@@ -401,9 +392,21 @@ func _piste_props(k: MeshKit, path: PackedVector2Array, halves: PackedFloat32Arr
 		for s: float in [-1.0, 1.0]:
 			var q: Vector2 = path[i] + nrm * s * (halves[i] * 1.0 + 0.8)
 			var y: float = _gy(q.x, q.y)
-			# Jalon de 2 m (exagéré x1,5 pour rester lisible sur un téléphone).
-			k.box(Vector3(q.x, y + 1.2, q.y), Vector3(0.07, 1.2, 0.07), tint)
-			k.box(Vector3(q.x, y + 2.65, q.y), Vector3(0.075, 0.28, 0.075), FLUO if s > 0.0 else tint.lightened(0.15))
+			k.box(Vector3(q.x, y + 1.0, q.y), Vector3(0.055, 1.0, 0.055), tint)
+			k.box(Vector3(q.x, y + 2.2, q.y), Vector3(0.06, 0.22, 0.06), FLUO if s > 0.0 else tint.lightened(0.15))
+	# Enneigeurs sur perche, d'un côté puis de l'autre.
+	var run: float = 40.0
+	var flip: float = 1.0
+	for ic: int in range(2, n - 2):
+		run += path[ic].distance_to(path[ic - 1])
+		if run < 105.0:
+			continue
+		run = 0.0
+		flip = -flip
+		var dc: Vector2 = (path[ic + 1] - path[ic - 1]).normalized()
+		var nc: Vector2 = Vector2(-dc.y, dc.x) * flip
+		var qc: Vector2 = path[ic] + nc * (halves[ic] + 3.0)
+		_fix("canon", Transform3D(Basis(Vector3.UP, atan2(-nc.x, -nc.y)).scaled(Vector3.ONE * 1.25), Vector3(qc.x, _gy(qc.x, qc.y), qc.y)), 13.0)
 	# Panneau de départ : deux poteaux de bois, planche blanche, pastille de couleur des deux côtés.
 	var d0: Vector2 = (path[mini(3, n - 1)] - path[0]).normalized()
 	var side: Vector2 = Vector2(-d0.y, d0.x)
@@ -433,9 +436,12 @@ func _piste_props(k: MeshKit, path: PackedVector2Array, halves: PackedFloat32Arr
 			var v: Vector3 = Vector3(q2.x, _gy(q2.x, q2.y), q2.y)
 			k.box(v + Vector3(0, 0.65, 0), Vector3(0.05, 0.65, 0.05), Color(0.3, 0.3, 0.32))
 			if i3 > 0:
-				k.quad(prev + Vector3(0, 0.25, 0), v + Vector3(0, 0.25, 0), v + Vector3(0, 1.15, 0), prev + Vector3(0, 1.15, 0), FLUO)
-				k.quad(v + Vector3(0, 0.25, 0), prev + Vector3(0, 0.25, 0), prev + Vector3(0, 1.15, 0), v + Vector3(0, 1.15, 0), FLUO)
+				for h5: int in 5:
+					VillageLife._beam(k, prev + Vector3(0, 0.2 + 0.24 * float(h5), 0), v + Vector3(0, 0.2 + 0.24 * float(h5), 0), 0.022, FLUO if h5 < 4 else TINTS[2])
 			prev = v
+	var park: Vector2 = path[maxi(n - 6, 0)] + Vector2(-de.y, de.x) * (hw + 7.0)
+	if diff == 0:
+		_fix("dameuse", Transform3D(Basis(Vector3.UP, atan2(-de.x, -de.y)).scaled(Vector3.ONE * 1.1), Vector3(park.x, _gy(park.x, park.y), park.y)), 12.0)
 
 
 ## Pastille verticale (plan local XY) : polygone régulier ; losange pour la noire.
@@ -514,9 +520,20 @@ func _build_lift(k: MeshKit, kind: String, a: Vector2, b: Vector2, progress: flo
 		if i2 > built:
 			break
 		var top: Vector3 = sup[i2]
-		_pylon(k, kind, Vector3(top.x, _gy(top.x, top.z), top.z), top.y, dir, side, g)
-	_station(k, kind, ga, dir, true, progress, g, sh)
-	_station(k, kind, gb, -dir, false, progress, g, sh)
+		var foot: float = _gy(top.x, top.z)
+		var sz: float = float(cfg["size"])
+		var turn: Basis = Basis(Vector3.UP, atan2(dir.x, dir.z))
+		_fix("pylone_mat", Transform3D(turn * Basis.from_scale(Vector3(sz, top.y - 0.8 * sz - foot, sz)), Vector3(top.x, foot, top.z)), 12.0)
+		_fix("pylone_tete", Transform3D(turn * Basis.from_scale(Vector3.ONE * sz), top + Vector3.UP * 0.42 * sz), 12.0)
+	if progress >= 0.45:
+		for e: Array in [[ga, dir], [gb, -dir]]:
+			var fw: Vector3 = e[1]
+			_fix("gare_ts", Transform3D(Basis(Vector3.UP, atan2(fw.x, fw.z)) * Basis.from_scale(Vector3.ONE * float(cfg["size"])), (e[0] as Vector3) - fw * 1.0), float(cfg["row"]))
+	else:
+		for g2: Vector3 in [ga, gb]:
+			for x3: float in [-3.0, 3.0]:
+				for z3: float in [-3.0, 4.0]:
+					k.box(g2 + side * x3 + dir * z3 + Vector3.UP * sh * 0.5, Vector3(0.15, sh * 0.5, 0.15), Color(0.85, 0.62, 0.18))
 	if not open:
 		return
 	# Câbles en chaînette (deux brins) et boucle des transports.
@@ -543,7 +560,7 @@ func _build_lift(k: MeshKit, kind: String, a: Vector2, b: Vector2, progress: flo
 	for j4: int in range(1, loop.size()):
 		cum.append(cum[j4 - 1] + loop[j4].distance_to(loop[j4 - 1]))
 	_loops.append({"kind": kind, "pts": loop, "cum": cum, "len": cum[cum.size() - 1], "up_len": cum[up_n - 1],
-		"spacing": float(cfg["spacing"]), "speed": float(cfg["speed"]), "a": a, "dir": dir, "side": side})
+		"spacing": float(cfg["spacing"]), "speed": float(cfg["speed"]), "car": cfg["car"], "row": cfg["row"], "size": cfg["size"], "a": a, "dir": dir, "side": side})
 
 
 ## Brin de câble entre les appuis, décalé latéralement, avec une flèche de 1,1 % de la portée.
@@ -574,153 +591,8 @@ func _cable(k: MeshKit, p0: Vector3, p1: Vector3, r: float) -> void:
 		k.quad(p0 + a0, p1 + a0, p1 + a1, p0 + a1, CABLE_COL, MeshKit.KIND_PLAIN, (a0 + a1))
 
 
-## Tube effilé entre deux points (mâts, poteaux).
-func _tube(k: MeshKit, p0: Vector3, p1: Vector3, r0: float, r1: float, col: Color, sides: int) -> void:
-	var d: Vector3 = (p1 - p0).normalized()
-	var u: Vector3 = Vector3.FORWARD if absf(d.y) > 0.9 else Vector3.UP
-	var x: Vector3 = d.cross(u).normalized()
-	var y: Vector3 = d.cross(x).normalized()
-	for i: int in sides:
-		var a0: float = TAU * float(i) / float(sides)
-		var a1: float = TAU * float(i + 1) / float(sides)
-		var o0: Vector3 = x * cos(a0) + y * sin(a0)
-		var o1: Vector3 = x * cos(a1) + y * sin(a1)
-		k.quad(p0 + o0 * r0, p0 + o1 * r0, p1 + o1 * r1, p1 + o0 * r1, col, MeshKit.KIND_PLAIN, o0 + o1)
-		k.tri(p1, p1 + o0 * r1, p1 + o1 * r1, col, MeshKit.KIND_PLAIN, d)
-
-
-## Disque horizontal (poulie, roue) : couronne et moyeu.
-func _wheel(k: MeshKit, c: Vector3, r: float, col: Color) -> void:
-	var n: int = 18
-	for i: int in n:
-		var a0: float = TAU * float(i) / float(n)
-		var a1: float = TAU * float(i + 1) / float(n)
-		var o0: Vector3 = Vector3(cos(a0), 0, sin(a0))
-		var o1: Vector3 = Vector3(cos(a1), 0, sin(a1))
-		k.quad(c + o0 * r + Vector3.UP * 0.18, c + o1 * r + Vector3.UP * 0.18, c + o1 * r - Vector3.UP * 0.18, c + o0 * r - Vector3.UP * 0.18, col, MeshKit.KIND_PLAIN, o0 + o1)
-		k.quad(c + o0 * r + Vector3.UP * 0.18, c + o1 * r + Vector3.UP * 0.18, c + o1 * r * 0.8 + Vector3.UP * 0.18, c + o0 * r * 0.8 + Vector3.UP * 0.18, col, MeshKit.KIND_PLAIN, Vector3.UP)
-	for i2: int in 4:
-		var a: float = TAU * float(i2) / 4.0 + PI * 0.25
-		var o: Vector3 = Vector3(cos(a), 0, sin(a))
-		k.quad(c - o * r * 0.8 + Vector3(0, 0.1, 0) + o.cross(Vector3.UP) * 0.08, c + o * r * 0.8 + Vector3(0, 0.1, 0) + o.cross(Vector3.UP) * 0.08,
-			c + o * r * 0.8 + Vector3(0, 0.1, 0) - o.cross(Vector3.UP) * 0.08, c - o * r * 0.8 + Vector3(0, 0.1, 0) - o.cross(Vector3.UP) * 0.08, STEEL_DARK, MeshKit.KIND_PLAIN, Vector3.UP)
-	k.box(c + Vector3.UP * 0.1, Vector3(0.35, 0.22, 0.35), STEEL_DARK)
-
-
-## Pylône : socle béton, mât effilé, échelle, traverse et balanciers à galets de chaque côté.
-func _pylon(k: MeshKit, kind: String, foot: Vector3, top_y: float, dir: Vector3, side: Vector3, g: float) -> void:
-	var big: float = 1.0 if kind == "telesiege" else (1.35 if kind == "telecabine" else 0.6)
-	k.box(foot + Vector3.UP * 0.25, Vector3(0.9, 0.5, 0.9) * big, CONCRETE)
-	_tube(k, foot, Vector3(foot.x, top_y - 0.35, foot.z), 0.42 * big, 0.28 * big, STEEL, 8)
-	# Échelle côté aval.
-	var lad: Vector3 = -dir * (0.36 * big)
-	k.box(Vector3(foot.x, (foot.y + top_y) * 0.5, foot.z) + lad, Vector3(0.12, (top_y - foot.y) * 0.5, 0.03), STEEL_DARK)
-	var saved: Transform3D = k.xform
-	k.xform = Transform3D(Basis(side, Vector3.UP, dir), Vector3(foot.x, top_y, foot.z))
-	k.box(Vector3(0, -0.15, 0), Vector3(g + 0.7, 0.2, 0.22 * big), STEEL)
-	if kind != "teleski":
-		k.box(Vector3(0, -0.36, -0.55), Vector3(g + 0.5, 0.03, 0.45), STEEL_DARK)   # passerelle
-	for s: float in [-g, g]:
-		k.box(Vector3(s, -0.05, 0), Vector3(0.09, 0.12, 1.5 * big + 0.4), STEEL_DARK)
-		for zz: float in [-1.0, -0.33, 0.33, 1.0]:
-			k.box(Vector3(s, -0.02, zz * (1.3 * big + 0.3)), Vector3(0.12, 0.16, 0.16), Color(0.15, 0.15, 0.17))
-	if kind == "telecabine":
-		k.box(Vector3(0, 0.55, 0), Vector3(0.35, 0.55, 0.35), STEEL)
-		k.box(Vector3(0, 1.15, 0), Vector3(g + 0.6, 0.12, 0.3), STEEL)
-	k.xform = saved
-
-
-## Gare : `fwd` pointe vers la ligne. Aval (motrice) plus grande ; le téléski a une cabane en bois.
-func _station(k: MeshKit, kind: String, ground: Vector3, fwd: Vector3, bottom: bool, progress: float, g: float, sh: float) -> void:
-	var saved: Transform3D = k.xform
-	var side: Vector3 = Vector3(fwd.z, 0.0, -fwd.x)
-	k.xform = Transform3D(Basis(side, Vector3.UP, fwd), ground)
-	var full: bool = progress >= 0.45
-	if kind == "teleski":
-		# Aire de départ damée et cabane du perchman.
-		k.box(Vector3(0, 0.15, 3.0), Vector3(g + 2.5, 0.25, 6.0), Color(0.93, 0.93, 0.92), MeshKit.KIND_SNOW)
-		if full:
-			for x: float in [-g - 0.6, g + 0.6]:
-				_tube(k, Vector3(x, 0.0, -0.6), Vector3(x * 0.4, sh + 0.4, -1.0), 0.16, 0.12, STEEL, 6)
-			_wheel(k, Vector3(0, sh, -1.0), g, ACCENT)
-			k.box(Vector3(0, sh + 0.55, -1.0), Vector3(g + 0.4, 0.1, 0.8), STEEL_DARK)
-		var hx: float = g + 4.2
-		k.box(Vector3(hx, 0.4, 1.8), Vector3(1.6, 0.4, 1.6), Color(0.55, 0.54, 0.52))
-		k.box(Vector3(hx, 1.9, 1.8), Vector3(1.4, 1.1, 1.4), WOOD)
-		k.box(Vector3(hx - 1.42, 2.0, 1.8), Vector3(0.03, 0.45, 0.9), GLASS, MeshKit.KIND_GLOW)
-		k.box(Vector3(hx, 2.0, 3.22), Vector3(0.7, 0.45, 0.03), GLASS, MeshKit.KIND_GLOW)
-		_gable(k, Vector3(hx, 3.0, 1.8), 1.9, 1.9, 1.0, WOOD_DARK)
-		if bottom:
-			# Portique de départ : deux poteaux et bandeau rouge.
-			for x2: float in [-g - 1.6, g + 1.6]:
-				k.box(Vector3(x2, 1.6, 5.5), Vector3(0.1, 1.6, 0.1), WOOD_DARK)
-			k.box(Vector3(0, 3.1, 5.5), Vector3(g + 1.8, 0.28, 0.05), ACCENT)
-		k.xform = saved
-		return
-	var cab: bool = kind == "telecabine"
-	var hw: float = g + (3.6 if cab else 2.6)
-	var front: float = 7.0 if cab else 5.5
-	var back: float = -4.5
-	# Quai en béton et soubassement en pierre.
-	k.box(Vector3(0, 0.35, (front + back) * 0.5), Vector3(hw, 0.45, (front - back) * 0.5), CONCRETE)
-	if bottom and not cab:
-		k.box(Vector3(g, 0.82, 3.2), Vector3(0.9, 0.02, 2.4), BELT)   # tapis d'embarquement
-	if not full:
-		# Chantier : poteaux nus et grue de montage.
-		for x3: float in [-hw + 0.4, hw - 0.4]:
-			for z3: float in [back + 0.5, front - 0.5]:
-				k.box(Vector3(x3, sh * 0.5, z3), Vector3(0.15, sh * 0.5, 0.15), Color(0.85, 0.62, 0.18))
-		k.xform = saved
-		return
-	_wheel(k, Vector3(0, sh, 0), g, ACCENT if not cab else STEEL_DARK)
-	if bottom:
-		k.box(Vector3(0, sh + 0.9, -1.2), Vector3(1.5, 0.6, 1.6), ACCENT)   # carter du moteur
-	if cab:
-		# Gare fermée façon chalet : pierre, bardage bois, grande vitrine, toit à deux pans enneigé.
-		for s: float in [-1.0, 1.0]:
-			var x: float = s * hw
-			k.box(Vector3(x, 1.4, (front + back) * 0.5), Vector3(0.3, 0.6, (front - back) * 0.5), Color(0.56, 0.55, 0.53))
-			k.box(Vector3(x, 3.6, (front + back) * 0.5 - 1.5), Vector3(0.28, 1.6, (front - back) * 0.5 - 1.5), WOOD)
-			k.box(Vector3(x + s * 0.3, 3.4, (front + back) * 0.5 - 1.5), Vector3(0.02, 0.9, (front - back) * 0.5 - 2.5), GLASS, MeshKit.KIND_GLOW)
-		k.box(Vector3(0, 3.0, back), Vector3(hw, 2.2, 0.3), WOOD)
-		k.box(Vector3(0, 1.4, back - 0.02), Vector3(hw, 0.6, 0.32), Color(0.56, 0.55, 0.53))
-		_gable(k, Vector3(0, sh + 1.4, (front + back) * 0.5), hw + 1.0, (front - back) * 0.5 + 1.0, 2.6, WOOD_DARK)
-		k.box(Vector3(0, sh + 1.0, front + 0.9), Vector3(2.4, 0.4, 0.06), ACCENT)
-	else:
-		# Gare ouverte : quatre poteaux d'acier, auvent à deux pans enneigé au-dessus de la poulie.
-		for x4: float in [-hw + 0.5, hw - 0.5]:
-			for z4: float in [back + 0.8, front - 1.2]:
-				_tube(k, Vector3(x4, 0.8, z4), Vector3(x4, sh + 1.3, z4), 0.2, 0.17, STEEL, 6)
-		_gable(k, Vector3(0, sh + 1.3, (front + back) * 0.5 - 0.2), hw + 0.6, (front - back) * 0.5 + 0.3, 1.2, ACCENT)
-		# Cabine du conducteur, au bord du quai.
-		var cx: float = hw + 1.9
-		k.box(Vector3(cx, 0.45, 2.0), Vector3(1.5, 0.45, 1.6), Color(0.56, 0.55, 0.53))
-		k.box(Vector3(cx, 1.95, 2.0), Vector3(1.35, 1.05, 1.45), WOOD)
-		k.box(Vector3(cx - 1.37, 2.05, 2.0), Vector3(0.03, 0.5, 1.0), GLASS, MeshKit.KIND_GLOW)
-		_gable(k, Vector3(cx, 3.0, 2.0), 1.8, 1.8, 0.9, WOOD_DARK)
-	k.xform = saved
-
-
-## Toit à deux pans (faîtage selon Z local) avec couche de neige débordante et rives de bois.
-func _gable(k: MeshKit, c: Vector3, hx: float, hz: float, rise: float, fascia: Color) -> void:
-	var r: Vector3 = c + Vector3(0, rise, 0)
-	for s: float in [-1.0, 1.0]:
-		var e0: Vector3 = c + Vector3(s * hx, 0, -hz)
-		var e1: Vector3 = c + Vector3(s * hx, 0, hz)
-		var t0: Vector3 = r + Vector3(0, 0, -hz)
-		var t1: Vector3 = r + Vector3(0, 0, hz)
-		k.quad(e0, e1, t1, t0, fascia, MeshKit.KIND_PLAIN, Vector3(0, -1, 0))
-		var up: Vector3 = Vector3(0, 0.28, 0)
-		k.quad(e0 + up, e1 + up, t1 + up, t0 + up, SNOW, MeshKit.KIND_SNOW, Vector3(s * rise, hx, 0))
-		k.box((e0 + e1) * 0.5 + Vector3(0, 0.1, 0), Vector3(0.12, 0.2, hz), fascia)
-	for zs: float in [-1.0, 1.0]:
-		var z: float = zs * hz
-		k.tri(c + Vector3(-hx, 0.0, z), c + Vector3(hx, 0.0, z), r + Vector3(0, 0, z), fascia, MeshKit.KIND_PLAIN, Vector3(0, 0, zs))
-		k.tri(c + Vector3(-hx, 0.28, z), c + Vector3(hx, 0.28, z), r + Vector3(0, 0.28, z), SNOW, MeshKit.KIND_SNOW, Vector3(0, 0, zs))
-
-
 # =============================================================================================
-# Transports (sièges, cabines, perches) : un tampon MultiMesh par image
+# Transports (sièges, cabines) : un tampon MultiMesh par image
 # =============================================================================================
 
 func _loop_at(lp: Dictionary, d: float) -> Array[Vector3]:
@@ -750,55 +622,42 @@ static func _put(buf: PackedFloat32Array, i: int, stride: int, b: Basis, o: Vect
 
 func _fill_carriers(delta: float) -> void:
 	_loop_t += delta
-	var chairs_full: Array[Transform3D] = []
-	var chairs: Array[Transform3D] = []
-	var cabins: Array[Transform3D] = []
-	var tbars: Array[Transform3D] = []
-	var riders: Array[Transform3D] = []
+	var lists: Dictionary = {}
 	for lp: Dictionary in _loops:
 		var length: float = float(lp["len"])
 		var spacing: float = float(lp["spacing"])
 		var n: int = maxi(1, int(length / spacing))
 		var step: float = length / float(n)
-		var shift: float = fmod(_loop_t * float(lp["speed"]), step)
-		var kind: String = lp["kind"]
+		var turn: float = _loop_t * float(lp["speed"]) / step
+		var shift: float = (turn - floorf(turn)) * step
+		var first: int = int(floorf(turn))
 		var up_len: float = float(lp["up_len"])
+		var car: String = lp["car"]
+		var size: float = minf(float(lp["size"]) * 1.12, 1.2)
 		for i: int in n:
 			var d: float = float(i) * step + shift
 			var r: Array[Vector3] = _loop_at(lp, d)
-			var pos: Vector3 = r[0]
 			var fwd: Vector3 = r[1]
 			fwd.y = 0.0
 			if fwd.length_squared() < 1e-6:
 				continue
 			fwd = fwd.normalized()
-			var bas: Basis = Basis(Vector3.UP.cross(-fwd).normalized(), Vector3.UP, -fwd)
-			var loaded: bool = d > 6.0 and d < up_len - 4.0
-			match kind:
-				"telesiege":
-					if loaded and summer < 0.5:
-						chairs_full.append(Transform3D(bas, pos))
-					else:
-						chairs.append(Transform3D(bas, pos))
-				"telecabine":
-					cabins.append(Transform3D(bas, pos))
-				_:
-					var gy: float = _gy(pos.x, pos.z)
-					var drop: float = maxf(1.0, pos.y - gy - 1.15) if loaded else 1.6
-					tbars.append(Transform3D(bas * Basis.from_scale(Vector3(1.0, drop, 1.0)), pos))
-					if loaded:
-						riders.append(Transform3D(bas * Basis(Vector3.RIGHT, -0.12) * Basis.from_scale(Vector3.ONE * SKIER_SCALE), Vector3(pos.x, gy + 0.05, pos.z) - fwd * 0.25))
-	_fill_mm(_mm_chair_full, chairs_full)
-	_fill_mm(_mm_chair, chairs)
-	_fill_mm(_mm_cabin, cabins)
-	_fill_mm(_mm_tbar, tbars)
-	_tbar_riders = riders
+			var who: int = posmod(i - first, 997)      # le siège garde ses passagers d'un tour d'image à l'autre
+			var full: bool = car != "cabine" and d > 6.0 and d < up_len - 5.0 and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
+			var model: String = car + ("_plein" if full else "") + "_l" if car != "cabine" else "cabine_l"
+			if not lists.has(model):
+				lists[model] = [[] as Array[Transform3D], PackedFloat32Array()]
+			(lists[model][0] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd) * Basis.from_scale(Vector3.ONE * size), r[0]))
+			var rows: PackedFloat32Array = lists[model][1]
+			rows.append(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]))
+			lists[model][1] = rows
+	for model2: String in ["siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l"]:
+		var e: Array = lists.get(model2, [[] as Array[Transform3D], PackedFloat32Array()])
+		if _kit.has(model2) or not (e[0] as Array).is_empty():
+			_fill_mm(_pool(model2), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
 
 
-var _tbar_riders: Array[Transform3D] = []
-
-
-func _fill_mm(mmi: MultiMeshInstance3D, xf: Array[Transform3D]) -> void:
+func _fill_mm(mmi: MultiMeshInstance3D, xf: Array[Transform3D], rows: PackedFloat32Array) -> void:
 	var mm: MultiMesh = mmi.multimesh
 	if mm.instance_count < xf.size() or mm.instance_count > xf.size() + 64:
 		mm.instance_count = xf.size() + 16
@@ -807,12 +666,22 @@ func _fill_mm(mmi: MultiMeshInstance3D, xf: Array[Transform3D]) -> void:
 		return
 	var buf: PackedFloat32Array = mm.buffer
 	for i: int in xf.size():
-		_put(buf, i, 12, xf[i].basis, xf[i].origin)
+		_put(buf, i, 20, xf[i].basis, xf[i].origin)
+		_tint(buf, i, rows[i])
 	mm.buffer = buf
 
 
+## Teinte blanche et ligne de palette d'une instance (tampon : 12 transformation, 4 couleur, 4 donnée libre).
+static func _tint(buf: PackedFloat32Array, i: int, row: float) -> void:
+	var j: int = i * 20 + 12
+	for q: int in 4:
+		buf[j + q] = 1.0
+		buf[j + 4 + q] = 0.0
+	buf[j + 4] = row
+
+
 # =============================================================================================
-# Skieurs : descente en courbes, file d'attente aux gares, passagers des téléskis
+# Skieurs : descente en courbes, file d'attente aux gares
 # =============================================================================================
 
 func _build_skiers() -> void:
@@ -843,7 +712,7 @@ func _build_skiers() -> void:
 		_sk[i * SK + 6] = rng.range_float(-0.3, 0.3)
 	# Files d'attente en serpentin au pied des remontées ouvertes desservant une piste.
 	_queue.clear()
-	_queue_custom.clear()
+	_queue_rows.clear()
 	for li: int in domain.lifts.size():
 		if not domain.is_open(li) or domain.open_pistes_of(li) == 0:
 			continue
@@ -857,41 +726,30 @@ func _build_skiers() -> void:
 		for q: int in nq:
 			var row: int = q / 5
 			var col: int = q % 5
-			var x: float = g + 0.3 + (float(col) if row % 2 == 0 else float(4 - col)) * 1.3 * (1.0 if row % 2 == 0 else 1.0)
-			var p2: Vector2 = a - d2 * (6.0 + float(row) * 2.2) + s2 * (x - 2.5)
-			var face: Vector3 = Vector3(d2.x, 0, d2.y)
-			var bas: Basis = Basis(Vector3.UP.cross(-face).normalized(), Vector3.UP, -face) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
+			var x: float = g + 0.3 + (float(col) if row % 2 == 0 else float(4 - col)) * 1.05
+			var p2: Vector2 = a + d2 * (9.5 + float(row) * 2.4) + s2 * (x - 2.4)
+			var face: Vector3 = Vector3(-d2.x, 0, -d2.y)
+			var bas: Basis = Basis(Vector3.UP.cross(face).normalized(), Vector3.UP, face) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
 			_queue.append(Transform3D(bas, Vector3(p2.x, _gy(p2.x, p2.y) + 0.05, p2.y)))
-			_queue_custom.append(_jacket(rng.range_int(0, 999)))
-	_rider_max = 0
-	for lp: Dictionary in _loops:
-		if String(lp["kind"]) == "teleski":
-			_rider_max += int(float(lp["up_len"]) / float(lp["spacing"])) + 2
-	var mm: MultiMesh = _mm_skier.multimesh
-	mm.instance_count = count + _queue.size() + _rider_max
-	mm.visible_instance_count = 0
-
-
-func _jacket(key: int) -> Color:
-	var c: Color = JACKETS[key % JACKETS.size()]
-	return Color(c.r, c.g, c.b, float((key / 7) % 3) * 0.5)
+			_queue_rows.append(float(KitLook.OUTFIT_ROW + rng.range_int(0, KitLook.OUTFITS.size() - 1)))
+	_fill_mm(_pool("skieur_debout_l"), _queue, _queue_rows)
 
 
 func _step_skiers(delta: float) -> void:
-	var mm: MultiMesh = _mm_skier.multimesh
-	var count: int = _sk.size() / SK
-	var total: int = count + _queue.size() + _tbar_riders.size()
-	if total == 0 or mm.instance_count < total:
-		mm.visible_instance_count = 0
+	var mm: MultiMesh = _pool("skieur_l").multimesh
+	var count: int = int(float(_sk.size()) / float(SK))
+	if mm.instance_count != count:
+		mm.instance_count = count
+	if count == 0:
 		return
 	var buf: PackedFloat32Array = mm.buffer
-	var stride: int = 16
+	var stride: int = 20
 	# Skieurs grossis avec la distance de la caméra (lisibles sur un téléphone, réalistes de près).
 	var grow: float = 1.0
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null:
 		var cp: Vector3 = cam.global_position
-		grow = clampf((cp.y - _gy(cp.x, cp.z)) / 90.0, 1.0, 3.2)
+		grow = clampf((cp.y - _gy(cp.x, cp.z)) / 110.0, 1.0, 1.9)
 	var gs: Basis = Basis.from_scale(Vector3.ONE * grow)
 	for i: int in count:
 		var o: int = i * SK
@@ -922,38 +780,11 @@ func _step_skiers(delta: float) -> void:
 		var head2: Vector2 = (tan2 + n2 * dlat).normalized()
 		var y: float = lerpf(pts[j].y, pts[j + 1].y, t) + lerpf(grads[j], grads[j + 1], t) * lat
 		var fwd: Vector3 = Vector3(head2.x, 0, head2.y)
-		var bas: Basis = Basis(Vector3.UP.cross(-fwd).normalized(), Vector3.UP, -fwd)
-		bas = bas * Basis(Vector3.FORWARD, -sin(ph) * 0.35) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
+		var bas: Basis = Basis(Vector3.UP.cross(fwd).normalized(), Vector3.UP, fwd)
+		bas = bas * Basis(Vector3.BACK, sin(ph) * 0.35) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
 		_put(buf, i, stride, bas * gs, Vector3(p2.x, y + 0.1, p2.y))
-		var jc: Color = JACKETS[i % JACKETS.size()]
-		var jb: int = i * stride + 12
-		buf[jb] = jc.r
-		buf[jb + 1] = jc.g
-		buf[jb + 2] = jc.b
-		buf[jb + 3] = float((i / 3) % 3) * 0.5
-	var bob: float = Time.get_ticks_msec() * 0.001
-	for q: int in _queue.size():
-		var xf: Transform3D = _queue[q]
-		var ii: int = count + q
-		var shuffle: float = sin(bob * 0.8 + float(q) * 1.3) * 0.08
-		_put(buf, ii, stride, xf.basis * gs, xf.origin + xf.basis.z.normalized() * shuffle * grow)
-		var qc: Color = _queue_custom[q]
-		var qb: int = ii * stride + 12
-		buf[qb] = qc.r
-		buf[qb + 1] = qc.g
-		buf[qb + 2] = qc.b
-		buf[qb + 3] = qc.a
-	for k: int in _tbar_riders.size():
-		var ii2: int = count + _queue.size() + k
-		_put(buf, ii2, stride, _tbar_riders[k].basis * gs, _tbar_riders[k].origin)
-		var rc: Color = JACKETS[(k * 3 + 1) % JACKETS.size()]
-		var rb: int = ii2 * stride + 12
-		buf[rb] = rc.r
-		buf[rb + 1] = rc.g
-		buf[rb + 2] = rc.b
-		buf[rb + 3] = float(k % 3) * 0.5
+		_tint(buf, i, float(KitLook.OUTFIT_ROW + i % KitLook.OUTFITS.size()))
 	mm.buffer = buf
-	mm.visible_instance_count = total
 
 
 func _process(delta: float) -> void:
@@ -967,7 +798,7 @@ func _process(delta: float) -> void:
 
 ## Nombre de skieurs affichés (mesures).
 func skier_count() -> int:
-	return _mm_skier.multimesh.visible_instance_count
+	return _pool("skieur_l").multimesh.instance_count
 
 
 # =============================================================================================
@@ -1048,100 +879,3 @@ static func _pv_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vec
 	for v: Vector3 in [a, b, c, a, c, d]:
 		st.set_color(col)
 		st.add_vertex(v)
-
-
-# =============================================================================================
-# Maillages des transports et des skieurs (origine : pince sur le câble, ou pieds du skieur)
-# =============================================================================================
-
-static func _mesh(k: MeshKit, mat: Material) -> ArrayMesh:
-	var m: ArrayMesh = k.commit()
-	if mat != null:
-		m.surface_set_material(0, mat)
-	return m
-
-
-func _chair_mesh(full: bool) -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	k.box(Vector3(0, -0.1, 0), Vector3(0.12, 0.14, 0.3), STEEL_DARK)
-	k.box(Vector3(0, -1.25, 0.42), Vector3(0.05, 1.15, 0.05), STEEL)
-	k.box(Vector3(0, -2.4, 0.42), Vector3(1.3, 0.05, 0.05), STEEL)
-	k.box(Vector3(0, -2.78, 0.0), Vector3(1.25, 0.09, 0.34), SEAT_COL)
-	k.box(Vector3(0, -2.38, 0.32), Vector3(1.25, 0.36, 0.07), SEAT_COL)
-	for x: float in [-1.3, 1.3]:
-		k.box(Vector3(x, -2.55, 0.05), Vector3(0.04, 0.3, 0.32), STEEL)
-	k.box(Vector3(0, -1.85, -0.15), Vector3(1.22, 0.035, 0.035), STEEL)   # garde-corps relevé
-	k.box(Vector3(0, -3.3, -0.5), Vector3(1.0, 0.03, 0.1), STEEL)
-	if full:
-		var cols: Array[Color] = [JACKETS[0], JACKETS[1], JACKETS[2], JACKETS[5]]
-		for i: int in 3:
-			var x2: float = -0.85 + float(i) * 0.85
-			var jc: Color = cols[i]
-			k.box(Vector3(x2, -2.36, 0.12), Vector3(0.24, 0.32, 0.16), jc)
-			k.box(Vector3(x2, -1.9, 0.08), Vector3(0.14, 0.14, 0.14), SKIN)
-			k.box(Vector3(x2, -1.8, 0.1), Vector3(0.16, 0.08, 0.16), Color(0.15, 0.16, 0.2) if i != 1 else Color(0.92, 0.92, 0.94))
-			for s: float in [-0.12, 0.12]:
-				k.box(Vector3(x2 + s, -2.66, -0.22), Vector3(0.09, 0.08, 0.3), PANTS)
-				k.box(Vector3(x2 + s, -2.98, -0.5), Vector3(0.08, 0.3, 0.08), PANTS)
-				k.box(Vector3(x2 + s, -3.3, -0.62), Vector3(0.05, 0.025, 0.85), SKI_COL)
-	return _mesh(k, building_mat)
-
-
-func _cabin_mesh() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	k.box(Vector3(0, -0.12, 0), Vector3(0.14, 0.14, 0.4), STEEL_DARK)
-	k.box(Vector3(0, -0.75, 0), Vector3(0.06, 0.6, 0.06), STEEL)
-	k.box(Vector3(0, -1.38, 0), Vector3(0.7, 0.06, 0.08), STEEL)
-	# Caisse aux angles abattus : bas rouge, bandeau vitré, toit arrondi.
-	for layer: Array in [[-3.05, 0.42, CABIN_COL, 1.0], [-2.2, 0.44, GLASS, 1.02], [-1.62, 0.16, CABIN_COL, 0.96]]:
-		var y: float = float(layer[0])
-		var h: float = float(layer[1])
-		var c: Color = layer[2]
-		var s: float = float(layer[3])
-		k.box(Vector3(0, y, 0), Vector3(0.95 * s, h, 1.1 * s), c)
-		k.box(Vector3(0, y, 0), Vector3(1.08 * s, h * 0.98, 0.9 * s), c)
-	k.box(Vector3(0, -1.44, 0), Vector3(0.82, 0.05, 0.96), Color(0.92, 0.92, 0.92))
-	k.box(Vector3(0, -3.5, 0), Vector3(0.82, 0.04, 0.96), Color(0.25, 0.25, 0.28))
-	k.box(Vector3(1.09, -2.55, 0), Vector3(0.02, 0.9, 0.04), Color(0.3, 0.3, 0.33))
-	k.box(Vector3(-1.09, -2.55, 0), Vector3(0.02, 0.9, 0.04), Color(0.3, 0.3, 0.33))
-	return _mesh(k, building_mat)
-
-
-## Perche de téléski : tige unitaire (mise à l'échelle selon la hauteur du câble) et barre en T orange.
-func _tbar_mesh() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	k.box(Vector3(0, -0.04, 0), Vector3(0.06, 0.04, 0.12), STEEL_DARK)
-	k.box(Vector3(0, -0.5, 0), Vector3(0.025, 0.5, 0.025), Color(0.28, 0.29, 0.31))
-	k.box(Vector3(0, -0.995, 0.05), Vector3(0.45, 0.012, 0.045), Color(0.97, 0.66, 0.12))
-	return _mesh(k, building_mat)
-
-
-## Skieur fléchi, skis parallèles, bâtons ; veste et casque teintés par instance (INSTANCE_CUSTOM).
-func _skier_mesh() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	var tint: float = MeshKit.KIND_TINT
-	for s: float in [-0.13, 0.13]:
-		k.box(Vector3(s, 0.025, -0.12), Vector3(0.05, 0.022, 0.85), SKI_COL)
-		k.box(Vector3(s, 0.05, -0.96), Vector3(0.05, 0.03, 0.04), SKI_COL)
-		k.box(Vector3(s, 0.14, 0.0), Vector3(0.075, 0.1, 0.14), Color(0.25, 0.26, 0.3))
-		var sv: Transform3D = k.xform
-		k.xform = Transform3D(Basis(Vector3.RIGHT, -0.38), Vector3(s, 0.45, -0.1))
-		k.box(Vector3.ZERO, Vector3(0.075, 0.25, 0.08), PANTS)
-		k.xform = Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(s, 0.86, -0.04))
-		k.box(Vector3.ZERO, Vector3(0.085, 0.24, 0.09), PANTS)
-		k.xform = sv
-	k.box(Vector3(0, 1.06, 0.06), Vector3(0.2, 0.1, 0.13), PANTS)
-	var sv2: Transform3D = k.xform
-	k.xform = Transform3D(Basis(Vector3.RIGHT, -0.38), Vector3(0, 1.4, -0.04))
-	k.box(Vector3.ZERO, Vector3(0.22, 0.29, 0.15), Color.WHITE, tint)
-	k.xform = sv2
-	for s2: float in [-1.0, 1.0]:
-		k.xform = Transform3D(Basis(Vector3.RIGHT, -0.85).rotated(Vector3.UP, 0.0), Vector3(s2 * 0.27, 1.38, -0.22))
-		k.box(Vector3.ZERO, Vector3(0.065, 0.22, 0.065), Color.WHITE, tint)
-		k.xform = Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(s2 * 0.31, 0.62, -0.08))
-		k.box(Vector3.ZERO, Vector3(0.018, 0.6, 0.018), Color(0.3, 0.32, 0.36))
-		k.xform = sv2
-	k.box(Vector3(0, 1.8, -0.2), Vector3(0.11, 0.12, 0.11), SKIN)
-	k.box(Vector3(0, 1.9, -0.19), Vector3(0.135, 0.085, 0.135), Color.WHITE, 5.0)
-	k.box(Vector3(0, 1.83, -0.315), Vector3(0.1, 0.035, 0.02), Color(0.12, 0.12, 0.16))
-	return _mesh(k, null)
