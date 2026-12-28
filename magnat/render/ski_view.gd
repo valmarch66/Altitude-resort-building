@@ -85,7 +85,8 @@ void fragment() {
 	float ridge = smoothstep(0.045, 0.0, min(lf, 1.0 - lf));
 	float cord = 0.5 + 0.5 * sin(m * 6.2832 / 0.34);
 	float ck = 1.0 - smoothstep(0.05, 0.20, fw);
-	float mog = step(1.5, v_diff) * smoothstep(0.26, 0.46, v_steep) * (v_diff > 2.5 ? 1.0 : 0.65) * (1.0 - smoothstep(0.8, 2.4, fw));
+	float mog = step(1.5, v_diff) * smoothstep(0.26, 0.46, v_steep) * (v_diff > 2.5 ? 1.0 : 0.65) * (1.0 - smoothstep(0.8, 2.4, fw))
+		* smoothstep(0.30, 0.55, fbm(g / 34.0 + 4.0)) * (1.0 - 0.85 * smoothstep(140.0, 380.0, v_dist));
 	float worn = smoothstep(0.35, 0.75, n1 + 0.25 * v_steep) * (1.0 - mog);
 	// Virages laissés par les skieurs : sillons qui serpentent et se croisent.
 	float tr = 0.0;
@@ -99,7 +100,7 @@ void fragment() {
 		+ mog * 0.85 * moguls(m, along) - 0.05 * tr * tk + 0.05 * n2 * worn + 0.012 * n3 * tk;
 	vec3 n = relief(normalize(NORMAL), VERTEX, h);
 	NORMAL = n;
-	vec3 snow = vec3(0.845, 0.845, 0.85) * (0.96 + 0.05 * n1);
+	vec3 snow = vec3(0.775, 0.795, 0.835) * (0.96 + 0.05 * n1);
 	vec3 col = snow * (1.0 + 0.035 * tone * (1.0 - mog)) * (1.0 - 0.035 * ridge);
 	col *= 1.0 - 0.09 * tr * tk - 0.04 * worn * n3;
 	col = mix(col, col * vec3(0.86, 0.92, 1.04), clamp(tr * tk * 0.5 + mog * (1.0 - moguls(m, along)) * 0.55, 0.0, 0.8));
@@ -118,7 +119,7 @@ void fragment() {
 	col = mix(col, vec3(0.20, 0.25, 0.08) * (0.8 + 0.5 * n2), melt * 0.92);
 	float alpha = (1.0 - smoothstep(0.96, 1.10, e)) * COLOR.a * mix(1.0, 0.55, melt);
 	float gl = step(0.990, hsh(floor(g * 18.0) + floor(VIEW.xy * 16.0))) * (1.0 - melt) * (1.0 - smoothstep(30.0, 110.0, v_dist));
-	ALBEDO = col;
+	ALBEDO = col * clouds_on(g);
 	ALPHA = alpha;
 	ROUGHNESS = mix(0.66, 0.9, melt) - gl * 0.45;
 	SPECULAR = mix(0.32, 0.2, melt) + gl * 0.6;

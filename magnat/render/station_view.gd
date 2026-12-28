@@ -91,7 +91,7 @@ var _park: Dictionary = {}         ## id bâtiment -> voitures garées (transfor
 var _chim: Dictionary = {}         ## id bâtiment -> sorties de fumée (monde)
 var _life_dirty: bool = false
 var _smoke: MultiMeshInstance3D
-var _walkers: MultiMeshInstance3D
+var _walkers: Node3D
 
 
 func setup(g: Game) -> void:
@@ -1047,6 +1047,9 @@ func _process(delta: float) -> void:
 
 func _signature(b: Building) -> String:
 	var s: String = "%s|%d|%s|%d" % [b.kind, b.floors, b.phase, int(b.progress() * 6.0)]
+	if game.city != null and VillageLife.has_yard(b):
+		for d: Vector2 in [Vector2(12, 0), Vector2(-12, 0), Vector2(0, 12), Vector2(0, -12)]:
+			s += "r" if game.city.on_road(Vector2(b.x, b.z) + d, 4.0) else "-"
 	for id: int in b.lots:
 		var l: Lot = game.lots[id]
 		s += "|%d,%d,%d" % [l.standing, int(l.condition / 20.0), 1 if l.in_works() else 0]
@@ -1055,6 +1058,7 @@ func _signature(b: Building) -> String:
 
 ## Met à jour les maillages des bâtiments dont l'état visible a changé.
 func refresh() -> void:
+	VillageLife.city = game.city
 	if game.city != null:
 		_refresh_city()
 	for b: Building in game.buildings:
@@ -1214,6 +1218,35 @@ func _pad_height(b: Building) -> float:
 
 
 ## Point haut d'un bâtiment (pour poser les étiquettes à l'écran).
+## Sommet du bâtiment à cet endroit, ou -INF : sert à la caméra pour passer au-dessus des toits.
+var _roofs: Dictionary = {}
+var _roofs_n: int = -1
+var _church_at: Vector2 = Vector2(9999.0, 9999.0)
+
+
+func roof_at(x: float, z: float) -> float:
+	var n: int = game.buildings.size() * 100000 + (game.city.version % 100000 if game.city != null else 0)
+	if n != _roofs_n:
+		_roofs_n = n
+		_roofs.clear()
+		for b: Building in game.buildings:
+			if b.kind != "plot":
+				_add_roof(Vector2(b.x, b.z), maxf(maxf(b.w, b.d), 12.0) * 0.5 + 2.0, top_of(b).y)
+		if game.city != null:
+			for key: Variant in game.city.civic:
+				var at: Vector2 = City.center(int(String(key)))
+				_add_roof(at, 11.0, Terrain.height(at.x, at.y) + 14.0)
+			_add_roof(_church_at, 13.0, Terrain.height(_church_at.x, _church_at.y) + 26.0)
+	return float(_roofs.get(Vector2i(floori(x / 4.0), floori(z / 4.0)), -INF))
+
+
+func _add_roof(at: Vector2, r: float, top: float) -> void:
+	for cx: int in range(floori((at.x - r) / 4.0), floori((at.x + r) / 4.0) + 1):
+		for cz: int in range(floori((at.y - r) / 4.0), floori((at.y + r) / 4.0) + 1):
+			var key: Vector2i = Vector2i(cx, cz)
+			_roofs[key] = maxf(float(_roofs.get(key, -INF)), top)
+
+
 func top_of(b: Building) -> Vector3:
 	var h: float = 12.0
 	match b.kind:
@@ -1417,6 +1450,15 @@ func _set_lamps(posts: Array[Transform3D]) -> void:
 		mm.set_instance_custom_data(i, Color(0.0, 0.0, 0.0, 0.0))
 
 
+## Trottoir interrompu : anneau d'un rond-point ou voie ferrée.
+func _walk_blocked(p: Vector2) -> bool:
+	for key: Variant in game.city.rounds:
+		var k: int = int(key)
+		if City.node_pos(k % (City.NX + 1), int(float(k) / float(City.NX + 1))).distance_to(p) < CityRoads.RING_SIDE + 1.0:
+			return true
+	return false
+
+
 func _refresh_city() -> void:
 	var c: City = game.city
 	if c.road_version != _road_ver:
@@ -1433,7 +1475,7 @@ func _refresh_city() -> void:
 		_set_lamps(posts)
 		if _walkers != null:
 			_walkers.queue_free()
-		_walkers = VillageLife.walkers(_road_paths, 70)
+		_walkers = VillageLife.walkers(_road_paths, 110, _walk_blocked)
 		add_child(_walkers)
 		if rail == null:
 			rail = RailView.new()
@@ -1483,6 +1525,8 @@ func _rebuild_feats() -> void:
 
 func _chapel(k: MeshKit, at: Vector2, rot_deg: float) -> void:
 	var y: float = Terrain.height(at.x, at.y)
+	_church_at = at
+	_roofs_n = -1
 	CivicMesh.church(k, Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, y, at.y)), int(at.x * 7.0 + at.y))
 	k.xform = Transform3D()
 

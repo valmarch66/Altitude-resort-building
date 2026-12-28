@@ -122,7 +122,7 @@ func build_ctx(ctx: VBoxContainer) -> void:
 		if key != "piste":
 			label += "\n" + Kit.short_money(int(SkiDomain.lift_def(key)["cost"]))
 		var btn: Button = BuildMode._button(label, Kit.INK if on else Kit.PAPER, Kit.BRASS_LIGHT if on else Kit.INK,
-			Kit.BRASS if on else Color(Kit.BRASS, 0.6), 50.0)
+			Kit.BRASS if on else Kit.LINE, 50.0)
 		btn.add_theme_font_size_override("font_size", 13)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.set_meta("ski_mode", key)
@@ -155,7 +155,7 @@ func build_ctx(ctx: VBoxContainer) -> void:
 	var ready: bool = (mode == "piste" and lift_sel >= 0 and err == "") or (mode != "piste" and has_b and err == "")
 	if has_a or lift_sel >= 0:
 		var act: HBoxContainer = Kit.hbox(8)
-		var cancel: Button = BuildMode._button("Annuler", Kit.PAPER, Kit.INK, Color(Kit.BRASS, 0.6))
+		var cancel: Button = BuildMode._button("Annuler", Kit.PAPER, Kit.INK, Kit.LINE)
 		cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cancel.pressed.connect(func() -> void:
 			clear()

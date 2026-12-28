@@ -7,6 +7,20 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 2 bis, circulation, montagne et interface (28 déc. 2026, soir) : livrée, EN ATTENTE DE VALIDATION de Valentin
+- Circulation (`render/traffic.gd`) : voies, priorités, distances de sécurité, demi-tours, ronds-points ; `tests/test_traffic.gd` vérifie qu'aucun
+  véhicule n'en recouvre un autre. Bus sur les lignes de navette.
+- Ronds-points (`City.build_round`, outil Route) et chemin de fer (`City.build_rail`, outil Lignes > Train, vue `render/rail_view.gd` : gare, quais,
+  caténaire, passages à niveau, rame). Sauvegarde : clés optionnelles `rounds` et `rail`.
+- Remontées : téléski remplacé à l'écran par un télésiège 2 places (l'identifiant interne `teleski` est gardé pour les sauvegardes), sièges occupés, gares,
+  pylônes, enneigeurs, dameuse, skieurs habillés (`KitLook.OUTFITS`). Pistes : `PISTE_SHADER` de `render/ski_view.gd`.
+- Arbres refaits (`tools/blender/decor.py`, `epicea`), piétons : 4 silhouettes, 11 tenues, marche articulée, groupes (`VillageLife.walkers`).
+- Caméra : boussole (`ui/compass.gd`) à glisser pour tourner sans limite et incliner, la toucher recadre ; clavier (flèches ou ZQSD, A/E, R/F, page haut/bas) ;
+  la caméra se relève devant les toits (`StationView.roof_at`).
+- Lumière : ombres de nuages (`clouds_on`), contraste, rayons adoucis. Interface : verre bleu nuit, fiches blanches, corail (`ui/kit.gd`).
+- Mesures (Hameau de 2 ans, vue courante) : 60 à 108 appels de dessin, 0,9 à 1,6 million de triangles, plus lourd que la phase 2. Fluidité sur iPhone NON mesurée.
+- Restes : équipements publics encore faits en code, rues de Val Sorbier très droites, passants sombres à contre-jour.
+
 ## Phase 2, style propagé à tout le jeu (28 déc. 2026) : livrée, EN ATTENTE DE VALIDATION de Valentin
 - Rue témoin validée le 28 déc. ; le Hameau et Val Sorbier utilisent les mêmes modèles, matières, ciel et lumière.
 - `render/kit_field.gd` : bâtiments et voitures instanciés, modèle complet de près, `_l` au loin et pour les ombres.

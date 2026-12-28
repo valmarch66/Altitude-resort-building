@@ -1770,7 +1770,7 @@ func _price_chart(values: Array, full: bool) -> Control:
 		var sz: Vector2 = c.size
 		var r: Rect2 = Rect2(Vector2(8, 10), sz - Vector2(16, 28)) if full else Rect2(Vector2(2, 3), sz - Vector2(4, 6))
 		if full:
-			c.draw_style_box(Kit.flat(Kit.PAPER, 10, Color(Kit.BRASS, 0.45), 1, 0.0), Rect2(Vector2.ZERO, sz))
+			c.draw_style_box(Kit.flat(Kit.PAPER, 10, Kit.LINE, 1, 0.0), Rect2(Vector2.ZERO, sz))
 		if vals.size() < 2:
 			return
 		var lo: float = 1e12

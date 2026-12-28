@@ -306,7 +306,7 @@ func _vignette(kind: String) -> void:
 			draw_string(Kit.base_font(), Vector2(38.0, 21.0), "P", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Kit.PAPER)
 		"plot":
 			var q: PackedVector2Array = PackedVector2Array([Vector2(13, 30), Vector2(35, 30), Vector2(39, 40), Vector2(9, 40)])
-			draw_colored_polygon(q, Color(Kit.BRASS, 0.2))
+			draw_colored_polygon(q, Kit.LINE)
 			q.append(q[0])
 			draw_polyline(q, Kit.BRASS_DARK, 1.0, true)
 			for p: Vector2 in [Vector2(13, 30), Vector2(35, 30), Vector2(39, 40), Vector2(9, 40)]:

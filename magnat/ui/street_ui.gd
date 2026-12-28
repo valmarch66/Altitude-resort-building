@@ -59,7 +59,7 @@ func _build_top() -> void:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(sp)
 	var c: PanelContainer = PanelContainer.new()
-	c.add_theme_stylebox_override("panel", Kit.flat(Color(Kit.INK, 0.82), 12, Color(Kit.BRASS, 0.7), 1, 9.0))
+	c.add_theme_stylebox_override("panel", Kit.flat(Color(Kit.INK, 0.82), 12, Kit.LINE, 1, 9.0))
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hv: VBoxContainer = Kit.vbox(0)
 	_fps = Kit.label("-- images/s", "Light")
@@ -139,7 +139,7 @@ func _seg(t: String, cb: Callable) -> Button:
 	b.add_theme_font_size_override("font_size", 13)
 	b.clip_text = false
 	for s: String in ["normal", "hover", "pressed", "focus"]:
-		b.add_theme_stylebox_override(s, Kit.flat(Color(Kit.CREAM, 0.9), 11, Color(Kit.BRASS, 0.5), 1, 5.0))
+		b.add_theme_stylebox_override(s, Kit.flat(Color(Kit.CREAM, 0.9), 11, Kit.LINE, 1, 5.0))
 	b.custom_minimum_size.y = 40
 	return b
 
@@ -187,7 +187,7 @@ func _mark(bs: Array[Button], cur: int) -> void:
 	for i: int in bs.size():
 		var on: bool = i == cur
 		for s: String in ["normal", "hover", "pressed", "focus"]:
-			bs[i].add_theme_stylebox_override(s, Kit.flat(Kit.INK if on else Color(Kit.CREAM, 0.9), 11, Color(Kit.BRASS, 0.5), 1, 5.0))
+			bs[i].add_theme_stylebox_override(s, Kit.flat(Kit.INK if on else Color(Kit.CREAM, 0.9), 11, Kit.LINE, 1, 5.0))
 		for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			bs[i].add_theme_color_override(c, Kit.PAPER if on else Kit.INK)
 

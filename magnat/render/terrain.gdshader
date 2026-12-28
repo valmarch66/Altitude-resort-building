@@ -60,7 +60,7 @@ void fragment() {
 		NORMAL = bump(NORMAL, VERTEX, p, mix(vec2(0.5), t.rg, 1.0 - smoothstep(60.0, 160.0, dist)), 0.8 * (1.0 - rock));
 	}
 	float gl = step(0.988, hsh(floor(p * 20.0) + floor(VIEW.xy * 16.0))) * snow * (1.0 - rock) * (1.0 - smoothstep(30.0, 90.0, dist));
-	ALBEDO = c;
+	ALBEDO = c * clouds_on(p);
 	ROUGHNESS = 0.86 - gl * 0.6;
 	SPECULAR = 0.25 + gl * 0.7;
 }

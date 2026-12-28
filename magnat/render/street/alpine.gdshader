@@ -243,6 +243,6 @@ void fragment() {
 	float occ = mix(1.0, ao, kind > 0.5 && kind < 1.5 ? 0.55 : 0.92);
 	if (kind > 4.5 && kind < 5.5) { occ = mix(1.0, ao, 0.45); }
 	AO = occ;
-	ALBEDO *= mix(1.0, occ, 0.25);
+	ALBEDO *= mix(1.0, occ, 0.25) * clouds_on(wpos.xz);
 	AO_LIGHT_AFFECT = 0.25;
 }

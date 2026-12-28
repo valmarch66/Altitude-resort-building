@@ -148,6 +148,7 @@ func _initialize() -> void:
 	_check(true, "tous les onglets s'affichent")
 	await _parcours()
 	await _hameau()
+	await _transports()
 	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -288,7 +289,7 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _press("Construire ·")
 	_check(game.city.has_civic("mairie", false) and not game.city.has_civic("mairie"), "chantier de la mairie lancé")
 	# Ligne de navette : trois arrêts sur la rue, puis ouverture.
-	await _press("Navette")
+	await _press("Lignes")
 	for n: Vector2i in [Vector2i(13, 14), Vector2i(15, 14), Vector2i(17, 14)]:
 		var np: Vector2 = City.node_pos(n.x, n.y)
 		bm.on_map_tap(Vector2(195, 200), Vector3(np.x, 0.0, np.y))
@@ -457,3 +458,61 @@ func _go() -> void:
 
 func _halo(gd: Guide) -> String:
 	return (gd._target as Button).text if gd._target is Button else ""
+
+
+## Rond-point et chemin de fer posés avec les vrais boutons, puis boussole au doigt.
+func _transports() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	var rig: CameraRig = main.get("rig")
+	var c: City = game.city
+	hud.close_modal()
+	hud.close_sheet()
+	game.cash = 2000000
+	bm.set_active(true)
+	bm.set_tool("road")
+	await _press("Rond-point")
+	var n0: int = c.rounds.size()
+	for i: int in range(2, 24):
+		for j: int in range(2, 20):
+			if bm.round_at.x < 0 and c.round_error(game, Vector2i(i, j)) == "":
+				var at: Vector2 = City.node_pos(i, j)
+				bm.on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+	await _press("Poser le rond-point")
+	_check(c.rounds.size() == n0 + 1, "rond-point posé (%s)" % bm.message)
+	await _press("Rue ·")
+	bm.set_tool("line")
+	await _press("Train")
+	for p: int in City.NX * City.NZ:
+		if c.rail_error(game, p) == "":
+			var ctr: Vector2 = City.center(p)
+			bm.on_map_tap(Vector2(10, 10), Vector3(ctr.x, 0.0, ctr.y))
+			break
+	await _press("Construire la gare")
+	_check(not c.rail.is_empty(), "chantier de la gare lancé (%s)" % bm.message)
+	await _press("Terminer")
+	for d: int in City.RAIL_DAYS + 1:
+		game.step_day()
+	hud.close_modal()
+	await _frames(4)
+	_check(c.rail_open(), "premier train en service")
+	var yaw0: float = rig.yaw_deg
+	var at0: Vector3 = rig.target
+	var from: Vector2 = hud.compass.global_position + hud.compass.size * 0.5
+	var down: InputEventScreenTouch = InputEventScreenTouch.new()
+	down.pressed = true
+	down.position = from * root.get_final_transform().x.x
+	Input.parse_input_event(down)
+	await _frames(2)
+	for i2: int in 20:
+		var dr: InputEventScreenDrag = InputEventScreenDrag.new()
+		dr.position = (from - Vector2(float(i2 + 1) * 6.0, 0.0)) * root.get_final_transform().x.x
+		dr.relative = Vector2(-6.0, 0.0) * root.get_final_transform().x.x
+		Input.parse_input_event(dr)
+		await _frames(1)
+	var up: InputEventScreenTouch = InputEventScreenTouch.new()
+	up.position = (from - Vector2(120.0, 0.0)) * root.get_final_transform().x.x
+	Input.parse_input_event(up)
+	for i3: int in 90:
+		await _frames(1)
+	_check(absf(rig.yaw_deg - yaw0) > 60.0, "la boussole tourne la vue (%d°)" % int(rig.yaw_deg - yaw0))
+	_check(Vector2(rig.target.x - at0.x, rig.target.z - at0.z).length() < 1.0, "la carte ne glisse pas en même temps")

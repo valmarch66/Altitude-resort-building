@@ -143,13 +143,13 @@ func _draw() -> void:
 		var edge: Color = Kit.BRASS
 		match kind:
 			"sale":
-				bg = Color("F3E3B8")
-				fg = Color("5A3F12")
-				edge = Kit.GOLD
+				bg = Color.WHITE
+				fg = Kit.INK
+				edge = Color.WHITE
 			"mine":
-				bg = Kit.INK
-				fg = Kit.BRASS_LIGHT
-				edge = Kit.BRASS
+				bg = Color("12705A")
+				fg = Color.WHITE
+				edge = Color("12705A")
 			"auction":
 				bg = Color("7A1E25")
 				fg = Kit.PAPER

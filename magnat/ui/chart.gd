@@ -18,7 +18,7 @@ var accent_last: bool = true
 
 func _draw() -> void:
 	var r: Rect2 = Rect2(Vector2(8, 12), size - Vector2(16, 30))
-	draw_style_box(Kit.flat(Kit.PAPER, 10, Color(Kit.BRASS, 0.45), 1, 0.0), Rect2(Vector2.ZERO, size))
+	draw_style_box(Kit.flat(Kit.PAPER, 10, Kit.LINE, 1, 0.0), Rect2(Vector2.ZERO, size))
 	var f: Font = Kit.base_font()
 	if values.size() < 2:
 		draw_string(f, Vector2(12, size.y * 0.5), empty_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 24.0, 12, Kit.SLATE_SOFT)
@@ -30,7 +30,7 @@ func _draw() -> void:
 	# Lignes de repère horizontales discrètes.
 	for gi: int in 3:
 		var gy: float = r.position.y + r.size.y * float(gi + 1) / 4.0
-		draw_line(Vector2(r.position.x, gy), Vector2(r.end.x, gy), Color(Kit.BRASS, 0.16), 1.0)
+		draw_line(Vector2(r.position.x, gy), Vector2(r.end.x, gy), Kit.LINE, 1.0)
 	var pts: PackedVector2Array = PackedVector2Array()
 	for i: int in values.size():
 		var x: float = r.position.x + r.size.x * float(i) / float(values.size() - 1)

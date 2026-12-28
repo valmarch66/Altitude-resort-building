@@ -33,7 +33,7 @@ void fragment() {
 	float s = 1.0 - side * side;
 	// Bord franc du côté de l'ombre, fondu de l'autre : c'est l'arête du toit qui découpe le faisceau.
 	s *= mix(0.55, 1.0, smoothstep(-0.9, 0.7, side));
-	float strands = 0.62 + 0.38 * sin(side * 7.0 + seed * 30.0) * sin(side * 13.0 + seed * 11.0 + TIME * 0.12);
+	float strands = 0.86 + 0.14 * sin(side * 7.0 + seed * 30.0) * sin(side * 13.0 + seed * 11.0 + TIME * 0.12);
 	float a = s * s * strands * smoothstep(0.0, 0.16, up) * smoothstep(1.0, 0.35, up);
 	ALBEDO = sun_col * a * gain;
 }
@@ -69,7 +69,7 @@ func _init() -> void:
 static func strength(c: DayCycle) -> float:
 	var y: float = DayCycle.sun_dir(c.hour).y
 	var low: float = 1.0 - smoothstep(0.30, 0.62, y)
-	return lerpf(0.30, 1.0, low) * smoothstep(7.2, 8.0, c.hour) * (1.0 - smoothstep(17.0, 17.6, c.hour)) * (1.0 - clampf(c.fall * 1.4, 0.0, 1.0))
+	return lerpf(0.10, 0.62, low) * smoothstep(7.2, 8.0, c.hour) * (1.0 - smoothstep(17.0, 17.6, c.hour)) * (1.0 - clampf(c.fall * 1.4, 0.0, 1.0))
 
 
 func set_light(c: DayCycle, k: float) -> void:

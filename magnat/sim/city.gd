@@ -301,6 +301,19 @@ func has_road(key: int) -> bool:
 	return roads.has(key)
 
 
+## Vrai si le point est à moins de `r` mètres de l'axe d'une rue.
+func on_road(at: Vector2, r: float) -> bool:
+	var fx: float = (at.x - X0) / CELL
+	var fz: float = (at.y - Z0) / CELL
+	for i: int in [floori(fx), ceili(fx)]:
+		if absf(fx - float(i)) * CELL < r and has_road(edge_key(i, floori(fz), 1)):
+			return true
+	for j: int in [floori(fz), ceili(fz)]:
+		if absf(fz - float(j)) * CELL < r and has_road(edge_key(floori(fx), j, 0)):
+			return true
+	return false
+
+
 func road_access(p: int) -> bool:
 	for k: int in parcel_edges(p):
 		if roads.has(k):

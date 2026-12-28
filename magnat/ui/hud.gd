@@ -48,6 +48,9 @@ var _dirty: bool = false
 var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
+var compass: Compass
+var _compass_floor: float = -1.0
+var _sheet_pad: Control
 var _pop_btn: Button   ## Hameau : habitants et humeur, ouvre la fiche Habitants
 var _pop_label: Label
 var sound: Sound
@@ -101,20 +104,31 @@ func _layout() -> void:
 	_toasts.position = Vector2(14.0, _objective.position.y + _objective.size.y + 6.0)
 	_toasts.size = Vector2(size.x - 28.0, 0.0)
 	var tab_h: float = 62.0 + safe_bottom
-	_tabbar.position = Vector2(0.0, size.y - tab_h)
-	_tabbar.size = Vector2(size.x, tab_h)
+	_tabbar.position = Vector2(10.0, size.y - tab_h - 2.0)
+	_tabbar.size = Vector2(size.x - 20.0, 60.0)
+	if _sheet_pad != null:
+		_sheet_pad.custom_minimum_size.y = tab_h + 4.0
 	_layer_btn.position = Vector2(size.x - 12.0 - _layer_btn.size.x, size.y - tab_h - 12.0 - _layer_btn.size.y)
+	if _compass_floor < 0.0:
+		place_compass(-1.0)
 	var sh_h: float = _sheet_height()
 	_sheet.size = Vector2(size.x, sh_h)
 	if _sheet.visible and (_sheet_tween == null or not _sheet_tween.is_running()):
-		_sheet.position = Vector2(0.0, size.y - tab_h - sh_h + 4.0)
+		_sheet.position = Vector2(0.0, size.y - sh_h)
+
+
+## Boussole au-dessus du bouton des calques, ou au-dessus du bandeau Construire (`floor_y`).
+func place_compass(floor_y: float) -> void:
+	_compass_floor = floor_y
+	_layer_btn.visible = floor_y < 0.0
+	compass.position = Vector2(size.x - 12.0 - compass.size.x, (floor_y if floor_y >= 0.0 else _layer_btn.position.y - 10.0) - compass.size.y)
 
 
 func _sheet_height() -> float:
 	var tab_h: float = 62.0 + safe_bottom
 	if _expanded:
-		return maxf(360.0, size.y - tab_h - safe_top - 64.0)
-	return clampf(size.y * 0.52, 360.0, size.y - 150.0)
+		return maxf(360.0, size.y - safe_top - 64.0)
+	return clampf(size.y * 0.52, 360.0, size.y - 150.0) + tab_h
 
 
 ## Agrandit la feuille presque en plein écran (ou la remet à mi-hauteur).
@@ -122,13 +136,12 @@ func set_sheet_expanded(on: bool) -> void:
 	if on == _expanded:
 		return
 	_expanded = on
-	var tab_h: float = 62.0 + safe_bottom
 	var h: float = _sheet_height()
 	if _sheet_tween != null:
 		_sheet_tween.kill()
 	_sheet_tween = create_tween().set_parallel(true)
 	_sheet_tween.tween_property(_sheet, "size:y", h, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_sheet_tween.tween_property(_sheet, "position:y", size.y - tab_h - h + 4.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_sheet_tween.tween_property(_sheet, "position:y", size.y - h, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func is_sheet_expanded() -> bool:
@@ -238,14 +251,18 @@ func _build_layer_btn() -> void:
 	_layer_btn = Kit.button("Prix au m²", "Ghost")
 	_layer_btn.toggle_mode = true
 	_layer_btn.custom_minimum_size = Vector2(118, 44)
-	var sb: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.96), 22, Kit.BRASS, 1, 10.0)
-	sb.shadow_color = Color(0, 0, 0, 0.18)
-	sb.shadow_size = 5
+	var sb: StyleBoxFlat = Kit.glass(22, 10.0)
+	for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_layer_btn.add_theme_color_override(fc, Color.WHITE)
+	_layer_btn.add_theme_font_size_override("font_size", 14)
 	_layer_btn.add_theme_stylebox_override("normal", sb)
 	_layer_btn.add_theme_stylebox_override("hover", sb)
 	_layer_btn.toggled.connect(_on_layer_toggled)
 	add_child(_layer_btn)
 	move_child(_layer_btn, markers.get_index() + 1)
+	compass = Compass.new()
+	add_child(compass)
+	move_child(compass, markers.get_index() + 1)
 
 
 ## Val Sorbier : prix au m² oui / non. Hameau : chaque appui passe au calque suivant (prix, satisfaction,
@@ -283,24 +300,32 @@ func _build_top() -> void:
 	var row: HBoxContainer = Kit.hbox(10)
 	v.add_child(row)
 	var c1: VBoxContainer = Kit.vbox(0)
-	c1.add_child(Kit.label("TRÉSORERIE", "Caption"))
+	c1.add_child(_mist("TRÉSORERIE"))
 	_cash = Kit.label("", "Value")
+	_cash.add_theme_font_size_override("font_size", 21)
 	c1.add_child(_cash)
 	row.add_child(c1)
 	var c2: VBoxContainer = Kit.vbox(0)
-	c2.add_child(Kit.label("PATRIMOINE NET", "Caption"))
+	c2.add_child(_mist("PATRIMOINE"))
 	_worth = Kit.label("", "Value")
-	_worth.add_theme_color_override("font_color", Kit.INK)
+	_worth.add_theme_color_override("font_color", Color.WHITE)
+	_worth.add_theme_font_size_override("font_size", 17)
 	c2.add_child(_worth)
 	row.add_child(c2)
 	row.add_child(Kit.spacer())
-	var speeds: HBoxContainer = Kit.hbox(2)
+	var speed_box: PanelContainer = PanelContainer.new()
+	speed_box.add_theme_stylebox_override("panel", Kit.flat(Color(1, 1, 1, 0.10), 16, Color(0, 0, 0, 0), 0, 0.0))
+	speed_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var speeds: HBoxContainer = Kit.hbox(0)
+	speed_box.add_child(speeds)
 	for i: int in 3:
 		var b: Button = Button.new()
 		b.theme_type_variation = "Ghost"
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(44, 44)
 		b.focus_mode = Control.FOCUS_NONE
+		for sp: String in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(sp, Kit.flat(Color.WHITE, 16, Color(0, 0, 0, 0), 0, 6.0))
 		var ic: Icon = Icon.make(["pause", "play", "fast"][i], Kit.INK, 18.0)
 		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
 		b.add_child(ic)
@@ -309,13 +334,13 @@ func _build_top() -> void:
 		b.pressed.connect(func() -> void: set_speed(idx))
 		speeds.add_child(b)
 		_speed_btns.append(b)
-	row.add_child(speeds)
+	row.add_child(speed_box)
 	var row2: HBoxContainer = Kit.hbox(6)
 	v.add_child(row2)
 	_date = Kit.label("", "Small")
-	_date.add_theme_color_override("font_color", Kit.INK)
+	_date.add_theme_color_override("font_color", Color.WHITE)
 	row2.add_child(_date)
-	_season = Kit.label("", "Caption")
+	_season = _mist("")
 	row2.add_child(_season)
 	row2.add_child(Kit.spacer())
 	# Hameau : habitants et humeur (toucher : fiche Habitants).
@@ -323,13 +348,13 @@ func _build_top() -> void:
 	_pop_btn.theme_type_variation = "Ghost"
 	_pop_btn.focus_mode = Control.FOCUS_NONE
 	_pop_btn.custom_minimum_size = Vector2(0, 30)
-	var psb: StyleBoxFlat = Kit.flat(Color(Kit.CREAM_DEEP, 0.9), 15, Color(Kit.BRASS, 0.7), 1, 0.0)
+	var psb: StyleBoxFlat = Kit.flat(Color(1, 1, 1, 0.12), 15, Color(0, 0, 0, 0), 0, 0.0)
 	psb.content_margin_left = 10.0
 	psb.content_margin_right = 10.0
 	for st: String in ["normal", "hover", "pressed"]:
 		_pop_btn.add_theme_stylebox_override(st, psb)
 	_pop_label = Kit.label("", "Small")
-	_pop_label.add_theme_color_override("font_color", Kit.INK)
+	_pop_label.add_theme_color_override("font_color", Color.WHITE)
 	_pop_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pop_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pop_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -340,21 +365,28 @@ func _build_top() -> void:
 	_pop_btn.visible = false
 	row2.add_child(_pop_btn)
 	_rank = Kit.label("", "Brass")
+	_rank.add_theme_color_override("font_color", Kit.BRASS)
 	row2.add_child(_rank)
 	_top.gui_input.connect(func(e: InputEvent) -> void: pass)
+
+
+func _mist(text: String) -> Label:
+	var l: Label = Kit.label(text, "Caption")
+	l.add_theme_color_override("font_color", Kit.MIST)
+	return l
 
 
 func set_speed(s: int) -> void:
 	speed = s
 	for i: int in _speed_btns.size():
 		_speed_btns[i].set_pressed_no_signal(i == s)
-		(_speed_btns[i].get_child(0) as Icon).set_icon(["pause", "play", "fast"][i], Kit.BRASS_LIGHT if i == s else Kit.INK)
+		(_speed_btns[i].get_child(0) as Icon).set_icon(["pause", "play", "fast"][i], Kit.INK if i == s else Color.WHITE)
 	speed_changed.emit(s)
 
 
 func refresh_bar() -> void:
 	_cash.text = Catalog.money(game.cash)
-	_cash.add_theme_color_override("font_color", Kit.RED if game.cash < 0 else Kit.SLATE)
+	_cash.add_theme_color_override("font_color", Color("FF8F7E") if game.cash < 0 else Color.WHITE)
 	_worth.text = Catalog.money(game.net_worth())
 	_date.text = game.date_label()
 	_season.text = "· " + game.season_label()
@@ -417,8 +449,11 @@ func _refresh_guide() -> void:
 
 func _build_objective() -> void:
 	_objective = Kit.card("Ink")
-	var st: StyleBoxFlat = Kit.flat(Color(Kit.INK, 0.92), 12, Kit.BRASS, 1, 8.0)
-	st.content_margin_left = 12.0
+	var st: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.95), 18, Color(0, 0, 0, 0), 0, 7.0)
+	st.content_margin_left = 14.0
+	st.shadow_color = Color(0.02, 0.05, 0.10, 0.22)
+	st.shadow_size = 8
+	st.shadow_offset = Vector2(0, 2)
 	_objective.add_theme_stylebox_override("panel", st)
 	_objective.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_objective)
@@ -430,7 +465,7 @@ func _build_objective() -> void:
 	row.add_child(v)
 	# Hameau : « ÉTAPE 2 / 9 · PRIME 2 000 € » au-dessus de la phrase de l'étape.
 	_obj_kick = Kit.label("", "Caption")
-	_obj_kick.add_theme_color_override("font_color", Kit.BRASS)
+	_obj_kick.add_theme_color_override("font_color", Kit.BRASS_DARK)
 	_obj_kick.visible = false
 	v.add_child(_obj_kick)
 	var h: HBoxContainer = Kit.hbox(8)
@@ -438,15 +473,16 @@ func _build_objective() -> void:
 	v.add_child(h)
 	_obj_star = Icon.make("star", Kit.BRASS, 16.0)
 	h.add_child(_obj_star)
-	_obj_label = Kit.label("", "Light")
+	_obj_label = Kit.label("", "H2")
+	_obj_label.add_theme_font_size_override("font_size", 14)
 	_obj_label.clip_text = true
 	_obj_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_obj_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(_obj_label)
-	_obj_info = Icon.make("info", Kit.BRASS_LIGHT, 16.0)
+	_obj_info = Icon.make("info", Kit.SLATE_SOFT, 16.0)
 	h.add_child(_obj_info)
 	_obj_hint = Kit.label("", "Caption", true)
-	_obj_hint.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
+	_obj_hint.add_theme_color_override("font_color", Kit.SLATE_SOFT)
 	_obj_hint.visible = false
 	v.add_child(_obj_hint)
 	# Hameau : bouton de l'étape, qui ouvre directement la bonne fiche ou le bon outil (ui/guide.gd).
@@ -561,11 +597,7 @@ func toast(text: String, kind: String = "info") -> void:
 
 func _build_tabbar() -> void:
 	_tabbar = PanelContainer.new()
-	var st: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.98), 0, Kit.BRASS, 0, 4.0)
-	st.border_width_top = 1
-	st.border_color = Kit.BRASS
-	st.shadow_color = Color(0, 0, 0, 0.12)
-	st.shadow_size = 10
+	var st: StyleBoxFlat = Kit.glass(24, 4.0, 0.88)
 	_tabbar.add_theme_stylebox_override("panel", st)
 	add_child(_tabbar)
 	var h: HBoxContainer = Kit.hbox(0)
@@ -577,16 +609,20 @@ func _build_tabbar() -> void:
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 54)
+		b.custom_minimum_size = Vector2(0, 52)
+		for sp: String in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(sp, Kit.flat(Color.WHITE, 20, Color(0, 0, 0, 0), 0, 4.0))
 		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		var v: VBoxContainer = Kit.vbox(1)
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var ic: Icon = Icon.make(String(t[2]), Kit.INK, 22.0)
+		var ic: Icon = Icon.make(String(t[2]), Color.WHITE, 22.0)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(ic)
 		var l: Label = Kit.label(String(t[1]), "Caption")
+		l.add_theme_font_size_override("font_size", 11)
+		l.add_theme_color_override("font_color", Kit.MIST)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)
 		b.add_child(v)
@@ -610,8 +646,8 @@ func _sync_tabs() -> void:
 		var on: bool = String(TABS[i][0]) == root
 		_tab_btns[i].set_pressed_no_signal(on)
 		var v: VBoxContainer = _tab_btns[i].get_child(0) as VBoxContainer
-		(v.get_child(0) as Icon).set_icon(String(TABS[i][2]), Kit.BRASS_LIGHT if on else Kit.INK)
-		(v.get_child(1) as Label).add_theme_color_override("font_color", Kit.BRASS_LIGHT if on else Kit.SLATE_SOFT)
+		(v.get_child(0) as Icon).set_icon(String(TABS[i][2]), Kit.INK if on else Color.WHITE)
+		(v.get_child(1) as Label).add_theme_color_override("font_color", Kit.INK if on else Kit.MIST)
 
 
 # =============================================================================================
@@ -626,7 +662,7 @@ func _build_sheet() -> void:
 	var v: VBoxContainer = Kit.vbox(0)
 	_sheet.add_child(v)
 	var grip: ColorRect = ColorRect.new()
-	grip.color = Color(Kit.BRASS, 0.6)
+	grip.color = Kit.LINE
 	grip.custom_minimum_size = Vector2(44, 4)
 	grip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var gm: MarginContainer = MarginContainer.new()
@@ -686,6 +722,9 @@ func _build_sheet() -> void:
 	_body = Kit.vbox(10)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m.add_child(_body)
+	_sheet_pad = Control.new()
+	_sheet_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_sheet_pad)
 
 
 func open_page(kind: String, id: int, state: Dictionary = {}) -> void:
@@ -727,7 +766,7 @@ func close_sheet() -> void:
 
 
 func _show_sheet() -> void:
-	var target: float = size.y - (62.0 + safe_bottom) - _sheet.size.y + 4.0
+	var target: float = size.y - _sheet.size.y
 	if _sheet.visible and absf(_sheet.position.y - target) < 1.0:
 		return
 	if not _sheet.visible:
@@ -821,7 +860,7 @@ func show_modal(content: Control, on_close: Callable = Callable()) -> void:
 	_modal.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var p: PanelContainer = Kit.card("Card")
-	var st: StyleBoxFlat = Kit.flat(Kit.PAPER, 16, Kit.BRASS, 2, 18.0)
+	var st: StyleBoxFlat = Kit.flat(Kit.PAPER, 24, Color(0, 0, 0, 0), 0, 20.0)
 	st.shadow_color = Color(0, 0, 0, 0.3)
 	st.shadow_size = 18
 	p.add_theme_stylebox_override("panel", st)

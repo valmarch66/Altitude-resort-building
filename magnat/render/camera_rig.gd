@@ -22,7 +22,9 @@ const PITCH_FAR: float = 55.0       ## inclinaison (°) au zoom minimal (loin, p
 const PITCH_MIN: float = 12.0
 const PITCH_MAX: float = 72.0
 const PITCH_SAFE_MAX: float = 82.0  ## relèvement maximal pour dégager le relief (au-delà de PITCH_MAX)
-const PITCH_BIAS_MAX: float = 12.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
+const PITCH_BIAS_MIN: float = -16.0
+const PITCH_BIAS_MAX: float = 46.0  ## ajustement manuel max (clic droit vertical) autour de la courbe
+const ROOF_PITCH_MAX: float = 40.0
 const GROUND_CLEARANCE: float = 14.0
 ## Marge de dégagement proportionnelle à la distance (fraction) : plus on est loin, plus la marge est large.
 const CLEARANCE_RATIO: float = 0.12
@@ -108,6 +110,7 @@ var _target: Vector3 = Vector3.ZERO
 var _raw_target: Vector3 = Vector3.ZERO  ## cible voulue, peut dépasser les bounds (élastique)
 var _pitch_bias: float = 0.0
 var _height_sampler: Callable = Callable()
+var obstacle_sampler: Callable = Callable()   ## f(x, z) -> hauteur du toit à cet endroit, ou -INF
 var _velocity: Vector2 = Vector2.ZERO    ## vitesse de déplacement écran (px/s)
 var _touches: Dictionary = {}
 var _pinch_start_dist: float = 0.0
@@ -293,6 +296,44 @@ func ray_to_ground(o: Vector3, d: Vector3) -> Variant:
 	return null
 
 
+## Tourne la vue autour de sa cible, sans limite (degrés), et l'incline.
+func orbit(yaw_delta: float, pitch_delta: float) -> void:
+	_kill_tween()
+	_drop_anchor()
+	_goal_yaw += yaw_delta
+	_pitch_bias = clampf(_pitch_bias + pitch_delta, PITCH_BIAS_MIN, PITCH_BIAS_MAX)
+
+
+## Remet la vue à plat vers un cap donné, par le plus court chemin.
+func reset_orbit(yaw: float) -> void:
+	_kill_tween()
+	_drop_anchor()
+	_goal_yaw = _goal_yaw + wrapf(yaw - _goal_yaw, -180.0, 180.0)
+	var tw: Tween = create_tween()
+	tw.tween_property(self, "_pitch_bias", 0.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## Clavier (ordinateur) : flèches ou ZQSD / WASD pour avancer, A et E pour tourner, R et F pour incliner, + et - pour zoomer.
+func _keys(delta: float) -> void:
+	if not is_inside_tree() or get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	var move: Vector2 = Vector2.ZERO
+	var k: Callable = func(code: Key) -> float: return 1.0 if Input.is_physical_key_pressed(code) else 0.0
+	move.x = float(k.call(KEY_LEFT)) + float(k.call(KEY_A)) - float(k.call(KEY_RIGHT)) - float(k.call(KEY_D))
+	move.y = float(k.call(KEY_UP)) + float(k.call(KEY_W)) - float(k.call(KEY_DOWN)) - float(k.call(KEY_S))
+	if move != Vector2.ZERO:
+		_kill_tween()
+		_drop_anchor()
+		_pan(move.normalized() * viewport_size().y * 0.7 * delta)
+	var turn: float = float(k.call(KEY_Q)) - float(k.call(KEY_E))
+	var tilt: float = float(k.call(KEY_R)) - float(k.call(KEY_F))
+	if turn != 0.0 or tilt != 0.0:
+		orbit(turn * 80.0 * delta, tilt * 40.0 * delta)
+	var zoom: float = float(k.call(KEY_KP_SUBTRACT)) + float(k.call(KEY_PAGEDOWN)) - float(k.call(KEY_KP_ADD)) - float(k.call(KEY_PAGEUP))
+	if zoom != 0.0:
+		_raw_distance = clampf(_raw_distance * exp(zoom * 1.2 * delta), min_distance, max_distance)
+
+
 func is_animating() -> bool:
 	return _tween != null and _tween.is_running()
 
@@ -310,6 +351,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_keys(delta)
 	_update_pending_tap()
 	_update_lens()
 	var touching: bool = not _touches.is_empty() or _dragging_mouse
@@ -513,7 +555,7 @@ func _on_mouse_motion(m: InputEventMouseMotion) -> void:
 		_track_velocity(m.relative, m.velocity)
 	elif m.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		_goal_yaw -= m.relative.x * 0.3
-		_pitch_bias = clampf(_pitch_bias + m.relative.y * 0.15, -PITCH_BIAS_MAX, PITCH_BIAS_MAX)
+		_pitch_bias = clampf(_pitch_bias + m.relative.y * 0.15, PITCH_BIAS_MIN, PITCH_BIAS_MAX)
 
 
 func _track_velocity(rel: Vector2, vel: Vector2) -> void:
@@ -899,6 +941,26 @@ func _clear_pitch(base: float) -> float:
 	return hi
 
 
+## Toits : la caméra passe au-dessus des maisons au lieu d'y entrer, quel que soit le cap. On s'en tient à
+## ROOF_PITCH_MAX pour garder une vue de rue, puis _apply la soulève juste assez.
+func _clear_roofs(base: float) -> float:
+	if not obstacle_sampler.is_valid():
+		return base
+	var p: float = base
+	while p < ROOF_PITCH_MAX:
+		var pos: Vector3 = _cam_pos(p)
+		var ok: bool = true
+		for i: int in range(11, 17):
+			var o: Vector3 = _target.lerp(pos, float(i) / 16.0)
+			if o.y < float(obstacle_sampler.call(o.x, o.z)) + 1.5:
+				ok = false
+				break
+		if ok:
+			return p
+		p += 3.0
+	return maxf(base, ROOF_PITCH_MAX)
+
+
 func _sample(x: float, z: float) -> float:
 	return float(_height_sampler.call(x, z))
 
@@ -913,7 +975,7 @@ func _apply(delta: float = -1.0) -> void:
 	view_pitch_deg = base
 	if _height_sampler.is_valid():
 		# Le relèvement s'applique tout de suite, mais se relâche doucement (pas de va-et-vient).
-		var need: float = _clear_pitch(base)
+		var need: float = _clear_roofs(_clear_pitch(base))
 		if delta < 0.0 or need >= _pitch_floor:
 			_pitch_floor = need
 		elif not _touches.is_empty():

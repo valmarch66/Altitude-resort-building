@@ -346,7 +346,7 @@ func welcome(page: int = 0) -> void:
 	for i: int in 3:
 		var d: ColorRect = ColorRect.new()
 		d.custom_minimum_size = Vector2(18 if i == page else 7, 7)
-		d.color = Kit.BRASS if i == page else Color(Kit.BRASS, 0.35)
+		d.color = Kit.BRASS if i == page else Kit.LINE
 		dots.add_child(d)
 	v.add_child(dots)
 	if page < 2:

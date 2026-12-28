@@ -57,7 +57,7 @@ def lite(g):
 
 
 GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "train_voiture", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine",
-                                          "pylone_mat", "pylone_tete", "gare_ts", "skieur", "skieur_debout", "passant_a", "passant_b", "passant_c")})
+                                          "pylone_mat", "pylone_tete", "gare_ts", "skieur", "skieur_debout", "passant_a", "passant_b", "passant_c", "passant_d")})
 
 
 def main(names):

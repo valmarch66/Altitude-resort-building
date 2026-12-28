@@ -7,6 +7,11 @@ float vnoise(vec2 p) {
 	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.1) * 0.30 + vnoise(p * 4.41 + 3.7) * 0.15; }
+// Ombres de nuages qui glissent sur la vallée : la lumière bouge même quand rien d'autre ne bouge.
+vec3 clouds_on(vec2 p) {
+	float n = vnoise(p / 210.0 + TIME * vec2(0.011, 0.006)) * 0.7 + vnoise(p / 83.0 + TIME * vec2(0.019, 0.008)) * 0.3;
+	return mix(vec3(0.66, 0.72, 0.84), vec3(1.05, 1.035, 1.0), smoothstep(0.34, 0.60, n));
+}
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 // Normale (espace vue) perturbée par une texture, sans tangentes : le repère vient des dérivées à l'écran.
 vec3 bump(vec3 n, vec3 vpos, vec2 uv, vec2 t, float k) {

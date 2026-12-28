@@ -46,6 +46,7 @@ func _ready() -> void:
 	rig.bounds_max = Vector3(420.0, 600.0, 380.0)
 	add_child(rig)
 	rig.set_height_sampler(Terrain.height)
+	rig.obstacle_sampler = func(x: float, z: float) -> float: return view.roof_at(x, z) if view != null and game != null else -INF
 	rig.focus_on(Vector3(0.0, 0.0, -90.0), 340.0, 0.0)
 	rig.tapped.connect(_on_tap)
 	layer = CanvasLayer.new()
@@ -61,6 +62,8 @@ func _ready() -> void:
 	hud.markers.view = view
 	hud.markers.camera = rig.camera
 	hud.focus_building.connect(_on_focus)
+	hud.compass.turned.connect(rig.orbit)
+	hud.compass.reset.connect(func() -> void: rig.reset_orbit(HOME_YAW if game.city != null else 0.0))
 	hud.speed_changed.connect(func(_s: int) -> void: pass)
 	hud.set_speed(1)
 	build_mode = BuildMode.new()
@@ -106,6 +109,7 @@ func _process(delta: float) -> void:
 		if _orbit:
 			rig.yaw_deg = sin(Time.get_ticks_msec() * 0.00012) * 18.0
 		return
+	hud.compass.yaw = rig.yaw_deg
 	var running: bool = not hud.has_modal()
 	if running:
 		_acc += delta * DAYS_PER_SEC[hud.speed]
@@ -249,10 +253,12 @@ func _show_title(has_save: bool) -> void:
 	v.add_child(kicker)
 	var t1: Label = Kit.label("Pierre", "Title")
 	t1.add_theme_font_size_override("font_size", 50)
+	t1.add_theme_font_override("font", Kit.display_font())
 	t1.add_theme_color_override("font_color", Kit.PAPER)
 	v.add_child(t1)
 	var t2: Label = Kit.label("& Poudreuse", "Title")
 	t2.add_theme_font_size_override("font_size", 50)
+	t2.add_theme_font_override("font", Kit.display_font())
 	t2.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
 	v.add_child(t2)
 	var orn: HBoxContainer = Kit.hbox(8)
@@ -500,6 +506,19 @@ func capture_setup(opts: Dictionary) -> void:
 			var c: Vector2 = City.center(target)
 			build_mode.on_map_tap(Vector2(10, 10), Vector3(c.x, 0.0, c.y))
 			rig.focus_on(Vector3(c.x + 10.0, 0.0, c.y + 75.0), 190.0, 0.0)
+			return
+		if p == "hameau_train":
+			_capture_hameau(0)
+			build_mode.set_active(true)
+			build_mode.set_tool("line")
+			build_mode.line_kind = "train"
+			game.cash = 900000
+			for ti: int in range(4, 24):
+				var tp: Vector2 = City.center(City.pidx(ti, 11))
+				if game.city.rail_error(game, City.pidx(ti, 11)) == "":
+					build_mode.on_map_tap(Vector2(10, 10), Vector3(tp.x, 0.0, tp.y))
+					rig.focus_on(Vector3(tp.x, 0.0, tp.y + 60.0), 260.0, 0.0)
+					break
 			return
 		if p == "hameau_road":
 			_capture_hameau(0)

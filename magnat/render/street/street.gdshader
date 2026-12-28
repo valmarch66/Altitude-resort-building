@@ -41,7 +41,7 @@ vec3 road_snow(vec2 p, float n1, float n2, float n3) {
 	float t1 = 1.0 - smoothstep(0.10, 0.27, abs(lane - 0.72) + rag);
 	float w2 = (vnoise(vec2(p.y * 0.055, sd * 11.0 + 2.0)) - 0.5) * 1.5;
 	float t2 = 1.0 - smoothstep(0.07, 0.20, abs(abs(d - 1.62 + w2) - 0.74) + rag);
-	float t = max(t1 * (0.72 + 0.28 * n2), t2 * 0.42);
+	float t = max(t1 * (0.72 + 0.28 * n2), t2 * 0.30);
 	// Bourrelets repoussés de part et d'autre des ornières.
 	float ridge = smoothstep(0.42, 0.29, abs(lane - 0.72) + rag) * (1.0 - t1);
 	float plow = smoothstep(2.55, 3.05, d + (n2 - 0.5) * 0.35);
@@ -107,6 +107,9 @@ void fragment() {
 		float thaw = vnoise(vec2(p.y * 0.17, sign(p.x) * 5.0 + d * 0.8));
 		float depth = cover * 1.55 - 0.25 + rs.z * 0.6 + (n1 - 0.5) * 0.7 + (n3 - 0.5) * 0.30 + (n4 - 0.5) * 0.16 * near;
 		s = smoothstep(0.02, 0.34, depth - rs.y * (0.30 + 0.62 * thaw));
+		// Entre deux dégels, la trace reste blanche et tassée ; de loin, le contraste s'adoucit.
+		s = max(s, 0.92 - 0.75 * smoothstep(0.42, 0.72, thaw) - 0.10 * n3 + 0.35 * smoothstep(60.0, 220.0, dist));
+		s = clamp(s, mix(0.60, 0.12, smoothstep(0.50, 0.80, thaw)), 1.0);
 		float slush = s * (1.0 - smoothstep(0.30, 0.95, depth - rs.y * (0.30 + 0.62 * thaw))) ;
 		float wet = smoothstep(0.62, 0.95, thaw * 0.75 + n2 * 0.40 + (0.30 - a.g) * 0.9) * (1.0 - s) * (1.0 - s);
 		// Bandes de roulement imprimées, en chevrons, là où la neige tient encore.
@@ -142,7 +145,7 @@ void fragment() {
 		float depth = cover * 1.5 - 0.22 - path * 0.95 + (n2 - 0.5) * 0.5 + (n1 - 0.5) * 0.6 + (n4 - 0.5) * 0.14 * near;
 		// La neige reste dans les joints des pavés.
 		depth += (0.27 - a.g) * 0.9;
-		s = smoothstep(0.16, 0.46, depth);
+		s = max(smoothstep(0.16, 0.46, depth), 0.35 + 0.40 * smoothstep(60.0, 220.0, dist));
 		float foot = near > 0.0 ? max(steps_mask(vec2(d, p.y), 4.95, 1.0), max(steps_mask(vec2(d, p.y + 0.3), 5.35, -1.0), steps_mask(vec2(d, p.y), 4.12, 1.0))) * s * near : 0.0;
 		h = 0.05 * smoothstep(0.1, 0.9, depth) + 0.020 * n3 * s - 0.03 * foot;
 		float wet = smoothstep(0.35, 0.65, vnoise(g * 0.7 + 4.0)) * (1.0 - s);
@@ -173,7 +176,7 @@ void fragment() {
 	ROUGHNESS = clamp(rough - gl * 0.6, 0.05, 1.0);
 	SPECULAR = max(spec, 0.3 + gl * 0.7);
 	float ao = COLOR.a;
-	ALBEDO = c * mix(1.0, ao, 0.5);
+	ALBEDO = c * mix(1.0, ao, 0.5) * clouds_on(g);
 	AO = mix(1.0, ao, 0.9);
 	AO_LIGHT_AFFECT = 0.2;
 	if (night > 0.02) {
