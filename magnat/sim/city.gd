@@ -508,6 +508,8 @@ func can_buy(p: int) -> String:
 		return "Touchez une parcelle."
 	if owner[p] == PLAYER:
 		return "Cette parcelle est déjà à vous."
+	if owner[p] > 0 and is_empty(p):
+		return "Terrain réservé par un concurrent. Station, puis Concurrence, pour le lui racheter."
 	if owner[p] != COMMUNE or not is_empty(p):
 		return "Cette parcelle n'est pas à vendre."
 	if not buildable[p]:
@@ -1685,7 +1687,7 @@ func _grow(g: Game) -> void:
 		var id: String = _npc_item(g, z)
 		if permit_error(id) != "":
 			id = "chalet" if z != Z_COM else "commerce"
-		var who: int = PRIVATE if g.rng.next_float() < 0.7 else g.rng.range_int(1, 3)
+		var who: int = g.rivals.builder(g, z, id)
 		_new_site(g, item(id), best, facing(best), who)
 		owner[best] = who
 		return

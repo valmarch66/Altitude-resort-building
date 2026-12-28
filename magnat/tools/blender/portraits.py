@@ -17,6 +17,14 @@ PEOPLE = {
     "nadia": dict(skin="c98f68", hair="2a1a14", style="carre", eye="3d2716", jacket="7a3b4e", shirt="efe7dc", neck="roule", fem=1, age=.45, bg="dcbcc4", smile=.6, glasses="2a2022"),
     "thomas": dict(skin="e6b799", hair="8d8a86", style="cote", eye="4f6f7d", jacket="4a4f5c", shirt="e8edf4", neck="cravate", tie="8d2f2c", fem=0, age=.65, bg="c4c9d4", smile=.4, glasses="b58a3c"),
     "emile": dict(skin="e2ad8d", hair="efece6", style="degarni", eye="4a5a48", jacket="1b2233", shirt="f7f5f0", neck="noeud", tie="15161c", fem=0, age=1., bg="e6cf9a", smile=.75, moustache=1),
+    # Concurrents et commissaire-priseur (sim/rivals.gd)
+    "valbrune": dict(skin="e3b596", hair="b9b4ac", style="cote", eye="51707c", jacket="1a1f2e", shirt="f6f4f0", neck="cravate", tie="6e1f2e", fem=0, age=.75, bg="b9a27a", smile=.25, rival=1),
+    "orsat": dict(skin="e8b999", hair="7a3420", style="carre", eye="4b7a55", jacket="b8432f", shirt="f2ece2", neck="ouvert", fem=1, age=.35, bg="d8b39b", smile=.9, rival=1),
+    "lac": dict(skin="ddab88", hair="cfcac2", style="chignon", eye="3f6f8f", jacket="3f6d86", shirt="eef2f5", neck="foulard", fem=1, age=.8, bg="a9c4cf", smile=.5, glasses="33475a", rival=1),
+    "morel": dict(skin="cf9a72", hair="231813", style="court", eye="3a2517", jacket="26282d", shirt="dfe5ec", neck="ouvert", fem=0, age=.25, bg="c98a5a", smile=.6, stubble=1, rival=1),
+    "ravel": dict(skin="b97d55", hair="18110f", style="queue", eye="2c1a11", jacket="38444a", shirt="cfd6d6", neck="roule", fem=1, age=.4, bg="9aa7a4", smile=.15, rival=1),
+    "carrel": dict(skin="dca285", hair="f1eee8", style="degarni", eye="55707a", jacket="5a4130", shirt="8d2f2c", neck="roule", fem=0, age=1., bg="b7b58a", smile=.8, moustache=1, rival=1),
+    "maitre": dict(skin="e6b898", hair="c9a063", style="chignon", eye="466a52", jacket="16181f", shirt="fbfaf6", neck="noeud", tie="16181f", fem=1, age=.5, bg="8f2f2c", smile=.6, rival=1),
 }
 
 
@@ -352,10 +360,11 @@ def build(p):
         for dx in (.06, .34):
             tube([(.16, -.46, -1.58), (dx + .06, -.55, -1.86), (dx, -.60, -2.18)], [.07, .13, .10], fm)
     # Barrette nominative dorée du personnel de maison.
-    g2 = mat("badge", "e3bf72", .25, 0, .8)
-    g2.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = .9
-    bpy.ops.mesh.primitive_cube_add(location=(.68 if f else .80, -.46, -2.25), scale=(.17, .02, .045), rotation=(0, 0, .25))
-    bpy.context.object.data.materials.append(g2)
+    if not p.get("rival"):
+        g2 = mat("badge", "e3bf72", .25, 0, .8)
+        g2.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = .9
+        bpy.ops.mesh.primitive_cube_add(location=(.68 if f else .80, -.46, -2.25), scale=(.17, .02, .045), rotation=(0, 0, .25))
+        bpy.context.object.data.materials.append(g2)
 
     for o in set(bpy.data.objects) - before:
         o.location.z += .20

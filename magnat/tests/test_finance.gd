@@ -51,7 +51,7 @@ func test_bank_limits_projects() -> void:
 func test_margin_is_reasonable() -> void:
 	for id: String in ["chalet", "immeuble", "commerce", "garage"]:
 		var ratio: float = 0.0
-		for seed_value: int in [11, 13, 17, 23]:
+		for seed_value: int in range(11, 23):   # douze parties : quatre laissaient trop de place au hasard du marché
 			var g: Game = _hameau(seed_value)
 			g.cash = 20000000
 			var p: int = _parcels(g, 1)[0]
@@ -60,7 +60,7 @@ func test_margin_is_reasonable() -> void:
 			for i: int in 55:
 				g.step_day()
 			for l: int in g.buildings[b].lots:
-				ratio += float(g.value_of(g.lots[l])) / float(City.item(id)["cost"]) / 4.0
+				ratio += float(g.value_of(g.lots[l])) / float(City.item(id)["cost"]) / 12.0
 		check(ratio > 1.15 and ratio < 1.95, "%s : valeur livrée / coût = %.2f" % [id, ratio])
 
 

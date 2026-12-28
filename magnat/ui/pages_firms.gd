@@ -30,7 +30,11 @@ static func _done(hud: Hud, err: String) -> void:
 
 
 static func picture(id: String, height: float) -> Control:
-	var path: String = "res://assets/firms/%s.webp" % id
+	return framed("res://assets/firms/%s.webp" % id, height)
+
+
+## Image recadrée aux coins arrondis.
+static func framed(path: String, height: float) -> Control:
 	var frame: Panel = Panel.new()
 	frame.custom_minimum_size = Vector2(0, height)
 	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
@@ -93,7 +97,7 @@ static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> 
 		if float(f3["share"]) <= 0.0:
 			others.append(f3)
 	if not others.is_empty():
-		body.add_child(Kit.section("Affaires familiales à reprendre"))
+		body.add_child(Kit.section("Tenues par d'autres"))
 		for f4: Dictionary in others:
 			body.add_child(_row(hud, g, f4))
 	var free: Array[Dictionary] = []
@@ -162,7 +166,7 @@ static func _row(hud: Hud, g: Game, f: Dictionary) -> Button:
 	if not open:
 		sub = "Ouverture dans %s" % Catalog.days(int(g.city.civic_at(int(f["p"]))["left"]))
 	elif float(f["share"]) <= 0.0:
-		sub = "Famille %s · vaut %s" % [String(Firms.item(String(f["id"]))["founder"]), Kit.short_money(g.firms.worth(g, f))]
+		sub = "%s · vaut %s" % [Firms.holder(f), Kit.short_money(g.firms.worth(g, f))]
 	elif float(f["share"]) < 0.99:
 		sub += " · %s à vous" % Catalog.pct(float(f["share"]))
 	tv.add_child(Kit.label(sub, "Caption"))
@@ -251,7 +255,7 @@ static func firm(hud: Hud, g: Game, p: int, state: Dictionary, body: VBoxContain
 	var share: float = float(f["share"])
 	var open: bool = Firms.is_open(g, f)
 	var out: Dictionary = {"title": Firms.label(f), "live": true,
-		"sub": "Famille %s" % String(it["founder"]) if share <= 0.0 else "%s · %s à vous" % [Firms.LEVEL_NAME[int(f["level"])], Catalog.pct(share)]}
+		"sub": Firms.holder(f) if share <= 0.0 else "%s · %s à vous" % [Firms.LEVEL_NAME[int(f["level"])], Catalog.pct(share)]}
 	body.add_child(picture(id, 168.0))
 	if not open:
 		var left: int = int(g.city.civic_at(p)["left"])
@@ -388,7 +392,7 @@ static func _capital(hud: Hud, g: Game, f: Dictionary, state: Dictionary, body: 
 	v.add_child(PagesWealth.share_bar([[int(share * 100.0), Kit.INK], [int(round((1.0 - share) * 100.0)), Kit.BRASS_LIGHT]]))
 	v.add_child(Kit.kv("Vos parts", "%s · %s" % [Catalog.pct(share), Kit.short_money(int(float(o.worth(g, f)) * share))]))
 	if share < 0.99:
-		v.add_child(Kit.kv("La famille %s" % String(Firms.item(String(f["id"]))["founder"]) if share < 0.5 else "Votre associé", Catalog.pct(1.0 - share)))
+		v.add_child(Kit.kv(Firms.holder(f) if share < 0.5 else "Votre associé", Catalog.pct(1.0 - share)))
 		if share <= 0.0:
 			var p30: int = o.buy_price(g, f, Firms.PARTNER)
 			var b30: Button = Kit.button("Entrer au capital, %s · %s" % [Catalog.pct(Firms.PARTNER), Kit.short_money(p30)], "", func() -> void:

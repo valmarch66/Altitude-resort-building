@@ -296,7 +296,7 @@ func create(g: Game, id: String, p: int, plan: Dictionary) -> void:
 func create_error(g: Game, id: String) -> String:
 	var f: Dictionary = find(id)
 	if not f.is_empty():
-		return "Vous l'avez déjà." if float(f["share"]) > 0.0 else "La famille %s tient déjà ce métier : rachetez son entreprise." % String(item(id)["founder"])
+		return "Vous l'avez déjà." if float(f["share"]) > 0.0 else "%s tient déjà ce métier : rachetez son entreprise." % holder(f)
 	if g.city.tier < int(item(id)["tier"]):
 		return "Il faut d'abord atteindre le rang %s." % String(City.TIERS[int(item(id)["tier"])]["name"])
 	return ""
@@ -365,10 +365,19 @@ func set_price(g: Game, f: Dictionary, pr: int) -> void:
 # ---- Capital : racheter, ouvrir, vendre -----------------------------------------------------------
 
 ## Prix d'achat de `part` du capital ; prendre le contrôle se paie 15 % plus cher.
+## Qui tient le reste du capital : la famille fondatrice ou un concurrent.
+static func holder(f: Dictionary) -> String:
+	if int(f.get("rival", 0)) > 0:
+		return String(Catalog.RIVALS[int(f["rival"]) - 1]["name"])
+	return "Famille " + String(item(String(f["id"]))["founder"])
+
+
 func buy_price(g: Game, f: Dictionary, part: float) -> int:
 	var k: float = 1.05
 	if float(f["share"]) < 0.5 and float(f["share"]) + part >= 0.5:
 		k = 1.15
+	if int(f.get("rival", 0)) > 0 and float(f["share"]) < 0.5:
+		k += 0.20                                     # un concurrent se fait prier
 	return maxi(5000, int(float(worth(g, f)) * part * k / 1000.0) * 1000)
 
 
@@ -381,6 +390,8 @@ func buy_share(g: Game, f: Dictionary, part: float) -> String:
 	if g.cash < price:
 		return "Il vous manque %s." % Catalog.money(price - g.cash)
 	_pay(g, price)
+	if int(f.get("rival", 0)) > 0 and had < 0.5:
+		g.rival_cash[int(f["rival"]) - 1] += price
 	f["put"] = int(f["put"]) + price
 	f["share"] = snappedf(had + part, 0.01)
 	g.flags["firm"] = true
@@ -414,6 +425,7 @@ func sell_share(g: Game, f: Dictionary, part: float) -> String:
 	var all: bool = float(f["share"]) <= 0.001
 	if all:
 		f["share"] = 0.0
+		f["rival"] = 0
 		f["price"] = 1
 		var p: int = int(f["p"])
 		if g.city.owner[p] == City.PLAYER:
@@ -840,8 +852,8 @@ static func from_dict(d: Dictionary, city: City) -> Firms:
 		if not is_firm(String(s.get("id", ""))) or not city.civic.has(str(p)):
 			continue
 		var f: Dictionary = _fresh(String(s["id"]), p, clampf(float(s.get("share", 0.0)), 0.0, 1.0))
-		for k2: String in ["level", "price", "cash", "loan", "monthly", "paid", "put", "grow", "lease", "carry", "got"]:
-			f[k2] = int(s.get(k2, f[k2]))
+		for k2: String in ["level", "price", "cash", "loan", "monthly", "paid", "put", "grow", "lease", "carry", "got", "rival"]:
+			f[k2] = int(s.get(k2, f.get(k2, 0)))
 		f["level"] = clampi(int(f["level"]), 1, 3)
 		f["price"] = clampi(int(f["price"]), 0, 2)
 		f["rate"] = float(s.get("rate", 0.0))

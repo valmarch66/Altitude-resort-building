@@ -34,7 +34,7 @@ static func assets(g: Game) -> Dictionary:
 		d["terrain"] = int(d["terrain"]) + int(g.city.pending(g)["paid"]) + g.city.land_value(g)
 		d["debt"] = int(d["debt"]) + g.city.credit_debt() + g.firms.loan_debt()
 		d["firms"] = g.firms.value(g)
-		d["placement"] = int(d["placement"]) + g.firms.deposit
+		d["placement"] = int(d["placement"]) + g.firms.deposit + g.rivals.deals_value()
 	return d
 
 
@@ -104,6 +104,10 @@ static func todo(g: Game) -> Array[Array]:
 		out.append(["Trésorerie à découvert : %s" % Catalog.money(g.cash), "bank", true])
 	if bad > 0:
 		out.append(["%d bien%s interdit%s à la location, à isoler" % [bad, "s" if bad > 1 else "", "s" if bad > 1 else ""], "mine", true])
+	if Auctions.won(g):
+		out.append(["Un lot adjugé à payer", "auction", true])
+	if not g.rivals.offers.is_empty():
+		out.append(["%d proposition%s d'un concurrent" % [g.rivals.offers.size(), "s" if g.rivals.offers.size() > 1 else ""], "rivals", false])
 	if free > 0:
 		out.append(["%d bien%s sans locataire" % [free, "s" if free > 1 else ""], "mine", true])
 	if worn > 0:

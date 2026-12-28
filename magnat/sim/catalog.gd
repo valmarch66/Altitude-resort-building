@@ -174,9 +174,18 @@ const BOND_DAYS: int = 360
 
 # --- Rivaux --------------------------------------------------------------------------------------
 const RIVALS: Array[Dictionary] = [
-	{"id": "valbrune", "name": "Groupe Valbrune", "who": "Foncière de luxe", "cash": 9000000, "taste": "luxe", "cap": 1.02},
-	{"id": "orsat", "name": "Hélène Orsat", "who": "Marchande de biens", "cash": 2600000, "taste": "deal", "cap": 0.9},
-	{"id": "lac", "name": "Foncière du Lac", "who": "Investisseur de rendement", "cash": 5200000, "taste": "yield", "cap": 0.97},
+	{"id": "valbrune", "name": "Groupe Valbrune", "who": "Foncière de luxe", "cash": 9000000, "taste": "luxe", "cap": 1.02,
+		"lead": "Armand Valbrune", "nerve": 0.85, "temper": "Hôtelier de père en fils, il ne lâche jamais un bien de prestige.", "zones": [3], "builds": ["hotel", "residence", "chalet_luxe"], "deal": [0.13, 0.86]},
+	{"id": "orsat", "name": "Hélène Orsat", "who": "Marchande de biens", "cash": 2600000, "taste": "deal", "cap": 0.9,
+		"lead": "Hélène Orsat", "nerve": 0.35, "temper": "Elle achète vite, revend vite, et sait partir quand le prix monte.", "zones": [1, 2], "builds": ["immeuble", "commerce"], "deal": [0.18, 0.76]},
+	{"id": "lac", "name": "Foncière du Lac", "who": "Investisseur de rendement", "cash": 5200000, "taste": "yield", "cap": 0.97,
+		"lead": "Agathe Lenoir", "nerve": 0.55, "temper": "Prudente et patiente : des loyers sûrs, jamais un euro de trop.", "zones": [1], "builds": ["immeuble", "residence"], "deal": [0.08, 0.96]},
+	{"id": "morel", "name": "Morel Promotion", "who": "Promoteur agressif", "cash": 4800000, "taste": "land", "cap": 1.0,
+		"lead": "Bastien Morel", "nerve": 0.65, "temper": "Il rafle les terrains, construit partout et s'endette sans trembler.", "zones": [1, 3], "builds": ["immeuble", "residence", "chalet"], "deal": [0.26, 0.68]},
+	{"id": "ravel", "name": "Industries Ravel", "who": "Groupe industriel", "cash": 5600000, "taste": "firm", "cap": 0.95,
+		"lead": "Sofia Ravel", "nerve": 0.75, "temper": "Elle rachète les ateliers de la vallée, un par un.", "zones": [4], "builds": ["commerce", "immeuble"], "deal": [0.15, 0.84]},
+	{"id": "carrel", "name": "Maison Carrel", "who": "Vieille famille du pays", "cash": 2200000, "taste": "local", "cap": 0.98,
+		"lead": "Gaston Carrel", "nerve": 0.5, "temper": "Chez lui depuis cinq générations. Il se vexe vite, mais il tient parole.", "zones": [1, 2], "builds": ["chalet", "commerce"], "deal": [0.11, 0.92]},
 ]
 
 # --- Rangs ---------------------------------------------------------------------------------------

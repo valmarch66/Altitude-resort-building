@@ -51,6 +51,7 @@ var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
 var compass: Compass
+var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
 var _compass_floor: float = -1.0
 var _sheet_pad: Control
 var _pop_btn: Button   ## Hameau : habitants et humeur, ouvre la fiche Habitants
@@ -902,7 +903,7 @@ func close_modal() -> void:
 
 
 func has_modal() -> bool:
-	return _modal != null
+	return _modal != null or hall != null
 
 
 func show_report(r: Dictionary, detail: bool = false) -> void:
@@ -971,11 +972,14 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 			" · l'hiver rapporte bien plus" if net_rent < 0 and not ((game.month_index() + 11) % 12 in [11, 0, 1, 2]) else ""]) if nr > 0 else "Aucun bien loué : louez pour encaisser", net_rent],
 		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
 		["Vos entreprises", "%d entreprise%s, impôts et prêts payés" % [int(r.get("firms_n", 0)), "s" if int(r.get("firms_n", 0)) > 1 else ""], int(r.get("firms", 0))],
+		["Vos copromotions", "Mises et retours avec vos partenaires", int(r.get("partners", 0))],
 		["Vos chantiers", ("%d en cours · apports versés" % int(r.get("sites", 0))) if int(r.get("sites", 0)) > 0 else "Aucun chantier en cours", -int(r["build"])],
 		["La commune", "Taxes reversées, subventions, entretien", int(r.get("city_net", 0))],
 	]
 	for row: Array in rows:
 		if String(row[0]) == "Vos entreprises" and int(r.get("firms_n", 0)) == 0 and int(row[2]) == 0:
+			continue
+		if String(row[0]) == "Vos copromotions" and int(row[2]) == 0:
 			continue
 		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
 			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))
@@ -1015,3 +1019,34 @@ func _report_line(title: String, sub: String, value: String, col: Color) -> HBox
 	vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(vl)
 	return h
+
+
+## Entre dans la salle des ventes (ou y revient pour payer).
+func open_hall() -> void:
+	if hall != null or game.auction.is_empty():
+		return
+	close_modal()
+	close_sheet()
+	clear_toasts()
+	hall = AuctionHall.new(self)
+	hall.closed.connect(func() -> void: hall = null)
+	add_child(hall)
+
+
+## Le jour de la vente, si le joueur s'est inscrit.
+func call_to_hall() -> void:
+	if has_modal() or Auctions.stage(game) != "annonce" or not bool(game.auction.get("late", false)):
+		return
+	var l: Lot = Auctions.lot(game)
+	var v: VBoxContainer = Kit.vbox(9)
+	v.add_child(PagesFirms.framed("res://assets/auction/salle.webp", 170.0))
+	var t: Label = Kit.label("La vente commence", "Title")
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	v.add_child(Kit.label("%s, %s. Mise à prix %s. On n'attend plus que vous." % [l.title(), game.building_of(l).name, Catalog.money(int(game.auction["start"]))], "Body", true))
+	v.add_child(Kit.button("Entrer dans la salle", "Accent", open_hall))
+	v.add_child(Kit.button("Ne pas y aller", "Ghost", func() -> void:
+		close_modal()
+		Auctions._without_you(game)
+		game.changed.emit()))
+	show_modal(v)

@@ -70,12 +70,23 @@ func _initialize() -> void:
 		if l3.owner < 0 and not l3.listed and l3.kind == "studio":
 			game.start_auction(l3)
 			break
-	game.auction["caps"] = [0, 0, 0]
+	game.cash += 400000
 	hud.open_page("market", -1)
 	await _frames(2)
 	hud.open_page("auction", -1, {})
-	await _press("Enchérir")
-	_check(int(game.auction.get("leader", -1)) == 0, "enchère posée")
+	await _press("Visiter le bien")
+	_check(bool(game.auction["visited"]), "bien visité avant la vente")
+	await _press("S'inscrire à la vente")
+	await _press("Entrer dans la salle")
+	_check(hud.hall != null and hud.has_modal(), "salle ouverte, temps arrêté")
+	game.auction["caps"] = {"1": 0}
+	game.auction["ins"] = [1]
+	await _press("Enchérir à")
+	await _frames(150)
+	_check(Auctions.won(game), "lot adjugé au joueur")
+	await _press("Payer et signer")
+	_check(game.auction.is_empty() and hud.hall == null, "lot payé, salle quittée")
+	hud.close_modal()
 	# Terrain et programme.
 	game.cash += 6000000
 	var p: Building = game.plot_listings()[0]

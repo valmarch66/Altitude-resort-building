@@ -56,6 +56,10 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesInvest.asset(hud, game, state, body)
 		"wealth":
 			return PagesWealth.page(hud, game, state, body)
+		"rivals":
+			return PagesRivals.page(hud, game, state, body)
+		"rival":
+			return PagesRivals.rival(hud, game, id, state, body)
 		"firms":
 			return PagesFirms.page(hud, game, state, body)
 		"firm":
@@ -642,6 +646,7 @@ func _works(body: VBoxContainer) -> Dictionary:
 func _station(body: VBoxContainer) -> Dictionary:
 	if game.city != null:
 		body.add_child(PagesResort.entry(hud, game))
+		body.add_child(PagesRivals.entry(hud, game))
 	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(5)
 	c.add_child(v)
@@ -720,7 +725,9 @@ func _station(body: VBoxContainer) -> Dictionary:
 			hud.rerender()))
 	body.add_child(Kit.section("Classement des investisseurs"))
 	var board: Array[Array] = [["Vous", game.net_worth(), game.my_lots().size()]]
-	for i2: int in Catalog.RIVALS.size():
+	for i2: int in Rivals.total(game):
+		if game.rivals.gone[i2]:
+			continue
 		board.append([String(Catalog.RIVALS[i2]["name"]), game.rival_worth(i2), game.rival_count(i2)])
 	board.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
 	var card2: PanelContainer = Kit.card()
@@ -1506,11 +1513,10 @@ func _auction_card() -> Button:
 	var tl: Label = Kit.label("VENTE AUX ENCHÈRES · J-%d" % game.auction_days_left(), "Brass")
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(tl)
-	var leader: int = int(game.auction["leader"])
-	if leader == 0:
-		h.add_child(Kit.chip("Vous menez", Kit.GREEN))
-	elif leader > 0 and _player_bid_in_auction():
-		h.add_child(Kit.chip("Dépassé", Kit.RED))
+	if Auctions.won(game):
+		h.add_child(Kit.chip("À payer", Kit.RED))
+	elif bool(game.auction.get("attend", false)):
+		h.add_child(Kit.chip("Inscrit", Kit.GREEN))
 	v.add_child(h)
 	var h2: HBoxContainer = Kit.hbox(8)
 	h2.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1527,87 +1533,60 @@ func _auction_card() -> Button:
 	return row
 
 
-func _auction(state: Dictionary, body: VBoxContainer) -> Dictionary:
+func _auction(_state: Dictionary, body: VBoxContainer) -> Dictionary:
 	if game.auction.is_empty():
 		body.add_child(_note("La vente est close. Le résultat est dans le journal de la station."))
 		return {"title": "Enchères", "sub": "Vente terminée", "live": true}
+	Auctions._migrate(game)
+	var a: Dictionary = game.auction
 	var l: Lot = game.auction_lot()
 	var b: Building = game.building_of(l)
-	if not state.has("down"):
-		state["down"] = 0.2
-		state["years"] = 20
-		state["msg"] = ""
-	var leader: int = int(game.auction["leader"])
-	var bid: int = int(game.auction["bid"])
-	var c: PanelContainer = Kit.card("Sheet")
-	var s: StyleBoxFlat = Kit.flat(Kit.INK, 14, Kit.BRASS, 2, 14.0)
-	c.add_theme_stylebox_override("panel", s)
+	var out: Dictionary = {"title": "Vente aux enchères", "sub": "%s, %s" % [l.title(), b.name], "live": true, "building": b.id}
+	body.add_child(PagesFirms.framed("res://assets/auction/salle%s.webp" % ("_adjuge" if Auctions.stage(game) == "adjuge" else ""), 178.0))
+	if Auctions.stage(game) != "annonce":
+		body.add_child(Kit.label("La salle vous attend." if Auctions.stage(game) == "vente" else ("Le lot est à vous, il reste à payer." if Auctions.won(game) else "La vente est terminée."), "H2", true))
+		body.add_child(Kit.button("Choisir le financement" if Auctions.won(game) else "Revenir dans la salle", "Accent", hud.open_hall))
+		return out
+	var left: int = game.auction_days_left()
+	var seen: bool = bool(a["visited"])
+	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(6)
 	c.add_child(v)
-	var g: GridContainer = _grid()
-	var lab: Callable = func(t: String, val: String, style: String) -> VBoxContainer:
-		var x: VBoxContainer = Kit.vbox(0)
-		x.add_child(Kit.label(t, "Brass"))
-		x.add_child(Kit.label(val, style))
-		return x
-	g.add_child(lab.call("ENCHÈRE ACTUELLE" if leader >= 0 else "MISE À PRIX", Catalog.money(bid), "LightValue"))
-	g.add_child(lab.call("CLÔTURE", "dans " + Catalog.days(game.auction_days_left()), "LightValue"))
-	g.add_child(lab.call("EN TÊTE", "personne" if leader < 0 else ("vous" if leader == 0 else String(Catalog.RIVALS[leader - 1]["name"])), "Light"))
-	g.add_child(lab.call("ESTIMATION", Catalog.money(game.value_of(l)), "Light"))
-	v.add_child(g)
+	v.add_child(Kit.kv("Mise à prix", Catalog.money(int(a["start"])), Kit.INK, true))
+	v.add_child(Kit.kv("Valeur vérifiée" if seen else "Estimation", Catalog.money(game.value_of(l)) if seen else "%s à %s" % [Kit.short_money(int(a["low"])), Kit.short_money(int(a["high"]))]))
+	v.add_child(Kit.kv("Date", Auctions.day_label(game, left)))
+	v.add_child(Kit.kv("Adresse", "%s · %s" % [Catalog.district(b.district)["name"], l.kind_name()]))
+	var rent: int = game.est_month_rent(l)
+	if rent > 0:
+		v.add_child(Kit.kv("Loyer possible", "%s / mois" % Catalog.money(rent)))
+	v.add_child(Kit.kv("Vos moyens vont jusqu'à", Catalog.money(Auctions.limit(game)) if Auctions.limit(game) > 0 else "trop peu pour cette vente", Kit.SLATE if Auctions.limit(game) > 0 else Kit.RED))
 	body.add_child(c)
-	body.add_child(_note("Saisie ou liquidation : on part de loin sous l'estimation, mais les rivaux enchérissent jusqu'à leur plafond secret. Une enchère dans les 2 derniers jours prolonge la vente."))
-	# Financement prévu.
-	var c2: PanelContainer = Kit.card()
-	var v2: VBoxContainer = Kit.vbox(6)
-	c2.add_child(v2)
-	v2.add_child(Kit.label("VOTRE FINANCEMENT", "Brass"))
-	v2.add_child(_seg([[0.2, "Apport 20 %"], [0.35, "35 %"], [0.5, "50 %"]], float(state["down"]), func(k: Variant) -> void:
-		state["down"] = float(k)
-		hud.rerender()))
-	v2.add_child(_seg([[15, "15 ans"], [20, "20 ans"], [25, "25 ans"]], int(state["years"]), func(k: Variant) -> void:
-		state["years"] = int(k)
-		hud.rerender()))
-	var nxt: int = game.auction_next_bid()
-	var q: Dictionary = game.quote(l, nxt, float(state["down"]), int(state["years"]))
-	v2.add_child(Kit.kv("À sortir de votre trésorerie", Catalog.money(int(q["need"]))))
-	v2.add_child(Kit.kv("Mensualité", "%s / mois" % Catalog.money(int(q["monthly"]))))
-	if not bool(q["ok"]):
-		v2.add_child(_note(String(q["reason"]), Kit.RED))
-	body.add_child(c2)
-	if leader == 0:
-		body.add_child(Kit.chip("Vous êtes en tête à %s" % Catalog.money(bid), Kit.GREEN))
+	if seen:
+		var s: Array = Auctions.secret(String(a["secret"]))
+		body.add_child(_note(String(s[1]), Kit.RED if String(s[2]) == "bad" else Kit.GREEN))
+		var names: Array[String] = []
+		for i: Variant in (a["ins"] as Array):
+			names.append(String(Catalog.RIVALS[int(i)]["name"]))
+		body.add_child(_note("Aperçus pendant la visite : %s." % ", ".join(PackedStringArray(names)) if not names.is_empty() else "Personne d'autre à la visite."))
 	else:
-		var btn: Button = Kit.button("Enchérir à %s" % Catalog.money(nxt), "Accent", func() -> void:
-			state["msg"] = game.place_bid(float(state["down"]), int(state["years"]))
-			hud.rerender())
-		btn.disabled = not bool(q["ok"])
-		body.add_child(btn)
-	if String(state["msg"]) != "":
-		body.add_child(_note(String(state["msg"]), Kit.RED))
-	# Historique.
-	var entries: Array = game.auction.get("log", []) as Array
-	if not entries.is_empty():
-		body.add_child(Kit.section("Dernières enchères"))
-		var c3: PanelContainer = Kit.card()
-		var v3: VBoxContainer = Kit.vbox(4)
-		c3.add_child(v3)
-		for e: Variant in entries:
-			var d: Dictionary = e as Dictionary
-			var who: int = int(d["who"])
-			v3.add_child(Kit.kv("Vous" if who == 0 else String(Catalog.RIVALS[who - 1]["name"]), Catalog.money(int(d["amount"])),
-				Kit.GREEN if who == 0 else Kit.INK))
-		body.add_child(c3)
-	var lid: int = l.id
-	body.add_child(Kit.button("Voir la fiche du bien", "Ghost", func() -> void: hud.open_page("lot", lid)))
-	return {"title": "Vente aux enchères", "sub": "%s · %s" % [l.title(), b.name], "live": true, "building": b.id}
-
-
-func _player_bid_in_auction() -> bool:
-	for e: Variant in (game.auction.get("log", []) as Array):
-		if int((e as Dictionary)["who"]) == 0:
-			return true
-	return false
+		body.add_child(_note("Une annonce peut cacher un défaut, ou une bonne surprise. La visite dit la vérité, et qui d'autre s'y intéresse."))
+		body.add_child(Kit.button("Visiter le bien · %s" % Catalog.money(Auctions.VISIT_COST), "", func() -> void:
+			_err(Auctions.visit(game))
+			hud.rerender()))
+	if bool(a["attend"]):
+		var inscribed: PanelContainer = Kit.chip("Vous êtes inscrit, on vous préviendra", Kit.GREEN)
+		inscribed.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		body.add_child(inscribed)
+		body.add_child(Kit.button("Entrer dans la salle maintenant", "Accent", hud.open_hall))
+		body.add_child(Kit.button("Annuler l'inscription", "Ghost", func() -> void:
+			Auctions.attend(game, false)
+			hud.rerender()))
+	else:
+		body.add_child(Kit.button("S'inscrire à la vente", "Accent", func() -> void:
+			Auctions.attend(game, true)
+			hud.rerender()))
+		body.add_child(_note("Sans inscription, la vente se fera sans vous."))
+	return out
 
 
 func _toggle(text: String, on: bool, cb: Callable) -> Button:

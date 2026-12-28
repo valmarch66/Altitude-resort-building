@@ -171,6 +171,7 @@ func _process(delta: float) -> void:
 				break
 		if steps > 0:
 			view.refresh()
+			hud.call_to_hall()
 	var target: float = SUMMER_BY_MONTH[game.month_index()]
 	if absf(target - _summer) > 0.001:
 		_summer = move_toward(_summer, target, delta * 0.5)
@@ -591,6 +592,40 @@ func capture_setup(opts: Dictionary) -> void:
 				hud.clear_toasts()
 			if opts.has("firms"):
 				_demo_firms(String(opts["firms"]))
+			if opts.has("rivals"):
+				for rd: int in int(opts["rivals"]):
+					game.step_day()
+				game.rivals.offers = []
+				if opts.has("offers"):
+					game.rivals.offers.append({"kind": "copro", "who": 4, "until": game.day + 40, "put": 180000, "months": 11})
+				hud.close_modal()
+				hud.clear_toasts()
+			if opts.has("sale"):
+				game.auction = {}
+				game.cash += 500000
+				for al: Lot in game.lots:
+					if al.owner < 0 and not al.listed and al.kind in ["t3", "chalet", "duplex", "t2"]:
+						Auctions.open(game, al)
+						break
+				if String(opts["sale"]) == "visit":
+					Auctions.visit(game)
+					Auctions.attend(game, true)
+				elif String(opts["sale"]) != "open":
+					hud.open_hall()
+					if String(opts["sale"]) == "call":
+						hud.hall._leave()
+						game.auction["stage"] = "annonce"
+						game.auction["late"] = true
+						hud.hall = null
+						hud.call_to_hall()
+						return
+					for an: int in int(opts.get("turns", "2")):
+						Auctions.act(game, "bid")
+					if String(opts["sale"]) == "won":
+						game.auction["ins"] = []
+						Auctions.act(game, "bid")
+					hud.hall._refresh()
+					return
 			var target: int = int(opts.get("id", "-1"))
 			if opts.has("firm"):
 				target = int(game.firms.find(String(opts["firm"]))["p"])

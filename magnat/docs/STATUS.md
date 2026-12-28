@@ -7,6 +7,22 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 5, concurrence et enchères (29 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Concurrents : `sim/rivals.gd` (classe `Rivals`, `game.rivals`), six groupes inventés dans `Catalog.RIVALS` (trois dans Val Sorbier). Goûts, humeur,
+  caisse, crises ; ils réservent des terrains (rachetables), bâtissent, achètent des biens et des affaires familiales, proposent rachats et copromotions.
+  Rachat d'un groupe : trois fois son patrimoine, ou en crise (rabais). Il reste toujours au moins huit terrains libres.
+- Niveau Paisible, Normal, Compétitif, réglable à tout moment : Station > Concurrents et partenaires (`ui/pages_rivals.gd`).
+- Enchères : `sim/auctions.gd`. Annonce (visite à 600 €, défaut ou bonne surprise cachés, inscription), séance au tour par tour dans
+  `ui/auction_hall.gd` (enchérir, frapper fort, intimider une fois, laisser courir, se retirer), puis résultat et financement choisi après coup (12 jours).
+  Le temps du jeu est arrêté dans la salle ; un joueur inscrit est attendu.
+- Images : `tools/blender/salle.py`, `portraits.py`.
+- Sauvegarde : clé `rivals`, optionnelle ; une enchère commencée avec l'ancienne règle redevient une annonce.
+- Contrôle : `tests/test_rivals.gd`, `tools/balance_rivals.gd`. En suivant jusqu'à la valeur du bien, on gagne 60 ventes sur 60 en Paisible,
+  47 en Normal, 24 en Compétitif, à 90, 95 et 96 % de la valeur (médiane). Partie automatique sur 3 ans : 3,5 à 4 M€ en vendant, 6,1 à 7,1 M€ en louant,
+  soit environ 10 à 15 % de moins qu'avant, sans utiliser ni enchères ni partenariats.
+- Test des marges : moyenne sur douze parties au lieu de quatre (le hasard du marché dominait ; marges inchangées sur 24 parties).
+- Pas encore fait : alliances durables entre concurrents, enchères de terrains.
+
 ## Phase 4, entreprises et finances (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
 - Règles : `sim/firms.gd` (classe `Firms`, `game.firms`). Huit métiers, trois tailles, trois politiques de prix, demande selon habitants,
   visiteurs et chantiers, conjoncture en quatre temps, prêt porté par l'entreprise, caisse, dividendes, associé à 30 %, rachat des affaires familiales.

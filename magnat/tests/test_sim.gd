@@ -109,36 +109,6 @@ func _auction_target(g: Game) -> Lot:
 	return null
 
 
-func test_auction_player_wins() -> void:
-	var g: Game = _game()
-	var l: Lot = _auction_target(g)
-	g.start_auction(l)
-	g.auction["caps"] = [0, 0, 0]
-	check(g.place_bid(0.2, 20) == "", "enchère acceptée")
-	check(int(g.auction["leader"]) == 0, "joueur en tête")
-	for i: int in 12:
-		g.step_day()
-	check(l.owner == 0, "lot adjugé au joueur")
-	check(g.auction.is_empty(), "vente close")
-
-
-func test_auction_rival_outbids() -> void:
-	var g: Game = _game()
-	var l: Lot = _auction_target(g)
-	g.start_auction(l)
-	var v: int = g.value_of(l)
-	g.auction["caps"] = [v, v, v]
-	check(g.place_bid(0.2, 20) == "", "première enchère")
-	for i: int in 30:
-		g.step_day()
-		if g.auction.is_empty():
-			break
-	check(l.owner > 0, "un rival remporte la vente (propriétaire %d)" % l.owner)
-	var text: String = JSON.stringify(g.to_dict())
-	var g2: Game = Game.new()
-	check(g2.from_dict(JSON.parse_string(text) as Dictionary), "sauvegarde relue")
-
-
 func test_split_creates_twin_lot() -> void:
 	var g: Game = _game()
 	g.cash = 5000000
