@@ -116,6 +116,25 @@ static func build(id: String, palette: Dictionary = {}, scale: float = 1.0) -> A
 	return _mesh(p, d["n"], d["u"], uv2, col, d["i"])
 
 
+## Maillage à peindre dans le shader : COLOR.r porte l'emplacement, la teinte vient de la planche de KitLook.
+static func build_slots(id: String) -> ArrayMesh:
+	var d: Dictionary = raw(id)
+	if d.is_empty():
+		return ArrayMesh.new()
+	var s: PackedByteArray = d["s"]
+	var ao: PackedByteArray = d["a"]
+	var x: PackedByteArray = d["x"]
+	var col: PackedColorArray = PackedColorArray()
+	var uv2: PackedVector2Array = PackedVector2Array()
+	col.resize(s.size())
+	uv2.resize(s.size())
+	for k: int in s.size():
+		var e: Array = BASE[SLOTS[s[k]]] as Array
+		col[k] = Color(float(s[k]) / 255.0, 0.0, 0.0, float(ao[k]) / 255.0)
+		uv2[k] = Vector2(float(e[0]), float(e[1]) + float(x[k]) / 260.0)
+	return _mesh(d["p"], d["n"], d["u"], uv2, col, d["i"])
+
+
 static func _mesh(p: PackedVector3Array, n: PackedVector3Array, u: PackedVector2Array, u2: PackedVector2Array, c: PackedColorArray,
 		i: PackedInt32Array) -> ArrayMesh:
 	var a: Array = []

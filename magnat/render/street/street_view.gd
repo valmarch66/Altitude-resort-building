@@ -31,6 +31,7 @@ var _cars: Array[Node3D] = []
 var _walkers: Array[Node3D] = []
 var _walk_info: Array[Vector3] = []       ## latéral, vitesse, z courant
 var _heads: Array[SpotLight3D] = []
+var shafts: SunShafts
 var _flakes: MultiMeshInstance3D
 var _glow_on: bool = true
 
@@ -45,7 +46,7 @@ static func palette(st: int, v: int) -> Dictionary:
 		# crépi, bardage, volets, garde-corps, encadrements, bois de structure, pierre
 		[["ecdfc8", "b0895f", "8a2420", "a8835c", "f1e8d8", "785a42", "a89e92"], ["e2cba4", "9b7755", "2f5546", "947251", "efe4cf", "6a503c", "a0968a"],
 			["ddd5c8", "896b53", "31495f", "82664d", "ece5da", "5d4738", "9d978e"], ["e6d3bd", "b89166", "6b3a26", "b28c65", "f0e6d6", "81624a", "aba193"]],
-		[["e9c77f", "a88157", "2d5a41", "9c7a4f", "f3ead8", "6d533c", "a89e92"], ["d9b49a", "9d7a5a", "f0e4cc", "917151", "f3e9d9", "684e3c", "a0968a"],
+		[["e6ba86", "a88157", "2d5a41", "9c7a4f", "f3ead8", "6d533c", "a89e92"], ["d9b49a", "9d7a5a", "f0e4cc", "917151", "f3e9d9", "684e3c", "a0968a"],
 			["b7beab", "8f7156", "7e2a22", "82664d", "f0e9dc", "5d4738", "9d978e"], ["c98474", "b18b64", "e9dcc2", "a88461", "f3e8d6", "7a5d46", "aba193"]],
 		[["f3eee4", "b49a75", "6d6357", "bda37f", "3b3734", "9f8464", "c4bbad"], ["ece7de", "9f8869", "4a4744", "a89273", "34312f", "90785d", "beb6aa"],
 			["e6e0d6", "a89171", "5b5148", "b19c7b", "3b3734", "987e66", "bbb3a7"], ["f1ebe0", "bca27e", "7a4038", "c4ac89", "3a3533", "a28768", "c6bdaf"]]]
@@ -65,13 +66,10 @@ static func palette(st: int, v: int) -> Dictionary:
 
 ## Construit la scène en plusieurs images pour que l'écran d'attente reste vivant.
 func build() -> void:
-	var arr_a: TextureLayered = load("res://assets/street/mat_albedo.webp") as TextureLayered
-	var arr_n: TextureLayered = load("res://assets/street/mat_normal.webp") as TextureLayered
+	var arr_a: TextureLayered = KitLook.albedo()
+	var arr_n: TextureLayered = KitLook.normals()
 	_mat = _material("alpine", arr_a, arr_n)
-	_tree_mat = ShaderMaterial.new()
-	var ts: Shader = Shader.new()
-	ts.code = _mat.shader.code.replace("render_mode cull_back", "render_mode cull_disabled")
-	_tree_mat.shader = ts
+	_tree_mat = KitLook.tree_material()
 	_street_mat = _material("street", arr_a, arr_n)
 	_hill_mat = _material("mountain", null, null)
 	_hill_mat.set_shader_parameter("rock_tex", load("res://assets/street/rock.webp") as Texture2D)
@@ -101,6 +99,8 @@ func build() -> void:
 	_people()
 	await _step(0.95)
 	_snowfall()
+	shafts = SunShafts.new()
+	add_child(shafts)
 	cam.view(Vector3(-0.4, 4.0, -5.0), 5.0, 9.0, 34.0, true)
 	refresh()
 	await _step(1.0)
@@ -159,8 +159,6 @@ func _multi(m: Mesh, mat: Material, xfs: Array[Transform3D], shadow: bool) -> Mu
 
 
 func _trees() -> void:
-	_tree_mat.set_shader_parameter("mat_a", _mat.get_shader_parameter("mat_a"))
-	_tree_mat.set_shader_parameter("mat_n", _mat.get_shader_parameter("mat_n"))
 	var rng: SimRng = SimRng.new(77)
 	var tr: Callable = func(p: Vector3, s: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(s, s * rng.range_float(0.94, 1.1), s)), p)
@@ -342,6 +340,8 @@ func refresh() -> void:
 	for s: SpotLight3D in _heads:
 		s.light_energy = 2.6 * n
 		s.visible = n > 0.05 and quality > 0
+	shafts.set_light(cycle, 1.05 if quality > 0 else 0.0)
+	_place_shafts()
 	_flakes.visible = cycle.fall > 0.02
 	_snow_mat.set_shader_parameter("amount", cycle.fall)
 	_snow_mat.set_shader_parameter("tint", Vector3(0.95, 0.96, 1.0) * lerpf(0.95, 0.42, n))
@@ -353,6 +353,19 @@ func refresh() -> void:
 		cycle.env.glow_bloom = 0.0
 		cycle.env.glow_hdr_threshold = 0.9
 		cycle.env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+
+
+func _place_shafts() -> void:
+	var blocks: Array[Vector4] = []
+	for e: Array in LAYOUT:
+		var tall: bool = String(e[0]) == "immeuble"
+		blocks.append(Vector4(center(float(e[1])) + float(e[2]) * float(e[3]), float(e[1]), 6.6 if tall else 5.4, 16.0 if tall else 9.5))
+	var spots: PackedVector3Array = PackedVector3Array()
+	for i: int in 44:
+		var z: float = 16.0 - float(i) * 1.9
+		for off: float in [0.0, 3.5, -3.5, 6.0, -6.0]:
+			spots.append(Vector3(center(z) + off, 0.1, z))
+	shafts.place(DayCycle.sun_dir(cycle.hour), blocks, spots, 0, 0.95, 30.0, 40)
 
 
 var _scale_before: float = 1.0

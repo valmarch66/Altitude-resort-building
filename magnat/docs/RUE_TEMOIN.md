@@ -1,7 +1,7 @@
 # Phase 1 : la rue témoin
 
 Scène à part (`scenes/street.tscn`, bouton « Rue témoin » de l'écran titre). Elle ne lit ni n'écrit aucune partie.
-**Le style n'est pas propagé au jeu tant que Valentin ne l'a pas validé.**
+Style validé par Valentin le 28 déc. 2026, puis propagé à tout le jeu (voir `STATUS.md`, phase 2).
 
 ## Chaîne de fabrication
 1. `tools/blender/make_textures.py <dossier de photos Poly Haven> <sortie>` : planches 4 × 3 matières (couleur, relief + rugosité).

@@ -36,7 +36,7 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(game)
 	rig = CameraRig.new()
-	rig.min_distance = 90.0
+	rig.min_distance = 60.0
 	rig.max_distance = 1300.0
 	rig.distance = 340.0
 	# Vue 3/4 basse comme Altitude : rasante de près, jamais plongeante à pic (horizon et ciel visibles).
@@ -222,8 +222,9 @@ func _show_title(has_save: bool) -> void:
 	var gr: Gradient = Gradient.new()
 	gr.set_color(0, Color(0.07, 0.11, 0.17, 0.0))
 	gr.set_color(1, Color(0.07, 0.11, 0.17, 0.94))
-	gr.add_point(0.36, Color(0.07, 0.11, 0.17, 0.0))
-	gr.add_point(0.52, Color(0.07, 0.11, 0.17, 0.62))
+	gr.add_point(0.20, Color(0.07, 0.11, 0.17, 0.0))
+	gr.add_point(0.34, Color(0.07, 0.11, 0.17, 0.52))
+	gr.add_point(0.52, Color(0.07, 0.11, 0.17, 0.72))
 	gt.gradient = gr
 	gt.fill_from = Vector2(0, 0)
 	gt.fill_to = Vector2(0, 1)
@@ -297,7 +298,7 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 	var vs: Button = Kit.button(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", "Seg", _launch.bind(false, false))
 	vs.add_theme_color_override("font_color", Kit.CREAM)
 	v.add_child(vs)
-	var rt: Button = Kit.button("Rue témoin : le futur visuel du jeu", "Seg", func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn"))
+	var rt: Button = Kit.button("Rue témoin : la visite à hauteur d'homme", "Seg", func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn"))
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		rt.add_theme_color_override(state, Kit.BRASS_LIGHT)
 	v.add_child(rt)

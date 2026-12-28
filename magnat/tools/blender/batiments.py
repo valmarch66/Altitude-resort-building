@@ -5,6 +5,14 @@ import numpy as np
 
 from kit import UP, V, Mesh, unit
 
+# Niveau de détail : False = version lointaine (mêmes volumes et mêmes emplacements, dix fois moins de triangles).
+FINE = True
+
+
+def fine(on):
+    global FINE
+    FINE = on
+
 
 class Wall:
     """Repère d'un mur vu de l'extérieur : u vers la droite, v vers le haut, d vers l'extérieur."""
@@ -17,6 +25,8 @@ class Wall:
         return self.o + self.r * u + UP * v + self.n * d
 
     def box(self, u0, v0, d0, u1, v1, d1, slot, bevel=0., skip=()):
+        if not FINE:
+            bevel, skip = 0., tuple(skip) + ((2, -1),)
         self.m.obox(self.pt((u0 + u1) / 2, (v0 + v1) / 2, (d0 + d1) / 2), (self.r, UP, self.n),
                     (abs(u1 - u0) / 2, abs(v1 - v0) / 2, abs(d1 - d0) / 2), slot, bevel, skip)
 
@@ -25,6 +35,9 @@ class Wall:
 
     def fill(self, u0, v0, u1, v1, slot, holes=(), depth=.22):
         """Pan de mur percé ; les tableaux des ouvertures sont en retrait."""
+        if not FINE:
+            self.m.grid(self.pt(u0, v0), self.pt(u1, v0), self.pt(u1, v1), self.pt(u0, v1), slot, 2.4)
+            return
         us = sorted({u0, u1, *[h[0] for h in holes], *[h[2] for h in holes]})
         vs = sorted({v0, v1, *[h[1] for h in holes], *[h[3] for h in holes]})
         us = [u for u in us if u0 <= u <= u1]
@@ -48,9 +61,23 @@ class Wall:
         # uv = position dans la vitre (m) ; donnée libre = tirage de la pièce (allumée, rideaux, teinte).
         self.rect(u0, v0, u1, v1, d, slot, [(0, 0), (w, 0), (w, h), (0, h)], float(self.m.rng.random()))
 
-    def window(self, u, v, w, h, shutters=True, panes=2, bars=1, depth=.22, surround="frame", box=False, snow=True, arch=False):
+    def window(self, u, v, w, h, shutters=True, panes=2, bars=1, depth=.22, surround="frame", box=False, snow=True, deco=False):
         """Fenêtre en retrait dans une ouverture (u = axe, v = appui)."""
         a, b, t = u - w / 2, u + w / 2, .07
+        if not FINE:
+            self.rect(a - .12, v - .10, b + .12, v + h + .17, .03, "beam")
+            self.rect(a, v, b, v + h, .05, "frame")
+            for i in range(panes):
+                p, q = a + t + (w - t) * i / panes, a + (w - t) * (i + 1) / panes
+                self.glass(p, v + t, q, v + h - t, .07)
+            if shutters:
+                sw = w / 2 * .98
+                self.rect(a - .05 - sw, v - .02, a - .05, v + h + .02, .06, "shutter")
+                self.rect(b + .05, v - .02, b + .05 + sw, v + h + .02, .06, "shutter")
+            if box:
+                self.box(a, v - .06, .08, b, v + .16, .30, "rail", skip=((1, -1),))
+                self.rect(a + .05, v + .1, b - .05, v + .34, .2, "foliage", [(0, 0)] * 4)
+            return
         self.glass(a, v, b, v + h, -depth + .02)
         fd0, fd1 = -depth + .02, -depth + .10
         for q in ((a, v, a + t, v + h), (b - t, v, b, v + h), (a + t, v, b - t, v + t), (a + t, v + h - t, b - t, v + h)):
@@ -72,6 +99,11 @@ class Wall:
                 c = self.pt(a + .1 + k * .16, v + .2 + self.m.rng.random() * .05, .21)
                 self.m.tube([c, c + V(0, .17, 0)], [.10, .01], "foliage", 5, False)
             self.snow_strip(a + .02, b - .02, v + .25, .13, .29, .07)
+        if deco:                              # encadrement peint à la chaux, avec clé et oreilles
+            o = .30 if not shutters else .13
+            for q in ((a - o, v + h + .17, b + o, v + h + .33), (a - o, v - .27, b + o, v - .09)) + (() if shutters else ((a - o, v - .09, a - .10, v + h + .17), (b + .10, v - .09, b + o, v + h + .17))):
+                self.rect(*q, .012, "ground")
+            self.box(u - .10, v + h + .15, 0, u + .10, v + h + .40, .05, "ground", .012)
         if shutters:
             sw = w / 2 * .98
             for sg in (-1, 1):
@@ -79,9 +111,19 @@ class Wall:
                 self.box(x0, v - .02, .015, x0 + sw, v + h + .02, .06, "shutter")
                 for y in (.2, .8):
                     self.box(x0 + .03, v + h * y - .05, .06, x0 + sw - .03, v + h * y + .05, .085, "shutter", skip=((2, -1),))
+                c0, c1 = x0 + sw / 2, v + h * .66      # cœur découpé, ferrures
+                self.m.quad(self.pt(c0, c1 - .09, .064), self.pt(c0 + .075, c1 + .02, .064), self.pt(c0, c1 + .035, .064), self.pt(c0 - .075, c1 + .02, .064), "tyre")
+                for sx in (-1, 1):
+                    self.m.tri(self.pt(c0 + sx * .037 - .037, c1 + .02, .065), self.pt(c0 + sx * .037 + .037, c1 + .02, .065), self.pt(c0 + sx * .037, c1 + .065, .065), "tyre")
+                for y in (.2, .8):
+                    k0, k1 = (x0 + sw - .24, x0 + sw + .03) if sg < 0 else (x0 - .03, x0 + .24)
+                    self.box(k0, v + h * y - .018, .085, k1, v + h * y + .018, .10, "metal", skip=((2, -1),))
                 self.m.beam(self.pt(x0 + .06, v + h * .24, .07), self.pt(x0 + sw - .06, v + h * .76, .07), .08, .03, "shutter", up=self.n)
 
     def snow_strip(self, u0, u1, v, d0, d1, t=.06):
+        if not FINE:
+            self.m.quad(self.pt(u0, v + t, d1), self.pt(u1, v + t, d1), self.pt(u1, v + t, d0), self.pt(u0, v + t, d0), "snow", None, None, .1)
+            return
         r = self.m.rng.random(8)
         n = 6
         self.m.surface(lambda i, j: self.pt(u0 + (u1 - u0) * i / n,
@@ -90,6 +132,10 @@ class Wall:
 
     def door(self, u, v, w, h, depth=.25):
         a, b = u - w / 2, u + w / 2
+        if not FINE:
+            self.rect(a, v, b, v + h, .03, "door")
+            self.glass(a + w * .28, v + h * .55, b - w * .28, v + h * .82, .05)
+            return
         self.rect(a, v, b, v + h, -depth, "door")
         self.box(a, v, -depth, a + .10, v + h, .04, "beam", .01)
         self.box(b - .10, v, -depth, b, v + h, .04, "beam", .01)
@@ -102,6 +148,9 @@ class Wall:
         self.box(b - .24, v + h * .46, -depth + .02, b - .19, v + h * .52, -depth + .09, "chrome")
 
     def lantern(self, u, v, d=0.):
+        if not FINE:
+            self.box(u - .1, v - .16, d + .1, u + .1, v + .16, d + .3, "lamp")
+            return
         self.m.beam(self.pt(u, v + .32, d), self.pt(u, v + .32, d + .30), .04, .04, "metal")
         c = self.pt(u, v, d + .28)
         self.m.box(c + V(-.08, -.14, -.08), c + V(.08, .13, .08), "lamp")
@@ -114,6 +163,17 @@ class Wall:
     def balcony(self, u0, u1, v, deep=1.25, posts=(), top=None, carved=True, sides=True):
         m = self.m
         self.box(u0, v - .16, 0, u1, v - .02, deep, "beam", .015)
+        if not FINE:
+            # Garde-corps : panneau plein, les vides entre balustres sont dessinés par la matière (donnée libre = 1).
+            for q0, q1 in ((self.pt(u0, v, deep), self.pt(u1, v, deep)), (self.pt(u0, v, 0), self.pt(u0, v, deep)), (self.pt(u1, v, deep), self.pt(u1, v, 0))):
+                L = float(np.linalg.norm(q1 - q0))
+                uv = [(0, 0), (L, 0), (L, .92), (0, .92)]
+                m.quad(q0, q1, q1 + UP * .92, q0 + UP * .92, "rail", uv, None, 1.)
+                m.quad(q1, q0, q0 + UP * .92, q1 + UP * .92, "rail", uv, None, 1.)
+            self.box(u0 - .04, v + .92, deep - .12, u1 + .04, v + 1.06, deep + .05, "snow", skip=((1, -1),))
+            for u in posts:
+                self.box(u - .08, v, deep - .20, u + .08, top or v + 2.6, deep - .04, "beam", skip=((1, 1), (1, -1)))
+            return
         n = max(2, int((u1 - u0) / 1.6))
         for i in range(n + 1):                                # consoles
             u = u0 + .2 + (u1 - u0 - .4) * i / n
@@ -160,7 +220,7 @@ def frames(m, x0, x1, z0, z1):
 
 def gable_fill(w, W, v0, h, slot):
     """Triangle de pignon, découpé en bandes."""
-    n = 5
+    n = 5 if FINE else 2
     for i in range(n):
         y0, y1 = h * i / n, h * (i + 1) / n
         a0, a1 = W / 2 * i / n, W / 2 * (i + 1) / n
@@ -184,7 +244,7 @@ def roof(m, W, D, y, pitch, side=1.1, front=1.3, back=.7, thick=.42, purlins=5, 
         top = V(0, ridge + .10, 0)
         P = lambda a, z, h=0.: top + down * a + V(0, 0, z) + nrm * h
         # Volige (dessous) et couverture (dessus), découpées pour l'occlusion.
-        nz, na = int((z1 - z0) / 1.3), 6
+        nz, na = (int((z1 - z0) / 1.3), 6) if FINE else (3, 2)
         for i in range(nz):
             for j in range(na):
                 a0, a1 = L * j / na, L * (j + 1) / na
@@ -202,15 +262,28 @@ def roof(m, W, D, y, pitch, side=1.1, front=1.3, back=.7, thick=.42, purlins=5, 
             m.beam(P(-.02, z, .05), P(L + .04, z, .05), .34, .07, "beam", up=V(0, 0, sg), bevel=.012)
             if ornate and sg > 0:
                 m.beam(P(.2, z + .05, .15), P(L + .02, z + .05, .15), .12, .05, "rail", up=V(0, 0, 1))
+            if FINE and ornate and sg > 0:            # lambrequin découpé sous la rive
+                nt = int(L / .27)
+                for i in range(nt):
+                    p, q = P(L * i / nt, z + .02, -.10), P(L * (i + 1) / nt, z + .02, -.10)
+                    lo = (p + q) / 2 - UP * .17
+                    for t3 in ((p, lo, q), (q, lo, p)):
+                        m.tri(*t3, "rail")
+        if FINE:
+            m.tube([P(L + .07, z0 + .05, -.02), P(L + .07, z1 - .05, -.02)], .065, "metal", 6)
         # Chevrons apparents sous l'égout.
         k = int((z1 - z0) / .85)
-        for i in range(k + 1):
+        for i in range(k + 1 if FINE else 0):
             z = z0 + .15 + (z1 - z0 - .3) * i / k
             m.beam(P(L - side * 1.25, z, -.08), P(L - .06, z, -.08), .10, .16, "beam", up=nrm)
         # Neige : plaque épaisse aux bords arrondis, légèrement ondulée, qui déborde à l'égout.
         ge = lambda n0, l, e: np.unique(np.round(np.concatenate([[0, .05, .14, .3, .5], np.linspace(.9, l - .9, n0), [l - .5, l - .3, l - .14, l - .05, l]]), 3))
         az = ge(max(4, int((z1 - z0) / 1.2)), z1 - z0 - .06, 0)
         aa = np.concatenate([np.linspace(0, L - .85, 6), [L - .5, L - .28, L - .12, L - .02, L + .07, L + .10]])
+        if not FINE:
+            l = z1 - z0 - .06
+            az = np.array([0, .12, .5, l / 3, l * 2 / 3, l - .5, l - .12, l])
+            aa = np.array([0, L * .5, L - .5, L - .15, L + .07, L + .10])
         ph = m.rng.random(6) * 6.3
         zl = az[-1]
 
@@ -229,12 +302,12 @@ def roof(m, W, D, y, pitch, side=1.1, front=1.3, back=.7, thick=.42, purlins=5, 
 
         m.surface(sf, len(aa) - 1, len(az) - 1, "snow", uv=lambda i, j: (az[j], aa[i]), x=lambda i, j: h(aa[i], az[j]) / 1., flip=s > 0)
         # Stalactites et arrêts de neige.
-        for _ in range(int((z1 - z0) * 1.5)):
+        for _ in range(int((z1 - z0) * 1.5) if FINE else 0):
             z = z0 + .3 + m.rng.random() * (z1 - z0 - .6)
             c = P(L + .01, z, .06)
             m.tube([c, c - UP * (.12 + .42 * m.rng.random() ** 2)], [.03, .002], "ice", 5, False)
     # Pannes apparentes en façade.
-    for i in range(purlins):
+    for i in range(purlins if FINE else 0):
         f = -1 + 2 * i / (purlins - 1)
         x = f * (W / 2 - .15)
         yy = ridge - abs(x) * t - .16
@@ -244,6 +317,11 @@ def roof(m, W, D, y, pitch, side=1.1, front=1.3, back=.7, thick=.42, purlins=5, 
 
 
 def chimney(m, x, z, y0, y1, w=.75, d=.6):
+    m.top = getattr(m, "top", []) + [(x, y1 + .6, z)]
+    if not FINE:
+        m.box(V(x - w / 2, y0, z - d / 2), V(x + w / 2, y1 + .3, z + d / 2), "stone", skip=((1, -1),))
+        m.box(V(x - w / 2 - .1, y1 + .3, z - d / 2 - .1), V(x + w / 2 + .1, y1 + .6, z + d / 2 + .1), "snow", skip=((1, -1),))
+        return
     m.box(V(x - w / 2, y0, z - d / 2), V(x + w / 2, y1, z + d / 2), "stone")
     m.box(V(x - w / 2 - .08, y1, z - d / 2 - .08), V(x + w / 2 + .08, y1 + .12, z + d / 2 + .08), "ground", .02)
     for sx in (-1, 1):
@@ -254,6 +332,8 @@ def chimney(m, x, z, y0, y1, w=.75, d=.6):
 
 
 def snow_cap(m, c, hx, hz, t, n=6):
+    if not FINE:
+        n = 2
     e = lambda q: math.sqrt(max(0., 1 - abs(q) ** 3))
     g = lambda i: -math.cos(math.pi * i / n)
     m.surface(lambda i, j: c + V(g(i) * hx, t * e(g(i)) * e(g(j)), g(j) * hz), n, n, "snow", x=lambda i, j: t * e(g(i)) * e(g(j)), flip=True)
@@ -262,6 +342,8 @@ def snow_cap(m, c, hx, hz, t, n=6):
 def quoins(m, x0, x1, z0, z1, y1, slot="ground"):
     """Chaînes d'angle en pierre de taille."""
     k = int(y1 / .42)
+    if not FINE:
+        return
     for sx, x in ((-1, x0), (1, x1)):
         for sz, z in ((-1, z0), (1, z1)):
             for i in range(k):
@@ -269,107 +351,289 @@ def quoins(m, x0, x1, z0, z1, y1, slot="ground"):
                 m.box(V(x + sx * .045, i * y1 / k + .012, z + sz * .045), V(x - sx * a, (i + 1) * y1 / k - .012, z - sz * b), slot, .02)
 
 
-def chalet(seed=3):
+# ------------------------------------------------------------------------------------------------ ornements
+def garland(m, a, b, sag=.0, bulbs=.42, red=True):
+    """Guirlande de sapin et petites lampes le long d'une ligne."""
+    if not FINE:
+        return
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    L = float(np.linalg.norm(b - a))
+    n = max(2, int(L / .16))
+    side = unit(np.cross(unit(b - a), UP))
+    q = lambda t: a + (b - a) * t - UP * sag * 4 * t * (1 - t)
+    for i in range(n):
+        c, r = q((i + .5) / n), .075 + .03 * m.rng.random()
+        for d in (UP, side):
+            w = unit(np.cross(d, b - a))
+            m.quad(c - (b - a) / n * .7 - w * r, c + (b - a) / n * .7 - w * r, c + (b - a) / n * .7 + w * r, c - (b - a) / n * .7 + w * r, "foliage", [(0, 0)] * 4)
+            m.quad(c - (b - a) / n * .7 + w * r, c + (b - a) / n * .7 + w * r, c + (b - a) / n * .7 - w * r, c - (b - a) / n * .7 - w * r, "foliage", [(0, 0)] * 4)
+    for i in range(int(L / bulbs)):
+        c = q((i + .5) * bulbs / L) - UP * .07
+        s_ = "lamp" if not red or i % 3 else "fabric_a"
+        m.tube([c + UP * .045, c, c - UP * .045], [.006, .038, .006], s_, 5, False)
+
+
+def wreath(w, u, v, r=.24, d=.06):
+    if not FINE:
+        return
+    for i in range(12):
+        t = math.tau * i / 12
+        c = w.pt(u + math.cos(t) * r, v + math.sin(t) * r, d)
+        o = w.r * math.cos(t) + UP * math.sin(t)
+        w.m.tube([c - o * .02 - w.n * .04, c + o * .09 + w.n * .05], [.10, .02], "foliage", 5, False)
+    c = w.pt(u, v - r, d + .08)
+    for s_ in (-1, 1):
+        w.m.quad(*[c, c + w.r * s_ * .13 + UP * .07, c + w.r * s_ * .13 - UP * .07, c][:: 1 if s_ < 0 else -1], "fabric_a")
+    w.m.tube([c - w.n * .02, c + w.n * .03], [.03, .03], "fabric_a", 6)
+
+
+def planter(w, u, d=.45, h=1.05):
+    """Bac de bois et petit sapin garni, de part et d'autre des portes."""
+    m = w.m
+    w.box(u - .22, 0, d - .22, u + .22, .42, d + .22, "rail", .02)
+    c = w.pt(u, .42, d)
+    if not FINE:
+        return
+    for i, (y, r) in enumerate(((0, .30), (.26, .24), (.50, .17), (.72, .10))):
+        m.tube([c + UP * (y * h), c + UP * (y * h + .36)], [r, .01], "foliage", 7, False)
+    for i in range(9):
+        t, y = i * 2.4, .08 + .085 * i
+        r = .29 * (1 - y / 1.1)
+        q = c + V(math.cos(t) * r, y * h, math.sin(t) * r)
+        m.tube([q + UP * .035, q, q - UP * .035], [.005, .03, .005], "lamp", 5, False)
+    snow_cap(m, c + UP * (.98 * h), .06, .06, .10, 3)
+
+
+def skis(w, u, d=.10, n=3):
+    if not FINE:
+        return
+    col = ("fabric_a", "coat", "frame", "shutter")
+    for i in range(n):
+        for k in (0, .11):
+            a, b = w.pt(u + i * .34 + k, 0, d + .30), w.pt(u + i * .34 + k + .05, 1.72 + .06 * (i % 2), d - .02)
+            w.m.beam(a, b, .085, .022, col[i % 4], up=w.n)
+    w.box(u - .15, 1.22, 0, u + n * .34 + .1, 1.30, d - .02, "beam")
+
+
+def sign(w, u, v, slot="board"):
+    """Enseigne en potence : ferronnerie, panneau de bois et liseré doré."""
+    m = w.m
+    w.box(u - .03, v + .55, 0, u + .03, v + .61, 1.05, "metal")
+    m.beam(w.pt(u, v + .15, .02), w.pt(u, v + .56, .62), .025, .025, "metal")
+    w.box(u - .035, v - .14, .30, u + .035, v + .44, 1.0, slot, .01)
+    if FINE:
+        for s_ in (-1, 1):
+            c, e = w.pt(u + s_ * .04, v + .15, .65), w.r * s_
+            for i in range(12):
+                t0, t1 = math.tau * i / 12, math.tau * (i + 1) / 12
+                p = lambda t, r: c + w.n * math.cos(t) * r + UP * math.sin(t) * r
+                q = [p(t0, .15), p(t0, .19), p(t1, .19), p(t1, .15)]
+                if np.dot(np.cross(q[1] - q[0], q[2] - q[0]), e) < 0:
+                    q.reverse()
+                m.quad(*q, "letters")
+        snow_cap(m, w.pt(u, v + .44, .65), .05 if abs(w.n[0]) < .5 else .36, .36 if abs(w.n[0]) < .5 else .05, .07, 4)
+
+
+def downpipe(m, x, z, y1, sz=1):
+    m.tube([V(x, y1, z + sz * .55), V(x, y1 - .45, z + sz * .10), V(x, .35, z + sz * .10), V(x, .12, z + sz * .28)], .048, "metal", 6)
+    for y in (y1 * .3, y1 * .65):
+        m.tube([V(x, y, z + sz * .10), V(x, y + .05, z + sz * .10)], .062, "metal", 6)
+
+
+def chalet(seed=3, W=9.6, D=11.0, luxe=False, farm=False):
     m = Mesh(seed)
-    W, D, H0, H1 = 9.6, 11.0, 2.9, 2.75
+    m.coarse = not FINE
+    H0, H1 = 2.9, 2.75
+    kx, kz = W / 9.6, D / 11.0
     x0, x1, z0, z1 = -W / 2, W / 2, -D / 2, D / 2
     f, r, b, l = frames(m, x0, x1, z0, z1)
-    eave = H0 + H1 + 1.1
+    eave = H0 + H1 + (1.1 if not farm else .3)
     # Rez-de-chaussée en pierre.
     dw, dh = 1.25, 2.2
-    gw = [(1.6, .95, 1.15, 1.15), (7.9, .95, 1.3, 1.15)]
+    gw = [(1.6 * kx, .95, 1.15 * (1.5 if luxe else 1), 1.15), (7.9 * kx, .95, 1.3 * (1.5 if luxe else 1), 1.15)]
     hole = lambda c: (c[0] - c[2] / 2, c[1], c[0] + c[2] / 2, c[1] + c[3])
-    f.fill(0, 0, W, H0, "stone", [hole(q) for q in gw] + [(4.6 - dw / 2, 0, 4.6 + dw / 2, dh)])
+    ud = 4.6 * kx
+    f.fill(0, 0, W, H0, "stone", [hole(q) for q in gw] + [(ud - dw / 2, 0, ud + dw / 2, dh)])
     for q in gw:
         f.window(*q, shutters=True)
-    f.door(4.6, 0, dw, dh)
-    f.box(3.7, -.02, 0, 5.5, .16, 1.2, "ground", .03)
-    f.box(3.95, .14, 0, 5.25, .20, .7, "pave")
-    f.lantern(5.65, 1.95)
+    f.door(ud, 0, dw, dh)
+    wreath(f, ud, 1.42, .2, -.16)
+    f.box(ud - .9, -.02, 0, ud + .9, .16, 1.2, "ground", .03)
+    f.box(ud - .65, .14, 0, ud + .65, .20, .7, "pave")
+    f.lantern(ud + 1.05, 1.95)
+    f.lantern(ud - 1.05, 1.95)
+    planter(f, ud + 1.25, .5)
+    skis(f, .32 * kx, .12, 2 if not luxe else 4)
     for w, L in ((r, D), (l, D)):
-        qs = [(2.4, 1.05, .9, .9), (5.6, 1.05, .9, .9), (8.7, 1.05, .9, .9)]
+        qs = [(2.4 * kz, 1.05, .9, .9), (5.6 * kz, 1.05, .9, .9), (8.7 * kz, 1.05, .9, .9)]
         w.fill(0, 0, L, H0, "stone", [hole(q) for q in qs])
         for q in qs:
             w.window(*q, shutters=False)
     b.fill(0, 0, W, H0, "stone")
-    # Étage crépi à l'arrière, bois en façade ; combles en bois.
     for w, L in ((f, W), (r, D), (b, W), (l, D)):
         w.box(-.12, H0 - .02, -.1, L + .12, H0 + .26, .12, "beam", .03)
     y1 = H0 + .26
-    fw = [(1.75, y1 + .75, 1.2, 1.35), (7.85, y1 + .75, 1.2, 1.35)]
-    fd = (4.8, y1 + .05, 1.9, 2.1)
+    fw = [(1.75 * kx, y1 + .75, 1.2 * kx, 1.35), (7.85 * kx, y1 + .75, 1.2 * kx, 1.35)]
+    fd = (4.8 * kx, y1 + .05, 1.9 * kx, 2.1)
     f.fill(0, y1, W, eave, "siding", [hole(q) for q in fw + [fd]])
     for q in fw:
         f.window(*q, box=True)
-    f.window(*fd, shutters=True, panes=2, bars=2, snow=False)
+    f.window(*fd, shutters=True, panes=2 if not luxe else 4, bars=2, snow=False)
     for w, L in ((r, D), (l, D)):
-        qs = [(2.2, y1 + .8, 1.1, 1.2), (5.5, y1 + .8, 1.1, 1.2), (8.8, y1 + .8, 1.1, 1.2)]
-        w.fill(0, y1, L, eave, "plaster", [hole(q) for q in qs])
+        qs = [(2.2 * kz, y1 + .8, 1.1, 1.2), (5.5 * kz, y1 + .8, 1.1, 1.2), (8.8 * kz, y1 + .8, 1.1, 1.2)]
+        if farm:
+            qs = qs[:2]
+        w.fill(0, y1, L, eave, "plaster" if not farm else "siding", [hole(q) for q in qs])
         for q in qs:
-            w.window(*q)
+            w.window(*q, deco=not farm)
     b.fill(0, y1, W, eave, "siding")
-    pitch = 27
+    for w in (b,):
+        for q in ((2.6 * kx, y1 + .8, 1.1, 1.2), (6.9 * kx, y1 + .8, 1.1, 1.2)):
+            w2 = Wall(m, w.pt(0, 0, .24), w.n)
+            w.box(q[0] - .75, q[1] - .15, 0, q[0] + .75, q[1] + 1.4, .06, "beam")
+            w2.window(*q, shutters=False)
+    pitch = 27 if not farm else 22
     gh = W / 2 * math.tan(math.radians(pitch))
     for w in (f, b):
         gable_fill(w, W, eave, gh, "siding")
         w.box(0, eave - .14, -.05, W, eave + .10, .09, "beam", .02)
-    # Porte-fenêtre du pignon, posée en applique, avec son balcon.
-    y2 = eave - .02
-    f.box(3.55, y2 + .02, 0, 6.05, y2 + 1.98, .05, "beam")
-    f2 = Wall(m, f.pt(0, 0, .27), f.n)
-    f2.window(4.8, y2 + .1, 2.0, 1.72, shutters=False, panes=3, bars=1, snow=False)
-    for u in (3.55, 6.05):
-        f.box(u - .07, y2 + .02, 0, u + .07, y2 + 1.98, .30, "beam")
-    f.box(3.45, y2 + 1.86, 0, 6.15, y2 + 2.02, .34, "beam", .02)
+        for u in (.24, .76):                              # potelets du pignon
+            w.box(W * u - .07, eave + .1, 0, W * u + .07, eave + gh * min(u, 1 - u) * 1.8, .06, "beam")
+    if not farm:
+        # Porte-fenêtre du pignon, posée en applique, avec son balcon.
+        y2 = eave - .02
+        a, c = 4.8 * kx - 1.25 * kx, 4.8 * kx + 1.25 * kx
+        f.box(a, y2 + .02, 0, c, y2 + 1.98, .05, "beam")
+        f2 = Wall(m, f.pt(0, 0, .27), f.n)
+        f2.window(4.8 * kx, y2 + .1, 2.0 * kx, 1.72, shutters=False, panes=3 if not luxe else 5, bars=1, snow=False)
+        for u in (a, c):
+            f.box(u - .07, y2 + .02, 0, u + .07, y2 + 1.98, .30, "beam")
+        f.box(a - .1, y2 + 1.86, 0, c + .1, y2 + 2.02, .34, "beam", .02)
+        f.balcony(2.9 * kx, 6.7 * kx, y2 + .06, 1.0)
+        garland(m, f.pt(2.95 * kx, y2 + .82, 1.02), f.pt(6.65 * kx, y2 + .82, 1.02), .10)
     f.balcony(.15, W - .15, y1 + .06, 1.35, posts=(.3, W - .3), top=eave + .25)
-    f.balcony(2.9, 6.7, y2 + .06, 1.0)
+    n = 3
+    for i in range(n):
+        f.m and garland(m, f.pt(.3 + (W - .6) * i / n, y1 + .92, 1.38), f.pt(.3 + (W - .6) * (i + 1) / n, y1 + .92, 1.38), .20)
     # Poteaux d'angle, tas de bois, banc, toit, cheminée.
     for x in (x0, x1):
         for z in (z0, z1):
-            m.box(V(x - .13, y1, z - .13), V(x + .13, eave + .1, z + .13), "beam", .025)
-    for i in range(13):
-        for j in range(5):
-            c = r.pt(6.65 + i * .21 + (j % 2) * .1, .14 + j * .19, .02)
-            m.tube([c, c + r.n * (.42 + .06 * m.rng.random())], .10, "bark", 6)
-    r.box(6.4, 1.08, 0, 9.7, 1.14, .65, "beam", .01)
-    m.push(r.pt(8.05, 1.14, .33), 90)
+            m.box(V(x - .13, y1, z - .13), V(x + .13, eave + .1, z + .13), "beam", .025 if FINE else 0)
+    o = D - 4.35
+    if FINE:
+        for i in range(13):
+            for j in range(5):
+                c = r.pt(o + i * .21 + (j % 2) * .1, .14 + j * .19, .02)
+                m.tube([c, c + r.n * (.42 + .06 * m.rng.random())], .10, "bark", 6)
+    else:
+        r.box(o - .1, 0, 0, o + 2.7, 1.08, .42, "bark")
+    r.box(o - .25, 1.08, 0, o + 3.05, 1.14, .65, "beam", .01)
+    m.push(r.pt(o + 1.4, 1.14, .33), 90)
     snow_cap(m, V(0, 0, 0), 1.62, .32, .16)
     m.pop()
-    f.box(6.9, .38, .25, 9.0, .46, .70, "rail", .015)
-    f.box(6.9, .60, .16, 9.0, .92, .22, "rail", .015)
-    for u in (7.1, 8.8):
+    bx = W - 2.7
+    f.box(bx, .38, .25, bx + 2.1, .46, .70, "rail", .015)
+    f.box(bx, .60, .16, bx + 2.1, .92, .22, "rail", .015)
+    for u in (bx + .2, bx + 1.9):
         f.box(u - .05, 0, .2, u + .05, .4, .65, "beam")
     rg = roof(m, W, D, eave, pitch)
-    chimney(m, 1.9, -1.5, eave + .8, rg + .75)
+    for x in (x0 - .06, x1 + .06):
+        downpipe(m, x, z1 - .3, eave - .2, 0)
+    chimney(m, 1.9 * kx, -1.5 * kz, eave + .8, rg + .75)
+    if luxe:
+        chimney(m, -2.4 * kx, -2.2 * kz, eave + .8, rg + .55, 1.0, .7)
     return m
 
 
-def immeuble(seed=5, floors=4, W=15.5, D=11.5):
+def tower(m, x, z, r, y0, y1, h):
+    """Tourelle d'angle à pans : pierre, crépi, bois, flèche enneigée."""
+    n = 8
+    P = lambda k, y, q=r: V(x + math.cos((k + .5) * math.tau / n) * q, y, z - math.sin((k + .5) * math.tau / n) * q)
+    lv = [(0, 3.5, "stone"), (3.5, y1 - 2.7, "plaster"), (y1 - 2.7, y1, "siding")]
+    for k in range(n):
+        for a, b, s_ in lv:
+            m.grid(P(k, a), P(k + 1, a), P(k + 1, b), P(k, b), s_, 1.6 if FINE else 4)
+        for y in (3.5, y1 - 2.7, y1 - .05):
+            m.beam(P(k, y, r + .05), P(k + 1, y, r + .05), .14, .22, "beam")
+        c = (P(k, 0) + P(k + 1, 0)) / 2
+        nn = unit(c - V(x, 0, z))
+        if nn[2] > -.2:
+            w = Wall(m, P(k, 0), nn)
+            wd = float(np.linalg.norm(P(k + 1, 0) - P(k, 0)))
+            for y in np.arange(4.2, y1 - 1.2, 2.85):
+                w3 = Wall(m, w.pt(0, 0, .24), nn)
+                w.box(wd / 2 - .52, y - .1, 0, wd / 2 + .52, y + 1.5, .05, "beam")
+                w3.window(wd / 2, y, .85, 1.35, shutters=False, snow=False)
+        a, b, t = P(k, y1 - .1, r + .55), P(k + 1, y1 - .1, r + .55), V(x, y1 + h, z)
+        m.tri(b, a, V(x, y1 + .1, z), "beam")
+        steps = 5
+        e = lambda q, j: q * (1 - j / steps) + t * (j / steps)
+        for j in range(steps):
+            up = unit(np.cross(b - a, t - a))
+            g = lambda j_: up * .16 * math.sin(math.pi * min(j_ / steps + .25, 1))
+            q = [e(a, j) + g(j), e(b, j) + g(j), e(b, j + 1) + g(j + 1), e(a, j + 1) + g(j + 1)]
+            m.quad(*q, "snow" if j < 4 else "roof", None, None, .2)
+        m.quad(a - UP * .05, b - UP * .05, b + unit(np.cross(b - a, t - a)) * .12, a + unit(np.cross(b - a, t - a)) * .12, "snow", None, None, .1)
+    m.tube([V(x, y1 + h - .1, z), V(x, y1 + h + .9, z)], [.05, .01], "chrome", 6, False)
+
+
+def immeuble(seed=5, floors=4, W=15.5, D=11.5, hotel=False, text=None):
     """Immeuble de village : socle de pierre commerçant, étages crépis, attique bois, toit à lucarnes parallèle à la rue."""
     m = Mesh(seed)
+    m.coarse = not FINE
     H0, H = 3.5, 2.85
     x0, x1, z0, z1 = -W / 2, W / 2, -D / 2, D / 2
     f, r, b, l = frames(m, x0, x1, z0, z1)
-    eave = H0 + H * (floors - 1) + .15
+    eave = H0 + H * (floors - 1) + (.15 if floors > 1 else .35)
     hole = lambda c: (c[0] - c[2] / 2, c[1], c[0] + c[2] / 2, c[1] + c[3])
-    # Socle : trois vitrines et l'entrée.
-    shops = [(2.35, .45, 3.0, 2.35), (6.0, .45, 3.0, 2.35), (13.15, .45, 3.0, 2.35)]
-    f.fill(0, 0, W, H0, "stone", [hole(q) for q in shops] + [(8.95, 0, 10.45, 2.5)], .35)
-    for u, v, w, h in shops:
-        f.glass(u - w / 2, v, u + w / 2, v + h, -.3, "shopglass")
-        for k in range(4):
+    # Socle : vitrines et entrée. L'entrée d'un hôtel est au centre, sous une marquise.
+    nb = max(2, round((W - 1.6) / 3.75))
+    ew = 2.4 if hotel else 1.5
+    ei = nb / 2 if hotel or nb % 2 == 0 else (nb + 1) // 2
+    ei = int(ei)
+    bay = (W - ew - .9) / nb
+    shops, u = [], .3
+    for i in range(nb):
+        if i == ei:
+            eu = u + .15 + ew / 2
+            u += ew + .3
+        shops.append((u + bay / 2, .45, min(bay - .75, 3.2), 2.35))
+        u += bay
+    f.fill(0, 0, W, H0, "stone", [hole(q) for q in shops] + [(eu - ew / 2, 0, eu + ew / 2, 2.5)], .35)
+    for i, (u, v, w, h) in enumerate(shops):
+        if FINE:
+            f.glass(u - w / 2, v, u + w / 2, v + h, -.3, "shopglass")
+        else:
+            f.rect(u - w / 2 - .12, v - .12, u + w / 2 + .12, v + h + .1, .03, "beam")
+            for k in range(3):
+                f.glass(u - w / 2 + w * k / 3 + .04, v, u - w / 2 + w * (k + 1) / 3 - .04, v + h, .06, "shopglass")
+        for k in range(4 if FINE else 0):
             c = u - w / 2 + w * k / 3
             f.box(c - .05, v, -.32, c + .05, v + h, -.2, "beam", .01)
         f.box(u - w / 2, v + h * .76, -.32, u + w / 2, v + h * .76 + .07, -.2, "beam")
         f.box(u - w / 2 - .1, v - .1, -.35, u + w / 2 + .1, v, .1, "ground", .02)
         f.box(u - w / 2 - .15, v + h, -.02, u + w / 2 + .15, v + h + .34, .12, "board", .02)
         awning(f, u, v + h + .02, w + .3, 1.15)
-    f.door(9.7, 0, 1.5, 2.5, .35)
-    f.box(8.7, -.02, 0, 10.7, .14, .9, "ground", .03)
-    f.lantern(8.55, 2.25)
-    f.lantern(10.85, 2.25)
+        garland(m, f.pt(u - w / 2 + .05, v + h - .10, -.12), f.pt(u + w / 2 - .05, v + h - .10, -.12), .16)
+        if i in (0, nb - 1) and FINE:
+            planter(f, u + (w / 2 + .32) * (1 if i else -1), .38, .9)
+    f.door(eu, 0, ew, 2.5, .35)
+    wreath(f, eu, 1.62, .24, -.24)
+    f.box(eu - ew / 2 - .4, -.02, 0, eu + ew / 2 + .4, .14, .9, "ground", .03)
+    f.lantern(eu - ew / 2 - .32, 2.25)
+    f.lantern(eu + ew / 2 + .32, 2.25)
+    sign(f, shops[0][0] - shops[0][2] / 2 - .28 if not hotel else eu + ew / 2 + .9, 2.55)
+    if hotel:
+        f.box(eu - 2.1, 2.95, 0, eu + 2.1, 3.15, 2.5, "beam", .03)
+        f.box(eu - 2.15, 3.15, -.02, eu + 2.15, 3.32, 2.55, "snow", .05)
+        for s_ in (-1, 1):
+            f.box(eu + s_ * 1.9 - .09, 0, 2.25, eu + s_ * 1.9 + .09, 2.95, 2.43, "beam", .02)
+            planter(f, eu + s_ * 1.45, 2.3, 1.2)
+        garland(m, f.pt(eu - 2.1, 2.93, 2.53), f.pt(eu + 2.1, 2.93, 2.53), .14)
+        f.box(eu - .95, .13, .2, eu + .95, .16, 2.9, "fabric_a")
     for w, L in ((r, D), (l, D)):
-        qs = [(2.6, 1.1, 1.1, 1.3), (5.75, 1.1, 1.1, 1.3), (8.9, 1.1, 1.1, 1.3)]
+        nw = round(L / 3.3)
+        qs = [(L * (i + .5) / nw, 1.1, 1.1, 1.3) for i in range(nw)]
         w.fill(0, 0, L, H0, "stone", [hole(q) for q in qs])
         for q in qs:
             w.window(*q, shutters=False)
@@ -378,33 +642,55 @@ def immeuble(seed=5, floors=4, W=15.5, D=11.5):
     for w, L in ((f, W), (r, D), (b, W), (l, D)):
         w.box(-.1, H0 - .04, -.1, L + .1, H0 + .22, .14, "ground", .03)
     # Étages.
-    ax = [1.9, 5.1, 7.75, 10.4, 13.6]
+    na = round(W / 3.05)
+    na += 1 - na % 2
+    ax = [W * (i + .5) / na for i in range(na)]
+    mid = na // 2
     for k in range(floors - 1):
         y = H0 + .22 + H * k
         top = eave if k == floors - 2 else y + H
         slot = "siding" if k == floors - 2 else "plaster"
-        balc = k in (0, 2)
-        qs = [(u, y + (.06 if balc and i in (1, 2, 3) else .8), 1.15 if i != 2 else 1.5, 2.05 if balc and i in (1, 2, 3) else 1.4) for i, u in enumerate(ax)]
+        balc = k in (0, 2) or (floors == 3 and k == 1)
+        span = range(mid - 1, mid + 2) if na < 7 or k else range(1, na - 1)
+        tall = [balc and i in span for i in range(na)]
+        qs = [(u, y + (.06 if tall[i] else .8), 1.15 if i != mid else 1.5, 2.05 if tall[i] else 1.4) for i, u in enumerate(ax)]
         f.fill(0, y, W, top, slot, [hole(q) for q in qs])
         for i, q in enumerate(qs):
-            tall = q[3] > 1.6
-            f.window(*q, shutters=(not tall or i == 2) and not (tall and i == 2), bars=2 if tall else 1, snow=not tall, box=not tall and k == 1)
+            f.window(*q, shutters=not tall[i], bars=2 if tall[i] else 1, snow=not tall[i], box=not tall[i] and (k == 1 or i in (0, na - 1)), deco=slot == "plaster")
         if balc:
-            f.balcony(3.9, 11.6, y + .06, 1.2)
+            a, c = ax[span[0]] - 1.15, ax[span[-1]] + 1.15
+            f.balcony(a, c, y + .06, 1.2)
+            g = max(2, round((c - a) / 2.6))
+            for i in range(g):
+                garland(m, f.pt(a + (c - a) * i / g, y + .92, 1.22), f.pt(a + (c - a) * (i + 1) / g, y + .92, 1.22), .18)
         for w, L in ((r, D), (l, D)):
-            qs = [(2.6, y + .8, 1.1, 1.35), (5.75, y + .8, 1.1, 1.35), (8.9, y + .8, 1.1, 1.35)]
+            nw = round(L / 3.3)
+            qs = [(L * (i + .5) / nw, y + .8, 1.1, 1.35) for i in range(nw)]
             w.fill(0, y, L, top, slot, [hole(q) for q in qs])
             for q in qs:
-                w.window(*q)
+                w.window(*q, deco=slot == "plaster")
         b.fill(0, y, W, top, slot)
+        for i in range(na):
+            w2 = Wall(m, b.pt(0, 0, .24), b.n)
+            b.box(ax[i] - .68, y + .68, 0, ax[i] + .68, y + 2.25, .05, "beam")
+            w2.window(ax[i], y + .8, 1.1, 1.3, shutters=False)
         if k == floors - 2:
             for w, L in ((f, W), (r, D), (b, W), (l, D)):
                 w.box(-.08, y - .12, -.1, L + .08, y + .10, .10, "beam", .025)
     for x in (x0, x1):
         for z in (z0, z1):
-            m.box(V(x - .12, eave - H, z - .12), V(x + .12, eave + .1, z + .12), "beam", .025)
+            m.box(V(x - .12, max(eave - H, H0), z - .12), V(x + .12, eave + .1, z + .12), "beam", .025 if FINE else 0)
+    if text:
+        lw = len(text) * (.62 if hotel else .40) + .8
+        yy = H0 + (.30 if not hotel else H * 1 + .02)
+        if hotel:
+            f.box(W / 2 - lw / 2, H0 + H - .35, .02, W / 2 + lw / 2, H0 + H + .40, .16, "board", .03)
+            lettres(f, text, W / 2, H0 + H - .18, .46, .17)
+        else:
+            f.box(W / 2 - lw / 2, H0 - .42, .02, W / 2 + lw / 2, H0 + .16, .24, "board", .03)
+            lettres(f, text, W / 2, H0 - .27, .28, .25)
     # Pignons et toit : le faîtage suit la rue (repère tourné d'un quart de tour).
-    pitch = 33
+    pitch = 33 if D < 12.5 else 29
     gh = D / 2 * math.tan(math.radians(pitch))
     for w in (r, l):
         gable_fill(w, D, eave, gh, "siding")
@@ -414,8 +700,12 @@ def immeuble(seed=5, floors=4, W=15.5, D=11.5):
     m.push((0, 0, 0), 90)
     rg = roof(m, D, W, eave, pitch, side=1.15, front=1.0, back=1.0, thick=.46)
     m.pop()
+    for x in (x0 + .25, x1 - .25):
+        downpipe(m, x, z1, eave - .15, 1)
     t = math.tan(math.radians(pitch))
-    for u in (2.6, 6.0, 9.5, 12.9):                      # lucarnes à deux pans
+    nl = 4 if W < 17 else 5
+    for i in range(nl):                                   # lucarnes à deux pans
+        u = W * (i + .5) / nl
         zf = z1 - .9
         base = eave + (z1 - zf) * t - .1
         m.push((x0 + u, 0, 0))
@@ -438,14 +728,23 @@ def immeuble(seed=5, floors=4, W=15.5, D=11.5):
             m.quad(*o, "roof")
             m.quad(*un, "beam")
             m.beam(P(-.02, zf + .45, -.05), P(1.24, zf + .45, -.05), .2, .06, "beam", up=V(0, 0, 1))
-            g = [0, .1, .25, .5, .85, 1.0, 1.12, 1.2, 1.27]
-            gz = [0, .06, .16, .35, .8, 1.6, 2.6, 3.8]
+            g = [0, .1, .25, .5, .85, 1.0, 1.12, 1.2, 1.27] if FINE else [0, .85, 1.2, 1.27]
+            gz = [0, .06, .16, .35, .8, 1.6, 2.6, 3.8] if FINE else [0, .12, .5, 3.8]
             hh = lambda q, k: .34 * min(math.sqrt(max(0, 1 - (1 - min((1.27 - q) / .3, 1)) ** 2)), math.sqrt(max(0, 1 - (1 - min(k / .3, 1)) ** 2)))
             m.surface(lambda i, j: P(g[i], zf + .47 - gz[j], .0 + hh(g[i], gz[j])), len(g) - 1, len(gz) - 1, "snow",
                       x=lambda i, j: hh(g[i], gz[j]), flip=s < 0)
         m.pop()
-    chimney(m, -4.6, -1.2, eave + 2, rg + .8, .9, .7)
-    chimney(m, 4.3, -1.4, eave + 2, rg + .8, .9, .7)
+    for cx in (-.30, .28):
+        chimney(m, cx * W, -1.3, eave + 1.2, rg + .8, .9, .7)
+    if hotel:
+        tower(m, x0 + .4, z1 - .2, 2.0, 0, eave + 1.9, 4.6)
+        for s_ in (-1, 1):
+            x = eu + x0 + s_ * 6.4
+            m.tube([V(x, H0 + H - .3, z1 + .1), V(x, H0 + H + 1.7, z1 + 1.5)], .035, "chrome", 6)
+            q = [V(x, H0 + H + .55, z1 + .70), V(x, H0 + H + 1.6, z1 + 1.43), V(x, H0 + H + .30, z1 + 2.0), V(x, H0 + H - .55, z1 + 1.2)]
+            nn = [unit(V(1, .5, 0))] * 4
+            m.quad(*q, "fabric_a", None, nn)
+            m.quad(*q[::-1], "fabric_a", None, [-c for c in nn])
     return m
 
 
@@ -453,6 +752,10 @@ def awning(f, u, v, w, deep):
     """Store de toile rayé, avec lambrequin."""
     n = max(6, round(w / .3))
     for i in range(n):
+        if not FINE:
+            a, b = u - w / 2 + w * i / n, u - w / 2 + w * (i + 1) / n
+            f.m.quad(f.pt(a, v - .55, deep), f.pt(b, v - .55, deep), f.pt(b, v + .30, .12), f.pt(a, v + .30, .12), "fabric_a" if i % 2 else "fabric_b")
+            continue
         a, b = u - w / 2 + w * i / n, u - w / 2 + w * (i + 1) / n
         s = "fabric_a" if i % 2 else "fabric_b"
         p = [f.pt(a, v - .42, deep), f.pt(b, v - .42, deep), f.pt(b, v + .30, .12), f.pt(a, v + .30, .12)]
@@ -469,6 +772,7 @@ def awning(f, u, v, w, deep):
 
 def commerce(seed=9, text="BOULANGERIE"):
     m = Mesh(seed)
+    m.coarse = not FINE
     W, D, H0 = 8.6, 9.5, 3.4
     x0, x1, z0, z1 = -W / 2, W / 2, -D / 2, D / 2
     f, r, b, l = frames(m, x0, x1, z0, z1)
@@ -477,7 +781,8 @@ def commerce(seed=9, text="BOULANGERIE"):
     v1, v2 = (2.2, .55, 3.1, 2.15), (6.55, .55, 3.0, 2.15)
     f.fill(0, 0, W, H0, "stone", [hole(v1), hole(v2), (3.95, 0, 4.95, 2.55)], .35)
     for u, v, w, h in (v1, v2):
-        f.glass(u - w / 2, v, u + w / 2, v + h, -.3, "shopglass")
+        f.glass(u - w / 2, v, u + w / 2, v + h, -.3 if FINE else .05, "shopglass")
+        garland(m, f.pt(u - w / 2 + .05, v + h - .08, -.12), f.pt(u + w / 2 - .05, v + h - .08, -.12), .16)
         for k in range(4):
             c = u - w / 2 + w * k / 3
             f.box(c - .045, v, -.32, c + .045, v + h, -.18, "door", .01)
@@ -509,8 +814,11 @@ def commerce(seed=9, text="BOULANGERIE"):
     y = H0 + .22
     qs = [(1.7, y + .75, 1.15, 1.3), (6.9, y + .75, 1.15, 1.3), (4.3, y + .06, 1.6, 2.05)]
     f.fill(0, y, W, eave, "plaster", [hole(q) for q in qs])
-    f.window(*qs[0], box=True)
-    f.window(*qs[1], box=True)
+    f.window(*qs[0], box=True, deco=True)
+    f.window(*qs[1], box=True, deco=True)
+    garland(m, f.pt(2.75, y + .92, 1.02), f.pt(5.85, y + .92, 1.02), .16)
+    sign(f, 8.35, 2.45)
+    wreath(f, 4.45, 1.62, .2, -.24)
     f.window(*qs[2], bars=2, snow=False)
     f.balcony(2.7, 5.9, y + .06, 1.0)
     for w, L in ((r, D), (l, D)):
@@ -550,6 +858,8 @@ def lettres(f, text, u, v, size, d):
     """Lettres en relief tirées de la police du jeu (Caladea)."""
     import os
     import bpy
+    if not FINE:
+        return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     cu = bpy.data.curves.new("t", "FONT")
     cu.body = text

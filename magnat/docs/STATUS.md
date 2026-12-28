@@ -7,11 +7,23 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
-## Phase 1, rue témoin (28 déc. 2026) : livrée, EN ATTENTE DE VALIDATION de Valentin
+## Phase 2, style propagé à tout le jeu (28 déc. 2026) : livrée, EN ATTENTE DE VALIDATION de Valentin
+- Rue témoin validée le 28 déc. ; le Hameau et Val Sorbier utilisent les mêmes modèles, matières, ciel et lumière.
+- `render/kit_field.gd` : bâtiments et voitures instanciés, modèle complet de près, `_l` au loin et pour les ombres.
+  `render/kit_look.gd` : quel modèle et quelle façade pour quel bâtiment (le standing choisit le style).
+- `render/building.gdshader` (maillages faits en code), `render/terrain.gdshader` (relief), `street.gdshader` avec `world = 1` (rues du Hameau).
+- `render/sun_shafts.gd` : rayons du soleil, un appel de dessin, posés à la limite entre ombre et lumière.
+- Heure décorative (sans effet sur la partie) : `StationView.light_mode`, réglage dans la page Station, clé `view/light` de `pp_settings.cfg`.
+- Qualité baissée seule sous 28 images/s pendant 5 s (`StationView.set_quality`, web seulement).
+- Mesures (Hameau de 2 ans) : 62 à 84 appels de dessin, 0,90 à 1,0 million de triangles (avant : 36 à 43 et 0,55 à 0,63 million).
+  Fluidité sur iPhone NON mesurée.
+- Restes : équipements publics encore faits en code (aire de jeux, clinique), clocher de Val Sorbier anguleux, passants de près.
+- Piège : un MultiMesh sans `use_colors` annule la couleur des sommets en Compatibility.
+
+## Phase 1, rue témoin (28 déc. 2026) : livrée et VALIDÉE par Valentin
 - Scène à part, bouton « Rue témoin » de l'écran titre : détails et commandes dans `RUE_TEMOIN.md`, licences dans `ASSETS_LICENCES.md`.
 - Sauvegardes : copie `.bak` de la session précédente, fichier illisible gardé en `.illisible` (`scenes/save_store.gd`, `tests/test_save.gd`).
 - Vrai gras Open Sans (fini le texte moucheté), losange dessiné à la place du caractère manquant.
-- Prochaine action : retour de Valentin sur la rue, puis phase 2 (propagation au Hameau). Ne pas propager avant.
 - Construction rééquilibrée (28 déc.) : coûts relevés (chalet 260 -> 480 k€, immeuble 720 k -> 1,2 M€...), chalets et hôtels neufs plus
   compacts, prêt limité par les revenus (`City.finance`, l'apport complète), dette des chantiers dans la dette et le patrimoine
   (`City.pending`). Biens déjà livrés inchangés. Joueur simulé actif : 1,5 à 2,4 M€ en 4 ans (avant : 9 à 13 M€). `tests/test_finance.gd`.

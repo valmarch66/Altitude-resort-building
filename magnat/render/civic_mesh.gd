@@ -142,15 +142,25 @@ static func dome(k: MeshKit, c: Vector3, rx: float, ry: float, n: int, rings: in
 				_stri(k, p[0], p[2], p[3], q[0], q[2], q[3], col, kind)
 
 
-## Sapin d'ornement doux (étages bombés, neige sur le dessus).
+## Sapin d'ornement : jupes de rameaux dentelées ; la neige des pointes vient de la matière (render/building.gdshader).
 static func fir(k: MeshKit, at: Vector3, h: float) -> void:
-	cyl(k, at, Vector3.UP, 0.12 * h / 4.0, h * 0.2, 6, WOOD_DARK, MeshKit.KIND_PLAIN, false)
-	for t: int in 3:
-		var y: float = at.y + h * (0.16 + 0.25 * float(t))
-		var r: float = h * (0.34 - 0.08 * float(t))
-		var th: float = h * (0.36 - 0.03 * float(t))
-		cyl(k, Vector3(at.x, y, at.z), Vector3.UP, r, th * 0.45, 8, FIR * (0.95 + 0.05 * float(t)), MeshKit.KIND_PLAIN, false, Color(0, 0, 0, 0), r * 0.55)
-		cyl(k, Vector3(at.x, y + th * 0.45, at.z), Vector3.UP, r * 0.55, th * 0.55, 8, SNOW, MeshKit.KIND_SNOW, false, Color(0, 0, 0, 0), 0.02)
+	cyl(k, at, Vector3.UP, 0.12 * h / 4.0, h * 0.2, 5, WOOD_DARK, MeshKit.KIND_PLAIN, false)
+	var n: int = 14
+	for t: int in 5:
+		var f: float = float(t) / 5.0
+		var y: float = at.y + h * (0.12 + 0.78 * f * (1.12 - 0.12 * f))
+		var r: float = h * 0.32 * (1.0 - f * 0.84)
+		var tip: Vector3 = Vector3(at.x, minf(y + h * (0.36 - 0.10 * f), at.y + h), at.z)
+		for i: int in n:
+			var p: Array[Vector3] = []
+			var q: Array[Vector3] = []
+			for e: int in [i, i + 1]:
+				var a: float = TAU * (float(e % n) + float(t) * 0.5) / float(n)
+				var out: bool = e % 2 == 0
+				var rr: float = r * (1.0 if out else 0.70)
+				p.append(Vector3(at.x + cos(a) * rr, y - (0.10 * r if out else -0.12 * r), at.z + sin(a) * rr))
+				q.append(Vector3(cos(a), 0.85 if out else 0.30, sin(a)).normalized())
+			_stri(k, p[0], p[1], tip, q[0], q[1], (q[0] + q[1]).normalized(), FIR, MeshKit.KIND_PLAIN)
 
 
 ## Murs, pignons et toit enneigé d'un corps de bâtiment rectangulaire (faîtage selon X si ridge_x).

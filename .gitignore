@@ -5,3 +5,4 @@ out/
 magnat/.godot/
 magnat/build/
 magnat/out/
+__pycache__/

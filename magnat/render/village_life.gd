@@ -92,7 +92,7 @@ static func yard(k: MeshKit, b: Building, pad: float, cars: Array[Transform3D]) 
 
 ## Ombre de contact : la neige s'assombrit en bleu au pied des murs et retrouve sa teinte 2,2 m plus loin.
 static func _contact(k: MeshKit, gy: Callable, hx: float, hz: float) -> void:
-	var dark: Color = Color(0.66, 0.72, 0.86)
+	var dark: Color = Color(0.80, 0.84, 0.92)
 	var clear: Color = Color(0.955, 0.94, 0.915)
 	var m: float = 2.2
 	var inner: Array[Vector2] = [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
@@ -236,7 +236,7 @@ static func _barn(k: MeshKit, gy: Callable, c: Vector2, h: float) -> void:
 static func _car(b: Building, basis: Basis, origin: Vector3, gy: Callable, at: Vector2, rot: float, cars: Array[Transform3D]) -> void:
 	var w: Vector3 = origin + basis * Vector3(at.x, 0.0, at.y)
 	var y: float = Terrain.height(w.x, w.z)
-	var bs: Basis = (basis * Basis(Vector3.UP, rot + (PI if _hash(b, 30 + int(at.y)) < 0.5 else 0.0))).scaled(Vector3(1.45, 1.45, 1.45))
+	var bs: Basis = (basis * Basis(Vector3.UP, rot + (PI if _hash(b, 30 + int(at.y)) < 0.5 else 0.0))).scaled(Vector3(1.12, 1.12, 1.12))
 	cars.append(Transform3D(bs, Vector3(w.x, y + 0.05, w.z)))
 
 
@@ -247,7 +247,7 @@ static func _car(b: Building, basis: Basis, origin: Vector3, gy: Callable, at: V
 const SMOKE_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
-uniform vec3 smoke_col : source_color = vec3(0.60, 0.62, 0.69);
+uniform vec3 smoke_col : source_color = vec3(0.86, 0.87, 0.90);
 uniform vec3 wind = vec3(4.5, 0.0, 1.2);
 varying float fade;
 varying float shade;
@@ -256,7 +256,7 @@ void vertex() {
 	float ph = INSTANCE_CUSTOM.x;
 	float t = fract(TIME * 0.075 + ph);
 	vec3 base = MODEL_MATRIX[3].xyz;
-	float size = mix(0.5, 2.3, t) * INSTANCE_CUSTOM.y;
+	float size = mix(0.7, 3.6, t) * INSTANCE_CUSTOM.y;
 	vec3 off = wind * t * t * 1.6 + vec3(sin(t * 7.0 + ph * 40.0) * 0.5, t * 10.0, cos(t * 5.0 + ph * 23.0) * 0.4);
 	vec3 r = INV_VIEW_MATRIX[0].xyz;
 	vec3 u = INV_VIEW_MATRIX[1].xyz;
@@ -270,7 +270,7 @@ void vertex() {
 void fragment() {
 	vec2 d = UV * 2.0 - 1.0;
 	float r = dot(d, d);
-	float a = (1.0 - smoothstep(0.1, 1.0, r)) * fade * 0.5 * smoothstep(25.0, 60.0, vdist);
+	float a = (1.0 - smoothstep(0.1, 1.0, r)) * fade * 0.17 * smoothstep(25.0, 60.0, vdist);
 	ALBEDO = smoke_col * shade * (0.92 + 0.08 * d.y);
 	ALPHA = a;
 }
@@ -289,7 +289,7 @@ static func smoke(chimneys: PackedVector3Array) -> MultiMeshInstance3D:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = q
-	var per: int = 5
+	var per: int = 7
 	mm.instance_count = chimneys.size() * per
 	for i: int in chimneys.size():
 		for j: int in per:
@@ -315,6 +315,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, skip_vertex_transform;
 varying vec3 tint;
 varying float tinted;
+varying float ao;
 void vertex() {
 	vec3 seg = MODEL_MATRIX[0].xyz;
 	vec3 start = MODEL_MATRIX[3].xyz;
@@ -333,9 +334,10 @@ void vertex() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(r * NORMAL.x + f * NORMAL.z + vec3(0.0, NORMAL.y, 0.0), 0.0)).xyz);
 	tint = INSTANCE_CUSTOM.yzw;
 	tinted = UV.y;
+	ao = COLOR.a;
 }
 void fragment() {
-	ALBEDO = tinted > 0.5 ? tint : COLOR.rgb;
+	ALBEDO = pow(tinted > 0.5 ? tint * 0.8 : COLOR.rgb, vec3(2.2)) * mix(0.5, 1.0, ao);
 	ROUGHNESS = 0.85;
 }
 """
@@ -344,20 +346,30 @@ const COATS: Array[Color] = [Color(0.72, 0.12, 0.14), Color(0.12, 0.28, 0.55), C
 	Color(0.92, 0.92, 0.90), Color(0.10, 0.11, 0.14), Color(0.55, 0.22, 0.48), Color(0.90, 0.42, 0.16)]
 
 
-static func walker_mesh() -> ArrayMesh:
-	var k: MeshKit = MeshKit.new()
-	var pants: Color = Color(0.14, 0.15, 0.19)
-	var skin: Color = Color(0.93, 0.76, 0.62)
-	# Jambes (UV.x = 1 : balancement), anorak teinté (UV.y = 1), tête, bonnet teinté.
-	for sx: float in [-0.12, 0.12]:
-		_kbox(k, Vector3(sx, 0.42, 0.0), Vector3(0.09, 0.42, 0.1), pants, 1.0, 0.0)
-	_kbox(k, Vector3(0.0, 1.12, 0.0), Vector3(0.24, 0.34, 0.16), Color.WHITE, 0.0, 1.0)
-	_kbox(k, Vector3(0.0, 1.43, 0.0), Vector3(0.09, 0.05, 0.09), skin, 0.0, 0.0)
-	_kbox(k, Vector3(0.0, 1.58, 0.0), Vector3(0.12, 0.12, 0.12), skin, 0.0, 0.0)
-	_kbox(k, Vector3(0.0, 1.72, 0.0), Vector3(0.13, 0.06, 0.13), Color.WHITE, 0.0, 1.0)
-	for sx2: float in [-0.29, 0.29]:
-		_kbox(k, Vector3(sx2, 1.08, 0.0), Vector3(0.06, 0.3, 0.07), Color.WHITE, 0.0, 1.0)
-	return k.commit()
+## Promeneur du kit alpin, au format lu par WALKER_SHADER : UV.x = 1 pour les jambes, UV.y = 1 pour l'anorak teinté.
+static func walker_mesh(model: String = "passant_a_l") -> ArrayMesh:
+	var d: Dictionary = KitMesh.raw(model)
+	var p: PackedVector3Array = d["p"]
+	var s: PackedByteArray = d["s"]
+	var ao: PackedByteArray = d["a"]
+	var col: PackedColorArray = PackedColorArray()
+	var uv: PackedVector2Array = PackedVector2Array()
+	for k: int in p.size():
+		var slot: String = KitMesh.SLOTS[s[k]]
+		var c: Color = (KitMesh.BASE[slot] as Array)[2] as Color
+		c.a = float(ao[k]) / 255.0
+		col.append(c)
+		uv.append(Vector2(1.0 if p[k].y < 0.84 else 0.0, 1.0 if slot == "coat" else 0.0))
+	var a: Array = []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = p
+	a[Mesh.ARRAY_NORMAL] = d["n"]
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_COLOR] = col
+	a[Mesh.ARRAY_INDEX] = d["i"]
+	var m: ArrayMesh = ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return m
 
 
 ## Boîte dont les sommets portent UV = (jambe, teinte).

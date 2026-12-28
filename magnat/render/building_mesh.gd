@@ -38,7 +38,7 @@ static func build(b: Building, avg_standing: float, avg_condition: float, works:
 		_:
 			_block(k, b, b.floors, avg_standing, wear, true, b.kind == "hotel")
 	if works and b.kind != "site" and b.kind != "plot":
-		_scaffold(k, b)
+		scaffold(k, b)
 	return k.commit()
 
 
@@ -528,7 +528,7 @@ static func _site(k: MeshKit, b: Building) -> void:
 	tmp.w = w
 	tmp.d = d
 	tmp.floors = built
-	_scaffold(k, tmp, y_top)
+	scaffold(k, tmp, y_top)
 	# Grue à tour.
 	var mast_x: float = hx + 4.0
 	var mast_z: float = -hz - 2.0
@@ -551,7 +551,7 @@ static func _site(k: MeshKit, b: Building) -> void:
 	k.box(Vector3(-hx - 4.0, 2.65, hz + 1.0), Vector3(1.6, 0.08, 3.1), SNOW, MeshKit.KIND_SNOW)
 
 
-static func _scaffold(k: MeshKit, b: Building, top: float = -1.0) -> void:
+static func scaffold(k: MeshKit, b: Building, top: float = -1.0) -> void:
 	var hx: float = b.w * 0.5 + 1.2
 	var hz: float = b.d * 0.5 + 1.2
 	if b.kind in ["chalet", "chalet_luxe", "ferme"]:

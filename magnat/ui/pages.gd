@@ -689,6 +689,12 @@ func _station(body: VBoxContainer) -> Dictionary:
 			snd.set_music(not snd.music_on)
 			hud.rerender()))
 		body.add_child(sh)
+	if hud.markers.view != null:
+		var opts: Array = StationView.LIGHTS
+		body.add_child(Kit.label("Lumière du décor (sans effet sur la partie)", "Caption"))
+		body.add_child(_seg(opts, StationView.light_mode, func(k: Variant) -> void:
+			hud.markers.view.set_light_mode(String(k))
+			hud.rerender()))
 	body.add_child(Kit.section("Classement des investisseurs"))
 	var board: Array[Array] = [["Vous", game.net_worth(), game.my_lots().size()]]
 	for i2: int in Catalog.RIVALS.size():

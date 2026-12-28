@@ -68,7 +68,7 @@ void fragment() {
 	float along = UV.y;
 	float m = u * v_half;
 	float fw = max(fwidth(m), 1e-4);
-	vec3 groomed = vec3(0.965, 0.968, 0.975);
+	vec3 groomed = vec3(0.845, 0.848, 0.86);
 	// Velours de dameuse (~0,8 m) et raccords entre passages (~4,6 m), dans le sens de la pente.
 	float fine = 0.5 + 0.5 * sin(m * 6.2832 / 0.8);
 	float fine_k = 1.0 - smoothstep(0.10, 0.32, fw);
@@ -116,7 +116,7 @@ void fragment() {
 	vec3 tint = COLOR.rgb;
 	// Voile pastel très léger de la couleur sur le damé, un peu plus présent au loin : la piste se lit comme
 	// un couloir, jamais comme une bande criarde.
-	float wash = mix(0.06, 0.15, smoothstep(150.0, 900.0, v_dist));
+	float wash = mix(0.03, 0.09, smoothstep(150.0, 900.0, v_dist));
 	vec3 pastel = mix(vec3(1.0), tint * 1.25 + vec3(0.12), 0.5);
 	col = mix(col, col * pastel, wash * (1.0 - smoothstep(0.9, 0.97, e)));
 	// La neige ne fond qu'en vraie saison d'été, comme celle du relief et des toits.
@@ -145,7 +145,7 @@ void vertex() {
 	}
 }
 void fragment() {
-	ALBEDO = col;
+	ALBEDO = pow(col, vec3(1.9));
 	ROUGHNESS = 0.62;
 	SPECULAR = 0.4;
 }

@@ -28,10 +28,21 @@ func _initialize() -> void:
 	rig.focus_on(Vector3(float(opts.get("x", "0")), 0.0, float(opts.get("z", "-40"))), float(opts.get("dist", "560")), 0.0)
 	if opts.has("yaw"):
 		rig.yaw_deg = float(opts["yaw"])
+	if opts.has("hour"):
+		StationView.light_mode = "fixed"
 	if opts.has("summer"):
 		(main.get("view") as StationView).set_summer(1.0)
 	if main.has_method("capture_setup"):
 		main.call("capture_setup", opts)
+	if opts.has("summer"):
+		main.set("_summer", 1.0)
+		(main.get("view") as StationView).set_summer(1.0)
+	if opts.has("nohud"):
+		(main.get("hud") as Hud).visible = false
+	if opts.has("yaw"):
+		rig.yaw_deg = float(opts["yaw"])
+	if opts.has("hour"):
+		(main.get("view") as StationView).set_hour(float(opts["hour"]))
 	for i: int in int(opts.get("frames", "30")):
 		await process_frame
 		if opts.has("scroll") and i == 10:

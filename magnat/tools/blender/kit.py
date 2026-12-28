@@ -33,6 +33,7 @@ class Mesh:
         self.p, self.n, self.uv, self.s, self.x = [], [], [], [], []
         self.stack = [(np.eye(3), np.zeros(3))]
         self.rng = np.random.default_rng(seed)
+        self.coarse = False                  # version lointaine : ni petites pièces ni tubes
 
     # --- repères ---
     def push(self, pos=(0, 0, 0), yaw=0.):
@@ -80,6 +81,8 @@ class Mesh:
     def obox(self, c, ax, h, slot, bevel=0., skip=()):
         """Boîte orientée : centre, 3 axes unitaires directs, demi-tailles. La fibre du bois suit le plus grand côté."""
         c, h = np.asarray(c, float), np.asarray(h, float)
+        if self.coarse and slot != "lamp" and (np.sort(h)[1] < .07 or h.max() < .3):
+            return
         ax = [unit(np.asarray(q, float)) for q in ax]
         long = int(np.argmax(h))
         off = self.rng.random(2) * 3
@@ -126,6 +129,8 @@ class Mesh:
 
     def tube(self, pts, rad, slot, sides=8, caps=True):
         """Révolution le long d'une ligne ; `rad` : un rayon par point. Normales lissées."""
+        if self.coarse:
+            return
         pts = [np.asarray(q, float) for q in pts]
         rad = rad if hasattr(rad, "__len__") else [rad] * len(pts)
         rings = []

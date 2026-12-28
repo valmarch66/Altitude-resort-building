@@ -4,171 +4,12 @@ extends Node3D
 ## damées, télécabine rouge animée, routes, chapelle, et les bâtiments du jeu (un maillage par bâtiment,
 ## reconstruit quand son état change). Lit la simulation, ne l'écrit jamais.
 
-const BUILDING_SHADER: String = """
-shader_type spatial;
-render_mode cull_back, diffuse_burley;
-uniform float glow = 0.5;
-uniform float summer = 0.0;
-uniform vec3 glow_color : source_color = vec3(1.0, 0.58, 0.26);
-varying float kind;
-varying vec3 wpos;
-varying vec3 wnrm;
-float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void vertex() {
-	kind = UV.y;
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	vec3 c = COLOR.rgb;
-	// La neige des toits et des bas-côtés ne fond qu'en vraie saison d'été, comme celle du relief.
-	float melt = smoothstep(0.6, 1.0, summer);
-	// Matières procédurales (sans texture) : le détail s'efface avec la distance pour ne pas scintiller.
-	float fw = length(fwidth(wpos));
-	float fine = 1.0 - smoothstep(0.04, 0.16, fw);
-	vec2 wall = abs(wnrm.x) > abs(wnrm.z) ? wpos.zy : wpos.xy;
-	float lum = dot(c, vec3(0.299, 0.587, 0.114));
-	float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-	bool vertical = abs(wnrm.y) < 0.5;
-	if (kind < 0.5 || (kind > 0.5 && kind < 1.5)) {
-		// Variation douce de teinte à grande échelle (pas deux pans de mur identiques).
-		c *= 0.955 + 0.09 * vnoise(wpos.xz / 6.0 + wpos.y / 9.0);
-		if (c.g > c.r * 1.25 && c.g >= c.b && lum < 0.32) {
-			// Feuillage des sapins : touffes d'aiguilles et dessus éclairé par le ciel (plus d'aplat).
-			float tuft = vnoise(vec2(wpos.x + wpos.z, wpos.y * 1.6) * 1.8) * 0.6 + vnoise(wpos.xz * 0.9 + wpos.y) * 0.4;
-			c *= mix(1.0, 0.80 + 0.36 * tuft, 0.35 + 0.65 * fine);
-			c *= 0.88 + 0.22 * clamp(wnrm.y + 0.3, 0.0, 1.0);
-			c = mix(c, c * vec3(0.92, 1.02, 1.08), 0.5);
-		} else if (vertical && c.r > c.b + 0.06 && lum < 0.42) {
-			// Bois : planches horizontales et veinage.
-			float plank = smoothstep(0.0, 0.08, fract(wpos.y * 4.0)) * smoothstep(1.0, 0.9, fract(wpos.y * 4.0));
-			float grain = vnoise(vec2(wall.x * 0.9, wpos.y * 22.0));
-			c *= mix(1.0, (0.80 + 0.20 * plank) * (0.93 + 0.12 * grain), fine);
-		} else if (sat < 0.10 && lum > 0.22 && lum < 0.62) {
-			// Pierre : moellons irréguliers, joints plus sombres.
-			vec2 q = wall * vec2(2.2, 3.4);
-			q.x += floor(q.y) * 0.5;
-			float st = hsh(floor(q));
-			vec2 fq = fract(q);
-			float joint = smoothstep(0.0, 0.10, fq.x) * smoothstep(1.0, 0.90, fq.x) * smoothstep(0.0, 0.12, fq.y) * smoothstep(1.0, 0.88, fq.y);
-			c *= mix(1.0, (0.86 + 0.20 * st) * (0.78 + 0.22 * joint), fine * (vertical ? 1.0 : 0.35));
-		} else if (lum >= 0.55 && vertical) {
-			// Crépi : grain fin et légères coulures.
-			c *= mix(1.0, 0.965 + 0.05 * vnoise(wall * 7.0) - 0.03 * vnoise(vec2(wall.x * 3.0, wpos.y * 0.6)), fine);
-		}
-	}
-	if (kind > 1.5 && kind < 2.15) {
-		c = mix(c, vec3(0.38, 0.30, 0.24), melt * 0.85);
-		// Neige des toits : bord bleuté côté ombre, ondulations légères.
-		c *= 0.97 + 0.05 * vnoise(wpos.xz * 0.7);
-		c = mix(c, c * vec3(0.88, 0.93, 1.0), clamp(1.0 - wnrm.y, 0.0, 1.0) * 0.6);
-		EMISSION = c * 0.08 * (1.0 - melt);
-	} else if (kind >= 2.15 && kind < 2.5) {
-		// Neige au sol (pistes, bas-côtés) : devient prairie l'été, un peu plus claire que l'herbe.
-		c *= 0.975 + 0.04 * vnoise(wpos.xz / 5.0);
-		c = mix(c, vec3(0.52, 0.60, 0.36), melt * 0.95);
-	}
-	float rough = 0.88;
-	if (kind > 3.5) {
-		// Chaussée (UV.x = position en travers) : asphalte mouillé dans les traces de pneus, neige tassée
-		// au milieu et neige de rive irrégulière le long des bordures.
-		float au = abs(UV.x);
-		float ns = vnoise(wpos.xz * 0.9);
-		float lanes = smoothstep(0.18, 0.30, au) * (1.0 - smoothstep(0.58, 0.72, au));
-		float edge = smoothstep(0.80, 0.98, au + (ns - 0.5) * 0.22);
-		float packed_snow = (1.0 - lanes) * smoothstep(0.35, 0.85, vnoise(wpos.xz * 0.35 + 7.0)) * 0.45;
-		c = mix(c, vec3(0.80, 0.82, 0.86), clamp(packed_snow + edge * 0.9, 0.0, 1.0) * (1.0 - melt));
-		c *= mix(1.0, 0.78, lanes * (1.0 - melt) * (0.7 + 0.3 * ns));
-		rough = mix(0.86, 0.42, lanes * (1.0 - melt));
-	}
-	ALBEDO = c;
-	ROUGHNESS = rough;
-	SPECULAR = 0.3;
-	if (kind > 2.5 && kind < 3.5) {
-		ALBEDO = c * 0.5;
-		ROUGHNESS = 0.2;
-		EMISSION = mix(glow_color, c, 0.3) * glow * 1.9;
-	}
-}
-"""
-
-const TERRAIN_SHADER: String = """
-shader_type spatial;
-render_mode cull_back, diffuse_burley;
-uniform float snowline = -9999.0;
-uniform vec3 snow_col : source_color = vec3(0.955, 0.94, 0.915);
-uniform vec3 snow_shade : source_color = vec3(0.70, 0.79, 0.97);
-uniform vec3 rock_col : source_color = vec3(0.47, 0.45, 0.44);
-uniform vec3 grass_col : source_color = vec3(0.47, 0.56, 0.33);
-varying vec3 wpos;
-varying vec3 wn;
-float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-// Relief de détail (congères, bosses) : hauteur fictive dont on tire une normale, sans géométrie.
-float bumps(vec2 p) {
-	return vnoise(p / 9.0) * 0.18 + vnoise(p / 23.0 + vec2(3.1, 7.7)) * 0.7 + vnoise(p / 61.0) * 1.6;
-}
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	float dist = length(wpos - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
-	float near = 1.0 - smoothstep(250.0, 900.0, dist);
-	vec2 p = wpos.xz;
-	float e = 1.2;
-	float b0 = bumps(p);
-	float bx = bumps(p + vec2(e, 0.0)) - b0;
-	float bz = bumps(p + vec2(0.0, e)) - b0;
-	vec3 n = normalize(wn + vec3(-bx, 0.0, -bz) * (1.1 * near + 0.35));
-	// Rides de vent (sastrugi) : très fines, visibles de près sous le soleil rasant de fin d'après-midi.
-	float close = 1.0 - smoothstep(50.0, 230.0, dist);
-	vec2 wd = vec2(0.83, 0.55);
-	float ph = dot(p, wd) * 1.7 + vnoise(p / 6.0) * 5.0 + vnoise(p / 19.0) * 3.0;
-	vec2 g = wd * cos(ph) * 0.16 * (0.5 + vnoise(p / 13.0));
-	n = normalize(n + vec3(-g.x, 0.0, -g.y) * close * (1.0 - smoothstep(0.25, 0.5, 1.0 - wn.y)));
-	float slope = 1.0 - wn.y;
-	float nz = vnoise(p / 14.0) * 0.6 + vnoise(p / 55.0) * 0.4;
-	float rock = smoothstep(0.38, 0.50, slope + (nz - 0.5) * 0.10);
-	// Barres rocheuses et affleurements sur les versants raides (loin du village) : structure de la montagne.
-	float crag = smoothstep(0.60, 0.74, vnoise(p / 38.0) * 0.65 + vnoise(p / 9.0) * 0.35) * smoothstep(0.20, 0.34, slope);
-	rock = max(rock, crag * 0.9);
-	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (nz - 0.5) * 30.0);
-	// Neige : légèrement bleutée dans les creux et sur les pentes, quelques plaques plus mates.
-	float hollow = clamp((1.0 - COLOR.r) * 5.0, 0.0, 1.0);
-	vec3 snowy = mix(snow_col, snow_shade, clamp(slope * 1.4 + hollow * 0.5 + (0.5 - b0 / 3.25) * 0.25, 0.0, 0.7));
-	snowy *= 0.975 + nz * 0.04;
-	vec3 grass = grass_col * (0.86 + nz * 0.22) * mix(vec3(1.0), vec3(1.06, 1.02, 0.86), vnoise(p / 31.0));
-	vec3 ground = mix(grass, snowy, snow);
-	// Rochers : strates légères, à moitié enfarinés en hiver.
-	float strata = 0.9 + 0.1 * sin(wpos.y * 0.45 + nz * 6.0);
-	vec3 rk = rock_col * (0.80 + nz * 0.30) * strata;
-	rk = mix(rk, snowy * 0.92, snow * 0.45 * smoothstep(0.3, 0.8, vnoise(p / 9.0)));
-	vec3 c = mix(ground, rk, rock * (1.0 - 0.30 * snow));
-	c *= mix(1.0, COLOR.r, 0.8);
-	// Ombres de nuages qui glissent lentement sur la neige (taches bleutées à grande échelle).
-	float cloud = smoothstep(0.46, 0.74, vnoise((p + vec2(TIME * 1.6, TIME * 0.7)) / 150.0) * 0.7 + vnoise(p / 55.0) * 0.3);
-	c = mix(c, c * vec3(0.78, 0.85, 0.99), cloud * 0.75);
-	ALBEDO = c;
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ROUGHNESS = mix(0.78, 0.95, rock);
-	SPECULAR = mix(0.35, 0.15, rock) * snow + 0.15 * (1.0 - snow);
-}
-"""
-
 ## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
-const TREE_LOD_DIST: float = 400.0
+const CAR_MODELS: Array[String] = ["citadine", "suv", "citadine", "fourgon", "suv"]
+const CAR_COUNT: int = 18
+const FIR: Dictionary = {"foliage": [KitMesh.L_PLAIN, KitMesh.K_FOLIAGE, Color("40603c")]}
+const TREE_LOD: Array[float] = [0.0, 120.0, 0.0]
+const TREE_CHUNK: float = 160.0
 ## Neige posée au sol (pistes, bas-côtés des routes) : prairie l'été.
 const KIND_GROUND_SNOW: float = 2.25
 
@@ -194,7 +35,16 @@ const GONDOLA_TOP: Vector2 = Vector2(-70.0, -965.0)
 const PLAZA: Vector2 = Vector2(0.0, -48.0)
 
 var game: Game
-var building_mat: ShaderMaterial
+var building_mat: ShaderMaterial   ## maillages faits en code
+var kit_mat: ShaderMaterial        ## modèles du kit alpin instanciés
+var tree_mat: ShaderMaterial
+var road_mat: ShaderMaterial
+var shafts: SunShafts
+var houses: KitField
+var traffic: KitField              ## voitures qui roulent
+var parked: KitField
+var _lamps: MultiMeshInstance3D
+var cycle: DayCycle
 var terrain_mat: ShaderMaterial
 var _nodes: Dictionary = {}        ## id bâtiment -> MeshInstance3D
 var _sig: Dictionary = {}          ## id bâtiment -> signature de l'état affiché
@@ -207,7 +57,6 @@ var _txs: PackedFloat32Array = PackedFloat32Array()   ## axes de la maille du re
 var _tzs: PackedFloat32Array = PackedFloat32Array()
 var _forest: Array[MultiMeshInstance3D] = []
 var _forest_xf: Array[Array] = []
-var _cars: MultiMeshInstance3D
 var _car_paths: Array[PackedVector3Array] = []
 var _car_lengths: Array[float] = []
 var _car_state: PackedFloat32Array = PackedFloat32Array()
@@ -246,7 +95,6 @@ var _ymesh: Dictionary = {}        ## id bâtiment -> abords (render/village_lif
 var _park: Dictionary = {}         ## id bâtiment -> voitures garées (transformations monde)
 var _chim: Dictionary = {}         ## id bâtiment -> sorties de fumée (monde)
 var _life_dirty: bool = false
-var _parked: MultiMeshInstance3D
 var _smoke: MultiMeshInstance3D
 var _walkers: MultiMeshInstance3D
 
@@ -254,9 +102,28 @@ var _walkers: MultiMeshInstance3D
 func setup(g: Game) -> void:
 	game = g
 	building_mat = ShaderMaterial.new()
-	var sh: Shader = Shader.new()
-	sh.code = BUILDING_SHADER
-	building_mat.shader = sh
+	building_mat.shader = load("res://render/building.gdshader") as Shader
+	building_mat.set_shader_parameter("mat_a", KitLook.albedo())
+	building_mat.set_shader_parameter("mat_n", KitLook.normals())
+	kit_mat = KitLook.instanced_material()
+	tree_mat = KitLook.tree_material()
+	road_mat = ShaderMaterial.new()
+	road_mat.shader = load("res://render/street/street.gdshader") as Shader
+	road_mat.set_shader_parameter("mat_a", KitLook.albedo())
+	road_mat.set_shader_parameter("mat_n", KitLook.normals())
+	road_mat.set_shader_parameter("world", 1.0)
+	road_mat.set_shader_parameter("cell", City.CELL)
+	road_mat.set_shader_parameter("origin", Vector2(City.X0, City.Z0))
+	traffic = KitField.new()
+	parked = KitField.new()
+	for f: KitField in [traffic, parked]:
+		f.mat = kit_mat
+		f.near_dist = 70.0
+		f.near_triangles = 40000
+		add_child(f)
+	houses = KitField.new()
+	houses.mat = kit_mat
+	add_child(houses)
 	_build_environment()
 	_build_terrain()
 	if g.city != null:
@@ -294,57 +161,113 @@ func ground(x: float, z: float) -> float:
 # =============================================================================================
 
 func _build_environment() -> void:
-	var we: WorldEnvironment = WorldEnvironment.new()
-	env = Environment.new()
-	var sky: Sky = Sky.new()
-	var psm: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	# Fin d'après-midi : bleu profond au zénith, horizon chaud et doré, voile rosé près des crêtes.
-	psm.sky_top_color = Color(0.17, 0.36, 0.70)
-	psm.sky_horizon_color = Color(0.95, 0.86, 0.76)
-	psm.sky_curve = 0.13
-	psm.ground_horizon_color = Color(0.86, 0.87, 0.90)
-	psm.ground_bottom_color = Color(0.52, 0.58, 0.72)
-	psm.sun_angle_max = 24.0
-	psm.sun_curve = 0.06
-	sky.sky_material = psm
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	# Ombres et faces à contre-jour bleu ciel ; soleil bas, doré : la neige passe du crème au bleu.
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.52, 0.64, 0.92)
-	env.ambient_light_energy = 0.36
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.90
-	env.tonemap_white = 1.3
-	# Brume de vallée : voile chaud et bleuté qui s'épaissit au loin et dans le fond de vallée.
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.82, 0.92)
-	env.fog_density = 0.00032
-	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.55
-	env.fog_height = 30.0
-	env.fog_height_density = 0.0012
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.07
-	we.environment = env
-	add_child(we)
-	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.84, 0.64)
-	sun.light_energy = 0.74
-	sun.shadow_enabled = true
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 1.0
-	sun.directional_shadow_max_distance = 700.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_split_1 = 0.18
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_fade_start = 0.85
-	sun.shadow_blur = 1.4
-	sun.shadow_opacity = 0.86
-	add_child(sun)
-	# Soleil d'ouest-sud-ouest, bas (≈ 17°) : longues ombres bleues vers l'est.
-	sun.look_at_from_position(Vector3.ZERO, Vector3(0.86, -0.30, -0.36), Vector3.UP)
+	cycle = DayCycle.new()
+	cycle.cover = 0.75
+	add_child(cycle)
+	sun = cycle.sun
+	env = cycle.env
+	sun.directional_shadow_split_1 = 0.22
+	sun.shadow_normal_bias = 3.2
+	shafts = SunShafts.new()
+	add_child(shafts)
+	cycle.hour = _clock_hour()
+	refresh_light()
+
+
+## Heure du décor. Purement visuelle : la partie compte en jours et n'en dépend jamais.
+const LIGHTS: Array[Array] = [["auto", "Au fil du jour"], ["day", "Matinée"], ["gold", "Soir doré"], ["night", "Nuit"]]
+const FIXED_HOURS: Dictionary = {"day": 10.4, "gold": 16.5, "night": 19.4}
+static var light_mode: String = ""
+static var _hour_now: float = 9.4
+var _light_wait: float = 0.0
+
+
+static func load_light() -> void:
+	var cf: ConfigFile = ConfigFile.new()
+	light_mode = "auto"
+	if OS.get_environment("MAGNAT_SAVE") != "off" and cf.load(Sound.SETTINGS) == OK:
+		light_mode = String(cf.get_value("view", "light", "auto"))
+
+
+func set_light_mode(m: String) -> void:
+	light_mode = m
+	if OS.get_environment("MAGNAT_SAVE") != "off":
+		var cf: ConfigFile = ConfigFile.new()
+		cf.load(Sound.SETTINGS)
+		cf.set_value("view", "light", m)
+		cf.save(Sound.SETTINGS)
+	set_hour(_clock_hour())
+
+
+func _clock_hour() -> float:
+	if light_mode == "":
+		load_light()
+	return float(FIXED_HOURS.get(light_mode, _hour_now))
+
+
+func set_hour(h: float) -> void:
+	cycle.hour = fposmod(h, 24.0)
+	refresh_light()
+
+
+## Une journée de décor dure environ huit minutes, la nuit passe plus vite.
+func _step_light(delta: float) -> void:
+	if light_mode != "auto":
+		return
+	var rate: float = 0.026 if _hour_now > 7.4 and _hour_now < 18.6 else 0.16
+	_hour_now = fposmod(_hour_now + delta * rate, 24.0)
+	_light_wait -= delta
+	if _light_wait <= 0.0:
+		_light_wait = 0.1
+		set_hour(_hour_now)
+
+
+## Applique l'heure au ciel, au soleil, aux fenêtres et aux lampes. Purement décoratif : la partie n'en dépend pas.
+func refresh_light() -> void:
+	cycle.apply()
+	# Vallée vue de loin : l'air est plus présent que dans une rue.
+	env.fog_density *= 1.25
+	env.tonemap_exposure *= lerpf(0.89, 1.15, summer)
+	var n: float = cycle.night
+	var rooms: float = cycle.lit_rooms()
+	kit_mat.set_shader_parameter("night", n)
+	kit_mat.set_shader_parameter("lit", rooms)
+	kit_mat.set_shader_parameter("cover", cycle.cover)
+	tree_mat.set_shader_parameter("cover", cycle.cover)
+	building_mat.set_shader_parameter("night", n)
+	building_mat.set_shader_parameter("lit", rooms)
+	road_mat.set_shader_parameter("night", n)
+	road_mat.set_shader_parameter("cover", cycle.cover)
+	if _smoke != null:
+		_tint_smoke()
+	shafts.set_light(cycle, lerpf(0.85, 0.22, summer))
+	_place_shafts()
+
+
+func _tint_smoke() -> void:
+	((_smoke.multimesh.mesh as QuadMesh).material as ShaderMaterial).set_shader_parameter("smoke_col", Color("dbdee6").lerp(Color("3f4c70"), cycle.night))
+
+
+var _block_ver: int = 0
+
+
+## Les rayons passent entre les bâtiments du jeu : obstacles et points candidats le long des rues.
+func _place_shafts() -> void:
+	if not shafts.visible or _road_paths.is_empty() or game.buildings.is_empty():
+		return
+	var blocks: Array[Vector4] = []
+	for b: Building in game.buildings:
+		if b.kind != "plot" and b.kind != "site":
+			blocks.append(Vector4(b.x, b.z, maxf(b.w, b.d) * 0.5, top_of(b).y - _pad_height(b) - 2.0))
+	var spots: PackedVector3Array = PackedVector3Array()
+	for path: PackedVector2Array in _road_paths:
+		var run: PackedVector2Array = _densify(path, 5.0)
+		for i: int in range(1, run.size()):
+			var d: Vector2 = (run[i] - run[i - 1]).normalized()
+			for off: float in [0.0, 11.0, -11.0]:
+				var p: Vector2 = run[i] + Vector2(-d.y, d.x) * off
+				spots.append(Vector3(p.x, Terrain.height(p.x, p.y), p.y))
+	shafts.place(DayCycle.sun_dir(cycle.hour), blocks, spots, _block_ver * 100 + blocks.size(), 2.0, 52.0, 90)
 
 
 ## Portée des ombres ajustée à la hauteur de la caméra : de près, toute la résolution sert au village
@@ -355,14 +278,59 @@ func _fit_shadows() -> void:
 		return
 	var cp: Vector3 = cam.global_position
 	var above: float = cp.y - Terrain.height(cp.x, cp.z)
-	var want: float = clampf(above * 3.4, 200.0, 820.0)
+	var want: float = clampf(above * 3.4, 150.0, 820.0) * (0.6 if quality == 0 else 1.0)
 	if absf(want - sun.directional_shadow_max_distance) > 12.0:
 		sun.directional_shadow_max_distance = want
+
+
+## Niveau de détail : 2 complet, 1 équilibré, 0 économe. Baissé tout seul si l'appareil n'arrive pas à suivre.
+var quality: int = 2
+var _frames: int = 0
+var _span: float = 0.0
+var _slow: int = 0
+
+
+func set_quality(q: int) -> void:
+	quality = clampi(q, 0, 2)
+	houses.near_triangles = [60000, 140000, 240000][quality]
+	houses.near_dist = [70.0, 110.0, 150.0][quality]
+	shafts.multimesh.visible_instance_count = -1 if quality > 0 else 0
+	get_viewport().scaling_3d_scale = [0.72, 0.86, 1.0][quality] * _scale0
+	houses.touch()
+
+
+var _scale0: float = 1.0
+
+
+func _enter_tree() -> void:
+	_scale0 = get_viewport().scaling_3d_scale
+
+
+func _exit_tree() -> void:
+	get_viewport().scaling_3d_scale = _scale0
+
+
+func _watch_speed(delta: float) -> void:
+	if not OS.has_feature("web") or quality == 0:
+		return
+	_frames += 1
+	_span += delta
+	if _span < 1.0:
+		return
+	_slow = _slow + 1 if float(_frames) / _span < 28.0 else 0
+	_frames = 0
+	_span = 0.0
+	if _slow >= 5:
+		_slow = 0
+		set_quality(quality - 1)
 
 
 func set_summer(v: float) -> void:
 	summer = clampf(v, 0.0, 1.0)
 	building_mat.set_shader_parameter("summer", summer)
+	road_mat.set_shader_parameter("summer", smoothstep(0.6, 1.0, summer))
+	cycle.cover = 0.75 * (1.0 - smoothstep(0.6, 1.0, summer))
+	refresh_light()
 	terrain_mat.set_shader_parameter("snowline", lerpf(-9999.0, 260.0, summer))
 	if ski != null:
 		ski.set_summer(summer)
@@ -433,9 +401,9 @@ func _build_terrain() -> void:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	terrain_mat = ShaderMaterial.new()
-	var sh: Shader = Shader.new()
-	sh.code = TERRAIN_SHADER
-	terrain_mat.shader = sh
+	terrain_mat.shader = load("res://render/terrain.gdshader") as Shader
+	terrain_mat.set_shader_parameter("mat_n", KitLook.normals())
+	terrain_mat.set_shader_parameter("rock_tex", load("res://assets/street/rock.webp") as Texture2D)
 	mesh.surface_set_material(0, terrain_mat)
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = mesh
@@ -541,26 +509,60 @@ func _add_mesh(k: MeshKit, shadows: bool) -> MeshInstance3D:
 
 
 func _build_roads() -> void:
-	var k: MeshKit = MeshKit.new()
-	for r: Array in ROADS:
-		var path: PackedVector2Array = catmull(r, 6.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]])
-		if r.size() == 2:
-			path = _densify(path, 6.0)
-		_ribbon(k, path, 11.0, 0.35, Color(0.90, 0.89, 0.87), KIND_GROUND_SNOW)
-		_ribbon(k, path, 7.0, 0.45, Color(0.72, 0.68, 0.64), MeshKit.KIND_PLAIN)
-		# Lampadaires.
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts: Array[Transform3D] = []
+	for n: int in ROADS.size():
+		var r: Array = ROADS[n]
+		var path: PackedVector2Array = catmull(r, 6.0) if r.size() > 2 else _densify(PackedVector2Array([r[0], r[1]]), 6.0)
+		_street_strip(st, path, 0.36 + 0.025 * float(n))
 		var acc: float = 0.0
 		for i: int in range(1, path.size()):
 			acc += path[i].distance_to(path[i - 1])
 			if acc > 46.0:
 				acc = 0.0
 				var dir: Vector2 = (path[i] - path[i - 1]).normalized()
-				var p: Vector2 = path[i] + Vector2(-dir.y, dir.x) * 5.6
-				var y: float = Terrain.height(p.x, p.y)
-				k.box(Vector3(p.x, y + 2.2, p.y), Vector3(0.09, 2.2, 0.09), Color(0.2, 0.22, 0.24))
-				k.box(Vector3(p.x, y + 4.5, p.y), Vector3(0.22, 0.25, 0.22), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
-				k.box(Vector3(p.x, y + 4.82, p.y), Vector3(0.3, 0.07, 0.3), BuildingMesh.SNOW, MeshKit.KIND_SNOW)
-	_add_mesh(k, false)
+				var p: Vector2 = path[i] + Vector2(-dir.y, dir.x) * 5.0
+				posts.append(Transform3D(Basis.from_scale(Vector3.ONE * 1.15), Vector3(p.x, Terrain.height(p.x, p.y) + 0.4, p.y)))
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = st.commit()
+	road_mat.set_shader_parameter("world", 0.0)
+	road_mat.set_shader_parameter("cell", 46.0)
+	mi.material_override = road_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_set_lamps(posts)
+
+
+## Chaussée, bordures, trottoirs et bourrelets de neige le long d'un tracé courbe (matière de la rue témoin).
+func _street_strip(st: SurfaceTool, path: PackedVector2Array, lift: float) -> void:
+	var prof: Array[Vector2] = [Vector2(-7.9, -0.5), Vector2(-7.1, 0.42), Vector2(-6.5, 0.62), Vector2(-5.85, 0.14), Vector2(-5.7, 0.10), Vector2(-3.51, 0.10), Vector2(-3.24, 0.0), Vector2(0.0, 0.0),
+		Vector2(3.24, 0.0), Vector2(3.51, 0.10), Vector2(5.7, 0.10), Vector2(5.85, 0.14), Vector2(6.5, 0.62), Vector2(7.1, 0.42), Vector2(7.9, -0.5)]
+	var along: float = 0.0
+	var rows: Array[PackedVector3Array] = []
+	var dists: PackedFloat32Array = PackedFloat32Array()
+	for i: int in path.size():
+		var dir: Vector2 = (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+		var nrm: Vector2 = Vector2(-dir.y, dir.x)
+		if i > 0:
+			along += path[i].distance_to(path[i - 1])
+		var row: PackedVector3Array = PackedVector3Array()
+		var swell: float = 0.75 + 0.35 * sin(along * 0.31) + 0.2 * sin(along * 0.83)
+		for e: Vector2 in prof:
+			var q: Vector2 = path[i] + nrm * e.x
+			row.append(Vector3(q.x, Terrain.height(q.x, q.y) + lift + (e.y * swell if absf(e.x) > 6.0 and absf(e.x) < 7.5 else e.y), q.y))
+		rows.append(row)
+		dists.append(along)
+	for i: int in range(1, rows.size()):
+		for j: int in prof.size() - 1:
+			var quad: Array[Vector2i] = [Vector2i(i - 1, j), Vector2i(i, j), Vector2i(i, j + 1), Vector2i(i - 1, j), Vector2i(i, j + 1), Vector2i(i - 1, j + 1)]
+			for v: Vector2i in quad:
+				var across: Vector3 = rows[v.x][mini(v.y + 1, prof.size() - 1)] - rows[v.x][maxi(v.y - 1, 0)]
+				var ahead: Vector3 = rows[mini(v.x + 1, rows.size() - 1)][v.y] - rows[maxi(v.x - 1, 0)][v.y]
+				var nn: Vector3 = ahead.cross(across).normalized()
+				st.set_normal(nn if nn.y > 0.0 else -nn)
+				st.set_uv(Vector2(prof[v.y].x, dists[v.x]))
+				st.add_vertex(rows[v.x][v.y])
 
 
 func _densify(path: PackedVector2Array, step: float) -> PackedVector2Array:
@@ -777,31 +779,16 @@ func _yard(k: MeshKit, c: Chalet, at: Transform3D, key: int) -> void:
 	k.xform = saved
 
 
-## Petit sapin conique (2 étages), décoré ou non d'ampoules.
+## Petit sapin de jardin, décoré ou non d'ampoules.
 static func _small_tree(k: MeshKit, at: Vector3, sc: float, lights: bool) -> void:
-	var green: Color = Color(0.11, 0.27, 0.19)
-	k.box(at + Vector3(0.0, 0.3 * sc, 0.0), Vector3(0.12, 0.3 * sc, 0.12) , Color(0.32, 0.22, 0.15))
-	for t: int in 2:
-		var y0: float = at.y + (0.5 + float(t) * 1.1) * sc
-		var r: float = (1.1 - float(t) * 0.35) * sc
-		var top: Vector3 = Vector3(at.x, y0 + 1.6 * sc, at.z)
-		for s: int in 6:
-			var a0: float = TAU * float(s) / 6.0
-			var a1: float = TAU * float(s + 1) / 6.0
-			var p0: Vector3 = Vector3(at.x + cos(a0) * r, y0, at.z + sin(a0) * r)
-			var p1: Vector3 = Vector3(at.x + cos(a1) * r, y0, at.z + sin(a1) * r)
-			var m0: Vector3 = p0.lerp(top, 0.5)
-			var m1: Vector3 = p1.lerp(top, 0.5)
-			var out: Vector3 = Vector3(cos((a0 + a1) * 0.5), 0.4, sin((a0 + a1) * 0.5))
-			var gc: Color = green * (0.9 + 0.2 * float(s % 2))
-			gc.a = 1.0
-			k.quad(p0, p1, m1, m0, gc, MeshKit.KIND_PLAIN, out)
-			k.tri(m0, m1, top, BuildingMesh.SNOW, MeshKit.KIND_SNOW, out + Vector3.UP)
-			if lights:
-				var b: Vector3 = p0.lerp(m0, 0.35 + 0.3 * float(s % 2)) + out.normalized() * 0.08
-				k.box(b, Vector3(0.07, 0.07, 0.07), BuildingMesh.GLASS, MeshKit.KIND_GLOW)
+	CivicMesh.fir(k, at, 3.3 * sc)
 	if lights:
-		k.box(Vector3(at.x, at.y + 3.3 * sc, at.z), Vector3(0.14, 0.14, 0.14), BuildingMesh.BRASS, MeshKit.KIND_GLOW)
+		for i: int in 14:
+			var f: float = float(i) / 14.0
+			var a: float = f * TAU * 3.2
+			var r: float = sc * 0.98 * (1.0 - f * 0.86)
+			k.box(at + Vector3(cos(a) * r, (0.55 + 2.35 * f) * sc, sin(a) * r), Vector3(0.05, 0.05, 0.05), Color(1.0, 0.82, 0.5), MeshKit.KIND_GLOW)
+		k.box(at + Vector3(0.0, 3.35 * sc, 0.0), Vector3(0.12, 0.12, 0.12), BuildingMesh.BRASS, MeshKit.KIND_GLOW)
 
 
 func _face_road(p: Vector2, paths: Array[PackedVector2Array]) -> float:
@@ -875,39 +862,34 @@ func _build_forest() -> void:
 			else:
 				xf.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
 		z += spacing
-	# Forêt découpée en carrés de 320 m : culling par carré, sapin détaillé de près, simplifié au loin.
-	var near_mesh: ArrayMesh = Props.fir(true)
-	var far_mesh: ArrayMesh = Props.fir(false)
-	near_mesh.surface_set_material(0, building_mat)
-	far_mesh.surface_set_material(0, building_mat)
+	# Forêt découpée en carrés de 320 m : culling par carré, sapin détaillé de près, simple cône au loin.
+	var levels: Array[ArrayMesh] = [KitMesh.build("epicea_c", FIR), KitMesh.build("sapin_loin", FIR, 9.4)]
+	for lm: ArrayMesh in levels:
+		lm.surface_set_material(0, tree_mat)
 	var chunks: Dictionary = {}
 	for x: Transform3D in xf:
-		var key: Vector2i = Vector2i(floori(x.origin.x / 320.0), floori(x.origin.z / 320.0))
+		var key: Vector2i = Vector2i(floori(x.origin.x / TREE_CHUNK), floori(x.origin.z / TREE_CHUNK))
 		if not chunks.has(key):
 			chunks[key] = []
 		(chunks[key] as Array).append(x)
 	for key2: Vector2i in chunks:
 		var arr: Array = chunks[key2]
-		for far: bool in [false, true]:
+		for lv: int in 2:
 			var mm: MultiMesh = MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = far_mesh if far else near_mesh
+			mm.mesh = levels[lv]
 			mm.instance_count = arr.size()
 			for i: int in arr.size():
 				mm.set_instance_transform(i, arr[i] as Transform3D)
 			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if far:
-				mmi.visibility_range_begin = TREE_LOD_DIST
-				mmi.visibility_range_begin_margin = 40.0
-			else:
-				mmi.visibility_range_end = TREE_LOD_DIST
-				mmi.visibility_range_end_margin = 40.0
+			mmi.visibility_range_begin = TREE_LOD[lv]
+			mmi.visibility_range_end = TREE_LOD[lv + 1]
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			add_child(mmi)
 			_forest.append(mmi)
-			_forest_xf.append(arr)
+			_forest_xf.append(arr.duplicate())
 
 
 func _near_roads(p: Vector2, paths: Array[PackedVector2Array], lim: float) -> bool:
@@ -977,31 +959,13 @@ func _build_cars() -> void:
 	_set_car_paths()
 	if game.city == null:
 		Props.add_lamps(self, _car_paths, building_mat, Rect2(-350.0, -222.0, 695.0, 512.0))
-	var mesh: ArrayMesh = Props.car()
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.6
-	mesh.surface_set_material(0, mat)
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	var count: int = 18
-	mm.instance_count = count
-	var palette: Array[Color] = [Color(0.62, 0.12, 0.14), Color(0.12, 0.18, 0.3), Color(0.85, 0.85, 0.83), Color(0.1, 0.1, 0.11),
-		Color(0.45, 0.47, 0.5), Color(0.2, 0.36, 0.3)]
 	var rng: SimRng = SimRng.new(515)
-	_car_state.resize(count * 3)
-	for i: int in count:
-		var ri: int = i % maxi(1, _car_paths.size())
-		_car_state[i * 3] = float(ri)
-		_car_state[i * 3 + 1] = rng.next_float()
-		_car_state[i * 3 + 2] = 1.0 if rng.next_float() < 0.5 else -1.0
-		mm.set_instance_color(i, palette[rng.range_int(0, palette.size() - 1)])
-	_cars = MultiMeshInstance3D.new()
-	_cars.multimesh = mm
-	_cars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_cars)
+	_car_state.resize(CAR_COUNT * 4)
+	for i: int in CAR_COUNT:
+		_car_state[i * 4] = float(i % maxi(1, _car_paths.size()))
+		_car_state[i * 4 + 1] = rng.next_float()
+		_car_state[i * 4 + 2] = 1.0 if rng.next_float() < 0.5 else -1.0
+		_car_state[i * 4 + 3] = float(rng.range_int(0, KitLook.PAINTS.size() - 1))
 
 
 ## Trajets des voitures : routes de Val Sorbier, ou rues de la ville (aller puis retour sur chaque rue droite).
@@ -1029,33 +993,27 @@ func _set_car_paths() -> void:
 
 
 func _step_cars(delta: float) -> void:
-	var mm: MultiMesh = _cars.multimesh
 	if _car_paths.is_empty():
-		_cars.visible = false
+		traffic.visible = false
 		return
-	_cars.visible = true
-	for i: int in mm.instance_count:
-		var ri: int = int(_car_state[i * 3]) % _car_paths.size()
-		var dirn: float = _car_state[i * 3 + 2]
-		var t: float = _car_state[i * 3 + 1] + dirn * delta * 9.0 / maxf(1.0, _car_lengths[ri])
-		if t > 1.0:
-			t -= 1.0
-		elif t < 0.0:
-			t += 1.0
-		_car_state[i * 3 + 1] = t
+	traffic.visible = true
+	for i: int in CAR_COUNT:
+		var ri: int = int(_car_state[i * 4]) % _car_paths.size()
+		var dirn: float = _car_state[i * 4 + 2]
+		var t: float = fposmod(_car_state[i * 4 + 1] + dirn * delta * 6.5 / maxf(1.0, _car_lengths[ri]), 1.0)
+		_car_state[i * 4 + 1] = t
 		var path: PackedVector3Array = _car_paths[ri]
 		var p: Vector3 = _sample_path(path, t)
-		var ahead: Vector3 = _sample_path(path, clampf(t + 0.002 * dirn, 0.0, 0.9999))
-		var dir: Vector3 = ahead - p
+		var dir: Vector3 = _sample_path(path, clampf(t + 0.002 * dirn, 0.0, 0.9999)) - p
 		dir.y = 0.0
 		if dir.length() < 0.001:
 			continue
 		dir = dir.normalized()
 		# On roule à droite.
-		var side: Vector3 = Vector3(-dir.z, 0.0, dir.x)
-		var pos: Vector3 = p - side * 1.7
-		pos.y = Terrain.height(pos.x, pos.z) + 0.45
-		mm.set_instance_transform(i, Transform3D(Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1.5, 1.5, 1.5)), pos))
+		var pos: Vector3 = p - Vector3(-dir.z, 0.0, dir.x) * 1.7
+		pos.y = Terrain.height(pos.x, pos.z) + 0.50
+		traffic.put(i, CAR_MODELS[i % CAR_MODELS.size()], Transform3D(Basis.looking_at(-dir, Vector3.UP).scaled(Vector3.ONE * 1.12), pos),
+			Color(float(KitLook.PAINT_ROW) + _car_state[i * 4 + 3], 0.0, 0.0, 0.0), 3.0)
 
 
 func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
@@ -1065,8 +1023,14 @@ func _sample_path(path: PackedVector3Array, t: float) -> Vector3:
 
 
 func _process(delta: float) -> void:
+	_step_light(delta)
+	_watch_speed(delta)
 	_fit_shadows()
-	if _cars != null:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	houses.update(cam, delta)
+	parked.update(cam, delta)
+	traffic.update(cam, delta, true)
+	if not _car_state.is_empty():
 		_step_cars(delta)
 	if _buses != null and _buses.visible:
 		_step_buses(delta)
@@ -1111,6 +1075,10 @@ func refresh() -> void:
 			cond += l.condition
 			works = works or l.in_works()
 		var n: float = maxf(1.0, float(b.lots.size()))
+		var model: String = KitLook.model_for(b)
+		if model != "":
+			_kit_house(b, model, st / n if not b.lots.is_empty() else 3.0, cond / n if not b.lots.is_empty() else 80.0, works)
+			continue
 		var mesh: ArrayMesh = BuildingMesh.build(b, st / n if not b.lots.is_empty() else 3.0, cond / n if not b.lots.is_empty() else 80.0, works)
 		mesh.surface_set_material(0, building_mat)
 		if game.city != null and b.kind != "site":
@@ -1137,6 +1105,28 @@ func refresh() -> void:
 	_place_ring()
 
 
+## Bâtiment dessiné avec un modèle du kit ; seul un échafaudage éventuel reste fait en code.
+func _kit_house(b: Building, model: String, standing: float, cond: float, works: bool) -> void:
+	var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)).scaled_local(KitLook.scale_for(b, model)), Vector3(b.x, _pad_height(b), b.z))
+	var wear: float = clampf(1.15 - cond / 80.0, 0.0, 1.0)
+	houses.put(b.id, model, xf, Color(float(KitLook.row_for(b, standing)), wear, float(SimRng.hash2(b.id, b.style_seed, 41) % 1000) / 1000.0, 0.0), 15.0)
+	var old: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
+	if old != null:
+		old.queue_free()
+		_nodes.erase(b.id)
+	var k: MeshKit = MeshKit.new()
+	if works:
+		BuildingMesh.scaffold(k, b)
+	if game.city != null:
+		_bmesh[b.id] = k.commit()
+		_dirty_chunks[_chunk_key(b)] = true
+	elif works:
+		var mi: MeshInstance3D = _add_mesh(k, true)
+		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+		_nodes[b.id] = mi
+	_life_for(b, standing)
+
+
 ## Abords, voitures garées et cheminées d'un bâtiment du Hameau (render/village_life.gd).
 func _life_for(b: Building, standing: float) -> void:
 	var pad: float = _pad_height(b)
@@ -1151,7 +1141,8 @@ func _life_for(b: Building, standing: float) -> void:
 		_ymesh.erase(b.id)
 		_park.erase(b.id)
 	var pts: PackedVector3Array = PackedVector3Array()
-	for cp: Vector3 in BuildingMesh.chimney_points(b, standing):
+	var model: String = KitLook.model_for(b)
+	for cp: Vector3 in (KitLook.chimneys(b, model) if model != "" else BuildingMesh.chimney_points(b, standing)):
 		pts.append(bxf * cp)
 	_chim[b.id] = pts
 	_life_dirty = true
@@ -1168,33 +1159,17 @@ func _rebuild_life() -> void:
 				cars.append(t)
 		if _chim.has(b.id):
 			chim.append_array(_chim[b.id] as PackedVector3Array)
-	if _parked == null:
-		_parked = MultiMeshInstance3D.new()
-		_parked.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mesh: ArrayMesh = Props.car()
-		var mat: StandardMaterial3D = StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.roughness = 0.6
-		mesh.surface_set_material(0, mat)
-		var mm0: MultiMesh = MultiMesh.new()
-		mm0.transform_format = MultiMesh.TRANSFORM_3D
-		mm0.use_colors = true
-		mm0.mesh = mesh
-		_parked.multimesh = mm0
-		add_child(_parked)
-	var mm: MultiMesh = _parked.multimesh
-	mm.instance_count = cars.size()
-	var palette: Array[Color] = [Color(0.62, 0.12, 0.14), Color(0.12, 0.18, 0.3), Color(0.85, 0.85, 0.83), Color(0.1, 0.1, 0.11),
-		Color(0.45, 0.47, 0.5), Color(0.2, 0.36, 0.3), Color(0.72, 0.55, 0.20)]
+	parked.items.clear()
 	for i: int in cars.size():
-		mm.set_instance_transform(i, cars[i])
-		mm.set_instance_color(i, palette[SimRng.hash2(i, int(cars[i].origin.x), 919) % palette.size()])
+		var h: int = SimRng.hash2(i, int(cars[i].origin.x), 919)
+		parked.put(i, CAR_MODELS[h % CAR_MODELS.size()], cars[i], Color(float(KitLook.PAINT_ROW + int(h / 7.0) % KitLook.PAINTS.size()), 0.0, 0.0, 0.0), 3.0)
 	if _smoke != null:
 		_smoke.queue_free()
 		_smoke = null
 	if not chim.is_empty():
 		_smoke = VillageLife.smoke(chim)
 		add_child(_smoke)
+		_tint_smoke()
 
 
 func _chunk_key(b: Building) -> Vector2i:
@@ -1215,7 +1190,8 @@ func _rebuild_chunks() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for b2: Building in (members.get(key2, []) as Array):
 			var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b2.rot)), Vector3(b2.x, _pad_height(b2), b2.z))
-			st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf)
+			if (_bmesh[b2.id] as ArrayMesh).get_surface_count() > 0:
+				st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf)
 			var ym: ArrayMesh = _ymesh.get(b2.id, null) as ArrayMesh
 			if ym != null and ym.get_surface_count() > 0:
 				st.append_from(ym, 0, xf)
@@ -1398,8 +1374,8 @@ func _rebuild_grid_trees() -> void:
 		_grid_forest = MultiMeshInstance3D.new()
 		_grid_forest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_grid_forest)
-		var mesh: ArrayMesh = Props.fir(true)
-		mesh.surface_set_material(0, building_mat)
+		var mesh: ArrayMesh = KitMesh.build("epicea_c", FIR)
+		mesh.surface_set_material(0, tree_mat)
 		var mm0: MultiMesh = MultiMesh.new()
 		mm0.transform_format = MultiMesh.TRANSFORM_3D
 		mm0.mesh = mesh
@@ -1419,6 +1395,26 @@ func _flat_material(alpha: bool) -> StandardMaterial3D:
 	return m
 
 
+## Lampadaires de fonte du kit, un seul appel de dessin.
+func _set_lamps(posts: Array[Transform3D]) -> void:
+	if _lamps == null:
+		_lamps = MultiMeshInstance3D.new()
+		var mm0: MultiMesh = MultiMesh.new()
+		mm0.transform_format = MultiMesh.TRANSFORM_3D
+		mm0.use_colors = true
+		mm0.use_custom_data = true
+		mm0.mesh = KitField.mesh_of("lampadaire")
+		_lamps.multimesh = mm0
+		_lamps.material_override = kit_mat
+		add_child(_lamps)
+	var mm: MultiMesh = _lamps.multimesh
+	mm.instance_count = posts.size()
+	for i: int in posts.size():
+		mm.set_instance_transform(i, posts[i])
+		mm.set_instance_color(i, Color.WHITE)
+		mm.set_instance_custom_data(i, Color(0.0, 0.0, 0.0, 0.0))
+
+
 func _refresh_city() -> void:
 	var c: City = game.city
 	if c.road_version != _road_ver:
@@ -1427,13 +1423,17 @@ func _refresh_city() -> void:
 		if _city_roads != null:
 			_city_roads.queue_free()
 		var k: MeshKit = MeshKit.new()
-		CityRoads.build(k, c)
+		var posts: Array[Transform3D] = []
+		CityRoads.build(k, c, posts)
 		_city_roads = _add_mesh(k, false)
+		if _city_roads.mesh != null and _city_roads.mesh.get_surface_count() > 0:
+			_city_roads.mesh.surface_set_material(0, road_mat)
+		_set_lamps(posts)
 		if _walkers != null:
 			_walkers.queue_free()
 		_walkers = VillageLife.walkers(_road_paths, 70)
 		add_child(_walkers)
-		if _cars != null:
+		if not _car_state.is_empty():
 			_set_car_paths()
 	if c.line_version != _line_ver or c.road_version != _bus_road_ver:
 		_line_ver = c.line_version
@@ -1608,7 +1608,8 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 			b.x = ctr.x
 			b.z = ctr.y
 			b.style_seed = 4242
-			_ghost.mesh = BuildingMesh.build(b, 3.0, 100.0, false)
+			var model: String = KitLook.model_for(b)
+			_ghost.mesh = KitMesh.build(model + "_l") if model != "" else BuildingMesh.build(b, 3.0, 100.0, false)
 			_ghost.position = Vector3(ctr.x, _pad_height(b), ctr.y)
 	_ghost.rotation = Vector3(0.0, deg_to_rad(rot_deg), 0.0)
 	(_ghost.material_override as StandardMaterial3D).albedo_color = Color(0.55, 0.95, 0.62, 0.7) if ok else Color(1.0, 0.38, 0.32, 0.7)

@@ -8,7 +8,10 @@ from kit import UP, V, Mesh, unit
 
 
 # ------------------------------------------------------------------------------------------------ arbres
-def epicea(seed, h=9., tiers=13, per=11, segs=3, base=.9, spread=.30, trunk=6):
+LITE = False          # version lointaine des voitures et des passants
+
+
+def epicea(seed, h=9., tiers=13, per=11, segs=3, base=.9, spread=.30, trunk=6, fat=1.):
     """Épicéa : étages de rameaux retombants, plus courts vers la cime. Feuillage à deux faces (matière sans élimination)."""
     m = Mesh(seed)
     g = m.rng
@@ -26,7 +29,7 @@ def epicea(seed, h=9., tiers=13, per=11, segs=3, base=.9, spread=.30, trunk=6):
             L = R * (.80 + .35 * g.random())
             droop = .30 + .22 * (1 - f)
             pt = lambda q: d * (L * q) + UP * (y + L * (.10 * q - droop * q ** 1.7 + .10 * max(0, q - .75)))
-            wd = lambda q: L * .34 * (math.sin(math.pi * min(1, .16 + q * .86)) ** .8) * (1 - .25 * q) + .015
+            wd = lambda q: fat * L * .34 * (math.sin(math.pi * min(1, .16 + q * .86)) ** .8) * (1 - .25 * q) + .015
             for i in range(segs):
                 q0, q1 = i / segs, (i + 1) / segs
                 c0, c1 = pt(q0), pt(q1)
@@ -101,7 +104,7 @@ def voiture(kind, seed=1):
     zf, zr = L / 2, -L / 2
     lerp = lambda a, b, t: a + (b - a) * min(1, max(0, t))
     # Coque basse : sections superelliptiques le long de z.
-    N, K = 26, 20
+    N, K = (10, 10) if LITE else (26, 20)
     zs = [zr + L * (.5 - .5 * math.cos(math.pi * i / N)) for i in range(N + 1)]
 
     def top(z):
@@ -170,6 +173,10 @@ def voiture(kind, seed=1):
     for z in P["wb"]:
         for s in (-1, 1):
             x = s * (W / 2 - .10)
+            if LITE:
+                m.tube([V(x - s * .10, r, z), V(x + s * .115, r, z)], r, "tyre", 9)
+                m.tube([V(x + s * .11, r, z), V(x + s * .125, r, z)], [r * .6, r * .5], "chrome", 6)
+                continue
             arc = [V(s * (W / 2 + .012), r + (r + .07) * math.sin(math.pi * k / 12), z + (r + .07) * math.cos(math.pi * k / 12)) for k in range(13)]
             c = V(s * (W / 2 + .012), r, z)
             for a, b in zip(arc, arc[1:]):
@@ -202,7 +209,7 @@ def voiture(kind, seed=1):
         m.box(V(-.012, .45, zr - .012), V(.012, roof_ - .15, zr + .05), "tyre")
     m.push((0, roof_ + (.43 if kind == "suv" else .015), (zb[1] + zb[2]) / 2))
     snow_cap(m, V(-.04 if kind == "suv" else 0, 0, -.1 if kind == "suv" else 0), .36 if kind == "suv" else w1 * .86,
-             1.0 if kind == "suv" else (zb[2] - zb[1]) / 2 * .93, .10 if kind == "suv" else .15, 8)
+             1.0 if kind == "suv" else (zb[2] - zb[1]) / 2 * .93, .10 if kind == "suv" else .15, 3 if LITE else 8)
     m.pop()
     return m
 
@@ -210,6 +217,9 @@ def voiture(kind, seed=1):
 # ------------------------------------------------------------------------------------------------ passants et mobilier
 def ovale(m, rings, slot, sides=12, top=False, bottom=False):
     """Volume à sections ovales empilées : (y, demi-largeur, demi-épaisseur, décalage en z). Normales lissées."""
+    if LITE:
+        sides = max(5, sides // 2)
+        rings = rings if len(rings) < 7 else [rings[k] for k in sorted({0, *range(0, len(rings), 3), len(rings) - 1})]
     P, N = [], []
     for i, (y, rx, rz, cz) in enumerate(rings):
         lo, hi = rings[max(i - 1, 0)], rings[min(i + 1, len(rings) - 1)]
