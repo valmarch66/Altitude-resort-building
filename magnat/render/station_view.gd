@@ -1751,7 +1751,7 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 		if String(it["kind"]) in ["civic", "place"]:
 			_ghost.mesh = KitMesh.build(CivicLook.model(item_id if String(it["kind"]) == "civic" else "place") + "_l")
 			_ghost_xf = _civic_at(p, rot_deg, item_id if String(it["kind"]) == "civic" else "place")
-			if String(it["kind"]) == "civic" and float(it["radius"]) > 0.0:
+			if String(it["kind"]) == "civic" and float(it.get("radius", 0.0)) > 0.0:
 				var kc: MeshKit = MeshKit.new()
 				CityRoads.radius_ring(kc, float(it["radius"]))
 				kc.st.commit(_ghost.mesh as ArrayMesh)

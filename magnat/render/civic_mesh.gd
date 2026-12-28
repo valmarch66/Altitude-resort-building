@@ -157,8 +157,8 @@ static func _pad(k: MeshKit, hx: float, hz: float, col: Color) -> void:
 # =============================================================================================
 static func site(k: MeshKit, it: Dictionary, base: Transform3D, progress: float, key: int) -> void:
 	k.xform = base
-	var hx: float = float(it["w"]) * 0.42
-	var hz: float = float(it["d"]) * 0.42
+	var hx: float = float(it.get("w", 20.0)) * 0.42
+	var hz: float = float(it.get("d", 17.0)) * 0.42
 	_pad(k, hx + 1.6, hz + 1.6, Color(0.62, 0.55, 0.46))
 	# Palissade de chantier en panneaux de bois clair.
 	for side: Array in [[Vector2(-hx - 1.2, -hz - 1.2), Vector2(hx + 1.2, -hz - 1.2)], [Vector2(-hx - 1.2, hz + 1.2), Vector2(hx + 1.2, hz + 1.2)],

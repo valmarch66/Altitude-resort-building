@@ -35,6 +35,7 @@ func _initialize() -> void:
 	var c: City = game.city
 	var shot: String = String(opts.get("shot", "civic"))
 	game.cash += 3000000
+	c.tier = maxi(c.tier, 1)
 	# Réseau : une avenue et des rues autour du centre.
 	c.build_road(game, Vector2i(9, 13), Vector2i(19, 13), City.ROAD_AVENUE)
 	c.build_road(game, Vector2i(13, 10), Vector2i(13, 18))

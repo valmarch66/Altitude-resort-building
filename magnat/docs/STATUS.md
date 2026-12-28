@@ -7,6 +7,21 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 4, entreprises et finances (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Règles : `sim/firms.gd` (classe `Firms`, `game.firms`). Huit métiers, trois tailles, trois politiques de prix, demande selon habitants,
+  visiteurs et chantiers, conjoncture en quatre temps, prêt porté par l'entreprise, caisse, dividendes, associé à 30 %, rachat des affaires familiales.
+- Synergies (contrôle d'au moins la moitié) : bois et construction sur les chantiers, menuiserie sur les rénovations, hydro sur l'énergie et les
+  remontées, autocars sur les skieurs, fromagerie et brasserie sur l'attractivité et les commerces, blanchisserie sur les frais de location.
+- Structure : nom propre, société immobilière (25 %, amortissements et travaux déduits, déficits reportés, pas d'abattement à la revente), holding.
+- Trésorerie : note de la banque A à D, crédit de trésorerie sur les biens, compte à terme avec réserve automatique.
+- Placement : les entreprises réutilisent les équipements publics de la carte (`F_CIVIC`, `city.civic`). Terrain à soi ou loué à la commune.
+- Modèles `tools/blender/entreprises.py` ; photos des fiches `assets/firms/*.webp`, prises dans le jeu.
+- Écrans : `ui/pages_firms.gd` (Mes biens > Entreprises, fiche, impôts, encarts Banque), catégorie « Métiers » de Construire, patrimoine, bilan du mois.
+- Sauvegarde : clé `firms`, optionnelle ; une ancienne partie démarre sans entreprise, en nom propre.
+- Contrôle : `tests/test_firms.gd`, `tools/balance_firms.gd` (rentabilité par taille de village), étape `_entreprises` du parcours au doigt.
+- Vérifié : 96 tests, parcours au doigt complet, équilibrage 3 ans inchangé sans entreprise (4,4 à 4,8 M€ en vendant, 6,9 à 8,2 M€ en louant).
+- Pas encore fait : fusion de deux entreprises, intégration fiscale, terrain agricole.
+
 ## Phase 3 bis, accueil, station au joueur, majordome (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
 - Accueil : tableau rendu par `tools/blender/accueil.py` (Cycles, deux plans, portrait et paysage), étalonné par `tools/make_hero.py` vers
   `assets/hero/` ; animé sur la page de chargement (`web/shell.html`) puis dans le jeu (`ui/hero.gd`), même cadrage. Le jeu appelle

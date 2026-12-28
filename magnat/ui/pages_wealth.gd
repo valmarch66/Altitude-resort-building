@@ -3,7 +3,7 @@ extends RefCounted
 ## « Mon patrimoine » : tout ce que vous possédez sur une seule fiche, ouverte en touchant le bandeau du haut.
 ## Valeur nette et courbe, répartition, revenus et dépenses d'un mois ordinaire, points à traiter, rendement de chaque bien.
 
-const COLORS: Dictionary = {"immo": Color("1F3B63"), "terrain": Color("8FA9C4"), "placement": Color("C99A3B"), "cash": Color("3E8E6B")}
+const COLORS: Dictionary = {"immo": Color("1F3B63"), "terrain": Color("8FA9C4"), "placement": Color("C99A3B"), "cash": Color("3E8E6B"), "firms": Color("A65A3C")}
 
 
 static func _note(text: String, col: Color = Kit.SLATE_SOFT) -> Label:
@@ -22,7 +22,7 @@ static func _tone(v: int) -> Color:
 
 ## Ce que vous possédez et devez, poste par poste. La somme (dettes déduites) est exactement Game.net_worth().
 static func assets(g: Game) -> Dictionary:
-	var d: Dictionary = {"immo": 0, "terrain": 0, "placement": g.markets.value(), "cash": g.cash, "debt": 0}
+	var d: Dictionary = {"immo": 0, "terrain": 0, "placement": g.markets.value(), "cash": g.cash, "debt": 0, "firms": 0}
 	for l: Lot in g.lots:
 		if l.owner == 0:
 			d["immo"] = int(d["immo"]) + g.value_of(l)
@@ -32,7 +32,9 @@ static func assets(g: Game) -> Dictionary:
 			d["terrain"] = int(d["terrain"]) + g.plot_value(b) + b.cost_paid
 	if g.city != null:
 		d["terrain"] = int(d["terrain"]) + int(g.city.pending(g)["paid"]) + g.city.land_value(g)
-		d["debt"] = int(d["debt"]) + g.city.credit_debt()
+		d["debt"] = int(d["debt"]) + g.city.credit_debt() + g.firms.loan_debt()
+		d["firms"] = g.firms.value(g)
+		d["placement"] = int(d["placement"]) + g.firms.deposit
 	return d
 
 
@@ -57,13 +59,21 @@ static func month_flow(g: Game) -> Array[Array]:
 		out.append(["Commerces", shops])
 	if g.city != null:
 		out.append(["Domaine skiable", int(float(Resort.year_net(g.city.domain, g.city)) / 12.0)])
+		var part: int = 0
+		for f: Dictionary in g.firms.mine():
+			if Firms.is_open(g, f):
+				part += int(float(g.firms.year_net(g, f)) / 12.0 * float(f["share"]))
+		if part != 0:
+			out.append(["Entreprises", part])
+		if g.firms.structure > 0:
+			out.append(["Comptable du groupe", -int(Firms.STRUCTURES[g.firms.structure][2])])
 	var inv: int = int(float(g.markets.yearly_income(g)) / 12.0 * (1.0 - Catalog.FLAT_TAX))
 	if inv > 0:
 		out.append(["Placements", inv])
 	out.append(["Charges des biens", -charges])
 	out.append(["Majordome et agences", -(fees + Butler.month_wage(g))])
 	out.append(["Mensualités des prêts", -g.monthly_debt()])
-	out.append(["Impôt sur les loyers", -maxi(0, int(float(rent + shops - fees - Butler.month_wage(g) - charges - interest) * Catalog.RENT_TAX))])
+	out.append(["Impôt sur les loyers", -g.firms.property_tax(g, rent + shops - fees - Butler.month_wage(g) - charges - interest, 0, false)])
 	return out
 
 
@@ -139,13 +149,15 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 		hud.rerender()))
 	# Répartition.
 	body.add_child(Kit.section("Ce que vous possédez"))
-	var gross: int = int(d["immo"]) + int(d["terrain"]) + int(d["placement"]) + maxi(0, int(d["cash"]))
+	var gross: int = int(d["immo"]) + int(d["terrain"]) + int(d["placement"]) + maxi(0, int(d["cash"])) + maxi(0, int(d["firms"]))
 	var card: PanelContainer = Kit.card()
 	var cv: VBoxContainer = Kit.vbox(7)
 	card.add_child(cv)
-	cv.add_child(share_bar([[int(d["immo"]), COLORS["immo"]], [int(d["terrain"]), COLORS["terrain"]], [int(d["placement"]), COLORS["placement"]], [maxi(0, int(d["cash"])), COLORS["cash"]]]))
-	for row: Array in [["immo", "Biens immobiliers", "mine"], ["terrain", "Terrains et chantiers", "works"], ["placement", "Placements", "invest"], ["cash", "Trésorerie", "bank"]]:
+	cv.add_child(share_bar([[int(d["immo"]), COLORS["immo"]], [int(d["terrain"]), COLORS["terrain"]], [maxi(0, int(d["firms"])), COLORS["firms"]], [int(d["placement"]), COLORS["placement"]], [maxi(0, int(d["cash"])), COLORS["cash"]]]))
+	for row: Array in [["immo", "Biens immobiliers", "mine"], ["terrain", "Terrains et chantiers", "works"], ["firms", "Entreprises", "firms"], ["placement", "Placements", "invest"], ["cash", "Trésorerie", "bank"]]:
 		var key2: String = String(row[0])
+		if key2 == "firms" and g.city == null:
+			continue
 		cv.add_child(_line(hud, String(row[1]), Catalog.money(int(d[key2])), Catalog.pct(float(maxi(0, int(d[key2]))) / float(maxi(1, gross))), COLORS[key2] as Color, String(row[2])))
 	cv.add_child(Kit.separator())
 	cv.add_child(Kit.kv("Dettes restantes", Catalog.neg(int(d["debt"])), Kit.RED if int(d["debt"]) > 0 else Kit.SLATE))

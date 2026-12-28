@@ -56,6 +56,12 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesInvest.asset(hud, game, state, body)
 		"wealth":
 			return PagesWealth.page(hud, game, state, body)
+		"firms":
+			return PagesFirms.page(hud, game, state, body)
+		"firm":
+			return PagesFirms.firm(hud, game, id, state, body)
+		"tax":
+			return PagesFirms.tax(hud, game, state, body)
 		"venture":
 			return _venture(id, body)
 		"venture_open":
@@ -321,6 +327,8 @@ func _plot_row(p: Building) -> Button:
 # =============================================================================================
 
 func _mine(body: VBoxContainer) -> Dictionary:
+	if game.city != null:
+		body.add_child(PagesFirms.switcher(hud, game, "mine"))
 	var mine: Array[Lot] = game.my_lots()
 	var value: int = 0
 	var rent: int = 0
@@ -407,6 +415,8 @@ func _bank(state: Dictionary, body: VBoxContainer) -> Dictionary:
 	capl.add_theme_color_override("font_color", Kit.CREAM_DEEP)
 	v.add_child(capl)
 	body.add_child(c)
+	if game.city != null:
+		PagesFirms.bank_cards(hud, game, state, body)
 	# --- Un encart par prêt ---
 	if loans.is_empty():
 		body.add_child(_note("Aucun prêt en cours. La banque finance jusqu'à 90 % d'un achat et 85 % d'une construction, selon vos revenus."))

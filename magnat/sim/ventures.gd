@@ -59,10 +59,10 @@ static func month_revenue(g: Game, l: Lot, mi: int, boost: float) -> float:
 
 
 ## Charges d'un mois : achats, personnel (saisonniers en plus l'hiver), charges fixes.
-static func month_costs(l: Lot, revenue: float, mi: int) -> Dictionary:
+static func month_costs(l: Lot, revenue: float, mi: int, supply: float = 1.0) -> Dictionary:
 	var v: Dictionary = data(l)
 	var season: float = float((v["season"] as Array)[mi])
-	var cogs: float = revenue * float(v["cogs"]) * GAMME_COGS[clampi(l.v_gamme, 1, 3)]
+	var cogs: float = revenue * float(v["cogs"]) * GAMME_COGS[clampi(l.v_gamme, 1, 3)] * supply
 	var heads: float = float(v["staff"]) * STAFF_MULT[clampi(l.v_staff, 1, 3)] * _size_factor(l)
 	var staff: float = heads * (0.35 + 0.65 * season) * float(Catalog.VENTURE_WAGE) * (1.1 if l.v_gamme >= 3 else 1.0)
 	var fixed: float = float(v["fixed"]) * (1.0 + 0.1 * float(l.v_level))
@@ -74,7 +74,7 @@ static func est_month_profit(g: Game, l: Lot) -> int:
 	var s: float = 0.0
 	for mi: int in 12:
 		var rev: float = month_revenue(g, l, mi, 1.0)
-		s += rev - float(month_costs(l, rev, mi)["total"])
+		s += rev - float(month_costs(l, rev, mi, g.firms.shop_factor(g))["total"])
 	return int(s / 12.0)
 
 
@@ -238,7 +238,7 @@ static func step_day(g: Game) -> void:
 		if l.owner != 0 or not l.is_open() or l.in_works():
 			continue
 		var rev: float = month_revenue(g, l, mi, g.demand_boost) / 30.0
-		var cost: float = float(month_costs(l, rev * 30.0, mi)["total"]) / 30.0
+		var cost: float = float(month_costs(l, rev * 30.0, mi, g.firms.shop_factor(g))["total"]) / 30.0
 		var net: int = int(rev - cost)
 		g.cash += net
 		l.month_income += net

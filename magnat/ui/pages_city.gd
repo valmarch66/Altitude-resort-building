@@ -101,8 +101,8 @@ static func show_city(hud: Hud, g: Game) -> void:
 		var row: VBoxContainer = Kit.vbox(2)
 		if c.has_civic(id2):
 			var cov: float = c.coverage(g, id2)
-			row.add_child(Kit.kv(String(it2["name"]), "couvre %s des maisons" % Catalog.pct(cov) if float(it2["radius"]) > 0.0 else "toute la ville", Kit.GREEN))
-			if float(it2["radius"]) > 0.0:
+			row.add_child(Kit.kv(String(it2["name"]), "couvre %s des maisons" % Catalog.pct(cov) if float(it2.get("radius", 0.0)) > 0.0 else "toute la ville", Kit.GREEN))
+			if float(it2.get("radius", 0.0)) > 0.0:
 				row.add_child(Kit.progress(cov, Kit.GREEN))
 		elif c.has_civic(id2, false):
 			row.add_child(Kit.kv(String(it2["name"]), "en chantier", Kit.GOLD))

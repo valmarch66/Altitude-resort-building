@@ -40,6 +40,8 @@ var pistes: Array[Dictionary] = []
 var last: Dictionary = {}      ## dernier bilan mensuel des forfaits
 var version: int = 0           ## change à chaque modification visible
 var pass_price: int = 24       ## forfait journée (€), fixé par le joueur (voir Resort)
+var power: float = 1.0         ## entretien, baissé par votre centrale (Firms.refresh, non sauvegardé)
+var coach: float = 1.0         ## skieurs amenés par vos autocars
 var works: Dictionary = {}     ## équipements du domaine : identifiant -> jours de travaux restants (0 : ouvert)
 var history: Array[int] = []   ## résultat net des 24 derniers mois
 

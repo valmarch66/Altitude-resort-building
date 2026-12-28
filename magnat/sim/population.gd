@@ -225,7 +225,9 @@ func _supply_and_jobs(c: City, g: Game) -> void:
 			if l.kind == "venue":
 				venues += 1
 	for id2: String in c.civic_types():
-		jobs_year += float(CIVIC_JOBS.get(id2, 1.0))
+		if not Firms.is_firm(id2):
+			jobs_year += float(CIVIC_JOBS.get(id2, 1.0))
+	jobs_year += c.firm_jobs
 	jobs_year += 1.5 * float(c.lines.size())
 	# Les lits touristiques font travailler : ménage, accueil, école de ski, location de matériel.
 	var beds: float = tour_supply[0] + tour_supply[1] + tour_supply[2]
@@ -241,8 +243,8 @@ func _wants(c: City, g: Game) -> void:
 	var dv: float = 0.0   # envie de s'installer apportée par les équipements (école, médical, parc...)
 	var dt: float = 0.0   # touristes attirés par les équipements (office de tourisme, gare...)
 	for id: String in c.civic_types():
-		dv += float(City.item(id)["res"])
-		dt += float(City.item(id)["tour"])
+		dv += float(City.item(id).get("res", 0.0))
+		dt += float(City.item(id).get("tour", 0.0))
 	var places: float = float(c._places())
 	# Envie de vivre ici sans y travailler (télétravail, retraite, emploi dans la vallée) : rang, places, équipements.
 	var base: float = (60.0 + 60.0 * float(c.tier) + 6.0 * places + 160.0 * dv) * fa

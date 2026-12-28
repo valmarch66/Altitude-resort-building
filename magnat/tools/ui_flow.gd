@@ -333,6 +333,7 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _press("Fermer")
 	await _domaine(bm)
 	await _nouveautes()
+	await _entreprises()
 
 
 func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
@@ -605,6 +606,70 @@ func _nouveautes() -> void:
 	Butler.hire(game, false)
 	hud.close_modal()
 	hud.close_sheet()
+
+
+## Phase 4 : créer une entreprise depuis sa fiche, régler les prix, céder des parts, société, réserve automatique, crédit.
+func _entreprises() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	game.cash += 2500000
+	game.city.pop = maxi(game.city.pop, 420)
+	game.city.tourists = maxi(game.city.tourists, 300)
+	hud.open_page("mine", -1, {})
+	await _press("Entreprises")
+	_check(hud._sheet_title.text == "Entreprises", "onglet Entreprises ouvert")
+	await _press_meta("create", "fromagerie")
+	await _frames(20)
+	_check(bm.active and bm.item_pick == "fromagerie" and bm.sel_parcel >= 0, "emplacement conseillé, entreprise choisie")
+	var at: int = bm.sel_parcel
+	await _press("Construire ·")
+	var f: Dictionary = game.firms.find("fromagerie")
+	_check(not f.is_empty(), "fromagerie en chantier")
+	if f.is_empty():
+		return
+	bm.set_active(false)
+	game.city.civic_at(at)["left"] = 0
+	game.firms.refresh(game)
+	f["cash"] = 0
+	f["loan"] = 0
+	hud.open_page("firms", -1, {})
+	await _press_meta("firm", "fromagerie")
+	_check(hud._sheet_title.text == "Fromagerie", "fiche de l'entreprise")
+	await _press("Haut de gamme")
+	_check(int(f["price"]) == 2, "politique de prix réglée")
+	await _press("Faire entrer un associé")
+	_check(absf(float(f["share"]) - 0.7) < 0.01, "associé à 30 %")
+	await _press("Racheter le reste")
+	_check(float(f["share"]) > 0.99, "parts rachetées")
+	await _press("Agrandir ·")
+	_check(int(f["grow"]) > 0, "agrandissement lancé")
+	while game.my_lots().size() < 3 and not game.listings().is_empty():
+		if game.buy(game.listings()[0], game.listings()[0].ask, 1.0, 20) != "":
+			break
+	hud.open_page("tax", -1, {})
+	await _press("Créer · 9")
+	await _press("Confirmer : choix définitif")
+	_check(game.firms.structure == 1, "société créée")
+	hud.open_page("bank", -1, {})
+	await _press("250 k€")
+	_check(game.firms.sweep and game.cash == 250000 and game.firms.deposit > 0, "réserve automatique : l'excédent est placé")
+	await _press("Tout reprendre")
+	_check(game.firms.deposit == 0, "compte à terme repris")
+	if game.firms.refi_room(game) >= 20000:
+		await _press("Recevoir")
+		_check(game.firms.loans.size() == 1, "crédit de trésorerie reçu")
+	for i: int in 65:
+		game.step_day()
+		hud.close_modal()
+	hud.close_sheet()
+	await _frames(20)
+	f["grow"] = 0
+	hud.open_page("firm", at, {})
+	await _press("Tout vendre")
+	await _press("Confirmer la vente")
+	_check(float(game.firms.find("fromagerie").get("share", 0.0)) <= 0.0, "entreprise vendue")
+	hud.close_modal()
+	hud.close_sheet()
+	await _frames(90)   # la caméra finit de se recentrer
 
 
 func _vente() -> void:

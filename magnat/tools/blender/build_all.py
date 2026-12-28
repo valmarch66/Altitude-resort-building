@@ -7,6 +7,7 @@ import numpy as np
 import batiments as B
 import decor as D
 import engins as E
+import entreprises as F
 import publics as P
 import skieurs as S
 from kit import Mesh, bake, write
@@ -29,7 +30,7 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "chalet_luxe": lambda: B.chalet(13, 13.2, 13.5, luxe=True), "ferme": lambda: B.chalet(17, 13.0, 14.5, farm=True),
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
-PUB = {"pub_" + k: g for k, g in P.PUBLICS.items()}
+PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS}.items()}
 
 
 GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},

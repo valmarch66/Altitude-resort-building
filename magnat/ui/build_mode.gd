@@ -488,6 +488,9 @@ func _demolish_label() -> String:
 		return "Place publique sélectionnée."
 	if game.city.feature[sel_parcel] == City.F_RAIL:
 		return "Chemin de fer sélectionné : la gare et toute la voie seront démontées."
+	if game.city.feature[sel_parcel] == City.F_CIVIC and not game.firms.at(sel_parcel).is_empty():
+		var fd: Dictionary = game.firms.at(sel_parcel)
+		return "%s : l'entreprise disparaît et son prêt est à solder. La vendre rapporte bien plus." % Firms.label(fd) if float(fd["share"]) >= 0.99 else ""
 	if game.city.feature[sel_parcel] == City.F_CIVIC:
 		return "%s sélectionnée : ses effets disparaîtront." % String(City.item(String(game.city.civic_at(sel_parcel)["id"]))["name"])
 	if game.city.bld[sel_parcel] >= 0:
@@ -620,6 +623,14 @@ func _show_ghost() -> void:
 		view.set_preview([] as Array[int], [] as Array[int], true)
 	if err != "":
 		_say(err, true)
+	elif it.has("firm"):
+		var plan2: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
+		var y: int = game.firms.year_net(game, game.firms.sample(game, item_pick))
+		var loud: float = float((it["nuis"] as Array)[1])
+		_say("%s · %s%s · %s · bénéfice estimé %s%s par an.%s%s" % [String(it["name"]), Kit.short_money(int(it["cost"])),
+			", dont prêt %s" % Kit.short_money(int(plan2["loan"])) if int(plan2["loan"]) > 0 else "", Catalog.days(int(it["days"])), "+" if y >= 0 else "", Kit.short_money(y),
+			" Bruit et camions : préférez une zone d'artisanat à l'écart." if loud > 0.0 else "",
+			"" if game.city.owner[sel_parcel] == City.PLAYER else " Terrain loué à la commune."])
 	elif String(it["kind"]) == "civic":
 		var f: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
 		var gain: int = game.city.gain_if_open(game, item_pick, sel_parcel)
@@ -733,7 +744,7 @@ func _rebuild_ctx() -> void:
 				var ck: String = String(ca[0])
 				var con: bool = ck == cat_pick
 				var cb: Button = _button(String(ca[2]), Kit.INK if con else Color(Kit.CREAM, 1.0), Kit.BRASS_LIGHT if con else Kit.INK, Kit.BRASS if con else Kit.LINE, 44.0)
-				cb.add_theme_font_size_override("font_size", 12)
+				cb.add_theme_font_size_override("font_size", 11)
 				cb.custom_minimum_size.x = 0
 				cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				cb.tooltip_text = String(ca[1])
@@ -747,7 +758,7 @@ func _rebuild_ctx() -> void:
 				cats.add_child(cb)
 			_ctx.add_child(cats)
 			var grid2: GridContainer = GridContainer.new()
-			grid2.columns = 6 if City.items_in(cat_pick).size() == 6 else 5
+			grid2.columns = {6: 6, 8: 4}.get(City.items_in(cat_pick).size(), 5)
 			grid2.add_theme_constant_override("h_separation", 6)
 			grid2.add_theme_constant_override("v_separation", 6)
 			for it: Dictionary in City.items_in(cat_pick):
@@ -771,7 +782,11 @@ func _rebuild_ctx() -> void:
 			var civ: bool = String(it2["kind"]) == "civic"
 			if civ:
 				var ic: int = int(it2["cost"])
-				_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), game.city.funding(game, item_pick, ic, true), _show_ghost))
+				var lent: Dictionary = game.city.funding(game, item_pick, ic, true)
+				if it2.has("firm") and int(lent["loan"]) <= 0:
+					civic_credit = false
+				else:
+					_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), lent, _show_ghost))
 			var due: int = int((game.city.funding(game, item_pick, int(it2["cost"]), civic_credit) if civ else game.city.finance(game, it2))["down"])
 			var vb: Button = _button("Construire · %s" % Kit.short_money(due), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1208,6 +1223,46 @@ class ToolGlyph extends Control:
 					P.call(0.5, 0.94), P.call(0.32, 0.88), P.call(0.2, 0.64), P.call(0.3, 0.36), P.call(0.5, 0.06)])
 				draw_polyline(fl, c, w, true)
 				draw_colored_polygon(PackedVector2Array([P.call(0.5, 0.5), P.call(0.6, 0.7), P.call(0.56, 0.84), P.call(0.44, 0.84), P.call(0.4, 0.7)]), c)
+			"item_scierie":
+				draw_arc(P.call(0.5, 0.5), s * 0.30, 0.0, TAU, 24, c, w, true)
+				draw_circle(P.call(0.5, 0.5), s * 0.07, c)
+				for t0: int in 8:
+					var td: Vector2 = Vector2.RIGHT.rotated(TAU * float(t0) / 8.0)
+					draw_line(P.call(0.5, 0.5) + td * s * 0.30, P.call(0.5, 0.5) + td.rotated(0.22) * s * 0.44, c, w * 1.2, true)
+			"item_menuiserie":
+				draw_line(P.call(0.18, 0.88), P.call(0.62, 0.40), c, w * 1.8, true)
+				draw_colored_polygon(PackedVector2Array([P.call(0.42, 0.24), P.call(0.58, 0.10), P.call(0.90, 0.42), P.call(0.74, 0.56)]), c)
+			"item_btp":
+				draw_line(P.call(0.34, 0.92), P.call(0.34, 0.12), c, w * 1.4, true)
+				draw_line(P.call(0.10, 0.26), P.call(0.92, 0.26), c, w * 1.4, true)
+				draw_line(P.call(0.34, 0.12), P.call(0.80, 0.26), c, w * 0.8, true)
+				draw_line(P.call(0.76, 0.26), P.call(0.76, 0.58), c, w * 0.8, true)
+				draw_rect(Rect2(P.call(0.66, 0.58), Vector2(s * 0.2, s * 0.16)), c, false, w)
+				draw_line(P.call(0.18, 0.92), P.call(0.50, 0.92), c, w * 1.4, true)
+			"item_hydro":
+				draw_colored_polygon(PackedVector2Array([P.call(0.58, 0.06), P.call(0.26, 0.54), P.call(0.47, 0.54), P.call(0.40, 0.82), P.call(0.74, 0.38), P.call(0.53, 0.38)]), c)
+				draw_polyline(PackedVector2Array([P.call(0.10, 0.92), P.call(0.26, 0.86), P.call(0.42, 0.92), P.call(0.58, 0.86), P.call(0.74, 0.92), P.call(0.90, 0.86)]), c, w, true)
+			"item_fromagerie":
+				draw_polyline(PackedVector2Array([P.call(0.08, 0.52), P.call(0.72, 0.20), P.call(0.92, 0.52), P.call(0.92, 0.84), P.call(0.08, 0.84), P.call(0.08, 0.52), P.call(0.92, 0.52)]), c, w, true)
+				draw_circle(P.call(0.34, 0.68), s * 0.06, c)
+				draw_circle(P.call(0.64, 0.70), s * 0.08, c)
+			"item_brasserie":
+				draw_polyline(PackedVector2Array([P.call(0.20, 0.34), P.call(0.24, 0.90), P.call(0.62, 0.90), P.call(0.66, 0.34), P.call(0.20, 0.34)]), c, w, true)
+				draw_arc(P.call(0.66, 0.58), s * 0.17, -PI * 0.5, PI * 0.5, 12, c, w, true)
+				for mx: float in [0.28, 0.43, 0.58]:
+					draw_circle(P.call(mx, 0.26), s * 0.11, c)
+			"item_cars":
+				draw_rect(Rect2(P.call(0.08, 0.24), Vector2(s * 0.84, s * 0.50)), c, false, w)
+				draw_line(P.call(0.08, 0.50), P.call(0.92, 0.50), c, w, true)
+				draw_line(P.call(0.36, 0.24), P.call(0.36, 0.50), c, w, true)
+				draw_line(P.call(0.64, 0.24), P.call(0.64, 0.50), c, w, true)
+				draw_circle(P.call(0.28, 0.78), s * 0.09, c)
+				draw_circle(P.call(0.72, 0.78), s * 0.09, c)
+			"item_blanchisserie":
+				draw_rect(Rect2(P.call(0.16, 0.08), Vector2(s * 0.68, s * 0.84)), c, false, w)
+				draw_line(P.call(0.16, 0.26), P.call(0.84, 0.26), c, w, true)
+				draw_arc(P.call(0.5, 0.58), s * 0.21, 0.0, TAU, 24, c, w, true)
+				draw_line(P.call(0.36, 0.62), P.call(0.64, 0.56), c, w, true)
 			"item_dechets":
 				draw_polyline(PackedVector2Array([P.call(0.2, 0.3), P.call(0.28, 0.92), P.call(0.72, 0.92), P.call(0.8, 0.3)]), c, w, true)
 				draw_line(P.call(0.1, 0.26), P.call(0.9, 0.26), c, w * 1.2, true)

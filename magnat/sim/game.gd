@@ -27,6 +27,7 @@ var overdraft_months: int = 0
 var buildings: Array[Building] = []
 var lots: Array[Lot] = []
 var rival_cash: Array[int] = []
+var firms: Firms = Firms.new()             ## entreprises, structure et trésorerie du groupe (sim/firms.gd)
 var butler: Dictionary = Butler.fresh()   ## majordome : consignes et journal (sim/butler.gd)
 var flags: Dictionary = {}
 var objective: int = 0
@@ -64,6 +65,7 @@ func _init() -> void:
 
 func new_game(seed_value: int = 20261211) -> void:
 	butler = Butler.fresh()
+	firms = Firms.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = Catalog.START_CASH
@@ -86,6 +88,7 @@ func new_game(seed_value: int = 20261211) -> void:
 ## Nouvelle partie « Hameau » : quelques fermes, une chapelle, une route, un téléski ; tout reste à construire.
 func new_hameau(seed_value: int = 20261212) -> void:
 	butler = Butler.fresh()
+	firms = Firms.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = WorldGen.HAMEAU_CASH
@@ -444,6 +447,7 @@ func net_worth() -> int:
 	if city != null:
 		w += int(city.pending(self)["paid"])   # chantiers : comptés au prix de revient, moins le prêt à venir
 		w += city.land_value(self) - city.credit_debt()
+		w += firms.value(self) - firms.loan_debt() + firms.deposit
 	return w + markets.value()
 
 
@@ -474,11 +478,14 @@ func monthly_income() -> int:
 			inc += int(float(est_month_rent(l)) * 0.8)
 	if city != null:
 		inc += int(float(maxi(0, Resort.year_net(city.domain, city))) / 12.0 * 0.7)   # le domaine skiable rassure la banque
+		for f: Dictionary in firms.mine():
+			inc += int(float(maxi(0, firms.year_net(self, f))) / 12.0 * float(f["share"]) * 0.5)
 	return inc
 
 
 func monthly_debt() -> int:
 	var s: int = city.credit_monthly() if city != null else 0
+	s += firms.loan_monthly()
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_monthly
@@ -499,6 +506,7 @@ func borrow_room() -> int:
 ## Capital restant dû, prêts des chantiers en cours compris.
 func total_debt() -> int:
 	var s: int = int(city.pending(self)["debt"]) + city.credit_debt() if city != null else 0
+	s += firms.loan_debt()
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_left
@@ -716,7 +724,7 @@ func works_cost(l: Lot, w: Dictionary, artisan: int) -> int:
 	var base: float = float(l.surface) * float(w["cost"]) + float(w.get("flat", 0))
 	if l.kind == "hotel":
 		base *= 0.6
-	return int(round(base * float(Catalog.ARTISANS[artisan]["cost"]) / 100.0)) * 100
+	return int(round(base * float(Catalog.ARTISANS[artisan]["cost"]) * firms.works_factor(self) / 100.0)) * 100
 
 
 func works_days(w: Dictionary, artisan: int) -> int:
@@ -926,6 +934,12 @@ func sale_breakdown(l: Lot, price: int) -> Dictionary:
 	var agency: int = int(float(price) * Catalog.AGENCY_SALE)
 	var cost_basis: int = l.buy_price + l.invested
 	var gain: int = price - agency - cost_basis
+	if firms.structure >= 1:
+		# Société : pas d'abattement pour durée, et les amortissements déduits reviennent dans le gain imposable.
+		var due: int = int(float(maxi(0, gain + int(firms.amort.get(str(l.id), 0)))) * Firms.FIRM_TAX)
+		var pen: int = int(float(l.loan_left) * 0.02)
+		return {"price": price, "agency": agency, "gain": gain, "tax": due, "loan": l.loan_left, "penalty": pen,
+			"net": price - agency - due - l.loan_left - pen, "abate": 0.0}
 	var years_held: float = float(day - l.buy_day) / 360.0
 	var abate: float = clampf(years_held * Catalog.GAIN_ABATE_PER_YEAR, 0.0, 1.0)
 	var tax: int = int(float(maxi(0, gain)) * Catalog.GAIN_TAX * (1.0 - abate))
@@ -945,6 +959,7 @@ func _complete_sale(l: Lot, price: int, express: bool) -> void:
 	var who: String = "un marchand de biens" if express else "un acquéreur"
 	push_news("Vendu à %s : %s, %s, %s. Plus-value %s, net encaissé %s." % [who, l.title(), building_of(l).name,
 		Catalog.money(price), Catalog.money(int(s["gain"])), Catalog.money(int(s["net"]))], "good" if int(s["gain"]) >= 0 else "bad")
+	firms.amort.erase(str(l.id))
 	l.owner = -1
 	l.selling = false
 	l.rent_mode = ""
@@ -1218,6 +1233,7 @@ func step_day() -> void:
 	if law_days > 0:
 		law_days -= 1
 	Butler.step_day(self)
+	firms.step_day(self)
 	if city != null:
 		city.step_day(self)
 		_check_guide()
@@ -1229,6 +1245,8 @@ func step_day() -> void:
 func _step_market() -> void:
 	for i: int in district_idx.size():
 		var trend: float = 0.034 + (station_attract() - 62.0) * 0.002 - (rate - Catalog.START_RATE) * 0.035 + district_boost[i] * 0.6
+		if city != null:
+			trend += (firms.conj() - 1.0) * 0.15   # l'immobilier suit la conjoncture
 		var noise: float = (rng.next_float() - 0.5) * 0.003
 		district_idx[i] = clampf(district_idx[i] * (1.0 + trend / 360.0 + noise), 0.6, 3.0)
 		district_boost[i] *= 0.996
@@ -1264,7 +1282,7 @@ func _step_rentals() -> void:
 			var fee: float = mode_fee(l.rent_mode)
 			if law_days > 0 and l.rent_mode != "hotel":
 				fee += 0.06
-			fee += _manager_fee(l)
+			fee += _manager_fee(l) - firms.linen_cut(self)
 			cost = income * fee
 			l.month_nights += occ
 			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ))
@@ -1523,7 +1541,8 @@ func _close_month() -> void:
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
 	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) + int(acc.get("ventures", 0)) - charges - interest
 	var livret_it: int = markets.close_month(self)
-	var tax: int = maxi(0, int(float(taxable) * Catalog.RENT_TAX))
+	var tax: int = firms.property_tax(self, taxable, int(acc["works"]))
+	firms.close_month(self)
 	var overdraft: int = 0
 	if cash < 0:
 		overdraft = int(float(-cash) * Catalog.OVERDRAFT_RATE / 12.0)
@@ -1539,6 +1558,7 @@ func _close_month() -> void:
 			push_news("Votre banquier s'inquiète : découvert au-delà de %s. Vendez ou louez vite." % Catalog.money(-Catalog.OVERDRAFT_LIMIT), "bad")
 	else:
 		overdraft_months = 0
+	firms.balance_cash(self)
 	var events: Array[String] = _monthly_events()
 	var worth: int = net_worth()
 	var prev: int = worth_history[worth_history.size() - 1] if not worth_history.is_empty() else worth
@@ -1570,6 +1590,8 @@ func _close_month() -> void:
 		last_report["resort"] = int(acc.get("resort", 0))
 		last_report["resort_riders"] = int(city.domain.last.get("riders", 0))
 		last_report["rented"] = rented
+		last_report["firms"] = int(acc.get("firms", 0)) - int(acc.get("group_costs", 0))
+		last_report["firms_n"] = firms.mine().size()
 		last_report["sites"] = nsite
 	if int(acc["rent"]) > 0:
 		flags["rent_month"] = true
@@ -2006,6 +2028,7 @@ func to_dict() -> Dictionary:
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
 		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
 		"lots": ls, "buildings": bs, "price_factor": price_factor, "butler": butler.duplicate(true),
+		"firms": firms.to_dict(),
 	}
 	if city != null:
 		out["city"] = city.to_dict()
@@ -2093,9 +2116,12 @@ func from_dict(d: Dictionary) -> bool:
 		city.domain = SkiDomain.from_dict(((d["city"] as Dictionary).get("ski", {}) as Dictionary))
 		city.domain.apply(city)
 		WorldGen.hameau_upgrade(self)
+		firms = Firms.from_dict(d.get("firms", {}) as Dictionary, city)
+		firms.refresh(self)
 		city.compute(self)
 		_load_guide(d)
 	else:
+		firms = Firms.new()
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
 	Ventures.refresh_effects(self)
 	if worth_history.is_empty():

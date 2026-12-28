@@ -7,6 +7,7 @@ extends Control
 signal speed_changed(speed: int)
 signal focus_building(id: int)
 signal film_asked
+signal site_asked(item: String, parcel: int)   ## ouvrir Construire sur une parcelle, entreprise déjà choisie
 
 const TABS: Array[Array] = [["market", "Marché", "market"], ["mine", "Mes biens", "keys"], ["bank", "Banque", "bank"],
 	["works", "Chantiers", "crane"], ["station", "Station", "mountain"]]
@@ -969,10 +970,13 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 		["Vos locations", ("Loyers %s − crédit et charges %s%s" % [Catalog.money(int(r["rent"])), Catalog.money(int(r["rent"]) - net_rent),
 			" · l'hiver rapporte bien plus" if net_rent < 0 and not ((game.month_index() + 11) % 12 in [11, 0, 1, 2]) else ""]) if nr > 0 else "Aucun bien loué : louez pour encaisser", net_rent],
 		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
+		["Vos entreprises", "%d entreprise%s, impôts et prêts payés" % [int(r.get("firms_n", 0)), "s" if int(r.get("firms_n", 0)) > 1 else ""], int(r.get("firms", 0))],
 		["Vos chantiers", ("%d en cours · apports versés" % int(r.get("sites", 0))) if int(r.get("sites", 0)) > 0 else "Aucun chantier en cours", -int(r["build"])],
 		["La commune", "Taxes reversées, subventions, entretien", int(r.get("city_net", 0))],
 	]
 	for row: Array in rows:
+		if String(row[0]) == "Vos entreprises" and int(r.get("firms_n", 0)) == 0 and int(row[2]) == 0:
+			continue
 		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
 			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))
 	var dp: int = int(r.get("pop_delta", 0))

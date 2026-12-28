@@ -94,6 +94,7 @@ func _ready() -> void:
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
+	hud.site_asked.connect(func(item: String, p: int) -> void: guide._open_build("entreprise", item, p))
 	game.month_closed.connect(func(_r: Dictionary) -> void: SaveStore.write(game))
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
@@ -204,7 +205,12 @@ func _on_tap(pos: Vector2) -> void:
 		# Hameau : toucher une parcelle libre ouvre directement l'achat (ou la construction si elle est à vous).
 		var gp: Variant = rig.screen_to_ground(pos)
 		if game.city != null and gp != null:
-			build_mode.open_parcel(City.parcel_at((gp as Vector3).x, (gp as Vector3).z))
+			var gq: int = City.parcel_at((gp as Vector3).x, (gp as Vector3).z)
+			if not game.firms.at(gq).is_empty():
+				hud._stack.clear()
+				hud.open_page("firm", gq, {})
+				return
+			build_mode.open_parcel(gq)
 		return
 	open_building(id)
 
@@ -583,7 +589,12 @@ func capture_setup(opts: Dictionary) -> void:
 					game.step_day()
 				hud.close_modal()
 				hud.clear_toasts()
-			hud.open_page(String(opts["sub"]), int(opts.get("id", "-1")), {"asset": "fonciere", "who": "jeanne"})
+			if opts.has("firms"):
+				_demo_firms(String(opts["firms"]))
+			var target: int = int(opts.get("id", "-1"))
+			if opts.has("firm"):
+				target = int(game.firms.find(String(opts["firm"]))["p"])
+			hud.open_page(String(opts["sub"]), target, {"asset": "fonciere", "who": "jeanne"})
 			hud.set_sheet_expanded(true)
 			return
 		if p == "hameau_civic":
@@ -814,3 +825,21 @@ func capture_setup(opts: Dictionary) -> void:
 					hud.open_page("program", pl.id, {"standing": 4})
 				return
 		hud.open_page(p, -1)
+
+
+## Captures : crée et ouvre les entreprises citées (outil de contrôle, jamais appelé en jeu).
+func _demo_firms(list: String) -> void:
+	game.cash += 4000000
+	game.city.pop = maxi(game.city.pop, 420)
+	game.city.tourists = maxi(game.city.tourists, 300)
+	game.city.tier = maxi(game.city.tier, 3)
+	for id: String in list.split(","):
+		var p: int = game.firms.spot(game, id)
+		if p >= 0 and game.city.start_build(game, id, p, 0.0, {"credit": true}) == "":
+			game.city.civic_at(p)["left"] = 0
+	game.firms.refresh(game)
+	for i: int in 95:
+		game.step_day()
+	hud.close_modal()
+	hud.clear_toasts()
+	view.refresh()
