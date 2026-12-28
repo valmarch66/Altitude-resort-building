@@ -12,3 +12,6 @@ Règle : rien n'entre dans le jeu sans licence lue, usage commercial permis, poi
 Tous les modèles 3D de la rue témoin et du Hameau (bâtiments, équipements publics, véhicules, arbres, passants, mobilier, montagnes) sont **créés pour ce jeu** par les
 scripts de `tools/blender/` : aucun modèle acheté ni téléchargé. Les véhicules ne reproduisent aucune marque.
 Blender (module Python `bpy`) sert à fabriquer les fichiers ; il n'est pas embarqué dans le jeu.
+
+- `assets/hero/*.webp` (accueil) : images rendues dans Blender à partir des modèles du jeu (`tools/blender/accueil.py`), création propre, aucun asset externe.
+- `web/titre.woff2` : sous-ensemble de la police Caladea Bold déjà utilisée par le jeu (même licence).

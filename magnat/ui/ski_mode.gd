@@ -152,6 +152,10 @@ func build_ctx(ctx: VBoxContainer) -> void:
 	var info: Label = Kit.label("Domaine : %d remontée%s, %d piste%s · %d skieurs/jour sur vos remontées%s" % [dom.lifts.size(), "s" if dom.lifts.size() > 1 else "", dom.pistes.size(), "s" if dom.pistes.size() > 1 else "",
 		int(dom.capacity(true)), ("" if dom.last.is_empty() else " · dernier mois %s" % Catalog.money(int(dom.last["net"])))], "Caption", true)
 	ctx.add_child(info)
+	if not (has_a or lift_sel >= 0):
+		var manage: Button = BuildMode._button("Forfait, comptes et équipements", Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
+		manage.pressed.connect(func() -> void: bm.hud.guide._open_page("domain", -1))
+		ctx.add_child(manage)
 	var ready: bool = (mode == "piste" and lift_sel >= 0 and err == "") or (mode != "piste" and has_b and err == "")
 	if has_a or lift_sel >= 0:
 		var act: HBoxContainer = Kit.hbox(8)

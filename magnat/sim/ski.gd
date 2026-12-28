@@ -27,8 +27,6 @@ const PISTE_BASE: int = 10000
 const PISTE_PER_M: Array[int] = [18, 20, 24, 28]
 const PISTE_DAYS: int = 20
 const MAX_PISTES: int = 4
-const FORFAIT: float = 4.2          ## recette nette par passage de skieur, en hiver (€)
-const SUMMER_FORFAIT: float = 0.5   ## randonneurs et VTT l'été
 const STEP: float = 12.0            ## pas du tracé automatique (m)
 const LIFT_NAMES: Array[String] = ["de la Combe", "du Lac Blanc", "des Crêtes", "du Plan", "de l'Aiguille", "du Col",
 	"des Marmottes", "de la Pointe", "du Grand Pré", "des Lanches"]
@@ -41,6 +39,9 @@ var lifts: Array[Dictionary] = []
 var pistes: Array[Dictionary] = []
 var last: Dictionary = {}      ## dernier bilan mensuel des forfaits
 var version: int = 0           ## change à chaque modification visible
+var pass_price: int = 24       ## forfait journée (€), fixé par le joueur (voir Resort)
+var works: Dictionary = {}     ## équipements du domaine : identifiant -> jours de travaux restants (0 : ouvert)
+var history: Array[int] = []   ## résultat net des 24 derniers mois
 
 
 static func lift_def(kind: String) -> Dictionary:
@@ -130,8 +131,8 @@ func ski_demand() -> float:
 	return capacity(true) * 0.28
 
 
-## Bonus de valeur (fraction) d'une parcelle selon sa distance aux gares aval des remontées du joueur :
-## jusqu'à +35 % au pied d'une télécabine, rien au-delà de 240 m.
+## Bonus de valeur (fraction) d'une parcelle selon sa distance aux gares aval des remontées ouvertes :
+## jusqu'à +35 % au pied d'une télécabine, rien au-delà de 240 m. La vieille remontée du hameau est déjà dans les prix.
 func value_bonus(c: Vector2) -> float:
 	var v: float = 0.0
 	for i: int in lifts.size():
@@ -390,18 +391,24 @@ func step_day(g: Game, city: City) -> void:
 			version += 1
 			g.push_news("Piste %s « %s » ouverte : damée, balisée, les premiers skieurs descendent." % [
 				COLOR_NAMES[int(p["color"])].to_lower(), String(p["name"])], "good")
+	Resort.step_day(g, self)
 	if g.day % Catalog.DAYS_PER_MONTH == 0:
-		_close_month(g, city)
+		Resort.close_month(g, city, self)
 
 
 func _open_lift(g: Game, city: City, i: int) -> void:
 	var l: Dictionary = lifts[i]
 	version += 1
+	var before: int = city.holdings_without_lift(g, i) if city != null else 0
 	var extra: String = ""
 	if city != null:
 		var z: int = _emerge_quarter(city, l["a"] as Vector2)
 		if z > 0:
 			extra = " La commune dessert la gare et zone %d parcelles Tourisme autour : un quartier de front de neige va naître." % z
+	if city != null:
+		var up: int = city.holdings(g) - before
+		if up > 0:
+			extra += " Vos terrains et vos biens autour prennent %s." % Catalog.money(up)
 	g.push_news("Le %s ouvre !%s" % [String(l["name"]), extra], "good")
 	g.flags["ski_lift_open"] = true
 
@@ -447,29 +454,6 @@ func _emerge_quarter(city: City, a: Vector2) -> int:
 	return zoned
 
 
-## Recette des forfaits du mois : les skieurs du hameau et de la vallée se répartissent entre les remontées
-## au prorata de leur débit ; le joueur touche la part de ses remontées et paie leur entretien.
-func _close_month(g: Game, city: City) -> void:
-	var mine: float = capacity(true)
-	if mine <= 0.0 and upkeep() == 0:
-		last = {}
-		return
-	var all: float = capacity()
-	var visitors: float = 40.0
-	if city != null:
-		visitors += float(city.tourists) + float(city.pop) * 0.25
-	var riders: float = minf(all, visitors)
-	var share: float = riders * mine / maxf(all, 1.0)
-	var winter: bool = g.is_winter()
-	var revenue: int = int(share * float(Catalog.DAYS_PER_MONTH) * (FORFAIT if winter else SUMMER_FORFAIT))
-	var up: int = upkeep()
-	last = {"riders": int(share), "revenue": revenue, "upkeep": up, "net": revenue - up}
-	g.cash += revenue - up
-	g.push_news("Domaine skiable : %s ce mois (%d skieurs par jour sur vos remontées, forfaits %s, entretien %s)." % [
-		("+" if revenue - up >= 0 else "") + Catalog.money(revenue - up), int(share), Catalog.money(revenue), Catalog.money(up)],
-		"good" if revenue >= up else "info")
-
-
 ## Parcelles sous les câbles : plus constructibles (à rappeler après chargement).
 func apply(city: City) -> void:
 	if city == null or city.buildable.size() != City.parcel_count():
@@ -507,7 +491,7 @@ func to_dict() -> Dictionary:
 			pts.append([q.x, q.y])
 		ps.append({"lift": p["lift"], "color": p["color"], "pts": pts, "w": p["w"], "left": p["left"], "days": p["days"],
 			"name": p["name"], "orig": p.get("orig", false)})
-	return {"lifts": ls, "pistes": ps, "last": last.duplicate()}
+	return {"lifts": ls, "pistes": ps, "last": last.duplicate(), "pass_price": pass_price, "works": works.duplicate(), "history": history.duplicate()}
 
 
 static func _v2(v: Variant, dflt: Vector2) -> Vector2:
@@ -543,4 +527,10 @@ static func from_dict(d: Dictionary) -> SkiDomain:
 			"left": int(e2.get("left", 0)), "days": maxi(1, int(e2.get("days", 1))), "name": String(e2.get("name", "Piste")),
 			"orig": bool(e2.get("orig", false))})
 	s.last = (d.get("last", {}) as Dictionary).duplicate()
+	s.pass_price = clampi(int(d.get("pass_price", Resort.fair_price(s))), Resort.PRICE_MIN, Resort.PRICE_MAX)
+	for w: Variant in (d.get("works", {}) as Dictionary):
+		if not Resort.upgrade(String(w)).is_empty():
+			s.works[String(w)] = int((d["works"] as Dictionary)[w])
+	for h: Variant in (d.get("history", []) as Array):
+		s.history.append(int(h))
 	return s

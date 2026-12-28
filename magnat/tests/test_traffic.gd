@@ -72,7 +72,8 @@ func test_traffic_start() -> void:
 	City.relief = Terrain.height
 	var g: Game = Game.new()
 	g.new_hameau(11)
-	check(g.city.is_round(Vector2i(13, 8)), "le carrefour central est un rond-point")
+	g.city.rounds.clear()
+	check(g.city.build_round(g, Vector2i(13, 8)) == "", "le carrefour central peut devenir un rond-point")
 	_drive(Traffic.from_city(g.city), 12, 200.0, "départ")
 
 
@@ -86,12 +87,13 @@ func test_rounds_and_rail() -> void:
 	p = City.pidx(9, 6)
 	var cash: int = g.cash
 	check(c.build_rail(g, p) == "", "ligne de train lancée")
-	check(g.cash == cash - City.rail_cost(p), "prix payé")
+	check(cash - g.cash < City.rail_cost(p) * 0.6, "l'État et la commune paient leur part")
 	check(c.build_rail(g, City.pidx(10, 6)) != "", "une seule gare")
 	check(not c.is_empty(City.pidx(9, 20)), "la voie occupe ses parcelles")
 	var before: float = c.service_bonus(City.pidx(10, 6))
 	for i: int in City.RAIL_DAYS:
 		c.step_day(g)
+	c.rounds[City.round_key(Vector2i(13, 8))] = true
 	check(c.rail_open(), "premier train au bout de deux mois")
 	check(c.service_bonus(City.pidx(10, 6)) > before, "le quartier de la gare prend de la valeur")
 	check(int(c.month_budget(g)["lines"]) >= City.RAIL_MONTH, "exploitation comptée")

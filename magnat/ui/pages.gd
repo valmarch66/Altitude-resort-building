@@ -44,6 +44,10 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return _program(id, state, body)
 		"project":
 			return PagesPromo.project(hud, game, id, body)
+		"domain":
+			return PagesResort.page(hud, game, body)
+		"butler":
+			return PagesButler.page(hud, game, body)
 		"journal":
 			return _journal(body)
 		"invest":
@@ -338,6 +342,8 @@ func _mine(body: VBoxContainer) -> Dictionary:
 		body.add_child(Kit.button("Voir le Marché", "Primary", func() -> void:
 			hud._stack.clear()
 			hud.open_page("market", -1)))
+	if not mine.is_empty():
+		body.add_child(PagesButler.card(hud, game))
 	var list: VBoxContainer = _rows(body)
 	for l2: Lot in mine:
 		list.add_child(_lot_row(l2))
@@ -625,6 +631,8 @@ func _works(body: VBoxContainer) -> Dictionary:
 # =============================================================================================
 
 func _station(body: VBoxContainer) -> Dictionary:
+	if game.city != null:
+		body.add_child(PagesResort.entry(hud, game))
 	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(5)
 	c.add_child(v)
@@ -943,7 +951,7 @@ func _lot_owned(l: Lot, body: VBoxContainer) -> void:
 		v.add_child(Kit.kv("Encaissé ce mois-ci", Catalog.money(l.month_income), Kit.GREEN))
 		v.add_child(Kit.kv("Moyenne annuelle estimée", Catalog.money(game.est_month_rent(l)) + " / mois net"))
 		v.add_child(Kit.kv("Clientèle", game.clientele(l)))
-		v.add_child(Kit.kv("Gestion", "agence (prix ajusté chaque mois)" if l.agency else "en direct"))
+		v.add_child(Kit.kv("Gestion", "majordome" if Butler.handles(game, l) else "agence (prix ajusté chaque mois)" if l.agency else "en direct"))
 		if l.review != "":
 			var rv: Label = Kit.label("Dernier avis : « %s »" % l.review, "Small", true)
 			rv.add_theme_color_override("font_color", Kit.SLATE)
@@ -1189,14 +1197,23 @@ func _rent(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 			return
 		hud.toast("%s : %s." % [Game.mode_name(String(state["mode"])), l.title()], "good")
 		hud.back()))
-	if l.rent_mode != "":
+	if bool(game.butler["on"]) and l.venture == "":
+		body.add_child(_toggle("Confié au majordome : " + ("non" if l.butler_off else "oui"), not l.butler_off, func() -> void:
+			l.butler_off = not l.butler_off
+			hud.rerender()))
+		if not l.butler_off:
+			body.add_child(_note("Le majordome remettra le prix au marché au début du mois. Reprenez ce bien pour garder votre réglage."))
+	if l.rent_mode != "" and not Butler.handles(game, l):
 		var ag: Button = _toggle("Gestion par une agence : " + ("oui" if l.agency else "non"), l.agency, func() -> void:
 			game.set_agency(l, not l.agency)
 			hud.rerender())
 		body.add_child(ag)
 		body.add_child(_note("L'agence remet votre prix au niveau du marché chaque mois et gère les locataires, contre 7 % des loyers."))
+	if l.rent_mode != "":
 		body.add_child(Kit.button("Arrêter la location", "", func() -> void:
 			game.set_rent(l, "", 0)
+			if bool(game.butler["on"]):
+				l.butler_off = true   # sinon il le relouerait dès demain
 			hud.back()))
 	return {"title": "Location", "sub": l.title() + " · " + game.building_of(l).name, "building": l.building}
 

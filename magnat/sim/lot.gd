@@ -8,7 +8,7 @@ const FIELDS: Array[String] = ["id", "building", "kind", "label", "surface", "st
 	"invested", "loan_left", "loan_rate", "loan_monthly", "rent_mode", "rent_price", "tenant", "rating", "work_id",
 	"work_days_left", "work_days_total", "work_cost", "work_artisan", "has_spa", "is_new", "month_income", "month_nights",
 	"presold", "presale_price", "review", "review_by", "extended", "agency", "social", "venture", "v_gamme", "v_staff", "v_level",
-	"v_profit", "v_revenue"]
+	"v_profit", "v_revenue", "butler_off"]
 
 var id: int = 0
 var building: int = 0
@@ -43,6 +43,7 @@ var rent_mode: String = ""
 var review: String = ""
 var review_by: String = ""
 var agency: bool = false    ## gestion confiée à une agence : prix ajusté chaque mois, frais en plus
+var butler_off: bool = false   ## bien que le joueur gère lui-même malgré le majordome
 var extended: bool = false   ## extension déjà réalisée (une seule fois)
 var rent_price: int = 0
 var tenant: bool = false

@@ -81,7 +81,7 @@ func go() -> void:
 		"mairie":
 			var m: int = game.guide_parcel("mairie")
 			if m < 0:
-				hud.toast("La mairie coûte %s : laissez rentrer les loyers, puis revenez." % Catalog.money(int(City.item("mairie")["cost"])), "info")
+				hud.toast("La mairie vous coûte %s : laissez rentrer les loyers, puis revenez." % Catalog.money(int(game.city.funding(game, "mairie", int(City.item("mairie")["cost"]), false)["down"])), "info")
 				return
 			_open_build("public", "mairie", m)
 		"piste":
@@ -115,7 +115,7 @@ func _rank_go(ti: int) -> void:
 	if civ != "":
 		var p: int = game.guide_parcel(civ)
 		if p < 0:
-			hud.toast("%s coûte %s : laissez rentrer les loyers, puis revenez." % [String(City.item(civ)["name"]), Catalog.money(int(City.item(civ)["cost"]))], "info")
+			hud.toast("%s vous coûte %s : laissez rentrer les loyers, puis revenez." % [String(City.item(civ)["name"]), Catalog.money(int(game.city.funding(game, civ, int(City.item(civ)["cost"]), false)["down"]))], "info")
 			return
 		_open_build(String(City.item(civ)["cat"]), civ, p)
 		return
@@ -267,7 +267,7 @@ func _process(delta: float) -> void:
 		_target = _find(hud, key)
 		if _target != null:
 			break
-	if _target == null and in_tutorial() and not has_point and _idle():
+	if _target == null and in_tutorial() and not has_point and _idle() and not hud.is_sheet_expanded():
 		_target = hud.guide_button()
 	if _target != null and _target != _last_target and hud._scroll.is_ancestor_of(_target):
 		hud._scroll.ensure_control_visible(_target)
@@ -314,9 +314,9 @@ func _draw() -> void:
 # =============================================================================================
 
 const CARDS: Array[Array] = [
-	["buy", "Achetez et louez", "Achetez un studio à crédit : vous n'avancez que l'apport. Louez-le, les loyers remboursent le prêt et vous enrichissent."],
-	["build", "Bâtissez la ville", "Achetez des parcelles à la commune, bâtissez des chalets, zonez des quartiers : les promoteurs construisent à leur tour."],
-	["ski", "Faites venir skieurs et habitants", "Mairie, école, pistes et remontées : le hameau devient village, puis station. Vos biens prennent de la valeur."],
+	["buy", "Achetez et louez", "Achetez un studio à crédit et louez-le : les loyers remboursent le prêt. Un majordome peut tenir toutes vos locations à jour."],
+	["build", "Bâtissez la ville", "Achetez des terrains tôt : une école, un parc ou une gare à côté, et ils prennent de la valeur. Bâtissez dessus, ou revendez."],
+	["ski", "La station est à vous", "Une remontée, une piste : tout le reste est à construire. Vous fixez le prix du forfait et la caisse vous revient chaque mois."],
 ]
 
 

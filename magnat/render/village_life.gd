@@ -268,23 +268,23 @@ varying float shade;
 varying float vdist;
 void vertex() {
 	float ph = INSTANCE_CUSTOM.x;
-	float t = fract(TIME * 0.075 + ph);
+	float t = fract(TIME * 0.055 + ph);
 	vec3 base = MODEL_MATRIX[3].xyz;
-	float size = mix(0.7, 3.6, t) * INSTANCE_CUSTOM.y;
-	vec3 off = wind * t * t * 1.6 + vec3(sin(t * 7.0 + ph * 40.0) * 0.5, t * 10.0, cos(t * 5.0 + ph * 23.0) * 0.4);
+	float size = mix(1.7, 6.4, t) * INSTANCE_CUSTOM.y;
+	vec3 off = wind * t * t * 1.6 + vec3(sin(t * 7.0 + ph * 40.0) * 0.5, t * 14.0, cos(t * 5.0 + ph * 23.0) * 0.4);
 	vec3 r = INV_VIEW_MATRIX[0].xyz;
 	vec3 u = INV_VIEW_MATRIX[1].xyz;
 	vec3 w = base + off + (r * VERTEX.x + u * VERTEX.y) * size;
 	vec4 vp = VIEW_MATRIX * vec4(w, 1.0);
 	vdist = -vp.z;
 	POSITION = PROJECTION_MATRIX * vp;
-	fade = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.45, 1.0, t));
+	fade = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.35, 1.0, t));
 	shade = 0.82 + 0.18 * t;
 }
 void fragment() {
 	vec2 d = UV * 2.0 - 1.0;
 	float r = dot(d, d);
-	float a = (1.0 - smoothstep(0.1, 1.0, r)) * fade * 0.17 * smoothstep(25.0, 60.0, vdist);
+	float a = (1.0 - smoothstep(0.1, 1.0, r)) * fade * 0.30 * smoothstep(18.0, 45.0, vdist);
 	ALBEDO = smoke_col * shade * (0.92 + 0.08 * d.y);
 	ALPHA = a;
 }
@@ -303,7 +303,7 @@ static func smoke(chimneys: PackedVector3Array) -> MultiMeshInstance3D:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = q
-	var per: int = 7
+	var per: int = 16
 	mm.instance_count = chimneys.size() * per
 	for i: int in chimneys.size():
 		for j: int in per:

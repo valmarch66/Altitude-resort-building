@@ -68,6 +68,17 @@ SHIM = """<script>
 """
 
 
+def hero(text: str) -> str:
+    """Tableau de l'accueil et police du titre, intégrés à la page : ils s'affichent avant tout téléchargement."""
+    here = pathlib.Path(__file__).resolve().parent.parent
+    b64 = lambda p: base64.b64encode(p.read_bytes()).decode()
+    info = json.loads((here / "assets/hero/hero.json").read_text())
+    for mode, d in info.items():
+        for part in ("fond", "village"):
+            d[part] = "data:image/webp;base64," + b64(here / f"assets/hero/{mode}_{part}.webp")
+    return text.replace("%%HERO%%", json.dumps(info, separators=(",", ":"))).replace("%%TITLE_FONT%%", b64(here / "web/titre.woff2"))
+
+
 def main(out_dir: str) -> None:
     d = pathlib.Path(out_dir)
     wasm = d / "index.wasm"
@@ -79,6 +90,7 @@ def main(out_dir: str) -> None:
     pck.unlink()
     html = d / "index.html"
     text = html.read_text(encoding="utf-8")
+    text = hero(text)
     sizes = {"index.wasm.gz.b64.txt": gz.stat().st_size, "index.pck.b64.txt": (d / "index.pck.b64.txt").stat().st_size}
     shim = SHIM.replace("%%SIZES%%", json.dumps(sizes))
     marker = '<script src="index.js"></script>'

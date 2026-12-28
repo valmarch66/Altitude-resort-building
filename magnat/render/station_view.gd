@@ -240,7 +240,7 @@ func refresh_light() -> void:
 
 
 func _tint_smoke() -> void:
-	((_smoke.multimesh.mesh as QuadMesh).material as ShaderMaterial).set_shader_parameter("smoke_col", Color("dbdee6").lerp(Color("3f4c70"), cycle.night))
+	((_smoke.multimesh.mesh as QuadMesh).material as ShaderMaterial).set_shader_parameter("smoke_col", Color("aab2c4").lerp(Color("6a7599"), cycle.night))
 
 
 var _block_ver: int = 0

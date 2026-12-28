@@ -17,6 +17,7 @@ var camera: Camera3D
 var active: bool = false
 var tool: String = "road"
 var zone_pick: int = City.Z_RES
+var civic_credit: bool = false   ## équipement public payé par emprunt plutôt que comptant
 var item_pick: String = "chalet"
 var cat_pick: String = "logement"
 var road_kind: int = City.ROAD_STREET
@@ -520,15 +521,15 @@ func _line_hint() -> String:
 ## Aperçu du chemin de fer : la gare et la voie jusqu'au bas de la vallée.
 func _show_rail_preview() -> void:
 	var c: City = game.city
-	var err: String = c.rail_error(game, sel_parcel)
+	var err: String = c.rail_error(game, sel_parcel, civic_credit)
 	var path: Array[int] = City.rail_path(sel_parcel) if c.rail.is_empty() else [] as Array[int]
 	view.set_preview([] as Array[int], path, err == "")
-	_say(err if err != "" else "Gare et %d m de voie · %s · ouverture dans %s · exploitation %s / mois. Terrains à moins de %d m : +%d %%." % [path.size() * int(City.CELL),
-		Catalog.money(City.rail_cost(sel_parcel)), Catalog.days(City.RAIL_DAYS), Catalog.money(City.RAIL_MONTH), int(City.RAIL_RADIUS), int(City.RAIL_BONUS * 100.0)], err != "")
+	_say(err if err != "" else "Gare et %d m de voie · %s (%s) · ouverture dans %s · exploitation %s / mois. Terrains à moins de %d m : +%d %%." % [path.size() * int(City.CELL),
+		Kit.short_money(City.rail_cost(sel_parcel)), _shares(c.funding(game, "rail", City.rail_cost(sel_parcel), civic_credit)), Catalog.days(City.RAIL_DAYS), Catalog.money(City.RAIL_MONTH), int(City.RAIL_RADIUS), int(City.RAIL_BONUS * 100.0)], err != "")
 
 
 func _validate_rail() -> void:
-	var err: String = game.city.build_rail(game, sel_parcel)
+	var err: String = game.city.build_rail(game, sel_parcel, civic_credit)
 	if err == "":
 		_clear_selection()
 	_after_action(err, "Chantier lancé : premier train dans %s." % Catalog.days(City.RAIL_DAYS))
@@ -556,6 +557,26 @@ func _segment(choices: Array[Array], current: Variant, pick: Callable) -> HBoxCo
 
 
 ## Aperçu de la ligne : tracé par la route et arrêts.
+## Comptant ou emprunt sur 15 ans pour votre part d'un équipement public.
+func _credit_choice(f_cash: Dictionary, f_loan: Dictionary, after: Callable) -> HBoxContainer:
+	return _segment([[false, "Comptant · %s" % Kit.short_money(int(f_cash["down"]))],
+		[true, "Emprunt · %s + %s / mois" % [Kit.short_money(int(f_loan["down"])), Catalog.money(int(f_loan["monthly"]))]]] as Array[Array], civic_credit, func(val: Variant) -> void:
+			civic_credit = bool(val)
+			after.call()
+			_rebuild_ctx())
+
+
+## Qui paie : commune, région, vous.
+static func _shares(f: Dictionary) -> String:
+	var parts: Array[String] = []
+	if int(f["commune"]) > 0:
+		parts.append("commune %s" % Kit.short_money(int(f["commune"])))
+	if int(f["region"]) > 0:
+		parts.append("région %s" % Kit.short_money(int(f["region"])))
+	parts.append("vous %s" % Kit.short_money(int(f["you"])))
+	return ", ".join(PackedStringArray(parts))
+
+
 func _show_line_preview() -> void:
 	var edges: Array[int] = []
 	var route: Array[Vector2i] = []
@@ -600,8 +621,11 @@ func _show_ghost() -> void:
 	if err != "":
 		_say(err, true)
 	elif String(it["kind"]) == "civic":
-		_say("%s · %s · ouverture dans %s · entretien %s / mois. %s" % [String(it["name"]), Catalog.money(int(it["cost"])),
-			Catalog.days(int(it["days"])), Catalog.money(int(it["upkeep"])), String(it["effect"])])
+		var f: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
+		var gain: int = game.city.gain_if_open(game, item_pick, sel_parcel)
+		_say("%s · %s (%s) · %s · entretien %s / mois.%s" % [String(it["name"]), Kit.short_money(int(it["cost"])), _shares(f),
+			Catalog.days(int(it["days"])), Catalog.money(int(it["upkeep"])),
+			" Vos terrains et biens autour prendront +%s." % Kit.short_money(gain) if gain >= 500 else " Achetez des terrains à côté avant l'ouverture : ils prendront de la valeur."])
 	else:
 		var plan: Dictionary = game.city.finance(game, it)
 		var bank: String = ""
@@ -744,12 +768,19 @@ func _rebuild_ctx() -> void:
 				pb.pressed.connect(compose)
 				row3.add_child(pb)
 			var it2: Dictionary = game.city.project(item_pick, spec())
-			var vb: Button = _button("Construire · %s" % Kit.short_money(int(game.city.finance(game, it2)["down"])), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+			var civ: bool = String(it2["kind"]) == "civic"
+			if civ:
+				var ic: int = int(it2["cost"])
+				_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), game.city.funding(game, item_pick, ic, true), _show_ghost))
+			var due: int = int((game.city.funding(game, item_pick, int(it2["cost"]), civic_credit) if civ else game.city.finance(game, it2))["down"])
+			var vb: Button = _button("Construire · %s" % Kit.short_money(due), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			vb.disabled = sel_parcel < 0 or game.city.can_build(game, item_pick, sel_parcel, spec()) != ""
 			vb.pressed.connect(_validate_build)
 			row3.add_child(vb)
 			_ctx.add_child(row3)
+			if sel_parcel >= 0 and game.city.owner[sel_parcel] == City.PLAYER and game.city.is_empty(sel_parcel):
+				_ctx.add_child(_resale_row())
 		"line":
 			var c: City = game.city
 			_ctx.add_child(_segment([["bus", "Bus"], ["train", "Train"]] as Array[Array], line_kind, func(val: Variant) -> void:
@@ -759,8 +790,11 @@ func _rebuild_ctx() -> void:
 				_rebuild_ctx()))
 			if line_kind == "train":
 				if c.rail.is_empty():
-					var tb: Button = _button("Construire la gare · %s" % Kit.short_money(City.rail_cost(sel_parcel)) if sel_parcel >= 0 else "Construire la gare", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
-					tb.disabled = c.rail_error(game, sel_parcel) != ""
+					if sel_parcel >= 0:
+						var rc: int = City.rail_cost(sel_parcel)
+						_ctx.add_child(_credit_choice(c.funding(game, "rail", rc, false), c.funding(game, "rail", rc, true), _show_rail_preview))
+					var tb: Button = _button("Construire la gare · %s" % Kit.short_money(int(c.funding(game, "rail", City.rail_cost(sel_parcel), civic_credit)["down"])) if sel_parcel >= 0 else "Construire la gare", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+					tb.disabled = c.rail_error(game, sel_parcel, civic_credit) != ""
 					tb.pressed.connect(_validate_rail)
 					_ctx.add_child(tb)
 				_layout.call_deferred()
@@ -802,6 +836,27 @@ func _rebuild_ctx() -> void:
 				_after_action(err, "C'est fait."))
 			_ctx.add_child(db)
 	_layout.call_deferred()
+
+
+## Terrain nu à vous : sa valeur du jour et la revente en deux touches.
+func _resale_row() -> Button:
+	var s: Dictionary = game.city.land_sale(game, sel_parcel)
+	var gain: int = int(s["net"]) - int(s["paid"])
+	var tail: String = ""
+	if int(s["paid"]) > 0:
+		tail = " (%s%s)" % ["+" if gain >= 0 else "", Kit.short_money(gain)]
+	var b: Button = _button("Revendre le terrain nu · %s%s" % [Kit.short_money(int(s["net"])), tail], Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
+	b.set_meta("resale", true)
+	b.pressed.connect(func() -> void:
+		if not b.has_meta("armed"):
+			b.set_meta("armed", true)
+			b.text = "Toucher encore pour vendre %s" % Kit.short_money(int(s["net"]))
+			return
+		var err: String = game.city.sell_parcel(game, sel_parcel)
+		if err == "":
+			_clear_selection()
+		_after_action(err, "Terrain vendu. Un promoteur y bâtira sans doute."))
+	return b
 
 
 func _item_card(it: Dictionary) -> Button:
@@ -892,6 +947,8 @@ func _validate_build() -> void:
 
 ## Réglages du bâtiment choisi. Tant que le joueur n'a rien décidé, la façade varie d'une parcelle à l'autre.
 func spec() -> Dictionary:
+	if String(City.item(item_pick).get("kind", "")) == "civic":
+		return {"credit": civic_credit}
 	if not Promo.COMPOSABLE.has(item_pick):
 		return {}
 	var d: Dictionary = Promo.default_spec(item_pick)

@@ -93,34 +93,34 @@ const CATS: Array[Array] = [["logement", "Logement", "Logement"], ["commerce", "
 ## foncière et des subventions, vous payez l'entretien chaque mois. radius : rayon d'effet en mètres (0 = toute la
 ## ville) ; value : bonus de valeur des biens et du foncier dans le rayon ; res/com/tour : demande ; attract : attractivité.
 const CIVIC: Array[Dictionary] = [
-	{"id": "mairie", "name": "Mairie", "short": "Mairie", "kind": "civic", "cat": "public", "cost": 60000, "days": 55, "upkeep": 600,
+	{"id": "mairie", "name": "Mairie", "short": "Mairie", "kind": "civic", "cat": "public", "cost": 180000, "days": 55, "upkeep": 600,
 		"radius": 0.0, "value": 0.03, "res": 0.10, "com": 0.0, "tour": 0.0, "attract": 3.0, "w": 20.0, "d": 14.0, "unique": true,
 		"blurb": "Horloge, drapeau et salle du conseil.", "effect": "Rang Village, permis des résidences et hôtels, part de la taxe foncière et subventions."},
-	{"id": "ecole", "name": "École", "short": "École", "kind": "civic", "cat": "public", "cost": 90000, "days": 50, "upkeep": 800,
+	{"id": "ecole", "name": "École", "short": "École", "kind": "civic", "cat": "public", "cost": 260000, "days": 50, "upkeep": 800,
 		"radius": 110.0, "value": 0.07, "res": 0.25, "com": 0.0, "tour": 0.0, "attract": 1.0, "w": 22.0, "d": 18.0, "unique": false,
 		"blurb": "Deux classes et une cour de récréation.", "effect": "Les familles s'installent : forte demande de logements, +7 % de valeur autour."},
-	{"id": "poste", "name": "Bureau de poste", "short": "Poste", "kind": "civic", "cat": "public", "cost": 40000, "days": 35, "upkeep": 250,
+	{"id": "poste", "name": "Bureau de poste", "short": "Poste", "kind": "civic", "cat": "public", "cost": 110000, "days": 35, "upkeep": 250,
 		"radius": 100.0, "value": 0.03, "res": 0.06, "com": 0.12, "tour": 0.0, "attract": 0.5, "w": 14.0, "d": 11.0, "unique": false,
 		"blurb": "Guichet, boîte aux lettres et colis.", "effect": "Habitants et commerces mieux servis, +3 % de valeur autour."},
-	{"id": "medical", "name": "Centre médical", "short": "Médical", "kind": "civic", "cat": "public", "cost": 85000, "days": 50, "upkeep": 700,
+	{"id": "medical", "name": "Centre médical", "short": "Médical", "kind": "civic", "cat": "public", "cost": 240000, "days": 50, "upkeep": 700,
 		"radius": 140.0, "value": 0.05, "res": 0.15, "com": 0.0, "tour": 0.06, "attract": 1.5, "w": 18.0, "d": 13.0, "unique": false,
 		"blurb": "Médecins, kiné et pharmacie de garde.", "effect": "Rassure familles et vacanciers, +5 % de valeur autour."},
-	{"id": "pompiers", "name": "Caserne de pompiers", "short": "Pompiers", "kind": "civic", "cat": "public", "cost": 80000, "days": 45, "upkeep": 650,
+	{"id": "pompiers", "name": "Caserne de pompiers", "short": "Pompiers", "kind": "civic", "cat": "public", "cost": 230000, "days": 45, "upkeep": 650,
 		"radius": 160.0, "value": 0.04, "res": 0.06, "com": 0.0, "tour": 0.04, "attract": 1.0, "w": 20.0, "d": 14.0, "unique": true,
 		"blurb": "Trois remises, tour de séchage et camion rouge.", "effect": "Sécurité incendie : autorise les hôtels, +4 % de valeur autour."},
-	{"id": "dechets", "name": "Déchetterie", "short": "Déchets", "kind": "civic", "cat": "public", "cost": 35000, "days": 35, "upkeep": 300,
+	{"id": "dechets", "name": "Déchetterie", "short": "Déchets", "kind": "civic", "cat": "public", "cost": 100000, "days": 35, "upkeep": 300,
 		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.0, "tour": 0.0, "attract": 0.0, "w": 20.0, "d": 18.0, "unique": true,
 		"blurb": "Bennes de tri et local du gardien.", "effect": "Indispensable au-delà de 120 habitants. Mais -5 % de valeur juste à côté."},
-	{"id": "gare", "name": "Gare routière", "short": "Gare", "kind": "civic", "cat": "transport", "cost": 70000, "days": 50, "upkeep": 500,
+	{"id": "gare", "name": "Gare routière", "short": "Gare", "kind": "civic", "cat": "transport", "cost": 200000, "days": 50, "upkeep": 500,
 		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.0, "tour": 0.22, "attract": 3.0, "w": 22.0, "d": 16.0, "unique": true,
 		"blurb": "Quais abrités et salle d'attente.", "effect": "Cars depuis la vallée : touristes en plus, navettes 50 % plus efficaces."},
-	{"id": "tourisme", "name": "Office de tourisme", "short": "Tourisme", "kind": "civic", "cat": "loisirs", "cost": 50000, "days": 40, "upkeep": 350,
+	{"id": "tourisme", "name": "Office de tourisme", "short": "Tourisme", "kind": "civic", "cat": "loisirs", "cost": 140000, "days": 40, "upkeep": 350,
 		"radius": 0.0, "value": 0.0, "res": 0.0, "com": 0.04, "tour": 0.30, "attract": 4.0, "w": 14.0, "d": 12.0, "unique": true,
 		"blurb": "Grande verrière, plans et forfaits.", "effect": "Les touristes affluent : forte demande d'hébergements, attractivité +4."},
-	{"id": "parc", "name": "Parc et jardin", "short": "Parc", "kind": "civic", "cat": "loisirs", "cost": 25000, "days": 30, "upkeep": 120,
+	{"id": "parc", "name": "Parc et jardin", "short": "Parc", "kind": "civic", "cat": "loisirs", "cost": 70000, "days": 30, "upkeep": 120,
 		"radius": 72.0, "value": 0.08, "res": 0.08, "com": 0.0, "tour": 0.02, "attract": 1.0, "w": 22.0, "d": 22.0, "unique": false,
 		"blurb": "Allées, kiosque et étang gelé.", "effect": "+8 % de valeur dans un rayon de 72 m, envie de s'installer."},
-	{"id": "fetes", "name": "Salle des fêtes", "short": "Fêtes", "kind": "civic", "cat": "loisirs", "cost": 60000, "days": 45, "upkeep": 400,
+	{"id": "fetes", "name": "Salle des fêtes", "short": "Fêtes", "kind": "civic", "cat": "loisirs", "cost": 170000, "days": 45, "upkeep": 400,
 		"radius": 110.0, "value": 0.03, "res": 0.0, "com": 0.15, "tour": 0.08, "attract": 2.5, "w": 20.0, "d": 14.0, "unique": true,
 		"blurb": "Marchés, bals et soirées raclette.", "effect": "Commerces et touristes en plus, +3 % de valeur autour."},
 ]
@@ -135,7 +135,18 @@ const FARE: float = 1.8                ## ticket moyen
 const STOP_RADIUS: float = 40.0        ## une parcelle à moins de 40 m d'un arrêt est desservie
 const STOP_BONUS: float = 0.05
 const TAX_RATE: float = 0.0045         ## taxe foncière annuelle (part de la valeur des biens)
-const SERVICE_CAP: float = 0.35
+const SERVICE_CAP: float = 0.45
+## Cofinancement des équipements publics : la commune paie sa part tant que sa caisse le permet, la région subventionne
+## selon le type, le reste est à vous (comptant ou emprunt sur 15 ans).
+const TREASURY_START: int = 150000
+const TREASURY_MAX: int = 600000
+const COMMUNE_SHARE: float = 0.30
+const REGION_SHARE: Dictionary = {"mairie": 0.25, "ecole": 0.35, "medical": 0.35, "pompiers": 0.35, "dechets": 0.30, "gare": 0.30, "poste": 0.15,
+	"tourisme": 0.25, "parc": 0.15, "fetes": 0.20, "rail": 0.40}
+const CREDIT_YEARS: int = 15
+const CREDIT_DOWN: float = 0.10        ## apport demandé sur votre part quand vous empruntez
+const LIVE_BONUS: float = 0.015        ## un quartier habité vaut plus : par bâtiment à moins de 60 m
+const LIVE_CAP: float = 0.21
 
 const NAMES: Array[String] = ["les Gentianes", "les Mélèzes", "l'Arolle", "les Clarines", "la Joubarbe", "les Airelles",
 	"le Chardon Bleu", "la Gélinotte", "le Lagopède", "les Myosotis", "la Soldanelle", "le Bouquetin", "le Chamois",
@@ -177,6 +188,9 @@ var rounds: Dictionary = {}      ## ronds-points : nœud (round_key) -> true
 var rail: Dictionary = {}        ## ligne de train : {i, j (parcelle de la gare), left, days}, vide sans ligne
 var lines: Array[Array] = []     ## lignes de navette : arrêts successifs (nœuds Vector2i)
 var applied: Dictionary = {}     ## id bâtiment (texte) -> coefficient de services déjà appliqué à ses lots
+var treasury: int = TREASURY_START   ## caisse de la commune : elle cofinance vos équipements publics
+var credits: Array[Dictionary] = []  ## emprunts d'infrastructure du joueur : {name, left, rate, monthly}
+var land_paid: Dictionary = {}       ## prix payé pour vos terrains : parcelle (texte) -> €
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
 var domain: SkiDomain = SkiDomain.hameau_start()   ## domaine skiable (sim/ski.gd), clé de sauvegarde `ski`
@@ -467,8 +481,7 @@ func parcel_price(g: Game, p: int) -> int:
 	for q: int in _neighbors(p):
 		if feature[q] == F_PLACE:
 			v *= 1.08
-	v *= 1.0 + service_bonus(p)
-	v *= 1.0 + domain.value_bonus(c)   # front de neige des remontées du joueur
+	v *= uplift(g, p)
 	v *= g.price_factor / 0.45
 	return int(round(v / 500.0)) * 500
 
@@ -507,9 +520,36 @@ func buy_parcel(g: Game, p: int) -> String:
 	g.cash -= price
 	g.acc["purchases"] = int(g.acc["purchases"]) + price
 	owner[p] = PLAYER
+	land_paid[str(p)] = price
 	g.flags["city_parcel"] = true
 	version += 1
 	g.push_news("Parcelle achetée à la commune pour %s." % Catalog.money(price), "good")
+	g.changed.emit()
+	return ""
+
+
+## Revente d'un terrain nu à un promoteur, au prix du jour moins 5 % de frais. {price, fee, net, paid}
+func land_sale(g: Game, p: int) -> Dictionary:
+	var price: int = parcel_price(g, p)
+	var fee: int = int(float(price) * 0.05)
+	return {"price": price, "fee": fee, "net": price - fee, "paid": int(land_paid.get(str(p), 0))}
+
+
+func sell_parcel(g: Game, p: int) -> String:
+	if p < 0 or owner[p] != PLAYER or not is_empty(p):
+		return "Seul un terrain nu à vous peut être revendu."
+	var s: Dictionary = land_sale(g, p)
+	g.cash += int(s["net"])
+	g.acc["sales"] = int(g.acc["sales"]) + int(s["net"])
+	owner[p] = COMMUNE
+	if zone[p] == Z_NONE:
+		zone[p] = Z_RES   # le promoteur qui l'achète y bâtira
+	land_paid.erase(str(p))
+	version += 1
+	var gain: int = int(s["net"]) - int(s["paid"])
+	if gain > 0 and int(s["paid"]) > 0:
+		g.flags["land_profit"] = true
+	g.push_news("Terrain revendu %s%s." % [Catalog.money(int(s["net"])), ", soit %s de plus-value" % Catalog.money(gain) if gain > 0 and int(s["paid"]) > 0 else ""], "good")
 	g.changed.emit()
 	return ""
 
@@ -620,7 +660,7 @@ static func rail_cost(p: int) -> int:
 	return RAIL_BASE + RAIL_COST * rail_path(p).size()
 
 
-func rail_error(g: Game, p: int) -> String:
+func rail_error(g: Game, p: int, credit: bool = false) -> String:
 	if not rail.is_empty():
 		return "La ville a déjà sa gare : une seule ligne suffit."
 	if p < 0:
@@ -634,18 +674,17 @@ func rail_error(g: Game, p: int) -> String:
 			return "La voie descend plein sud depuis la gare : une construction la bloque."
 		if owner[q] != COMMUNE and owner[q] != PLAYER:
 			return "La voie traverserait une parcelle privée."
-	if g.cash < rail_cost(p):
-		return "Il vous manque %s." % Catalog.money(rail_cost(p) - g.cash)
+	var need: int = int(funding(g, "rail", rail_cost(p), credit)["down"])
+	if g.cash < need:
+		return "Votre part : %s, il vous manque %s." % [Catalog.money(need), Catalog.money(need - g.cash)]
 	return ""
 
 
-func build_rail(g: Game, p: int) -> String:
-	var err: String = rail_error(g, p)
+func build_rail(g: Game, p: int, credit: bool = false) -> String:
+	var err: String = rail_error(g, p, credit)
 	if err != "":
 		return err
-	var cost: int = rail_cost(p)
-	g.cash -= cost
-	g.acc["build"] = int(g.acc["build"]) + cost
+	_pay_public(g, "Chemin de fer", funding(g, "rail", rail_cost(p), credit))
 	for q: int in rail_path(p):
 		feature[q] = F_RAIL
 		zone[q] = Z_NONE
@@ -833,11 +872,14 @@ func can_build(g: Game, id: String, p: int, spec: Dictionary = {}) -> String:
 		return permit
 	if bool((it["spec"] as Dictionary).get("sale", false)) and Promo.running_sales(self) >= Promo.sales_allowed(self):
 		return "La banque ne suit que %d programme%s sur plan à la fois à ce rang." % [Promo.sales_allowed(self), "s" if tier > 0 else ""]
+	if kind == "civic":
+		var f: Dictionary = funding(g, id, int(it["cost"]), bool(spec.get("credit", false)))
+		return "" if g.cash >= int(f["down"]) else "Votre part : %s, il vous manque %s." % [Catalog.money(int(f["down"])), Catalog.money(int(f["down"]) - g.cash)]
 	var plan: Dictionary = finance(g, it)
 	if g.cash < int(plan["down"]):
 		if bool(plan["capped"]):
 			return "Vos revenus limitent le prêt à %s : il faut %s d'apport." % [Catalog.money(int(plan["loan"])), Catalog.money(int(plan["down"]))]
-		return ("Coût : %s." if kind == "civic" else "Apport nécessaire : %s.") % Catalog.money(int(plan["down"]))
+		return "Apport nécessaire : %s." % Catalog.money(int(plan["down"]))
 	return ""
 
 
@@ -858,11 +900,9 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 	if err != "":
 		return err
 	var it: Dictionary = project(id, spec)
-	var down: int = int(finance(g, it)["down"])
-	g.cash -= down
-	g.acc["build"] = int(g.acc["build"]) + down
 	g.flags["city_build"] = true
 	if String(it["kind"]) == "civic":
+		_pay_public(g, String(it["name"]), funding(g, id, int(it["cost"]), bool(spec.get("credit", false))))
 		feature[p] = F_CIVIC
 		civic[str(p)] = {"id": id, "left": int(it["days"]), "days": int(it["days"]), "rot": rot}
 		version += 1
@@ -870,6 +910,9 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 		g.push_news("Chantier public lancé : %s, ouverture dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
 		g.changed.emit()
 		return ""
+	var down: int = int(finance(g, it)["down"])
+	g.cash -= down
+	g.acc["build"] = int(g.acc["build"]) + down
 	if String(it["kind"]) == "place":
 		feature[p] = F_PLACE
 		version += 1
@@ -1117,6 +1160,120 @@ func saturated() -> bool:
 	return pop > 120 and not has_civic("dechets")
 
 
+## Quartier vivant : chaque bâtiment habité à moins de 60 m rend l'adresse plus recherchée.
+func live_bonus(g: Game, p: int) -> float:
+	var c: Vector2 = center(p)
+	var n: int = -4          # les premières maisons du hameau sont déjà dans les prix
+	for b: Building in g.buildings:
+		if not b.lots.is_empty() and absf(b.x - c.x) < 60.0 and absf(b.z - c.y) < 60.0 and Vector2(b.x, b.z).distance_to(c) < 60.0:
+			n += 1
+	return clampf(float(n) * LIVE_BONUS, 0.0, LIVE_CAP)
+
+
+## Plus-value d'emplacement : équipements, avenue, transports, remontées, quartier vivant (1 = terrain isolé).
+func uplift(g: Game, p: int) -> float:
+	return (1.0 + service_bonus(p)) * (1.0 + domain.value_bonus(center(p))) * (1.0 + live_bonus(g, p))
+
+
+## Ce que valent aujourd'hui vos terrains nus ou en chantier (une fois livré, le bien contient son terrain).
+func land_value(g: Game) -> int:
+	var t: int = 0
+	for p: int in parcel_count():
+		if owner[p] == PLAYER and feature[p] == F_NONE and (bld[p] < 0 or sites.has(str(bld[p]))):
+			t += parcel_price(g, p)
+	return t
+
+
+## Terrains et biens du joueur au prix du jour (pour annoncer ce qu'un équipement leur fait gagner).
+func holdings(g: Game) -> int:
+	var t: int = land_value(g)
+	for l: Lot in g.lots:
+		if l.owner == 0:
+			t += g.value_of(l)
+	return t
+
+
+## Même calcul, remontée i encore fermée (elle vient d'ouvrir).
+func holdings_without_lift(g: Game, i: int) -> int:
+	domain.lifts[i]["left"] = 1
+	_apply_services(g)
+	var t: int = holdings(g)
+	domain.lifts[i]["left"] = 0
+	_apply_services(g)
+	return t
+
+
+## Ce que l'ouverture d'un équipement en p ferait gagner à vos terrains et à vos biens.
+func gain_if_open(g: Game, id: String, p: int) -> int:
+	if p < 0 or civic.has(str(p)):
+		return 0
+	var before: int = holdings(g)
+	civic[str(p)] = {"id": id, "left": 0, "days": 1, "rot": 0.0}
+	_apply_services(g)
+	var after: int = holdings(g)
+	civic.erase(str(p))
+	_apply_services(g)
+	return after - before
+
+
+# ---- Qui paie quoi ----------------------------------------------------------------------------
+
+## Plan de financement d'un équipement public : {cost, commune, region, you, down, loan, monthly}.
+func funding(g: Game, id: String, cost: int, credit: bool) -> Dictionary:
+	var region: int = int(float(cost) * float(REGION_SHARE.get(id, 0.0)) / 1000.0) * 1000
+	var commune: int = mini(int(float(cost) * COMMUNE_SHARE / 1000.0) * 1000, maxi(0, int(treasury / 1000.0) * 1000))
+	var you: int = cost - region - commune
+	var down: int = int(ceil(float(you) * CREDIT_DOWN / 1000.0)) * 1000 if credit else you
+	var loan: int = you - down
+	return {"cost": cost, "commune": commune, "region": region, "you": you, "down": down, "loan": loan,
+		"monthly": Catalog.monthly_payment(loan, g.loan_rate(CREDIT_YEARS), CREDIT_YEARS) if loan > 0 else 0}
+
+
+## Règle la part de chacun au lancement d'un équipement.
+func _pay_public(g: Game, label: String, f: Dictionary) -> void:
+	treasury -= int(f["commune"])
+	g.cash -= int(f["down"])
+	g.acc["build"] = int(g.acc["build"]) + int(f["down"])
+	if int(f["loan"]) > 0:
+		credits.append({"name": label, "left": int(f["loan"]), "rate": g.loan_rate(CREDIT_YEARS), "monthly": int(f["monthly"])})
+
+
+func credit_debt() -> int:
+	var t: int = 0
+	for c: Dictionary in credits:
+		t += int(c["left"])
+	return t
+
+
+func credit_monthly() -> int:
+	var t: int = 0
+	for c: Dictionary in credits:
+		t += int(c["monthly"])
+	return t
+
+
+## Mensualités des emprunts d'infrastructure ; renvoie le montant payé.
+func _pay_credits(g: Game) -> int:
+	var paid: int = 0
+	var keep: Array[Dictionary] = []
+	for c: Dictionary in credits:
+		var interest: int = int(float(int(c["left"])) * float(c["rate"]) / 1200.0)
+		var due: int = mini(int(c["monthly"]), int(c["left"]) + interest)
+		paid += due
+		c["left"] = int(c["left"]) - (due - interest)
+		if int(c["left"]) > 0:
+			keep.append(c)
+		else:
+			g.push_news("Emprunt remboursé : %s est entièrement payé." % String(c["name"]), "good")
+	credits = keep
+	return paid
+
+
+## Recettes propres de la commune ce mois-ci : dotation, taxe foncière gardée, taxe de séjour.
+func commune_income(tax_kept: int) -> int:
+	return 5000 + pop * 22 + tourists * 20 + tax_kept
+
+
 ## Répercute le bonus de services sur les lots des bâtiments (valeur, donc loyers et revente).
 func _apply_services(g: Game) -> void:
 	for b: Building in g.buildings:
@@ -1125,7 +1282,8 @@ func _apply_services(g: Game) -> void:
 		var p: int = parcel_at(b.x, b.z)
 		if p < 0:
 			continue
-		var f: float = 1.0 + service_bonus(p)
+		# Un bien bâti suit son adresse, mais moins fort que le terrain nu.
+		var f: float = (1.0 + service_bonus(p)) * (1.0 + 0.4 * domain.value_bonus(center(p))) * (1.0 + 0.35 * live_bonus(g, p))
 		var key: String = str(b.id)
 		var old: float = float(applied.get(key, 1.0))
 		if absf(f - old) < 0.0005:
@@ -1338,15 +1496,20 @@ func month_budget(g: Game) -> Dictionary:
 		train = RAIL_MONTH
 	run += train
 	var tax: int = int(float(tax_total) * share)
-	return {"tax_total": tax_total, "share": share, "tax": tax, "sub": sub, "fares": fares, "upkeep": up, "lines": run,
-		"net": tax + sub + fares - up - run}
+	var credit: int = credit_monthly()
+	return {"tax_total": tax_total, "share": share, "tax": tax, "sub": sub, "fares": fares, "upkeep": up, "lines": run, "credit": credit,
+		"commune": commune_income(tax_total - tax), "net": tax + sub + fares - up - run - credit}
 
 
 func _close_month(g: Game) -> void:
-	if civic.is_empty() and lines.is_empty() and not rail_open():
+	var b: Dictionary = month_budget(g)
+	treasury = mini(TREASURY_MAX, treasury + int(b["commune"]))
+	if civic.is_empty() and lines.is_empty() and not rail_open() and credits.is_empty():
 		budget = {}
 		return
-	budget = month_budget(g)
+	budget = b
+	budget["credit"] = _pay_credits(g)
+	budget["net"] = int(b["tax"]) + int(b["sub"]) + int(b["fares"]) - int(b["upkeep"]) - int(b["lines"]) - int(budget["credit"])
 	var net: int = int(budget["net"])
 	g.cash += net
 	g.push_news("Commune : %s ce mois (taxe foncière reversée %s, subventions %s, transports %s, entretien %s)." % [
@@ -1371,7 +1534,13 @@ func step_day(g: Game) -> void:
 			version += 1   # le chantier monte d'un cran à l'écran
 		if left <= 0:
 			var it: Dictionary = item(String(e["id"]))
-			g.push_news("%s ouvre ses portes. %s" % [String(it["name"]), String(it["effect"])], "good")
+			e["left"] = 1
+			var was: int = holdings(g)
+			e["left"] = 0
+			_apply_services(g)
+			var up: int = holdings(g) - was
+			g.push_news("%s ouvre ses portes. %s%s" % [String(it["name"]), String(it["effect"]),
+				" Vos terrains et vos biens prennent %s." % Catalog.money(up) if up > 0 else ""], "good")
 			g.flags["civic_" + String(e["id"])] = true
 			_update_demand(g)
 	if not rail.is_empty() and int(rail["left"]) > 0:
@@ -1545,7 +1714,7 @@ func to_dict() -> Dictionary:
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
 		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
 		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(), "cost_index": cost_index,
-		"people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate(), "raises": raises.duplicate(true)}
+		"treasury": treasury, "credits": credits.duplicate(true), "land_paid": land_paid.duplicate(), "people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate(), "raises": raises.duplicate(true)}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -1597,6 +1766,12 @@ static func from_dict(d: Dictionary) -> City:
 	for key3: Variant in ap:
 		c.applied[String(key3)] = float(ap[key3])
 	c.budget = (d.get("budget", {}) as Dictionary).duplicate()
+	c.treasury = int(d.get("treasury", TREASURY_START))
+	for cr: Variant in (d.get("credits", []) as Array):
+		var ce: Dictionary = cr
+		c.credits.append({"name": String(ce.get("name", "Équipement")), "left": int(ce.get("left", 0)), "rate": float(ce.get("rate", 4.0)), "monthly": int(ce.get("monthly", 0))})
+	for lp: Variant in (d.get("land_paid", {}) as Dictionary):
+		c.land_paid[String(lp)] = int((d["land_paid"] as Dictionary)[lp])
 	if d.get("people", null) is Dictionary:
 		c.people = Population.from_dict(d["people"] as Dictionary)
 	return c

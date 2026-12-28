@@ -187,7 +187,9 @@ func test_civic_mairie_and_ranks() -> void:
 	check(not c.tier_reached(1) and c.missing_for(1) == ["Mairie"], "Village : il manque la mairie")
 	var cash0: int = g.cash
 	check(c.start_build(g, "mairie", p, 0.0) == "", "mairie lancée")
-	check(g.cash == cash0 - int(City.item("mairie")["cost"]), "mairie payée au lancement")
+	var full: int = int(City.item("mairie")["cost"])
+	check(cash0 - g.cash > full / 3 and cash0 - g.cash < full * 0.6, "commune et région paient plus de la moitié (%d)" % (cash0 - g.cash))
+	check(c.treasury == City.TREASURY_START - int(full * City.COMMUNE_SHARE), "la caisse de la commune a payé sa part")
 	check(c.feature[p] == City.F_CIVIC and not c.is_empty(p), "parcelle occupée par le chantier")
 	check(not c.has_civic("mairie") and c.has_civic("mairie", false), "en chantier, pas encore ouverte")
 	check(c.can_build(g, "mairie", _commune_parcel_near(g, City.CENTER, "poste")) != "", "une seule mairie")

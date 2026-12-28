@@ -7,6 +7,21 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 3 bis, accueil, station au joueur, majordome (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Accueil : tableau rendu par `tools/blender/accueil.py` (Cycles, deux plans, portrait et paysage), étalonné par `tools/make_hero.py` vers
+  `assets/hero/` ; animé sur la page de chargement (`web/shell.html`) puis dans le jeu (`ui/hero.gd`), même cadrage. Le jeu appelle
+  `window.ppHandoff()` quand son écran d'accueil est prêt. Au lancement, plongée dans le village puis descente de la caméra.
+- Nouvelle partie du Hameau : 1 000 000 €, une rue, 8 bâtiments, une remontée, une piste (`WorldGen`). Les parties en cours gardent tout.
+- Domaine au joueur : `sim/resort.gd` (forfait, fréquentation, recettes, charges, 7 équipements), fiche `ui/pages_resort.gd` (onglet Station, outil Ski).
+- Services : `City.funding` (commune 30 % selon sa caisse, région, joueur comptant ou emprunt sur 15 ans). Le foncier suit les équipements ouverts ;
+  un terrain nu se revend (`City.sell_parcel`).
+- Majordome : `sim/butler.gd`, `ui/pages_butler.gd` (page Mes biens). 900 €/mois + 4 % des loyers, remplace l'agence sur les biens confiés.
+- Sauvegarde, clés toutes optionnelles : `butler`, `treasury`, `credits`, `land_paid`, `works`, `pass_price`, `history`, `butler_off` (lot).
+- Vérifié : 83 tests ; parcours au doigt en 14 s : `xvfb-run -a -s "-screen 0 1200x2600x24" godot --audio-driver Dummy --fixed-fps 60 --path . --script res://tools/ui_flow.gd` ;
+  version web ouverte en émulation iPhone et en 1280x720. Équilibrage 3 ans : 4,4-4,6 M€ en vendant, 7,2-8,2 M€ en louant (patrimoine net).
+  Fluidité sur un vrai iPhone non mesurée.
+- Reste : skieurs, pistes et caméra de ski (en cours), puis phase 4 (entreprises et finances).
+
 ## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : livrée en deux fois, EN ATTENTE DE VALIDATION de Valentin
 - Règles : `sim/promo.gd` (fonctions pures), appelées par `City`. Projet composé (« spec » : standing 2-5, niveaux selon le rang de la ville,
   façade, destination, prix). Un projet vide garde l'ancien comportement (promoteurs, anciennes sauvegardes, tests).

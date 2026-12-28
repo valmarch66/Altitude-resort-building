@@ -239,74 +239,88 @@ func _village_center() -> Vector3:
 
 func _show_title(has_save: bool) -> void:
 	hud.visible = false
+	view.visible = false   # la carte 3D attend derrière le tableau : rien à dessiner pour rien
 	title = Control.new()
 	title.theme = Kit.build_theme()
 	title.mouse_filter = Control.MOUSE_FILTER_STOP
 	layer.add_child(title)
 	title.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var grad: TextureRect = TextureRect.new()
-	var gt: GradientTexture2D = GradientTexture2D.new()
-	var gr: Gradient = Gradient.new()
-	gr.set_color(0, Color(0.07, 0.11, 0.17, 0.0))
-	gr.set_color(1, Color(0.07, 0.11, 0.17, 0.94))
-	gr.add_point(0.20, Color(0.07, 0.11, 0.17, 0.0))
-	gr.add_point(0.34, Color(0.07, 0.11, 0.17, 0.52))
-	gr.add_point(0.52, Color(0.07, 0.11, 0.17, 0.72))
-	gt.gradient = gr
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
-	gt.width = 4
-	gt.height = 256
-	grad.texture = gt
-	grad.stretch_mode = TextureRect.STRETCH_SCALE
-	grad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.add_child(grad)
-	grad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var m: MarginContainer = MarginContainer.new()
-	for side: String in ["margin_left", "margin_right"]:
-		m.add_theme_constant_override(side, 28)
-	m.add_theme_constant_override("margin_bottom", 46 + int(hud.safe_bottom))
-	title.add_child(m)
-	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var v: VBoxContainer = Kit.vbox(10)
+	var hero: Hero = Hero.new()
+	hero.name = "Hero"
+	title.add_child(hero)
+	# Nom du jeu : même place et même taille que sur la page de chargement.
+	var sz: Vector2 = get_viewport().get_visible_rect().size
+	var tall: bool = sz.x < sz.y
+	var brand: VBoxContainer = Kit.vbox(int(-0.021 * sz.y) if tall else 0)
+	brand.name = "Brand"
+	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_child(brand)
+	brand.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	brand.offset_top = hud.safe_top + sz.y * (0.06 if tall else 0.04)
+	var fs: int = int(minf(sz.x * 0.152, sz.y * 0.105)) if tall else int(minf(sz.x * 0.094, sz.y * 0.13))
+	for word: String in (["Pierre", "& Poudreuse"] if tall else ["Pierre & Poudreuse"]):
+		var t1: Label = Kit.label(word, "Title")
+		t1.add_theme_font_size_override("font_size", fs)
+		t1.add_theme_font_override("font", Kit.display_font())
+		t1.add_theme_color_override("font_color", Color.WHITE)
+		t1.add_theme_color_override("font_shadow_color", Color(0.04, 0.07, 0.16, 0.16))
+		t1.add_theme_constant_override("shadow_offset_x", 0)
+		t1.add_theme_constant_override("shadow_offset_y", 2)
+		t1.add_theme_constant_override("shadow_outline_size", 6)
+		t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		brand.add_child(t1)
+	var sub: Label = Kit.label("Un hameau, un million, une montagne à bâtir.", "Light", true)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 16)
+	var sm: MarginContainer = MarginContainer.new()
+	sm.add_theme_constant_override("margin_left", 14)
+	sm.add_theme_constant_override("margin_right", 14)
+	sm.add_theme_constant_override("margin_top", int(0.026 * sz.y) if tall else 0)
+	sm.add_child(sub)
+	brand.add_child(sm)
+	# Boutons : une colonne étroite, même sur un écran large.
+	var v: VBoxContainer = Kit.vbox(8)
+	v.name = "Menu"
 	v.alignment = BoxContainer.ALIGNMENT_END
-	m.add_child(v)
-	var kicker: Label = Kit.label("ALPES  ·  DU HAMEAU À LA STATION", "Brass")
-	kicker.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
-	v.add_child(kicker)
-	var t1: Label = Kit.label("Pierre", "Title")
-	t1.add_theme_font_size_override("font_size", 50)
-	t1.add_theme_font_override("font", Kit.display_font())
-	t1.add_theme_color_override("font_color", Kit.PAPER)
-	v.add_child(t1)
-	var t2: Label = Kit.label("& Poudreuse", "Title")
-	t2.add_theme_font_size_override("font_size", 50)
-	t2.add_theme_font_override("font", Kit.display_font())
-	t2.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
-	v.add_child(t2)
-	var orn: HBoxContainer = Kit.hbox(8)
-	var r1: ColorRect = Kit.rule(0.8)
-	r1.size_flags_horizontal = Control.SIZE_FILL
-	r1.custom_minimum_size = Vector2(54, 1)
-	orn.add_child(r1)
-	orn.add_child(Kit.diamond(7.0, Kit.BRASS))
-	var r2: ColorRect = Kit.rule(0.8)
-	r2.size_flags_horizontal = Control.SIZE_FILL
-	r2.custom_minimum_size = Vector2(54, 1)
-	orn.add_child(r2)
-	v.add_child(orn)
-	var sub: Label = Kit.label("Achetez, rénovez, louez, construisez. Devenez le magnat des stations de ski.", "Light", true)
-	sub.custom_minimum_size.x = hud.size.x - 56.0
-	v.add_child(sub)
-	var sp: Control = Control.new()
-	sp.custom_minimum_size = Vector2(0, 14)
-	v.add_child(sp)
+	title.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var side: float = maxf(24.0, (sz.x - 400.0) * 0.5)
+	v.offset_left = side
+	v.offset_right = -side
+	v.offset_bottom = -(18.0 + hud.safe_bottom)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_buttons(v, has_save)
-	var foot: Label = Kit.label("Démo · progression sauvegardée sur cet appareil", "Caption")
-	foot.add_theme_color_override("font_color", Color(Kit.CREAM, 0.6))
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(foot)
+	v.modulate.a = 0.0
+	create_tween().tween_property(v, "modulate:a", 1.0, 0.7).set_delay(0.25)
 	rig.focus_on(Vector3(-10.0, 0.0, 30.0), 330.0, 0.0)
+	if OS.has_feature("web"):
+		await get_tree().process_frame
+		await get_tree().process_frame
+		JavaScriptBridge.eval("window.ppHandoff&&window.ppHandoff()", true)
+
+
+## Lancement depuis le tableau : on plonge dans le village, puis la caméra descend sur la vallée.
+func _leave_title(on_done: Callable) -> void:
+	var hero: Hero = title.get_node("Hero") as Hero
+	var old: Control = title
+	view.visible = true
+	var guard: Control = Control.new()   # plus aucun bouton du menu ne répond pendant la descente
+	guard.mouse_filter = Control.MOUSE_FILTER_STOP
+	old.add_child(guard)
+	guard.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rig.yaw_deg = HOME_YAW + 34.0
+	rig.focus_on(_home(), 620.0, 0.0)
+	rig.focus_on(_home(), _home_distance(), 2.6)
+	create_tween().tween_property(rig, "yaw_deg", HOME_YAW, 2.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var tw: Tween = create_tween().set_parallel(true)
+	tw.tween_property(old.get_node("Brand"), "modulate:a", 0.0, 0.35)
+	tw.tween_property(old.get_node("Menu"), "modulate:a", 0.0, 0.25)
+	tw.tween_property(hero, "leaving", 1.0, 1.0).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(old, "modulate:a", 0.0, 0.55).set_delay(0.55)
+	tw.chain().tween_interval(1.4)
+	tw.chain().tween_callback(func() -> void:
+		old.queue_free()
+		on_done.call())
 
 
 ## Boutons de l'écran titre : le Hameau (recommandé) et Val Sorbier, chacun avec sa sauvegarde.
@@ -324,23 +338,33 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 			return
 		_launch(true, true))
 	v.add_child(nh)
-	var vs: Button = Kit.button(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", "Seg", _launch.bind(false, false))
-	vs.add_theme_color_override("font_color", Kit.CREAM)
-	v.add_child(vs)
-	var rt: Button = Kit.button("Rue témoin : la visite à hauteur d'homme", "Seg", func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn"))
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		rt.add_theme_color_override(state, Kit.BRASS_LIGHT)
-	v.add_child(rt)
+	v.add_child(_glass(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", 16, _launch.bind(false, false)))
+	var row: HBoxContainer = Kit.hbox(8)
+	row.add_child(_glass("Rue témoin", 14, func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn")))
 	if has_save:
-		var nb: Button = Kit.button("Recommencer Val Sorbier", "Seg")
-		nb.add_theme_color_override("font_color", Color(Kit.CREAM, 0.7))
+		var nb: Button = _glass("Recommencer Val Sorbier", 14, Callable())
 		nb.pressed.connect(func() -> void:
 			if nb.has_meta("armed"):
 				_launch(false, true)
 			else:
 				nb.set_meta("armed", true)
-				nb.text = "Toucher encore : Val Sorbier sera effacé")
-		v.add_child(nb)
+				nb.text = "Confirmer l'effacement")
+		nb.size_flags_stretch_ratio = 1.7
+		row.add_child(nb)
+	v.add_child(row)
+
+
+## Bouton secondaire de l'accueil : verre sombre posé sur le tableau.
+func _glass(text: String, font_size: int, cb: Callable) -> Button:
+	var b: Button = Kit.button(text, "Seg", cb) if cb.is_valid() else Kit.button(text, "Seg")
+	b.add_theme_font_size_override("font_size", font_size)
+	b.custom_minimum_size.y = 46.0
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for st: String in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, Kit.flat(Color(0.05, 0.08, 0.17, 0.58 if st == "normal" else 0.8), 14, Color(1, 1, 1, 0.20), 1, 8.0))
+	for col: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(col, Kit.CREAM)
+	return b
 
 
 ## Lance une partie : le Hameau (nouveau ou repris) ou Val Sorbier. Les sauvegardes restent séparées.
@@ -402,13 +426,23 @@ func _home_distance() -> float:
 
 
 func _start_game(fresh: bool) -> void:
+	if title != null and not has_meta("capture_opts"):
+		_orbit = false
+		_leave_title(_enter_game.bind(fresh))
+		return
 	if title != null:
 		title.queue_free()
-		title = null
-	hud.visible = true
+		view.visible = true
 	# Vue de trois quarts (deux façades visibles, soleil de côté) plutôt que face au nord.
 	rig.yaw_deg = HOME_YAW
 	rig.focus_on(_home(), _home_distance(), 1.2)
+	_enter_game(fresh)
+
+
+## Le joueur prend la main (après la descente de la caméra, ou tout de suite pour les outils).
+func _enter_game(fresh: bool) -> void:
+	title = null
+	hud.visible = true
 	build_mode.sync_visibility()
 	if fresh:
 		_welcome()
@@ -504,6 +538,28 @@ func capture_setup(opts: Dictionary) -> void:
 		var p: String = String(opts["page"])
 		if p == "hameau":
 			_capture_hameau(0)
+			return
+		if p == "hameau_page":
+			_capture_hameau(0)
+			for k: int in int(opts.get("lots", "3")):
+				game.buy(game.listings()[0], game.listings()[0].ask, 0.3, 20)
+			if opts.has("butler"):
+				Butler.hire(game, true)
+				for bd: int in 34:
+					game.step_day()
+			hud.close_modal()
+			hud.clear_toasts()
+			hud.open_page(String(opts["sub"]), int(opts.get("id", "-1")))
+			hud.set_sheet_expanded(true)
+			return
+		if p == "hameau_civic":
+			_capture_hameau(0)
+			build_mode.set_active(true)
+			build_mode.set_tool("build")
+			var cp: int = game.guide_parcel("mairie")
+			build_mode.item_pick = String(opts.get("item", "mairie"))
+			build_mode._pick_cat(String(City.item(build_mode.item_pick)["cat"]))
+			build_mode.on_map_tap(Vector2(10, 10), Vector3(City.center(cp).x, 0.0, City.center(cp).y))
 			return
 		if p == "hameau_2y" or p == "hameau_2y_build":
 			_capture_hameau(int(opts.get("days", "720")))

@@ -919,8 +919,10 @@ func show_report(r: Dictionary, detail: bool = false) -> void:
 		v.add_child(Kit.kv("Bénéfice des commerces", Catalog.money(vn), Kit.GREEN if vn >= 0 else Kit.RED))
 	if int(r.get("livret", 0)) > 0:
 		v.add_child(Kit.kv("Intérêts du livret (placés)", Catalog.money(int(r["livret"])), Kit.GREEN))
+	if int(r.get("resort", 0)) != 0:
+		v.add_child(Kit.kv("Votre domaine skiable", ("+" if int(r["resort"]) > 0 else "") + Catalog.money(int(r["resort"])), Kit.GREEN if int(r["resort"]) >= 0 else Kit.RED))
 	v.add_child(Kit.section("Sorties"))
-	v.add_child(Kit.kv("Ménage, conciergerie", Catalog.neg(int(r["rent_costs"]))))
+	v.add_child(Kit.kv("Ménage, gestion", Catalog.neg(int(r["rent_costs"]))))
 	v.add_child(Kit.kv("Charges et taxe foncière", Catalog.neg(int(r["charges"]))))
 	v.add_child(Kit.kv("Mensualités (intérêts + capital)", Catalog.neg(int(r["interest"]) + int(r["principal"]))))
 	if int(r["tax"]) > 0:
@@ -958,6 +960,7 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 	var rows: Array[Array] = [
 		["Vos locations", ("Loyers %s − crédit et charges %s%s" % [Catalog.money(int(r["rent"])), Catalog.money(int(r["rent"]) - net_rent),
 			" · l'hiver rapporte bien plus" if net_rent < 0 and not ((game.month_index() + 11) % 12 in [11, 0, 1, 2]) else ""]) if nr > 0 else "Aucun bien loué : louez pour encaisser", net_rent],
+		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
 		["Vos chantiers", ("%d en cours · apports versés" % int(r.get("sites", 0))) if int(r.get("sites", 0)) > 0 else "Aucun chantier en cours", -int(r["build"])],
 		["La commune", "Taxes reversées, subventions, entretien", int(r.get("city_net", 0))],
 	]

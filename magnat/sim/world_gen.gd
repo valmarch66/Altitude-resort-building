@@ -6,7 +6,7 @@ extends RefCounted
 const STATION_NAME: String = "Val Sorbier 1850"
 ## Mode « Hameau » : nom du lieu et trésorerie de départ.
 const HAMEAU_NAME: String = "Arcelles"
-const HAMEAU_CASH: int = 200000
+const HAMEAU_CASH: int = 1000000
 
 ## [nom, quartier, type, x, z, rot (°), largeur, profondeur, étages]
 const LAYOUT: Array[Array] = [
@@ -296,16 +296,16 @@ static func extend(g: Game) -> void:
 ## Route de départ : [nœud de début, nœud de fin] sur la grille de City (tracés en L).
 const HAMEAU_ROADS: Array[Array] = [
 	[Vector2i(13, 25), Vector2i(13, 1)],
-	[Vector2i(10, 8), Vector2i(16, 8)],
+	[Vector2i(13, 8), Vector2i(15, 8)],
 ]
 ## [nom, type, parcelle i, parcelle j, étages]
 const HAMEAU_HOUSES: Array[Array] = [
 	["Ferme du Pré", "ferme", 12, 6, 1],
-	["Ferme des Clarines", "ferme", 11, 7, 1],
+	["Ferme des Clarines", "ferme", 12, 13, 1],
 	["Chalet le Vieux Mélèze", "chalet", 14, 7, 1],
 	["Chalet des Sources", "chalet", 12, 10, 1],
 	["Ferme Bellevue", "ferme", 13, 12, 1],
-	["Chalet du Torrent", "chalet", 15, 8, 2],
+	["Chalet du Torrent", "chalet", 14, 8, 2],
 	["Maison de village les Gentianes", "immeuble", 13, 7, 3],
 	["Immeuble de la Poste", "immeuble", 13, 5, 4],
 ]
@@ -315,14 +315,18 @@ const HAMEAU_HOUSES: Array[Array] = [
 ## (trésorerie de départ relevée de 80 000 à 200 000 €) et un immeuble de petits appartements à vendre.
 static func hameau_upgrade(g: Game) -> void:
 	var c: City = g.city
+	if c != null and not g.flags.has("resort_owned"):
+		# Parties d'avant : la commune cède au joueur la remontée et la piste d'origine.
+		g.flags["resort_owned"] = true
+		g.push_news("La commune vous cède le domaine skiable : toutes les remontées et toutes les pistes sont désormais à vous.", "good")
 	if c != null and not g.flags.has("hameau_round"):
 		g.flags["hameau_round"] = true
 		_main_round(c)   # cadeau de la commune : le carrefour central devient un rond-point
 	if c == null or g.flags.has("hameau_v121"):
 		return
 	g.flags["hameau_v121"] = true
-	g.cash += HAMEAU_CASH - 80000
-	g.push_news("La commune vous accorde une aide à l'installation de %s." % Catalog.money(HAMEAU_CASH - 80000), "good")
+	g.cash += 120000
+	g.push_news("La commune vous accorde une aide à l'installation de %s." % Catalog.money(120000), "good")
 	var has_flats: bool = false
 	for l: Lot in g.lots:
 		if l.kind in ["studio", "t2", "t3"]:
@@ -377,8 +381,8 @@ static func populate_hameau(g: Game) -> void:
 	for r: Array in HAMEAU_ROADS:
 		for k: int in City.road_path(r[0] as Vector2i, r[1] as Vector2i):
 			c.roads[k] = true
-	_main_round(c)
-	g.flags["hameau_round"] = true
+	g.flags["hameau_round"] = true   # pas de rond-point au départ : le joueur le bâtit s'il le veut
+	g.flags["resort_owned"] = true
 	var chapel: int = City.parcel_at(City.CENTER.x, City.CENTER.y)
 	c.feature[chapel] = City.F_CHAPEL
 	c.owner[chapel] = City.COMMUNE
@@ -412,6 +416,6 @@ static func populate_hameau(g: Game) -> void:
 				break
 	g.flags["hameau_v121"] = true
 	# Les parcelles autour du hameau sont zonées par la commune pour donner l'exemple.
-	for zp: Array in [[12, 4, City.Z_RES], [12, 5, City.Z_RES], [12, 9, City.Z_RES], [13, 9, City.Z_COM], [13, 6, City.Z_TOUR], [13, 10, City.Z_RES]]:
+	for zp: Array in [[12, 5, City.Z_RES], [12, 9, City.Z_RES], [13, 9, City.Z_COM]]:
 		c.zone[City.pidx(int(zp[0]), int(zp[1]))] = int(zp[2])
 	c._update_demand(g)

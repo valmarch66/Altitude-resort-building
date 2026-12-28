@@ -84,10 +84,14 @@ static func show_city(hud: Hud, g: Game) -> void:
 	cv.add_child(Kit.kv("Tickets de navette", _signed(int(bud["fares"])), Kit.GREEN))
 	cv.add_child(Kit.kv("Entretien des équipements", _signed(-int(bud["upkeep"])), Kit.RED))
 	cv.add_child(Kit.kv("Exploitation des navettes", _signed(-int(bud["lines"])), Kit.RED))
+	if int(bud.get("credit", 0)) > 0:
+		cv.add_child(Kit.kv("Emprunts d'équipement", _signed(-int(bud["credit"])), Kit.RED))
 	cv.add_child(Kit.rule())
 	var net: int = int(bud["net"])
 	cv.add_child(Kit.kv("Solde du mois pour vous", ("+" if net >= 0 else "") + Catalog.money(net), Kit.GREEN if net >= 0 else Kit.RED, true))
 	v.add_child(card)
+	v.add_child(Kit.stats_row([["Caisse de la commune", Kit.short_money(int(c.treasury))], ["Reste à rembourser", Kit.short_money(c.credit_debt())]]))
+	v.add_child(Kit.label("La commune paie 30 % de chaque équipement tant que sa caisse le permet. Elle se remplit avec les habitants, les touristes et les taxes.", "Caption", true))
 	if share == 0.0:
 		v.add_child(Kit.label("Sans mairie, la commune ne vous reverse rien. Chaque équipement ouvert augmente votre part (35 % au plus).", "Caption", true))
 	# Couverture des services.

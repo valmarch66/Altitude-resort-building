@@ -10,6 +10,8 @@ var fails: int = 0
 
 
 func _initialize() -> void:
+	# Aucune image n'est lue : ne rien dessiner divise la durée. À lancer avec --fixed-fps 60 (les attentes comptent des images).
+	RenderingServer.render_loop_enabled = false
 	OS.set_environment("MAGNAT_SAVE", "off")
 	DisplayServer.window_set_size(Vector2i(390, 844))
 	root.size = Vector2i(390, 844)
@@ -187,6 +189,11 @@ func _toggle(prefix: String) -> void:
 func _press(prefix: String) -> void:
 	await _frames(2)
 	var b: Button = _find(prefix)
+	for i: int in 45:   # une fiche met un quart de seconde à se fermer
+		if b != null:
+			break
+		await process_frame
+		b = _find(prefix)
 	if b == null:
 		_check(false, "bouton « %s » introuvable" % prefix)
 		return

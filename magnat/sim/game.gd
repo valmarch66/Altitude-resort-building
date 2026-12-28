@@ -27,6 +27,7 @@ var overdraft_months: int = 0
 var buildings: Array[Building] = []
 var lots: Array[Lot] = []
 var rival_cash: Array[int] = []
+var butler: Dictionary = Butler.fresh()   ## majordome : consignes et journal (sim/butler.gd)
 var flags: Dictionary = {}
 var objective: int = 0
 var guide: int = 0                     ## Hameau : étape du parcours guidé (HAMEAU_GOALS), clé optionnelle « guide »
@@ -62,6 +63,7 @@ func _init() -> void:
 # =============================================================================================
 
 func new_game(seed_value: int = 20261211) -> void:
+	butler = Butler.fresh()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = Catalog.START_CASH
@@ -83,6 +85,7 @@ func new_game(seed_value: int = 20261211) -> void:
 
 ## Nouvelle partie « Hameau » : quelques fermes, une chapelle, une route, un téléski ; tout reste à construire.
 func new_hameau(seed_value: int = 20261212) -> void:
+	butler = Butler.fresh()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = WorldGen.HAMEAU_CASH
@@ -101,7 +104,7 @@ func new_hameau(seed_value: int = 20261212) -> void:
 	_reset_acc()
 	worth_history = [net_worth()]
 	price_history = [district_prices()]
-	push_news("Bienvenue aux %s. Première étape : achetez un studio, puis louez-le." % WorldGen.HAMEAU_NAME, "info")
+	push_news("Bienvenue aux %s. La remontée et sa piste sont à vous : à vous d'en faire une station." % WorldGen.HAMEAU_NAME, "info")
 
 
 func city_name() -> String:
@@ -318,6 +321,13 @@ func _agency_adjust(l: Lot) -> void:
 	l.rent_price = int(round(float(fair) * 0.98 / 10.0)) * 10
 
 
+## Part des loyers prise par qui gère le bien : majordome, agence, ou personne.
+func _manager_fee(l: Lot) -> float:
+	if Butler.handles(self, l):
+		return Butler.FEE
+	return AGENCY_FEE if l.agency else 0.0
+
+
 func set_agency(l: Lot, on: bool) -> void:
 	l.agency = on
 	if on and l.rent_mode != "":
@@ -433,6 +443,7 @@ func net_worth() -> int:
 			w += plot_value(b) + b.cost_paid
 	if city != null:
 		w += int(city.pending(self)["paid"])   # chantiers : comptés au prix de revient, moins le prêt à venir
+		w += city.land_value(self) - city.credit_debt()
 	return w + markets.value()
 
 
@@ -461,11 +472,13 @@ func monthly_income() -> int:
 	for l: Lot in lots:
 		if l.owner == 0 and l.rent_mode != "":
 			inc += int(float(est_month_rent(l)) * 0.8)
+	if city != null:
+		inc += int(float(maxi(0, Resort.year_net(city.domain, city))) / 12.0 * 0.7)   # le domaine skiable rassure la banque
 	return inc
 
 
 func monthly_debt() -> int:
-	var s: int = 0
+	var s: int = city.credit_monthly() if city != null else 0
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_monthly
@@ -485,7 +498,7 @@ func borrow_room() -> int:
 
 ## Capital restant dû, prêts des chantiers en cours compris.
 func total_debt() -> int:
-	var s: int = int(city.pending(self)["debt"]) if city != null else 0
+	var s: int = int(city.pending(self)["debt"]) + city.credit_debt() if city != null else 0
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_left
@@ -1204,6 +1217,7 @@ func step_day() -> void:
 			demand_boost = 1.0
 	if law_days > 0:
 		law_days -= 1
+	Butler.step_day(self)
 	if city != null:
 		city.step_day(self)
 		_check_guide()
@@ -1238,8 +1252,7 @@ func _step_rentals() -> void:
 					push_news("Nouveau locataire à l'année : %s, %s, %s par mois." % [l.title(), building_of(l).name, Catalog.money(l.rent_price)], "info")
 			else:
 				income = float(l.rent_price) / 30.0
-				if l.agency:
-					cost = income * AGENCY_FEE
+				cost = income * _manager_fee(l)
 				l.month_nights += 1.0
 				l.condition = maxf(0.0, l.condition - 0.012)
 				if rng.next_float() < 0.0018:
@@ -1251,8 +1264,7 @@ func _step_rentals() -> void:
 			var fee: float = mode_fee(l.rent_mode)
 			if law_days > 0 and l.rent_mode != "hotel":
 				fee += 0.06
-			if l.agency:
-				fee += AGENCY_FEE
+			fee += _manager_fee(l)
 			cost = income * fee
 			l.month_nights += occ
 			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ))
@@ -1483,7 +1495,7 @@ func _step_auction() -> void:
 # =============================================================================================
 
 func _reset_acc() -> void:
-	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0, "ventures": 0, "invest": 0}
+	acc = {"rent": 0, "rent_costs": 0, "works": 0, "build": 0, "sales": 0, "purchases": 0, "ventures": 0, "invest": 0, "resort": 0}
 	if city != null:
 		acc["pop0"] = city.pop  # habitants en début de mois (bilan du Hameau)
 
@@ -1515,6 +1527,9 @@ func _close_month() -> void:
 	var overdraft: int = 0
 	if cash < 0:
 		overdraft = int(float(-cash) * Catalog.OVERDRAFT_RATE / 12.0)
+	var wage: int = Butler.month_wage(self)
+	cash -= wage
+	acc["rent_costs"] = int(acc["rent_costs"]) + wage
 	cash += Catalog.SALARY - charges - interest - principal - tax - overdraft
 	if cash < Catalog.OVERDRAFT_LIMIT:
 		overdraft_months += 1
@@ -1552,6 +1567,8 @@ func _close_month() -> void:
 		last_report["pop"] = city.pop
 		last_report["pop_delta"] = city.pop - int(acc.get("pop0", city.pop))
 		last_report["city_net"] = int(city.budget.get("net", 0))
+		last_report["resort"] = int(acc.get("resort", 0))
+		last_report["resort_riders"] = int(city.domain.last.get("riders", 0))
 		last_report["rented"] = rented
 		last_report["sites"] = nsite
 	if int(acc["rent"]) > 0:
@@ -1560,7 +1577,7 @@ func _close_month() -> void:
 	for l2: Lot in lots:
 		if l2.owner == 0 and l2.rent_mode != "" and l2.rent_mode != "exploit" and l2.month_nights >= 2.0:
 			_write_review(l2)
-		if l2.owner == 0 and l2.agency and l2.rent_mode != "":
+		if l2.owner == 0 and l2.agency and l2.rent_mode != "" and not Butler.handles(self, l2):
 			_agency_adjust(l2)
 		l2.month_income = 0
 		l2.month_nights = 0.0
@@ -1844,6 +1861,9 @@ const MISSIONS: Array[Dictionary] = [
 	{"id": "market_gain", "text": "Revendez des actions avec une plus-value", "reward": 6000},
 	{"id": "social", "text": "Livrez une résidence sociale", "reward": 30000},
 	{"id": "palace", "text": "Livrez une résidence palace", "reward": 100000},
+	{"id": "resort", "text": "Gagnez 50 000 € en un mois avec votre domaine skiable", "reward": 20000},
+	{"id": "works", "text": "Équipez votre domaine (location, école, restaurant...)", "reward": 8000},
+	{"id": "land", "text": "Revendez un terrain nu avec une plus-value", "reward": 8000},
 	{"id": "attract", "text": "Portez l'attractivité de la station à 80", "reward": 40000},
 ]
 
@@ -1858,6 +1878,12 @@ func mission_met(id: String) -> bool:
 			return flags.has("extend_done")
 		"debtfree":
 			return flags.has("loan_paid")
+		"resort":
+			return flags.has("resort_50k")
+		"works":
+			return flags.has("resort_works")
+		"land":
+			return flags.has("land_profit")
 		"mairie":
 			return mairie >= 80.0
 		"venture", "venture_star", "invested", "market_gain":
@@ -1979,7 +2005,7 @@ func to_dict() -> Dictionary:
 		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
 		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
-		"lots": ls, "buildings": bs, "price_factor": price_factor,
+		"lots": ls, "buildings": bs, "price_factor": price_factor, "butler": butler.duplicate(true),
 	}
 	if city != null:
 		out["city"] = city.to_dict()
@@ -2007,6 +2033,7 @@ func from_dict(d: Dictionary) -> bool:
 	rng = SimRng.new(int(d.get("rng", 1)))
 	day = int(d.get("day", 0))
 	cash = int(d.get("cash", Catalog.START_CASH))
+	butler = Butler.load_state(d.get("butler", {}) as Dictionary)
 	rate = float(d.get("rate", Catalog.START_RATE))
 	attract = float(d.get("attract", 62.0))
 	mairie = float(d.get("mairie", 50.0))
