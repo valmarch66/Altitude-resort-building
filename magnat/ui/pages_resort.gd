@@ -33,6 +33,8 @@ static func page(hud: Hud, g: Game, body: VBoxContainer) -> Dictionary:
 	body.add_child(Kit.stats_row([["Skieurs / jour", str(int(now["riders"]))], ["Ce mois-ci", Kit.short_money(int(now["net"])), _tone(int(now["net"]))], ["Sur un an", Kit.short_money(year), _tone(year)]]))
 	if int(now["demand"]) > int(now["capacity"]) and int(now["capacity"]) > 0:
 		body.add_child(_note("Vos remontées débordent : %d skieurs voudraient monter, %d le peuvent. Ajoutez une remontée ou montez le prix." % [int(now["demand"]), int(now["capacity"])], Kit.RED))
+	if Resort.season(d, m) <= 0.0:
+		body.add_child(_note("Plus de neige : les remontées sont à l'arrêt jusqu'en novembre." + ("" if Resort.has(d, "luge") else " La luge d'été les ferait tourner de juin à septembre."), Kit.BRASS_DARK))
 	# Prix du forfait.
 	body.add_child(Kit.section("Prix du forfait"))
 	var pc: PanelContainer = Kit.card()

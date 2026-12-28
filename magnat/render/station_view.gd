@@ -327,6 +327,8 @@ func set_summer(v: float) -> void:
 	cycle.cover = 0.75 * (1.0 - smoothstep(0.6, 1.0, summer))
 	refresh_light()
 	terrain_mat.set_shader_parameter("snowline", lerpf(-9999.0, 260.0, summer))
+	if _walkers != null:
+		VillageLife.walkers_season(_walkers, summer)
 	if ski != null:
 		ski.set_summer(summer)
 
@@ -1518,6 +1520,7 @@ func _refresh_city() -> void:
 			_walkers.queue_free()
 		_walkers = VillageLife.walkers(_road_paths, 110, _walk_blocked)
 		add_child(_walkers)
+		VillageLife.walkers_season(_walkers, summer)
 		if rail == null:
 			rail = RailView.new()
 			add_child(rail)

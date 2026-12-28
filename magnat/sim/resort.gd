@@ -6,9 +6,11 @@ extends RefCounted
 const PRICE_MIN: int = 10
 const PRICE_MAX: int = 70
 const NET_PASS: float = 0.72       ## part du forfait qui reste après TVA, assurance et billetterie
-## Fréquentation selon le mois (0 = janvier), sans puis avec canons à neige. Été : randonneurs et VTT.
-const SEASON: Array[float] = [0.9, 1.25, 1.0, 0.40, 0.0, 0.10, 0.22, 0.24, 0.08, 0.0, 0.35, 1.0]
-const SEASON_SNOW: Array[float] = [1.0, 1.3, 1.1, 0.80, 0.0, 0.10, 0.22, 0.24, 0.08, 0.0, 0.75, 1.1]
+## Fréquentation selon le mois (0 = janvier), sans puis avec canons à neige. Sans neige, tout s'arrête,
+## sauf de juin à septembre avec la luge d'été.
+const SEASON: Array[float] = [0.9, 1.25, 1.0, 0.40, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35, 1.0]
+const SEASON_SNOW: Array[float] = [1.0, 1.3, 1.1, 0.80, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.75, 1.1]
+const SEASON_LUGE: Array[float] = [0.45, 0.60, 0.65, 0.45]   ## juin à septembre
 ## Personnel et énergie d'une remontée, par mois d'ouverture en hiver (30 % hors saison), en plus de l'entretien.
 const STAFF: Dictionary = {"teleski": 7000, "telesiege": 15000, "telecabine": 28000}
 const LIFT_APPEAL: Dictionary = {"teleski": 0.05, "telesiege": 0.10, "telecabine": 0.18}
@@ -84,7 +86,7 @@ static func spend(d: SkiDomain) -> float:
 static func season(d: SkiDomain, month: int) -> float:
 	var s: float = (SEASON_SNOW if has(d, "snow") else SEASON)[month]
 	if month >= 5 and month <= 8 and has(d, "luge"):
-		s = maxf(s, 0.2) * 2.6
+		s = SEASON_LUGE[month - 5]
 	return s
 
 
@@ -115,7 +117,7 @@ static func month_result(d: SkiDomain, city: City, month: int, price: int = -1) 
 	var up: int = 0
 	for i: int in d.lifts.size():
 		if d.is_open(i):
-			staff += int(float(int(STAFF[String(d.lifts[i]["kind"])])) * (1.0 if winter else 0.3))
+			staff += int(float(int(STAFF[String(d.lifts[i]["kind"])])) * (1.0 if winter else (0.3 if season(d, month) > 0.0 else 0.1)))
 			up += int(SkiDomain.lift_def(String(d.lifts[i]["kind"]))["upkeep"])
 	var groom: int = 0
 	for j: int in d.pistes.size():

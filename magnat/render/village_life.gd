@@ -381,6 +381,7 @@ void fragment() {
 }
 """
 
+const SKI_WALKER: int = 2   ## le passant aux skis sur l'épaule
 const WALKER_MODELS: Array[String] = ["passant_a", "passant_b", "passant_c", "passant_d"]
 const WALKER_SLOTS: Dictionary = {"coat": 1, "trousers": 2, "fabric_a": 3, "fabric_b": 3, "shutter": 4, "letters": 4}
 static var walker_mat: ShaderMaterial
@@ -452,6 +453,14 @@ static func _kbox(k: MeshKit, c: Vector3, h: Vector3, col: Color, leg: float, ti
 
 ## Piétons sur les trottoirs des rues (runs = rues droites densifiées) : seuls, à deux ou en famille, au plus `max_n`.
 ## `blocked` écarte un tronçon (rond-point, passage à niveau). Un appel de dessin par silhouette.
+## Sans neige, plus personne ne porte de skis sur l'épaule : le modèle aux skis laisse place au promeneur.
+static func walkers_season(root: Node3D, summer: float) -> void:
+	for n: Node in root.get_children():
+		var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
+		if int(mm.get_meta("model", -1)) == SKI_WALKER:
+			mm.mesh = walker_mesh(WALKER_MODELS[0 if summer > 0.5 else SKI_WALKER] + "_l")
+
+
 static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callable = Callable()) -> Node3D:
 	var xfs: Array[Array] = [[], [], [], []]
 	var total: int = 0
@@ -507,6 +516,7 @@ static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callab
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = walker_mesh(WALKER_MODELS[mi2] + "_l")
+		mm.set_meta("model", mi2)
 		mm.instance_count = list.size()
 		for i: int in list.size():
 			mm.set_instance_transform(i, list[i][0] as Transform3D)

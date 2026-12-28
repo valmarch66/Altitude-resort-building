@@ -144,6 +144,7 @@ var _put_kit: Dictionary = {}      ## modèle -> [transformations, lignes de pal
 ## Boucle de câble de chaque remontée ouverte : {kind, pts, cum, len, up_len, spacing, speed}
 var _loops: Array[Dictionary] = []
 var _loop_t: float = 0.0
+var _drive: float = 1.0   ## allure des remontées, 0 à l'arrêt
 ## Tracés des pistes ouvertes (pour les skieurs) : {pts: PackedVector3Array (centre), cum, len, half, grad, diff}
 var _runs: Array[Dictionary] = []
 var _sk: PackedFloat32Array = PackedFloat32Array()   ## par skieur : piste, distance, phase, amplitude, période, vitesse, décalage
@@ -257,6 +258,7 @@ func rebuild() -> void:
 	_build_lifts()
 	_commit_fixed()
 	_build_skiers()
+	set_summer(summer)
 
 
 # =============================================================================================
@@ -621,8 +623,11 @@ static func _put(buf: PackedFloat32Array, i: int, stride: int, b: Basis, o: Vect
 	buf[j + 11] = o.z
 
 
+## Sans neige, les remontées s'arrêtent (sauf l'été avec la luge et les sentiers) ; elles ralentissent avant de se figer.
 func _fill_carriers(delta: float) -> void:
-	_loop_t += delta
+	var goal: float = 1.0 if summer < 0.5 or Resort.has(domain, "luge") else 0.0
+	_drive = goal if delta <= 0.0 else move_toward(_drive, goal, delta * 0.4)
+	_loop_t += delta * _drive
 	var lists: Dictionary = {}
 	for lp: Dictionary in _loops:
 		var length: float = float(lp["len"])

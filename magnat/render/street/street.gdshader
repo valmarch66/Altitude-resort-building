@@ -96,10 +96,8 @@ void fragment() {
 		vec3 nr = texture(mat_n, vec3(nuv, 7.0)).rgb;
 		vec3 rs;
 		if (zone > 0.5) {
-			// Carrefour : traces de virages emmêlées, neige brassée.
-			float w1 = abs(vnoise(g * 0.42 + 3.0) - 0.5);
-			float w2 = abs(vnoise(g * 0.36 + 17.0) - 0.5);
-			float tt = (1.0 - smoothstep(0.02, 0.10, min(w1, w2) + (n3 - 0.5) * 0.05)) * 0.9;
+			// Carrefour : neige tassée et brassée par les pneus dans tous les sens, sans trace qui se referme en boucle.
+			float tt = smoothstep(0.35, 0.85, n1 * 0.55 + n2 * 0.30 + n3 * 0.15) * 0.45;
 			rs = vec3(0.05 * (1.0 - tt) + 0.03 * n2, tt, 0.0);
 		} else {
 			rs = road_snow(p, n1, n2, n3);

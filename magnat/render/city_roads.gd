@@ -58,6 +58,17 @@ static func node_hw(c: City, n: Vector2i) -> Vector2:
 	return w
 
 
+## Vrai si le nœud n'est qu'un point de passage d'une rue droite de largeur constante.
+static func _straight(c: City, n: Vector2i) -> bool:
+	var ks: Array[int] = []
+	for d: Vector2i in DIRS:
+		ks.append(edge_dir(c, n, d))
+	for i: int in 2:
+		if ks[i] >= 0 and ks[i + 2] >= 0 and ks[(i + 1) % 4] < 0 and ks[(i + 3) % 4] < 0:
+			return c.is_avenue(ks[i]) == c.is_avenue(ks[i + 2])
+	return false
+
+
 static func _p(q: Vector2, lift: float) -> Vector3:
 	return Vector3(q.x, Terrain.height(q.x, q.y) + lift, q.y)
 
@@ -236,6 +247,8 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 			if c.is_round(n):
 				_ring(k, c, n)
 				continue
+			if _straight(c, n):
+				continue   # la rue continue tout droit : aucun raccord à dessiner au milieu de la chaussée
 			var w2: Vector2 = node_hw(c, n)
 			_disc(k, np, w2.y, L_SIDE, SIDEWALK)
 			_disc(k, np, w2.x, L_PAVED, ASPHALT)
