@@ -13,7 +13,7 @@ const MODELS: Dictionary = {
 	"residence": [20.6, 13.6, 4, [Vector3(-6.2, 17.4, -1.3), Vector3(5.8, 17.4, -1.3)]],
 	"hotel": [20.6, 14.4, 4, [Vector3(-6.2, 17.6, -1.3), Vector3(5.8, 17.6, -1.3)]],
 }
-const ROWS: int = 32
+const ROWS: int = 44               ## façades, peintures, tenues, puis équipements publics (CivicLook)
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["8d1f22", "24424a", "c9c2b4", "2a3550", "17181a", "6f7478", "39543f", "a97b34", "d8d2c4"]
 
@@ -49,6 +49,8 @@ static func palette_texture() -> ImageTexture:
 		var pal: Dictionary = StreetView.palette(int(row / 4.0), row % 4) if row < PAINT_ROW else {}
 		if row >= PAINT_ROW and row - PAINT_ROW < PAINTS.size():
 			pal = {"paint": [KitMesh.L_PLAIN, KitMesh.K_PAINT, Color(PAINTS[row - PAINT_ROW])]}
+		elif row >= CivicLook.FIRST_ROW:
+			pal = CivicLook.palette(row - CivicLook.FIRST_ROW)
 		elif row >= OUTFIT_ROW:
 			var o: Array = OUTFITS[row - OUTFIT_ROW]
 			var o2: Array = OUTFITS[(row - OUTFIT_ROW + 4) % OUTFITS.size()]

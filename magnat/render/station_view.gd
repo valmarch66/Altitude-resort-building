@@ -1244,6 +1244,8 @@ func _pad_height(b: Building) -> float:
 ## Sommet du bâtiment à cet endroit, ou -INF : sert à la caméra pour passer au-dessus des toits.
 var _roofs: Dictionary = {}
 var _roofs_n: int = -1
+var _civic_keys: Array[String] = []            ## clés posées dans `houses` par les équipements publics
+var _civic_firs: Array[Transform3D] = []       ## sapins de leurs parvis
 var _church_at: Vector2 = Vector2(9999.0, 9999.0)
 
 
@@ -1432,6 +1434,7 @@ func _rebuild_grid_trees() -> void:
 		mm0.transform_format = MultiMesh.TRANSFORM_3D
 		mm0.mesh = mesh
 		_grid_forest.multimesh = mm0
+	keep.append_array(_civic_firs)
 	# Un épicéa sur l'îlot de chaque rond-point.
 	for rk: Variant in game.city.rounds:
 		var n: Vector2i = Vector2i(int(rk) % (City.NX + 1), int(float(int(rk)) / float(City.NX + 1)))
@@ -1522,23 +1525,34 @@ func _refresh_city() -> void:
 			_rebuild_overlay()
 
 
-## Chapelle et places publiques.
+## Église, places et équipements publics : modèles du kit une fois achevés, chantier et abris de navette faits en code.
 func _rebuild_feats() -> void:
 	if _city_feats != null:
 		_city_feats.queue_free()
+	for old: String in _civic_keys:
+		houses.remove(old)
+	_civic_keys.clear()
+	_civic_firs.clear()
 	var k: MeshKit = MeshKit.new()
 	var c: City = game.city
 	for p: int in City.parcel_count():
 		var f: int = c.feature[p]
+		var at: Vector2 = City.center(p)
 		if f == City.F_CHAPEL:
-			_chapel(k, City.center(p), c.facing(p))
+			_church_at = at
+			_roofs_n = -1
+			_put_civic("eglise", p, c.facing(p))
 		elif f == City.F_PLACE:
-			_place(k, City.center(p), p)
+			_put_civic("place", p, c.facing(p))
 		elif f == City.F_CIVIC:
 			var e: Dictionary = c.civic_at(p)
-			if not e.is_empty():
-				var ctr: Vector2 = City.center(p)
-				CivicMesh.emit(k, String(e["id"]), Vector3(ctr.x, Terrain.height(ctr.x, ctr.y), ctr.y), float(e["rot"]), c.civic_progress(p), p)
+			if e.is_empty():
+				continue
+			if c.civic_progress(p) < 1.0:
+				CivicMesh.site(k, City.item(String(e["id"])), Transform3D(Basis(Vector3.UP, deg_to_rad(float(e["rot"]))), Vector3(at.x, Terrain.height(at.x, at.y), at.y)),
+					c.civic_progress(p), p)
+			else:
+				_put_civic(String(e["id"]), p, float(e["rot"]))
 	# Abris des arrêts de navette, posés à l'angle du carrefour le plus dégagé.
 	for n: Vector2i in c.all_stops():
 		var sp: Vector3 = CityRoads.stop_spot(c, n)
@@ -1546,30 +1560,13 @@ func _rebuild_feats() -> void:
 	_city_feats = _add_mesh(k, true)
 
 
-func _chapel(k: MeshKit, at: Vector2, rot_deg: float) -> void:
-	var y: float = Terrain.height(at.x, at.y)
-	_church_at = at
-	_roofs_n = -1
-	CivicMesh.church(k, Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, y, at.y)), int(at.x * 7.0 + at.y))
-	k.xform = Transform3D()
+func _civic_at(p: int, rot_deg: float) -> Transform3D:
+	var at: Vector2 = City.center(p)
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, Terrain.height(at.x, at.y) + 0.12, at.y))
 
 
-func _place(k: MeshKit, at: Vector2, key: int) -> void:
-	var y: float = Terrain.height(at.x, at.y)
-	k.xform = Transform3D(Basis(), Vector3(at.x, y, at.y))
-	# Dallage en pierre claire, bordure, fontaine, bancs, sapin décoré.
-	k.box(Vector3(0.0, 0.25, 0.0), Vector3(9.5, 0.25, 9.5), Color(0.80, 0.77, 0.72))
-	k.box(Vector3(0.0, 0.3, 0.0), Vector3(9.8, 0.2, 0.3), Color(0.62, 0.60, 0.56))
-	k.box(Vector3(0.0, 0.9, 0.0), Vector3(2.4, 0.5, 2.4), BuildingMesh.STONE)
-	k.box(Vector3(0.0, 1.25, 0.0), Vector3(2.0, 0.08, 2.0), Color(0.45, 0.62, 0.72), MeshKit.KIND_GLOW)
-	k.box(Vector3(0.0, 2.0, 0.0), Vector3(0.3, 1.0, 0.3), BuildingMesh.STONE)
-	for s: float in [-1.0, 1.0]:
-		k.box(Vector3(6.0 * s, 0.75, 4.5), Vector3(1.4, 0.12, 0.4), Color(0.52, 0.36, 0.23))
-		k.box(Vector3(6.0 * s, 0.4, 4.5), Vector3(1.2, 0.35, 0.1), Color(0.3, 0.3, 0.32))
-	k.xform = Transform3D()
-	_small_tree(k, Vector3(at.x + 6.0, y + 0.5, at.y - 5.0), 1.4, true)
-	if key % 2 == 0:
-		_small_tree(k, Vector3(at.x - 6.5, y + 0.5, at.y - 6.0), 1.1, true)
+func _put_civic(id: String, p: int, rot_deg: float) -> void:
+	_civic_keys.append_array(CivicLook.put(houses, _civic_firs, id, p, _civic_at(p, rot_deg)))
 
 
 ## Calque des parcelles (mode Construire) : couleur de zone, parcelles à vous cerclées de laiton.
@@ -1681,17 +1678,13 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 	var key: String = "%s|%d" % [item_id, p]
 	if String(_ghost.get_meta("key", "")) != key:
 		_ghost.set_meta("key", key)
-		if String(it["kind"]) == "civic":
-			var kc: MeshKit = MeshKit.new()
-			CivicMesh.emit(kc, item_id, Vector3.ZERO, 0.0, 1.0, p)
-			CityRoads.radius_ring(kc, float(it["radius"]))
-			_ghost.mesh = kc.commit()
-			_ghost.position = Vector3(ctr.x, Terrain.height(ctr.x, ctr.y), ctr.y)
-		elif String(it["kind"]) == "place":
-			var k: MeshKit = MeshKit.new()
-			_place(k, Vector2.ZERO, 0)
-			_ghost.mesh = k.commit()
-			_ghost.position = Vector3(ctr.x, Terrain.height(ctr.x, ctr.y) - Terrain.height(0.0, 0.0), ctr.y)
+		if String(it["kind"]) in ["civic", "place"]:
+			_ghost.mesh = KitMesh.build(CivicLook.model(item_id if String(it["kind"]) == "civic" else "place") + "_l")
+			_ghost.position = _civic_at(p, 0.0).origin
+			if String(it["kind"]) == "civic" and float(it["radius"]) > 0.0:
+				var kc: MeshKit = MeshKit.new()
+				CityRoads.radius_ring(kc, float(it["radius"]))
+				kc.st.commit(_ghost.mesh as ArrayMesh)
 		else:
 			var b: Building = Building.new()
 			b.kind = String(it["kind"])

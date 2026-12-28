@@ -7,6 +7,7 @@ import numpy as np
 import batiments as B
 import decor as D
 import engins as E
+import publics as P
 from kit import Mesh, bake, write
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/street")
@@ -27,13 +28,16 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "chalet_luxe": lambda: B.chalet(13, 13.2, 13.5, luxe=True), "ferme": lambda: B.chalet(17, 13.0, 14.5, farm=True),
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
+PUB = {"pub_" + k: g for k, g in P.PUBLICS.items()}
+
+
 def skier(pose):
     m = Mesh(3)
     E.skieur(m, (0, 0, 0), 0, pose)
     return m
 
 
-GEN = {**BLD, **{k + "_l": coarse(g) for k, g in BLD.items()},
+GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},
        "epicea_a": lambda: D.epicea(1, 10.5, 17, 13), "epicea_b": lambda: D.epicea(2, 7.6, 13, 11, base=.6, spread=.33),
        "epicea_c": lambda: D.epicea(3, 9.4, 12, 9, segs=2, trunk=4, fat=1.35), "sapin_loin": lambda: D.sapin_loin(1), "chalet_loin": D.chalet_loin,
        **{k: (lambda k=k: E.voiture(k)) for k in E.CARS}, "bus": E.bus, "train_tete": lambda: E.train(True), "train_voiture": lambda: E.train(False),
@@ -61,15 +65,15 @@ GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "trai
 
 
 def main(names):
-    built = {k: f() for k, f in GEN.items() if not names or k in names or ("rue" in names and k in ("chalet", "immeuble", "commerce"))}
-    todo = [k for k in built if not names or k in names]
+    built = {k: f() for k, f in GEN.items() if not names or k in names or (k.startswith("pub_") and "publics" in names) or ("rue" in names and k in ("chalet", "immeuble", "commerce"))}
+    todo = [k for k in built if not names or k in names or (k.startswith("pub_") and "publics" in names)]
     for k in todo:
-        ao = bake([built[k]], 32, 2.6 if k.removesuffix("_l") in BLD else 1.2, k not in ("guirlande", "sapin_loin"))[0]
+        ao = bake([built[k]], 32, 2.6 if k.removesuffix("_l") in BLD or k.removesuffix("_l") in PUB else 1.2, k not in ("guirlande", "sapin_loin"))[0]
         if k.startswith("epicea") or k in ("sapin_loin", "buisson"):     # l'intérieur de l'arbre est sombre, le bout des rameaux clair
-            P = np.asarray(built[k].p).reshape(-1, 3)
-            h = P[:, 1].max()
-            rad = np.hypot(P[:, 0], P[:, 2]) / np.maximum(.30 * (h - P[:, 1]) + .15, .1)
-            ao = np.clip(.30 + .75 * rad, .25, 1) * (.75 + .25 * P[:, 1] / h)
+            Q = np.asarray(built[k].p).reshape(-1, 3)
+            h = Q[:, 1].max()
+            rad = np.hypot(Q[:, 0], Q[:, 2]) / np.maximum(.30 * (h - Q[:, 1]) + .15, .1)
+            ao = np.clip(.30 + .75 * rad, .25, 1) * (.75 + .25 * Q[:, 1] / h)
         write(f"{OUT}/{k}.pkm", built[k], ao)
     if not names or "rue" in names:
         r = D.rue()

@@ -2,7 +2,7 @@ extends SceneTree
 ## Captures du cycle B (équipements publics, routes, navettes) au format iPhone, sans sauvegarde.
 ## xvfb-run -a -s "-screen 0 1200x2600x24" godot --path . --script res://tools/civic_capture.gd -- out.png --shot=civic [--x= --z= --dist= --yaw= --scale=2]
 ## shot : civic (tous les équipements autour du centre), site (chantiers), line (ligne et bus), build (catalogue),
-## commune (fiche Commune), each=<id> (un équipement seul, en gros plan).
+## chapel (église), commune (fiche Commune), each=<id> (un équipement seul, en gros plan).
 
 func _initialize() -> void:
 	var pos: Array[String] = []
@@ -56,6 +56,8 @@ func _initialize() -> void:
 					best = p
 		if best >= 0 and c.start_build(game, id, best, c.facing(best)) == "":
 			placed[id] = best
+			if id == "place":
+				continue
 			if shot != "site":
 				(c.civic[str(best)] as Dictionary)["left"] = 0
 			else:
@@ -65,6 +67,13 @@ func _initialize() -> void:
 		c.open_line(game, [Vector2i(9, 13), Vector2i(13, 13), Vector2i(17, 13), Vector2i(17, 16), Vector2i(13, 16)])
 	for d: int in 3:
 		game.step_day()
+	if shot == "chapel":
+		for q: int in City.parcel_count():
+			if c.feature[q] == City.F_CHAPEL:
+				opts["x"] = City.center(q).x
+				opts["z"] = City.center(q).y
+				if not opts.has("yaw"):
+					opts["yaw"] = c.facing(q) + float(opts.get("yoff", "25"))
 	view.refresh()
 	hud.close_modal()
 	hud.clear_toasts()
@@ -74,7 +83,7 @@ func _initialize() -> void:
 		var ctr: Vector2 = City.center(int(placed.values()[0]))
 		fx = ctr.x
 		fz = ctr.y
-		var rot: float = float((c.civic_at(int(placed.values()[0]))["rot"]))
+		var rot: float = float(c.civic_at(int(placed.values()[0])).get("rot", 0.0))
 		if not opts.has("yaw"):
 			rig.yaw_deg = rot + float(opts.get("yoff", "25"))
 		print("rotation ", rot)
