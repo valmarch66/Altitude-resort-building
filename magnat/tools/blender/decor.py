@@ -36,9 +36,11 @@ def epicea(seed, h=9., tiers=13, per=11, segs=3, base=.9, spread=.30, trunk=6):
                 for sg in (1, -1):
                     q = [c0, c0 + s * w0 * sg - dz0, c1 + s * w1 * sg - dz1, c1]
                     sn = unit(nn + s * sg * .55)
+                    uv = [(L * q0, 0), (L * q0, 1), (L * q1, 1), (L * q1, 0)]    # le shader y découpe les rameaux
                     if sg > 0:
                         q.reverse()
-                    m.quad(*q, "foliage", [(0, 0)] * 4, [unit(nn + s * sg * .2)] * 4 if False else [nn if j in ((0, 3)) else sn for j in range(4)])
+                        uv.reverse()
+                    m.quad(*q, "foliage", uv, [unit(nn + s * sg * .2)] * 4 if False else [nn if j in ((0, 3)) else sn for j in range(4)])
     return m
 
 
@@ -206,25 +208,73 @@ def voiture(kind, seed=1):
 
 
 # ------------------------------------------------------------------------------------------------ passants et mobilier
+def ovale(m, rings, slot, sides=12, top=False, bottom=False):
+    """Volume à sections ovales empilées : (y, demi-largeur, demi-épaisseur, décalage en z). Normales lissées."""
+    P, N = [], []
+    for i, (y, rx, rz, cz) in enumerate(rings):
+        lo, hi = rings[max(i - 1, 0)], rings[min(i + 1, len(rings) - 1)]
+        slope = -(hi[1] + hi[2] - lo[1] - lo[2]) / 2 / max(hi[0] - lo[0], 1e-3)
+        row, nrm = [], []
+        for k in range(sides):
+            t = math.tau * k / sides
+            row.append(V(math.sin(t) * rx, y, math.cos(t) * rz + cz))
+            nrm.append(unit(V(math.sin(t) / max(rx, .01), 0, math.cos(t) / max(rz, .01))) + UP * max(-2., min(2., slope)))
+        P.append(row)
+        N.append([unit(q) for q in nrm])
+    for i in range(len(rings) - 1):
+        for k in range(sides):
+            l = (k + 1) % sides
+            m.quad(P[i][k], P[i][l], P[i + 1][l], P[i + 1][k], slot, None, [N[i][k], N[i][l], N[i + 1][l], N[i + 1][k]])
+    for ok, i, up in ((top, -1, 1), (bottom, 0, -1)):
+        if ok:
+            c = sum(P[i]) / sides
+            for k in range(sides):
+                q = [P[i][k], P[i][(k + 1) % sides]]
+                m.tri(*(q if up > 0 else q[::-1]), c, slot)
+
+
 def passant(seed, h=1.74, bag=False, skis=False):
+    """Promeneur en tenue d'hiver : doudoune cintrée, écharpe, bonnet, gants, chaussures montantes. x = 1 : bras (balancement)."""
     m = Mesh(seed)
     k = h / 1.74
     for s in (-1, 1):
-        fz = .13 * s
-        m.tube([V(s * .09, .06, fz), V(s * .10, .46, fz * .7), V(s * .09, .88, 0)], [.065, .075, .10], "trousers", 6, False)
-        m.box(V(s * .09 - .055, 0, fz - .09), V(s * .09 + .055, .10, fz + .17), "tyre", .02)
-        hx = s * (.30 if not (skis and s > 0) else .25)
-        m.tube([V(s * .20, 1.40, 0), V(hx, 1.14, -.04 * s), V(hx * .95, .93, .12 * -s if not skis else .16)], [.075, .066, .05], "coat", 6)
-    m.tube([V(0, .78, 0), V(0, .95, 0), V(0, 1.25, 0), V(0, 1.43, 0), V(0, 1.52, 0)], [.185, .195, .215, .185, .08], "coat", 9)
-    m.tube([V(0, 1.44, 0), V(0, 1.54, 0)], [.115, .095], "fabric_a", 8)
-    m.tube([V(0, 1.50, .01), V(0, 1.57, .01), V(0, 1.66, .01), V(0, 1.72, .01)], [.06, .098, .100, .07], "skin", 8)
-    m.tube([V(0, 1.64, 0), V(0, 1.70, 0), V(0, 1.78, -.01), V(0, 1.82, -.01)], [.112, .115, .08, .01], "fabric_a", 8, False)
-    m.tube([V(0, 1.80, -.01), V(0, 1.88, -.01)], [.045, .02], "fabric_b", 6)
+        fz = .05 * s
+        m.push((s * .088, 0, 0))
+        ovale(m, [(.10, .055, .062, fz), (.28, .062, .070, fz * .9), (.46, .066, .072, fz * .6 + .01), (.68, .080, .086, 0), (.84, .078, .080, 0)], "trousers", 10)
+        ovale(m, [(0, .052, .125, fz + .045), (.05, .056, .130, fz + .045), (.10, .052, .095, fz + .02), (.19, .060, .070, fz)], "tyre", 10, True, True)
+        m.pop()
+    # Doudoune : bourrelets horizontaux, taille marquée, épaules arrondies.
+    body = []
+    for i in range(15):
+        t = i / 14
+        y = .80 + .66 * t
+        w = .190 - .028 * math.sin(math.pi * min(1, t * 1.5)) + .030 * smooth(.45, .80, t)
+        w *= 1 - .52 * smooth(.84, 1., t) ** 1.5
+        puff = .010 * (i % 2)
+        body.append((y, w + puff, w * .66 + puff, -.005))
+    ovale(m, body, "coat", 14, True, True)
+    ovale(m, [(1.41, .098, .092, .005), (1.46, .108, .100, .01), (1.52, .090, .088, .01)], "fabric_a", 12, True, True)
+    m.box(V(.02, 1.12, .118), V(.085, 1.44, .150), "fabric_a", .012)
+    m0 = len(m.p)
+    for s in (-1, 1):
+        hx, hz = s * .262, (.10 if skis and s > 0 else .03)
+        m.tube([V(s * .120, 1.400, -.005), V(s * .185, 1.365, -.005), V(s * .222, 1.29, -.008), V(s * .245, 1.12, -.015), V(hx, .95, hz)], [.050, .064, .062, .056, .046], "coat", 9)
+        m.tube([V(hx, .955, hz), V(hx, .90, hz + .01), V(hx * .99, .845, hz + .02)], [.040, .046, .026], "tyre", 7)
+    for i in range(m0, len(m.x)):
+        m.x[i] = (1., 1., 1.)
+    ovale(m, [(1.49, .045, .050, .005), (1.53, .066, .078, .018), (1.58, .076, .092, .016), (1.64, .080, .096, .010), (1.70, .078, .092, .004)], "skin", 12)
+    m.box(V(-.011, 1.585, .098), V(.011, 1.625, .124), "skin", .004)
+    for s in (-1, 1):
+        m.box(V(s * .030 - .008, 1.632, .094), V(s * .030 + .008, 1.646, .104), "tyre")
+    ovale(m, [(1.52, .070, .050, -.045), (1.60, .086, .070, -.040), (1.68, .086, .075, -.030)], "bark", 10)
+    ovale(m, [(1.655, .092, .108, .002), (1.700, .095, .111, .002), (1.702, .088, .104, 0), (1.76, .080, .094, -.004), (1.81, .055, .064, -.008), (1.835, .012, .014, -.01)], "fabric_a", 12)
+    ovale(m, [(1.815, .012, .012, -.01), (1.84, .036, .036, -.01), (1.87, .036, .036, -.01), (1.895, .010, .010, -.01)], "fabric_b", 8, True)
     if bag:
-        m.box(V(-.15, 1.0, -.34), V(.15, 1.42, -.17), "shutter", .05)
+        ovale(m, [(.98, .125, .060, -.205), (1.04, .145, .078, -.210), (1.30, .140, .078, -.210), (1.40, .110, .055, -.200)], "shutter", 10, True, True)
+        m.box(V(-.075, 1.05, -.315), V(.075, 1.20, -.275), "shutter", .015)
     if skis:
         for q in (0, .07):
-            m.beam(V(.22 + q, .95, .35), V(.22 + q, 1.95, -.62), .055, .02, "letters")
+            m.beam(V(.20 + q, 1.02, .42), V(.20 + q, 1.92, -.72), .060, .018, "letters")
     for i in range(len(m.p)):
         m.p[i] = [q * k for q in m.p[i]]
     return m
@@ -275,14 +325,8 @@ def guirlande(span=15.):
 
 
 def buisson(seed):
-    m = Mesh(seed)
-    snow_cap(m, V(0, .42, 0), .62, .50, .42, 8)
-    for k in range(26):
-        a = m.rng.random() * 6.28
-        d = V(math.cos(a), 0, math.sin(a))
-        c = d * (.42 + .12 * m.rng.random()) + UP * (.1 + .35 * m.rng.random())
-        m.tri(c - np.cross(d, UP) * .14, c + np.cross(d, UP) * .14, c + d * .22 + UP * .16, "foliage", [(0, 0)] * 3)
-    return m
+    """Genévrier bas : mêmes rameaux que l'épicéa, en boule ; la neige vient de la matière."""
+    return epicea(seed, h=1.15, tiers=6, per=13, segs=2, base=.12, spread=.70, trunk=4)
 
 
 # ------------------------------------------------------------------------------------------------ relief

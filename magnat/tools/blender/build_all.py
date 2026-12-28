@@ -25,7 +25,7 @@ def main(names):
     todo = [k for k in built if not names or k in names]
     for k in todo:
         ao = bake([built[k]], 32, 2.6 if k in ("chalet", "immeuble", "commerce") else 1.2, k not in ("guirlande", "sapin_loin"))[0]
-        if k.startswith("epicea") or k == "sapin_loin":     # l'intérieur de l'arbre est sombre, le bout des rameaux clair
+        if k.startswith("epicea") or k in ("sapin_loin", "buisson"):     # l'intérieur de l'arbre est sombre, le bout des rameaux clair
             P = np.asarray(built[k].p).reshape(-1, 3)
             h = P[:, 1].max()
             rad = np.hypot(P[:, 0], P[:, 2]) / np.maximum(.30 * (h - P[:, 1]) + .15, .1)

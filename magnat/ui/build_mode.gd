@@ -497,7 +497,12 @@ func _show_ghost() -> void:
 		_say("%s · %s · ouverture dans %s · entretien %s / mois. %s" % [String(it["name"]), Catalog.money(int(it["cost"])),
 			Catalog.days(int(it["days"])), Catalog.money(int(it["upkeep"])), String(it["effect"])])
 	else:
-		_say("%s · apport %s · %s" % [String(it["name"]), Catalog.money(game.city.down_payment(it)),
+		var plan: Dictionary = game.city.finance(game, it)
+		var bank: String = ""
+		if int(plan["loan"]) > 0:
+			bank = " · prêt %s, soit %s / mois à la livraison%s" % [Kit.short_money(int(plan["loan"])), Catalog.money(int(plan["monthly"])),
+				" (plafonné par vos revenus)" if bool(plan["capped"]) else ""]
+		_say("%s · apport %s%s · %s" % [String(it["name"]), Catalog.money(int(plan["down"])), bank,
 			"tout de suite" if int(it["days"]) == 0 else "livré en " + Catalog.days(int(it["days"]))])
 
 
@@ -622,7 +627,7 @@ func _rebuild_ctx() -> void:
 				_show_ghost())
 			row3.add_child(rb)
 			var it2: Dictionary = City.item(item_pick)
-			var vb: Button = _button("Construire · %s" % Kit.short_money(game.city.down_payment(it2)), Kit.RED, Kit.PAPER, Kit.RED.darkened(0.3))
+			var vb: Button = _button("Construire · %s" % Kit.short_money(int(game.city.finance(game, it2)["down"])), Kit.RED, Kit.PAPER, Kit.RED.darkened(0.3))
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			vb.disabled = sel_parcel < 0 or game.city.can_build(game, item_pick, sel_parcel) != ""
 			vb.pressed.connect(_validate_build)

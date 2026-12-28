@@ -42,7 +42,7 @@ const BASE: Dictionary = {
 	"frame": [L_PLAIN, K_STD, Color("efe6d6")], "shutter": [L_BOARDS, K_STD, Color("8e2a26")], "glass": [L_PLAIN, K_GLASS, Color("ffffff")],
 	"metal": [L_PLAIN, K_METAL, Color("2b2a2c")], "rail": [L_BOARDS, K_STD, Color("9a6238")], "fabric_a": [L_PLAIN, K_STD, Color("9b2b2a")],
 	"fabric_b": [L_PLAIN, K_STD, Color("efe5d2")], "lamp": [L_PLAIN, K_LAMP, Color("ffd9a0")], "door": [L_BOARDS, K_STD, Color("5d3a24")],
-	"pave": [L_COBBLE, K_STD, Color("8c857d")], "foliage": [L_PLAIN, K_FOLIAGE, Color("2f4a37")], "bark": [L_BEAM, K_STD, Color("7a5a42")],
+	"pave": [L_COBBLE, K_STD, Color("8c857d")], "foliage": [L_PLAIN, K_FOLIAGE, Color("41583c")], "bark": [L_BEAM, K_STD, Color("7a5a42")],
 	"paint": [L_PLAIN, K_PAINT, Color("8d1f22")], "tyre": [L_PLAIN, K_STD, Color("1d1d20")], "carglass": [L_PLAIN, K_CARGLASS, Color("1a2028")],
 	"headlight": [L_PLAIN, K_HEAD, Color("eef2f5")], "taillight": [L_PLAIN, K_TAIL, Color("a01418")], "letters": [L_PLAIN, K_LAMP, Color("e0a850")],
 	"board": [L_BOARDS, K_STD, Color("3c2a20")], "skin": [L_PLAIN, K_STD, Color("d9a583")], "coat": [L_PLAIN, K_STD, Color("35506e")],

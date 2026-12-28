@@ -367,6 +367,12 @@ func _bank(state: Dictionary, body: VBoxContainer) -> Dictionary:
 	big.add_theme_color_override("font_color", Kit.CREAM)
 	v.add_child(big)
 	v.add_child(Kit.stats_row([["Mensualités", Catalog.money(debt_m) + " / mois"], ["Intérêts restants", Kit.short_money(interest_left)]], true))
+	var pend: Dictionary = game.city.pending(game) if game.city != null else {}
+	if int(pend.get("debt", 0)) > 0:
+		var pl: Label = Kit.label("Dont chantiers en cours : %s, soit %s / mois à partir des livraisons." % [Catalog.money(int(pend["debt"])),
+			Catalog.money(int(pend["monthly"]))], "Light", true)
+		pl.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
+		v.add_child(pl)
 	var ratio: float = float(debt_m) / float(maxi(income, 1))
 	var rh: HBoxContainer = Kit.hbox(6)
 	var rl: Label = Kit.label("Taux d'endettement", "Light")
@@ -390,7 +396,7 @@ func _bank(state: Dictionary, body: VBoxContainer) -> Dictionary:
 	body.add_child(c)
 	# --- Un encart par prêt ---
 	if loans.is_empty():
-		body.add_child(_note("Aucun prêt en cours. La banque finance jusqu'à 90 % d'un achat ou d'une construction."))
+		body.add_child(_note("Aucun prêt en cours. La banque finance jusqu'à 90 % d'un achat et 85 % d'une construction, selon vos revenus."))
 	else:
 		body.add_child(Kit.section("Vos prêts · %d" % loans.size()))
 		for l2: Lot in loans:

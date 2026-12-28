@@ -50,21 +50,22 @@ const TIERS: Array[Dictionary] = [
 	{"name": "Station", "pop": 400, "need": ["tourisme", "gare"]},
 ]
 
-## Catalogue de construction. cost : coût du chantier (€) ; days : durée ; prog : gabarit du chantier au rendu.
+## Catalogue de construction. cost : coût du chantier (€), la valeur livrée vaut 1,3 à 1,8 fois ce coût, avant terrain, agence et impôt ;
+## rent : loyer mensuel prudent retenu par la banque ; days : durée ; prog : gabarit du chantier au rendu.
 const ITEMS: Array[Dictionary] = [
-	{"id": "chalet", "cat": "logement", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 260000, "days": 40,
+	{"id": "chalet", "cat": "logement", "name": "Chalet", "short": "Chalet", "kind": "chalet", "floors": 2, "w": 12.0, "d": 12.0, "cost": 480000, "rent": 4500, "days": 40,
 		"prog": "chalet", "zone": Z_RES, "blurb": "Chalet familial bois et pierre, se loue à la semaine l'hiver."},
-	{"id": "immeuble", "cat": "logement", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 720000, "days": 50,
+	{"id": "immeuble", "cat": "logement", "name": "Petit immeuble", "short": "Immeuble", "kind": "immeuble", "floors": 3, "w": 18.0, "d": 12.0, "cost": 1200000, "rent": 8800, "days": 50,
 		"prog": "saisonniers", "zone": Z_RES, "blurb": "Un local au rez-de-chaussée et quatre appartements."},
-	{"id": "residence", "cat": "logement", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 1450000, "days": 55,
+	{"id": "residence", "cat": "logement", "name": "Résidence", "short": "Résidence", "kind": "residence", "floors": 4, "w": 21.0, "d": 14.0, "cost": 2300000, "rent": 18500, "days": 55,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Grands appartements et penthouse, clientèle touristique."},
-	{"id": "hotel", "cat": "logement", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 2600000, "days": 60,
+	{"id": "hotel", "cat": "logement", "name": "Hôtel", "short": "Hôtel", "kind": "hotel", "floors": 4, "w": 21.0, "d": 15.0, "cost": 4200000, "rent": 30000, "days": 60,
 		"prog": "collectif", "zone": Z_TOUR, "blurb": "Quarante chambres : beaucoup de touristes et d'emplois."},
-	{"id": "commerce", "cat": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 210000, "days": 35,
+	{"id": "commerce", "cat": "commerce", "name": "Commerce", "short": "Commerce", "kind": "immeuble", "floors": 1, "w": 15.0, "d": 11.0, "cost": 440000, "rent": 3000, "days": 35,
 		"prog": "chalet", "zone": Z_COM, "blurb": "Un local de plain-pied : boulangerie, bar, boutique..."},
-	{"id": "garage", "cat": "commerce", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 85000, "days": 30,
+	{"id": "garage", "cat": "commerce", "name": "Garages", "short": "Garages", "kind": "garages", "floors": 1, "w": 20.0, "d": 7.0, "cost": 130000, "rent": 860, "days": 30,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Cinq boxes fermés, petits loyers réguliers."},
-	{"id": "parking", "cat": "transport", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 150000, "days": 35,
+	{"id": "parking", "cat": "transport", "name": "Parking", "short": "Parking", "kind": "parking", "floors": 1, "w": 20.0, "d": 16.0, "cost": 140000, "rent": 780, "days": 35,
 		"prog": "chalet", "zone": Z_ART, "blurb": "Dix places couvertes louées à l'année."},
 	{"id": "place", "cat": "loisirs", "name": "Place publique", "short": "Place", "kind": "place", "floors": 0, "w": 22.0, "d": 22.0, "cost": 45000, "days": 20,
 		"prog": "", "zone": Z_NONE, "blurb": "Fontaine, bancs et sapin décoré : le quartier gagne en attrait."},
@@ -552,6 +553,40 @@ func down_payment(it: Dictionary) -> int:
 	return int(ceil(float(it["cost"]) * DOWN_PCT / 1000.0)) * 1000
 
 
+## Plan de financement d'un chantier : la banque prête au plus 85 %, et seulement ce que les revenus permettent de
+## rembourser (même règle que pour un achat) ; le joueur apporte le reste. {down, loan, monthly, capped}
+func finance(g: Game, it: Dictionary) -> Dictionary:
+	var cost: int = int(it["cost"])
+	var down: int = down_payment(it)
+	var loan: int = cost - down
+	var r: float = g.loan_rate(20)
+	var monthly: int = Catalog.monthly_payment(loan, r, 20)
+	var capped: bool = false
+	if loan > 0:
+		var room: int = maxi(0, g.borrow_room() + int(float(it.get("rent", 0)) * 0.8 * Catalog.DEBT_RATIO))
+		if monthly > room:
+			capped = true
+			loan = int(float(loan) * float(room) / float(monthly) / 1000.0) * 1000
+			down = cost - loan
+			monthly = Catalog.monthly_payment(loan, r, 20)
+	return {"down": down, "loan": loan, "monthly": monthly, "capped": capped}
+
+
+## Engagements des chantiers du joueur, pas encore visibles sur ses lots : {debt, monthly, rent, paid}.
+func pending(g: Game) -> Dictionary:
+	var out: Dictionary = {"debt": 0, "monthly": 0, "rent": 0, "paid": 0}
+	for k: Variant in sites:
+		var s: Dictionary = sites[k]
+		if int(s["owner"]) != PLAYER:
+			continue
+		var debt: int = maxi(0, int(s["cost"]) - int(s["down"]))
+		out["debt"] = int(out["debt"]) + debt
+		out["monthly"] = int(out["monthly"]) + Catalog.monthly_payment(debt, g.loan_rate(20), 20)
+		out["rent"] = int(out["rent"]) + int(item(String(s["item"])).get("rent", 0))
+		out["paid"] = int(out["paid"]) + int(s["down"])
+	return out
+
+
 func can_build(g: Game, id: String, p: int) -> String:
 	if p < 0:
 		return "Touchez une de vos parcelles."
@@ -573,8 +608,11 @@ func can_build(g: Game, id: String, p: int) -> String:
 	var permit: String = permit_error(id)
 	if permit != "":
 		return permit
-	if g.cash < down_payment(it):
-		return ("Coût : %s." if kind == "civic" else "Apport nécessaire : %s.") % Catalog.money(down_payment(it))
+	var plan: Dictionary = finance(g, it)
+	if g.cash < int(plan["down"]):
+		if bool(plan["capped"]):
+			return "Vos revenus limitent le prêt à %s : il faut %s d'apport." % [Catalog.money(int(plan["loan"])), Catalog.money(int(plan["down"]))]
+		return ("Coût : %s." if kind == "civic" else "Apport nécessaire : %s.") % Catalog.money(int(plan["down"]))
 	return ""
 
 
@@ -593,7 +631,7 @@ func start_build(g: Game, id: String, p: int, rot: float) -> String:
 	if err != "":
 		return err
 	var it: Dictionary = item(id)
-	var down: int = down_payment(it)
+	var down: int = int(finance(g, it)["down"])
 	g.cash -= down
 	g.acc["build"] = int(g.acc["build"]) + down
 	g.flags["city_build"] = true
@@ -683,6 +721,12 @@ func _finish_site(g: Game, b: Building) -> void:
 				WorldGen._add_lot(g, b, "parking", "Place %d" % (i2 + 1), rng, 3, 100.0, 100.0, 2, 2, 1.0)
 		_:
 			WorldGen._make_lots(g, b, rng)
+	# Programmes neufs plus compacts que les bâtisses anciennes (les biens déjà livrés ne changent pas).
+	var lot0: Lot = g.lots[b.lots[0]]
+	if String(it["id"]) == "chalet":
+		lot0.surface = rng.range_int(90, 110)
+	elif String(it["id"]) == "hotel":
+		lot0.surface = rng.range_int(860, 1000)
 	var n: int = b.lots.size()
 	var cost: int = int(s["cost"])
 	var down: int = int(s.get("down", 0))

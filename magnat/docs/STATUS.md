@@ -12,7 +12,10 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Sauvegardes : copie `.bak` de la session précédente, fichier illisible gardé en `.illisible` (`scenes/save_store.gd`, `tests/test_save.gd`).
 - Vrai gras Open Sans (fini le texte moucheté), losange dessiné à la place du caractère manquant.
 - Prochaine action : retour de Valentin sur la rue, puis phase 2 (propagation au Hameau). Ne pas propager avant.
-- Audit et défauts économiques connus : `PHASE0_AUDIT.md`.
+- Construction rééquilibrée (28 déc.) : coûts relevés (chalet 260 -> 480 k€, immeuble 720 k -> 1,2 M€...), chalets et hôtels neufs plus
+  compacts, prêt limité par les revenus (`City.finance`, l'apport complète), dette des chantiers dans la dette et le patrimoine
+  (`City.pending`). Biens déjà livrés inchangés. Joueur simulé actif : 1,5 à 2,4 M€ en 4 ans (avant : 9 à 13 M€). `tests/test_finance.gd`.
+- Audit : `PHASE0_AUDIT.md` (défauts 1 à 6 corrigés).
 
 ## Cycle C, habitants (phase 4, 12 déc. 2026, branche magnat-habitants)
 - `sim/population.gd` : population agrégée par quartier et 6 profils (+ résidences secondaires), budget, besoins

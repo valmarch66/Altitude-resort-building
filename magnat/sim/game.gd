@@ -429,6 +429,8 @@ func net_worth() -> int:
 	for b: Building in buildings:
 		if b.is_plot() and b.plot_owner == 0:
 			w += plot_value(b) + b.cost_paid
+	if city != null:
+		w += int(city.pending(self)["paid"])   # chantiers : comptés au prix de revient, moins le prêt à venir
 	return w + markets.value()
 
 
@@ -468,8 +470,20 @@ func monthly_debt() -> int:
 	return s
 
 
+## Mensualité que les revenus permettent encore d'ajouter, chantiers en cours compris (loyers attendus et prêts à venir).
+func borrow_room() -> int:
+	var income: int = monthly_income()
+	var debt: int = monthly_debt()
+	if city != null:
+		var pend: Dictionary = city.pending(self)
+		income += int(float(int(pend["rent"])) * 0.8)
+		debt += int(pend["monthly"])
+	return int(float(income) * Catalog.DEBT_RATIO) - debt
+
+
+## Capital restant dû, prêts des chantiers en cours compris.
 func total_debt() -> int:
-	var s: int = 0
+	var s: int = int(city.pending(self)["debt"]) if city != null else 0
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_left
@@ -499,7 +513,7 @@ func quote(l: Lot, price: int, down_pct: float, years: int) -> Dictionary:
 	var reason: String = ""
 	if need > cash:
 		reason = "Apport et frais de notaire : il manque %s." % Catalog.money(need - cash)
-	elif monthly_debt() + monthly > max_pay:
+	elif monthly > 0 and monthly > borrow_room() + int(float(est_month_rent(l)) * 0.8 * Catalog.DEBT_RATIO):
 		reason = "La banque refuse : mensualités au-delà de %s de vos revenus." % Catalog.pct(Catalog.DEBT_RATIO)
 	return {"price": price, "notary": notary, "down": down, "loan": loan, "rate": r, "years": years, "monthly": monthly,
 		"need": need, "max_pay": max_pay, "ok": reason == "", "reason": reason}
@@ -551,7 +565,7 @@ func repay_loan(l: Lot) -> String:
 
 ## Plus grosse mensualité encore acceptée par la banque.
 func room_monthly() -> int:
-	return maxi(0, int(float(monthly_income()) * Catalog.DEBT_RATIO) - monthly_debt())
+	return maxi(0, borrow_room())
 
 
 # =============================================================================================

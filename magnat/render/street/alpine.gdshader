@@ -28,7 +28,7 @@ void vertex() {
 		float s = sin(TIME * 5.2 + phase);
 		float leg = clamp((0.9 - VERTEX.y) / 0.9, 0.0, 1.0);
 		VERTEX.z += sign(VERTEX.x) * s * leg * 0.24 * walk;
-		float arm = step(0.17, abs(VERTEX.x)) * clamp((1.38 - VERTEX.y) / 0.5, 0.0, 1.0) * step(0.9, VERTEX.y);
+		float arm = step(0.5, extra) * clamp((1.42 - VERTEX.y) / 0.5, 0.0, 1.0);
 		VERTEX.z -= sign(VERTEX.x) * s * arm * 0.16 * walk;
 		VERTEX.y += abs(cos(TIME * 5.2 + phase)) * 0.022 * walk;
 	}
@@ -155,11 +155,14 @@ void fragment() {
 		SPECULAR = 0.6;
 	} else if (kind < 5.5) {
 		// Épicéa : aiguilles sombres, bout des rameaux plus clair, neige portée selon l'enneigement.
+		// Rameaux découpés dans la palme : dents obliques, plus fines vers le bord.
+		float comb = abs(fract(UV.x * 6.5 - UV.y * 0.9) * 2.0 - 1.0);
+		if (UV.y > 0.30 + 0.70 * comb && dist < 45.0) { discard; }
 		float tuft = vnoise(vec2(wpos.x * 3.1 + wpos.z * 2.3, wpos.y * 4.0) * 2.2);
-		vec3 c = tint * (0.60 + 0.75 * tuft) * (0.55 + 0.65 * ao);
-		float s = smoothstep(0.50, 0.92, wn.y * 0.55 + ao * 0.50 + (vnoise(wpos.xz * 4.2 + wpos.y * 2.7) - 0.5) * 0.75);
+		vec3 c = tint * (0.90 + 1.0 * tuft) * (0.60 + 0.60 * ao) * (0.8 + 0.4 * comb);
+		float s = smoothstep(0.42, 0.82, wn.y * 0.55 + ao * 0.50 + (vnoise(wpos.xz * 4.2 + wpos.y * 2.7) - 0.5) * 0.75);
 		c = mix(c, vec3(0.84, 0.87, 0.92), s * smoothstep(0.0, 0.9, cover) * 0.92);
-		if (!FRONT_FACING) { c *= 0.45; NORMAL = -n; }
+		if (!FRONT_FACING) { c *= 0.7; }
 		ALBEDO = c;
 		ROUGHNESS = 0.9;
 		SPECULAR = 0.15;
@@ -187,6 +190,7 @@ void fragment() {
 		ROUGHNESS = 0.38;
 	}
 	float occ = mix(1.0, ao, kind > 0.5 && kind < 1.5 ? 0.55 : 0.92);
+	if (kind > 4.5 && kind < 5.5) { occ = mix(1.0, ao, 0.45); }
 	AO = occ;
 	ALBEDO *= mix(1.0, occ, 0.25);
 	AO_LIGHT_AFFECT = 0.25;

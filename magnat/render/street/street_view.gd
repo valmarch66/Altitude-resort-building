@@ -74,6 +74,7 @@ func build() -> void:
 	_tree_mat.shader = ts
 	_street_mat = _material("street", arr_a, arr_n)
 	_hill_mat = _material("mountain", null, null)
+	_hill_mat.set_shader_parameter("rock_tex", load("res://assets/street/rock.webp") as Texture2D)
 	cycle = DayCycle.new()
 	add_child(cycle)
 	cam = StreetCam.new()
@@ -285,8 +286,8 @@ func _drive(t: float) -> void:
 
 
 func _people() -> void:
-	var who: Array[Array] = [["passant_a", "35506e", "9b2b2a", -4.55, 12.0, 0.95], ["passant_b", "8f3b2e", "e8dcc4", 4.6, 1.0, -1.05], ["passant_c", "c08a2e", "2f5546", 4.35, 14.0, -0.9],
-		["passant_a", "4c5a48", "d8b46a", -4.7, -12.0, 1.0], ["passant_b", "e6ddcd", "31495f", -4.3, -26.0, -0.85], ["passant_d", "b5342c", "f0e4cc", -4.1, 12.4, 0.95]]
+	var who: Array[Array] = [["passant_a", "4a5f74", "94433f", -4.55, 12.0, 0.95], ["passant_b", "8f5044", "e8dcc4", 4.6, 1.0, -1.05], ["passant_c", "b58d4a", "2f5546", 4.35, 14.0, -0.9],
+		["passant_a", "4c5a48", "d8b46a", -4.7, -12.0, 1.0], ["passant_b", "e6ddcd", "31495f", -4.3, -26.0, -0.85], ["passant_d", "a84a42", "f0e4cc", -4.1, 12.4, 0.95]]
 	for i: int in who.size():
 		var w: Array = who[i]
 		var m: ShaderMaterial = _mat.duplicate() as ShaderMaterial
@@ -294,7 +295,8 @@ func _people() -> void:
 		m.set_shader_parameter("phase", float(i) * 1.9)
 		_walk_mats.append(m)
 		var n: MeshInstance3D = _inst(KitMesh.build(String(w[0]), {"coat": [KitMesh.L_PLAIN, KitMesh.K_STD, Color(String(w[1]))],
-			"fabric_a": [KitMesh.L_PLAIN, KitMesh.K_STD, Color(String(w[2]))]}), m, Transform3D.IDENTITY)
+			"fabric_a": [KitMesh.L_PLAIN, KitMesh.K_STD, Color(String(w[2]))], "bark": [KitMesh.L_PLAIN, KitMesh.K_STD, Color("4a3426")],
+			"shutter": [KitMesh.L_PLAIN, KitMesh.K_STD, Color("5a5348")]}), m, Transform3D.IDENTITY)
 		_walkers.append(n)
 		_walk_info.append(Vector3(float(w[3]), float(w[5]), float(w[4])))
 
