@@ -12,7 +12,7 @@ void vertex() {
 	vec3 q = r * box + vec3(TIME * 0.55 + sin(TIME * 0.8 + r.x * 40.0) * 0.35, -TIME * sp * 1.35, TIME * 0.22 + cos(TIME * 0.7 + r.z * 30.0) * 0.3);
 	q = mod(q - cam, box) - box * 0.5;
 	float on = step(INSTANCE_CUSTOM.w, amount);
-	float size = mix(0.022, 0.050, fract(r.x * 77.0)) * on;
+	float size = mix(0.030, 0.072, fract(r.x * 77.0)) * on;
 	vec3 w = cam + q + (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * size;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w, 1.0);
 	fade = smoothstep(1.2, 4.0, -(VIEW_MATRIX * vec4(w, 1.0)).z);

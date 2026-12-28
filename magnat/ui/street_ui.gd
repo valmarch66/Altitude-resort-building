@@ -20,6 +20,8 @@ var _playing: bool = false
 var _acc: float = 0.0
 var _n: int = 0
 var _worst: float = 0.0
+var _manual: bool = false      ## le joueur a choisi la qualité lui-même : on n'y touche plus
+var _slow: int = 0             ## secondes de suite sous 28 images par seconde
 
 
 func setup(v: StreetView) -> void:
@@ -91,17 +93,22 @@ func _build_panel() -> void:
 		_playing = not _playing
 		_auto.text = "Arrêter" if _playing else "Journée en continu")
 	top.add_child(_auto)
-	var hide: Button = Kit.button("Masquer", "Seg")
+	var hide: Button = Kit.button("Réglages", "Seg")
 	top.add_child(hide)
+	var always: VBoxContainer = Kit.vbox(8)
+	body.add_child(always)
 	var rest: VBoxContainer = Kit.vbox(8)
+	rest.visible = false
 	body.add_child(rest)
 	hide.pressed.connect(func() -> void:
 		rest.visible = not rest.visible
-		hide.text = "Masquer" if rest.visible else "Réglages")
+		hide.text = "Fermer" if rest.visible else "Réglages"
+		if not rest.visible:
+			_panel.reset_size())
 	_hour = _slider(0.0, 24.0, 0.02, view_hour(), func(x: float) -> void: _set_hour(x, true))
-	rest.add_child(_hour)
+	always.add_child(_hour)
 	var chips: HBoxContainer = Kit.hbox(6)
-	rest.add_child(chips)
+	always.add_child(chips)
 	for e: Array in HOURS:
 		var b: Button = _seg(String(e[0]), func() -> void:
 			_playing = false
@@ -117,6 +124,7 @@ func _build_panel() -> void:
 		view.refresh())))
 	_styles = _choice(rest, "Façades", StreetView.STYLES, 0, func(i: int) -> void: view.set_style(i))
 	_quality = _choice(rest, "Qualité", ["Économe", "Moyenne", "Complète"], 2, func(i: int) -> void:
+		_manual = true
 		view.set_quality(i)
 		_worst = 0.0)
 
@@ -213,7 +221,9 @@ func ready_to_play() -> void:
 	_set_hour(view_hour(), false)
 	var tw: Tween = create_tween()
 	tw.tween_property(_load, "modulate:a", 0.0, 0.5)
-	tw.tween_callback(_load.queue_free)
+	tw.tween_callback(func() -> void:
+		_load.queue_free()
+		_load = null)
 	_worst = 0.0
 
 
@@ -224,6 +234,7 @@ func _set_hour(h: float, from_user: bool) -> void:
 		_playing = false
 		_auto.text = "Journée en continu"
 	view.cycle.hour = clampf(h, 0.0, 24.0)
+	_hour.set_value_no_signal(h)
 	view.refresh()
 	_hour_lab.text = "%d h %02d" % [int(h) % 24, int(fposmod(h, 1.0) * 60.0)]
 
@@ -231,7 +242,6 @@ func _set_hour(h: float, from_user: bool) -> void:
 func _glide(h: float) -> void:
 	var tw: Tween = create_tween()
 	tw.tween_method(func(x: float) -> void:
-		_hour.set_value_no_signal(x)
 		_set_hour(x, false), view.cycle.hour, h, 1.6).set_trans(Tween.TRANS_SINE)
 
 
@@ -242,10 +252,17 @@ func _process(delta: float) -> void:
 	if _acc >= 1.0:
 		_fps.text = "%d images/s" % roundi(float(_n) / _acc)
 		_low.text = "au pire %d" % roundi(1.0 / maxf(_worst, 0.001))
+		if _load != null or _manual or view.quality == 0:
+			_slow = 0
+		else:
+			_slow = _slow + 1 if float(_n) / _acc < 28.0 else 0
+			if _slow >= 4:
+				_slow = 0
+				view.set_quality(view.quality - 1)
+				_mark(_quality, view.quality)
 		_acc = 0.0
 		_n = 0
 		_worst = 0.0
 	if _playing and view.cycle != null:
 		var h: float = fposmod(view.cycle.hour + delta * 0.55, 24.0)
-		_hour.set_value_no_signal(h)
 		_set_hour(h, false)

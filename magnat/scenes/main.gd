@@ -27,7 +27,7 @@ const OFFLINE_MAX_DAYS: int = 30
 func _ready() -> void:
 	City.relief = Terrain.height  # la ville du Hameau lit le relief (la simulation ne dépend pas du rendu)
 	game = Game.new()
-	var data: Dictionary = SaveStore.read()
+	var data: Dictionary = SaveStore.load_data()
 	var loaded: bool = not data.is_empty() and game.from_dict(data)
 	_saved_at = float(data.get("saved_at", 0.0)) if loaded else 0.0
 	if not loaded:
@@ -259,10 +259,7 @@ func _show_title(has_save: bool) -> void:
 	r1.size_flags_horizontal = Control.SIZE_FILL
 	r1.custom_minimum_size = Vector2(54, 1)
 	orn.add_child(r1)
-	var dia: Label = Kit.label("◆", "Caption")
-	dia.add_theme_font_size_override("font_size", 8)
-	dia.add_theme_color_override("font_color", Kit.BRASS)
-	orn.add_child(dia)
+	orn.add_child(Kit.diamond(7.0, Kit.BRASS))
 	var r2: ColorRect = Kit.rule(0.8)
 	r2.size_flags_horizontal = Control.SIZE_FILL
 	r2.custom_minimum_size = Vector2(54, 1)
@@ -284,7 +281,7 @@ func _show_title(has_save: bool) -> void:
 
 ## Boutons de l'écran titre : le Hameau (recommandé) et Val Sorbier, chacun avec sa sauvegarde.
 func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
-	var hd: Dictionary = SaveStore.read(true)
+	var hd: Dictionary = SaveStore.load_data(true)
 	var hg: Game = Game.new()
 	var has_hameau: bool = not hd.is_empty() and hg.from_dict(hd) and hg.city != null
 	if has_hameau:
@@ -300,6 +297,10 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 	var vs: Button = Kit.button(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", "Seg", _launch.bind(false, false))
 	vs.add_theme_color_override("font_color", Kit.CREAM)
 	v.add_child(vs)
+	var rt: Button = Kit.button("Rue témoin : le futur visuel du jeu", "Seg", func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn"))
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		rt.add_theme_color_override(state, Kit.BRASS_LIGHT)
+	v.add_child(rt)
 	if has_save:
 		var nb: Button = Kit.button("Recommencer Val Sorbier", "Seg")
 		nb.add_theme_color_override("font_color", Color(Kit.CREAM, 0.7))
@@ -317,7 +318,7 @@ func _launch(hameau: bool, fresh: bool) -> void:
 	var was_city: bool = game.city != null
 	if hameau:
 		var g2: Game = Game.new()
-		var data: Dictionary = {} if fresh else SaveStore.read(true)
+		var data: Dictionary = {} if fresh else SaveStore.load_data(true)
 		if data.is_empty() or not g2.from_dict(data) or g2.city == null:
 			g2 = Game.new()
 			g2.new_hameau()
@@ -328,7 +329,7 @@ func _launch(hameau: bool, fresh: bool) -> void:
 		game.from_dict(g2.to_dict())
 	else:
 		var g3: Game = Game.new()
-		var d3: Dictionary = {} if fresh else SaveStore.read(false)
+		var d3: Dictionary = {} if fresh else SaveStore.load_data(false)
 		if d3.is_empty() or not g3.from_dict(d3):
 			g3 = Game.new()
 			g3.new_game()

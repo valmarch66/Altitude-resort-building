@@ -12,8 +12,8 @@ const KEYS: Array[Array] = [
 	[9.2, "ffdcb4", 0.98, "8aa8e2", 0.60, "4c88d2", "d6e4f0", "ffe2b8", 0.45, "bccde4", 1.0],
 	[12.5, "fff1de", 1.12, "8fb2ec", 0.62, "3f80d0", "c8def2", "fff2da", 0.30, "bcd2ea", 0.98],
 	[15.0, "ffe0b2", 1.08, "8caae4", 0.60, "4c84ca", "d8e4ee", "ffdcaa", 0.50, "c4d2e2", 1.0],
-	[16.4, "ffb870", 1.05, "8c9ed8", 0.60, "6088c4", "fbd6aa", "ffa050", 0.9, "cfc2c4", 1.04],
-	[17.2, "ff8a50", 0.55, "7e8cc6", 0.58, "4a76b8", "f2c0a0", "ff7038", 1.0, "a896b0", 1.08],
+	[16.4, "ffb870", 1.05, "8c9ed8", 0.60, "6088c4", "fbd6aa", "ffa050", 0.9, "b9bfd8", 1.04],
+	[17.2, "ff8a50", 0.55, "7e8cc6", 0.58, "4a76b8", "f2c0a0", "ff7038", 1.0, "9a98bc", 1.08],
 	[17.9, "d58aa0", 0.03, "6478b4", 0.54, "2c5090", "9094c0", "e8604c", 0.5, "626a96", 1.12],
 	[19.0, "9db4e6", 0.16, "5068a6", 0.46, "1a2c5c", "48609c", "5a4668", 0.12, "2e4068", 1.15],
 	[24.0, "9db4e6", 0.20, "4a64a4", 0.42, "14244c", "2c4680", "24345c", 0.0, "1c2c50", 1.15],
@@ -80,7 +80,7 @@ func _num(i: int, k: int, t: float) -> float:
 ## Direction vers le soleil : levant à droite, couchant à gauche derrière la caméra, pour embraser façades et sommets.
 static func sun_dir(h: float) -> Vector3:
 	var f: float = clampf((h - RISE) / (SET - RISE), -0.06, 1.06)
-	var az: float = lerpf(deg_to_rad(74.0), deg_to_rad(-48.0), f)
+	var az: float = lerpf(deg_to_rad(74.0), deg_to_rad(-30.0), f)
 	var el: float = deg_to_rad(3.0 + 31.0 * sin(PI * clampf(f, 0.0, 1.0)))
 	return Vector3(sin(az) * cos(el), sin(el), cos(az) * cos(el))
 
@@ -108,7 +108,7 @@ func apply() -> void:
 	top = top.lerp(grey * k * 0.86, over * 0.85)
 	var fogc: Color = _mix(i, 9, t).lerp(grey * k, over * 0.8)
 	env.fog_light_color = fogc
-	env.fog_density = lerpf(0.00016, 0.0030, over)
+	env.fog_density = lerpf(0.00026, 0.0030, over)
 	env.tonemap_exposure = _num(i, 10, t)
 	night = 1.0 - smoothstep(6.4, 7.9, hour) if hour < 12.0 else smoothstep(16.5, 18.0, hour)
 	night = maxf(night, over * 0.25)

@@ -9,10 +9,22 @@ const PATH: String = "user://pierre_poudreuse.json"
 const WEB_KEY: String = "pierre_poudreuse_save_v1"
 const HAMEAU_PATH: String = "user://pp_hameau.json"
 const HAMEAU_KEY: String = "pierre_poudreuse_hameau_v1"
+## Copies de secours : « .bak » = la partie telle qu'elle était à la session précédente ;
+## « .illisible » = une sauvegarde que le jeu n'a pas su relire, gardée telle quelle pour pouvoir la récupérer.
+const BAK: String = ".bak"
+const KEPT: String = ".illisible"
+
+## Dossier d'écriture ; seuls les tests le changent.
+static var dir: String = "user://"
+static var _backed_up: Dictionary = {}
+
+
+static func new_session() -> void:
+	_backed_up.clear()
 
 
 static func path_for(hameau: bool) -> String:
-	return HAMEAU_PATH if hameau else PATH
+	return (HAMEAU_PATH if hameau else PATH).replace("user://", dir)
 
 
 static func key_for(hameau: bool) -> String:
@@ -31,6 +43,7 @@ static func write(g: Game) -> void:
 	var d: Dictionary = g.to_dict()
 	d["saved_at"] = Time.get_unix_time_from_system()
 	var text: String = JSON.stringify(d)
+	_backup_once(hameau)
 	var tmp: String = path + ".tmp"
 	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
 	if f != null:
@@ -46,21 +59,80 @@ static func _web() -> bool:
 	return OS.has_feature("web") and ClassDB.class_exists("JavaScriptBridge")
 
 
+## Première écriture de la session : met de côté la partie trouvée en arrivant, avant de la remplacer.
+static func _backup_once(hameau: bool) -> void:
+	if _backed_up.has(hameau):
+		return
+	_backed_up[hameau] = true
+	var d: Dictionary = read(hameau)
+	if not d.is_empty():
+		_store(path_for(hameau) + BAK, key_for(hameau) + BAK, JSON.stringify(d))
+
+
+static func _store(path: String, key: String, text: String) -> void:
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(text)
+		f.close()
+	if _web():
+		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [JSON.stringify(key), JSON.stringify(text)], true)
+
+
+static func _raw_web(key: String) -> String:
+	if not _web():
+		return ""
+	var raw: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)||''}catch(e){return ''}})()" % JSON.stringify(key), true)
+	return String(raw) if raw is String else ""
+
+
+static func _parse(text: String) -> Dictionary:
+	var js: JSON = JSON.new()
+	if text == "" or js.parse(text) != OK or not js.data is Dictionary:
+		return {}
+	return js.data
+
+
+## Partie prête à charger : la sauvegarde, sinon la copie de secours. Vide si rien n'est lisible.
+## Une sauvegarde présente mais illisible est mise de côté : une nouvelle partie ne peut plus la détruire.
+static func load_data(hameau: bool = false) -> Dictionary:
+	if not enabled():
+		return {}
+	var main: Dictionary = read(hameau)
+	if _playable(main, hameau):
+		return main
+	var path: String = path_for(hameau)
+	var text: String = FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	if text == "":
+		text = _raw_web(key_for(hameau))
+	if text != "":
+		_store(path + KEPT, key_for(hameau) + KEPT, text)
+	var file: String = path + BAK
+	var bak: Dictionary = _parse(FileAccess.get_file_as_string(file)) if FileAccess.file_exists(file) else {}
+	var web: Dictionary = _parse(_raw_web(key_for(hameau) + BAK))
+	if float(web.get("saved_at", 0)) > float(bak.get("saved_at", 0)):
+		bak = web
+	if _playable(bak, hameau):
+		return bak
+	return {}
+
+
+static func _playable(d: Dictionary, hameau: bool) -> bool:
+	if d.is_empty():
+		return false
+	var g: Game = Game.new()
+	return g.from_dict(d) and (g.city != null) == hameau
+
+
 static func read(hameau: bool = false) -> Dictionary:
 	if not enabled():
 		return {}
 	var path: String = path_for(hameau)
 	var best: Dictionary = {}
 	if FileAccess.file_exists(path):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if parsed is Dictionary:
-			best = parsed
-	if _web():
-		var raw: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)||''}catch(e){return ''}})()" % JSON.stringify(key_for(hameau)), true)
-		if raw is String and String(raw) != "":
-			var p2: Variant = JSON.parse_string(String(raw))
-			if p2 is Dictionary and float((p2 as Dictionary).get("saved_at", 0)) >= float(best.get("saved_at", 0)):
-				best = p2
+		best = _parse(FileAccess.get_file_as_string(path))
+	var web: Dictionary = _parse(_raw_web(key_for(hameau)))
+	if not web.is_empty() and float(web.get("saved_at", 0)) >= float(best.get("saved_at", 0)):
+		best = web
 	return best
 
 
@@ -69,8 +141,9 @@ static func exists(hameau: bool = false) -> bool:
 
 
 static func erase(hameau: bool = false) -> void:
-	var path: String = path_for(hameau)
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	if _web():
-		JavaScriptBridge.eval("try{localStorage.removeItem(%s)}catch(e){}" % JSON.stringify(key_for(hameau)), true)
+	for suffix: String in ["", BAK]:
+		var path: String = path_for(hameau) + suffix
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		if _web():
+			JavaScriptBridge.eval("try{localStorage.removeItem(%s)}catch(e){}" % JSON.stringify(key_for(hameau) + suffix), true)

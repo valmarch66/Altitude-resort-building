@@ -9,7 +9,7 @@ const LAYOUT: Array[Array] = [
 	["chalet", 11.5, -1, 12.4, 0], ["immeuble", -6.0, -1, 12.9, 1], ["chalet", -23.0, -1, 12.6, 2], ["commerce", -36.0, -1, 11.6, 3], ["chalet", -50.0, -1, 13.0, 1],
 	["commerce", 8.0, 1, 11.6, 0], ["chalet", -5.5, 1, 12.6, 3], ["immeuble", -23.0, 1, 13.0, 2], ["chalet", -40.0, 1, 12.8, 0], ["immeuble", -58.0, 1, 14.0, 1]]
 const STYLES: Array[String] = ["Tradition", "Couleurs", "Prestige"]
-const SPREAD: int = 90
+const SPREAD: int = 75
 ## Les sommets sont tassés en hauteur pour garder du ciel dans un écran de téléphone en portrait.
 const HILL_Y: float = 0.44
 
@@ -45,8 +45,8 @@ static func palette(st: int, v: int) -> Dictionary:
 		# crépi, bardage, volets, garde-corps, encadrements, bois de structure, pierre
 		[["ecdfc8", "b0895f", "8a2420", "a8835c", "f1e8d8", "785a42", "a89e92"], ["e2cba4", "9b7755", "2f5546", "947251", "efe4cf", "6a503c", "a0968a"],
 			["ddd5c8", "896b53", "31495f", "82664d", "ece5da", "5d4738", "9d978e"], ["e6d3bd", "b89166", "6b3a26", "b28c65", "f0e6d6", "81624a", "aba193"]],
-		[["e9c77f", "a88157", "2d5a41", "9c7a4f", "f3ead8", "6d533c", "a89e92"], ["d99b78", "9d7a5a", "f0e4cc", "917151", "f3e9d9", "684e3c", "a0968a"],
-			["9fb3a6", "8f7156", "7e2a22", "82664d", "f0e9dc", "5d4738", "9d978e"], ["c9665a", "b18b64", "e9dcc2", "a88461", "f3e8d6", "7a5d46", "aba193"]],
+		[["e9c77f", "a88157", "2d5a41", "9c7a4f", "f3ead8", "6d533c", "a89e92"], ["d9b49a", "9d7a5a", "f0e4cc", "917151", "f3e9d9", "684e3c", "a0968a"],
+			["b7beab", "8f7156", "7e2a22", "82664d", "f0e9dc", "5d4738", "9d978e"], ["c98474", "b18b64", "e9dcc2", "a88461", "f3e8d6", "7a5d46", "aba193"]],
 		[["f3eee4", "b49a75", "6d6357", "bda37f", "3b3734", "9f8464", "c4bbad"], ["ece7de", "9f8869", "4a4744", "a89273", "34312f", "90785d", "beb6aa"],
 			["e6e0d6", "a89171", "5b5148", "b19c7b", "3b3734", "987e66", "bbb3a7"], ["f1ebe0", "bca27e", "7a4038", "c4ac89", "3a3533", "a28768", "c6bdaf"]]]
 	var c: Array = walls[st][v] as Array
@@ -180,7 +180,7 @@ func _trees() -> void:
 		var p: Vector3 = Vector3(f.get_float(), f.get_float(), f.get_float())
 		p.y *= HILL_Y
 		var h: float = f.get_float()
-		if p.z > -SPREAD and absf(p.x) < 85.0:
+		if p.z > -SPREAD and absf(p.x) < 48.0:
 			mid.append(tr.call(p, h / 9.4))
 		else:
 			var key: int = (0 if p.x < 0.0 else 1) + 2 * clampi(int((-p.z) / 260.0), 0, 3)
@@ -221,7 +221,7 @@ func _furniture() -> void:
 		var side: float = -1.0 if i % 2 == 0 else 1.0
 		var x: float = center(z) + side * 3.95
 		posts.append(Transform3D(Basis(Vector3.UP, 0.0), Vector3(x, 0.13, z)))
-		_lamp(Vector3(x - side * 0.2, 3.7, z), 11.0, 2.3, Color(1.0, 0.70, 0.40))
+		_lamp(Vector3(x - side * 0.2, 3.7, z), 14.0, 3.6, Color(1.0, 0.70, 0.40))
 		i += 1
 	_multi(KitMesh.build("lampadaire"), _mat, posts, true)
 	# Lueur des vitrines sur la neige du trottoir.
@@ -308,7 +308,7 @@ func _snowfall() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = q
-	mm.instance_count = 1500
+	mm.instance_count = 2600
 	var rng: SimRng = SimRng.new(5)
 	for i: int in mm.instance_count:
 		mm.set_instance_transform(i, Transform3D.IDENTITY)
@@ -351,6 +351,21 @@ func refresh() -> void:
 		cycle.env.glow_bloom = 0.0
 		cycle.env.glow_hdr_threshold = 0.9
 		cycle.env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+
+
+var _scale_before: float = 1.0
+var _msaa_before: Viewport.MSAA = Viewport.MSAA_2X
+
+
+func _enter_tree() -> void:
+	_scale_before = get_viewport().scaling_3d_scale
+	_msaa_before = get_viewport().msaa_3d
+
+
+## La rue ne doit rien changer aux réglages d'affichage des parties.
+func _exit_tree() -> void:
+	get_viewport().scaling_3d_scale = _scale_before
+	get_viewport().msaa_3d = _msaa_before
 
 
 func set_quality(q: int) -> void:

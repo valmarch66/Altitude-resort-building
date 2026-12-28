@@ -34,7 +34,7 @@ void fragment() {
 		nuv = p / 2.5;
 		vec3 a = texture(mat_a, vec3(nuv, 7.0)).rgb;
 		vec3 nr = texture(mat_n, vec3(nuv, 7.0)).rgb;
-		c = vec3(0.075, 0.076, 0.080) * a * 4.0 * (0.8 + 0.5 * n1);
+		c = vec3(0.088, 0.079, 0.072) * a * 4.0 * (0.8 + 0.5 * n1);
 		float lane = abs(d - 1.62);
 		float wob = (vnoise(vec2(UV.y * 0.16, sign(UV.x) * 3.0)) - 0.5) * 0.35;
 		float track = 1.0 - smoothstep(0.06, 0.50, abs(lane - 0.72 + wob * 0.6) + (n2 - 0.5) * 0.10);

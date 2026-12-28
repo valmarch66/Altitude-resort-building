@@ -22,7 +22,7 @@ func _initialize() -> void:
 	await process_frame
 	var v: StreetView = st.get("view")
 	var ui: StreetUi = st.get("ui")
-	while ui.get("_load") != null and is_instance_valid(ui.get("_load")):
+	while ui.get("_load") != null:
 		await process_frame
 	ui.visible = o.has("ui")
 	if o.has("cam"):

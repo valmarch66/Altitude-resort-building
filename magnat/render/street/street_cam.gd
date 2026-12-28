@@ -15,7 +15,7 @@ var _touch: Dictionary = {}
 
 
 func _ready() -> void:
-	fov = 50.0
+	fov = 53.0
 	near = 0.3
 	far = 5200.0
 	_place()
@@ -80,8 +80,9 @@ func _pan(r: Vector2) -> void:
 	var f: Vector3 = Vector3(sin(deg_to_rad(_g_yaw)), 0.0, cos(deg_to_rad(_g_yaw)))
 	var s: Vector3 = Vector3(f.z, 0.0, -f.x)
 	_g_target -= s * r.x * k + f * r.y * k * 1.5
-	_g_target.x = clampf(_g_target.x, -13.0, 13.0)
 	_g_target.z = clampf(_g_target.z, -52.0, 20.0)
+	var mid: float = StreetView.center(_g_target.z)
+	_g_target.x = clampf(_g_target.x, mid - 5.6, mid + 5.6)
 
 
 func _turn(r: Vector2) -> void:
@@ -107,6 +108,26 @@ func _place() -> void:
 	var y: float = deg_to_rad(yaw)
 	var p: float = deg_to_rad(pitch)
 	var o: Vector3 = Vector3(sin(y) * cos(p), sin(p), cos(y) * cos(p)) * dist
-	position = target + o
+	# Jamais dans une maison ni derrière un toit : la caméra recule tant qu'elle reste dans la rue ou bien au-dessus.
+	var t: float = 1.0
+	if not _free(target + o):
+		var lo: float = 0.0
+		for i: int in 40:
+			if not _free(target + o * (float(i + 1) / 40.0)):
+				break
+			lo = float(i + 1) / 40.0
+		var hi: float = lo + 0.025
+		for j: int in 6:
+			var m: float = (lo + hi) * 0.5
+			if _free(target + o * m):
+				lo = m
+			else:
+				hi = m
+		t = maxf(lo, 0.05)
+	position = target + o * t
 	position.y = maxf(position.y, 1.5)
-	look_at(target + Vector3(0.0, dist * 0.16, 0.0), Vector3.UP)
+	look_at(target + Vector3(0.0, dist * t * 0.09, 0.0), Vector3.UP)
+
+
+func _free(q: Vector3) -> bool:
+	return q.y > 24.0 or q.z > 21.0 or absf(q.x - StreetView.center(q.z)) < 6.2

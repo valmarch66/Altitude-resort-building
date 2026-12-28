@@ -4,8 +4,15 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 **totalement séparé** (projet Godot autonome dans `magnat/`, sauvegardes et stockage web propres).
 
 - Démo jouable : https://claude.ai/artifact/Jva3Rq5Mph5jZAWZUvgZeu (même lien à chaque version)
-- Branche : `claude/project-thread-yghg44`
+- Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
+
+## Phase 1, rue témoin (28 déc. 2026) : livrée, EN ATTENTE DE VALIDATION de Valentin
+- Scène à part, bouton « Rue témoin » de l'écran titre : détails et commandes dans `RUE_TEMOIN.md`, licences dans `ASSETS_LICENCES.md`.
+- Sauvegardes : copie `.bak` de la session précédente, fichier illisible gardé en `.illisible` (`scenes/save_store.gd`, `tests/test_save.gd`).
+- Vrai gras Open Sans (fini le texte moucheté), losange dessiné à la place du caractère manquant.
+- Prochaine action : retour de Valentin sur la rue, puis phase 2 (propagation au Hameau). Ne pas propager avant.
+- Audit et défauts économiques connus : `PHASE0_AUDIT.md`.
 
 ## Cycle C, habitants (phase 4, 12 déc. 2026, branche magnat-habitants)
 - `sim/population.gd` : population agrégée par quartier et 6 profils (+ résidences secondaires), budget, besoins

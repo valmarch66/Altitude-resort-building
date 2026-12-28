@@ -22,7 +22,7 @@ void vertex() {
 	extra = fract(UV2.y) * 1.02;
 	if (kind > 0.5 && kind < 1.5) {
 		// Les plaques de neige des toits et des appuis montent et fondent avec l'enneigement.
-		VERTEX.y -= extra * (1.0 - clamp(cover * 1.15, 0.0, 1.15)) * 1.02;
+		VERTEX.y -= extra * (1.0 - clamp(cover * 1.15, 0.0, 1.15)) * 1.02 + 0.14 * smoothstep(0.24, 0.04, cover);
 	}
 	if (walk > 0.0) {
 		float s = sin(TIME * 5.2 + phase);
@@ -143,7 +143,7 @@ void fragment() {
 		ROUGHNESS = mix(ROUGHNESS, 0.8, fr);
 	} else if (kind < 3.5) {
 		ALBEDO = tint * 0.7;
-		EMISSION = tint * mix(0.12, 3.4, night);
+		EMISSION = tint * mix(0.12, 2.3, night);
 		ROUGHNESS = 0.4;
 	} else if (kind < 4.5) {
 		float dirt = smoothstep(0.75, 0.2, wpos.y) * 0.55 * (0.6 + 0.4 * vnoise(wpos.xz * 6.0 + wpos.y * 9.0));

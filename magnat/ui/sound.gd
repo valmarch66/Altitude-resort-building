@@ -88,6 +88,8 @@ func play(id: String, vol: float = 1.0) -> void:
 		return
 	if _clock - float(_last.get(id, -10.0)) < MIN_GAP:
 		return
+	if not is_inside_tree():
+		return
 	_last[id] = _clock
 	var p: AudioStreamPlayer = _pool[_next]
 	_next = (_next + 1) % _pool.size()

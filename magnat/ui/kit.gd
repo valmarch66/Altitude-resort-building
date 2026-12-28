@@ -20,6 +20,7 @@ const DISTRICT_COLORS: Array[Color] = [Color("2F5F8F"), Color("A8232C"), Color("
 
 static var _base: FontFile
 static var _display: FontFile
+static var _bold: FontFile
 static var theme_cache: Theme
 
 
@@ -33,6 +34,20 @@ static func base_font() -> Font:
 		_base.msdf_pixel_range = 14
 		_base.msdf_size = 64
 	return _base
+
+
+## Vrai gras (Open Sans Bold). L'épaississement artificiel mouchetait les lettres agrandies par champ de distance.
+static func bold_font() -> Font:
+	if _bold == null:
+		var src: FontFile = load("res://ui/theme/fonts/OpenSans-Bold.woff2") as FontFile
+		if src == null:
+			return base_font()
+		_bold = src.duplicate() as FontFile
+		_bold.multichannel_signed_distance_field = true
+		_bold.msdf_pixel_range = 14
+		_bold.msdf_size = 64
+		_bold.fallbacks = [base_font()]
+	return _bold
 
 
 static func display_font() -> Font:
@@ -67,11 +82,9 @@ static func build_theme() -> Theme:
 	var regular: FontVariation = FontVariation.new()
 	regular.base_font = base_font()
 	var bold: FontVariation = FontVariation.new()
-	bold.base_font = base_font()
-	bold.variation_embolden = 0.6
+	bold.base_font = bold_font()
 	var tracked: FontVariation = FontVariation.new()
 	tracked.base_font = base_font()
-	tracked.variation_embolden = 0.35
 	tracked.spacing_glyph = 1
 	t.default_font = regular
 	t.default_font_size = 14
@@ -338,16 +351,24 @@ static func rule(alpha: float = 0.45) -> ColorRect:
 	return c
 
 
+## Petit losange dessiné (le caractère équivalent manque dans la police : le navigateur affichait un carré).
+static func diamond(side: float, col: Color) -> Control:
+	var c: Control = Control.new()
+	c.custom_minimum_size = Vector2(side, side)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		var r: float = side * 0.5
+		c.draw_colored_polygon(PackedVector2Array([Vector2(r, 0.0), Vector2(side, r), Vector2(r, side), Vector2(0.0, r)]), col))
+	return c
+
+
 ## Séparateur « filet — losange — filet » en laiton.
 static func separator() -> Control:
 	var h: HBoxContainer = hbox(6)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(rule(0.4))
-	var d: Label = label("◆", "Caption")
-	d.add_theme_font_size_override("font_size", 7)
-	d.add_theme_color_override("font_color", Color(BRASS, 0.8))
-	d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(d)
+	h.add_child(diamond(6.0, Color(BRASS, 0.8)))
 	h.add_child(rule(0.4))
 	return h
 
