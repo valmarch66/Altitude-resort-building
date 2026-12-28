@@ -1,0 +1,49 @@
+"""Fabrique tous les modèles de la rue témoin.  <python avec bpy> tools/blender/build_all.py [nom...]"""
+import os
+import sys
+
+import numpy as np
+
+import batiments as B
+import decor as D
+from kit import Mesh, bake, write
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/street")
+# Implantation : modèle, z le long de la rue, côté (-1 gauche, 1 droite), recul depuis l'axe, variante de palette.
+LAYOUT = [("chalet", 11.5, -1, 12.4, 0), ("immeuble", -6., -1, 12.9, 1), ("chalet", -23., -1, 12.6, 2), ("commerce", -36., -1, 11.6, 3), ("chalet", -50., -1, 13., 1),
+          ("commerce", 8., 1, 11.6, 0), ("chalet", -5.5, 1, 12.6, 3), ("immeuble", -23., 1, 13., 2), ("chalet", -40., 1, 12.8, 0), ("immeuble", -58., 1, 14., 1)]
+GEN = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
+       "epicea_a": lambda: D.epicea(1, 10.5, 14, 12), "epicea_b": lambda: D.epicea(2, 7.6, 11, 10, base=.6, spread=.33),
+       "epicea_c": lambda: D.epicea(3, 9.4, 9, 8, segs=2, trunk=4), "sapin_loin": lambda: D.sapin_loin(1), "chalet_loin": D.chalet_loin,
+       "citadine": lambda: D.voiture("citadine"), "suv": lambda: D.voiture("suv"), "fourgon": lambda: D.voiture("fourgon"),
+       "passant_a": lambda: D.passant(1), "passant_b": lambda: D.passant(2, 1.66, bag=True), "passant_c": lambda: D.passant(3, 1.80, skis=True),
+       "passant_d": lambda: D.passant(4, 1.22), "lampadaire": D.lampadaire, "banc": D.banc, "guirlande": D.guirlande, "buisson": lambda: D.buisson(1)}
+
+
+def main(names):
+    built = {k: f() for k, f in GEN.items() if not names or k in names or ("rue" in names and k in ("chalet", "immeuble", "commerce"))}
+    todo = [k for k in built if not names or k in names]
+    for k in todo:
+        ao = bake([built[k]], 32, 2.6 if k in ("chalet", "immeuble", "commerce") else 1.2, k not in ("guirlande", "sapin_loin"))[0]
+        if k.startswith("epicea") or k == "sapin_loin":     # l'intérieur de l'arbre est sombre, le bout des rameaux clair
+            P = np.asarray(built[k].p).reshape(-1, 3)
+            h = P[:, 1].max()
+            rad = np.hypot(P[:, 0], P[:, 2]) / np.maximum(.30 * (h - P[:, 1]) + .15, .1)
+            ao = np.clip(.30 + .75 * rad, .25, 1) * (.75 + .25 * P[:, 1] / h)
+        write(f"{OUT}/{k}.pkm", built[k], ao)
+    if not names or "rue" in names:
+        r = D.rue()
+        n = len(r.p)
+        for k, z, side, back, _ in LAYOUT:
+            r.merge(built[k], (float(D.center(z)) + side * back, .12, z), -90 * side)
+        ao = bake([r], 48, 4.5, False)[0][:n * 3]
+        g = Mesh()
+        g.p, g.n, g.uv, g.s, g.x = r.p[:n], r.n[:n], r.uv[:n], r.s[:n], r.x[:n]
+        write(f"{OUT}/rue.pkm", g, ao)
+    if not names or "montagnes" in names:
+        write(f"{OUT}/montagnes.pkm", D.montagnes())
+        D.foret().tofile(f"{OUT}/foret.pkf")
+        D.hameau().tofile(f"{OUT}/hameau.pkf")
+
+
+main(sys.argv[1:])

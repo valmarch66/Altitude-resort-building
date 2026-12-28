@@ -1,0 +1,24 @@
+// Fonctions partagées par les matières de la rue témoin.
+float hsh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.1) * 0.30 + vnoise(p * 4.41 + 3.7) * 0.15; }
+vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+// Normale (espace vue) perturbée par une texture, sans tangentes : le repère vient des dérivées à l'écran.
+vec3 bump(vec3 n, vec3 vpos, vec2 uv, vec2 t, float k) {
+	vec3 px = dFdx(vpos);
+	vec3 py = dFdy(vpos);
+	vec2 ux = dFdx(uv);
+	vec2 uy = dFdy(uv);
+	vec3 a = cross(py, n);
+	vec3 b = cross(n, px);
+	vec3 tt = a * ux.x + b * uy.x;
+	vec3 bb = a * ux.y + b * uy.y;
+	float m = inversesqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-12));
+	t = (t * 2.0 - 1.0) * k;
+	return normalize(tt * m * t.x - bb * m * t.y + n);
+}
