@@ -7,7 +7,7 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
-## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : première livraison, EN ATTENTE DE VALIDATION de Valentin
+## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : livrée en deux fois, EN ATTENTE DE VALIDATION de Valentin
 - Règles : `sim/promo.gd` (fonctions pures), appelées par `City`. Projet composé (« spec » : standing 2-5, niveaux selon le rang de la ville,
   façade, destination, prix). Un projet vide garde l'ancien comportement (promoteurs, anciennes sauvegardes, tests).
 - Aperçu fidèle : le tirage dépend de la parcelle (`Promo.seed_for`), les lots annoncés sont les lots livrés.
@@ -20,8 +20,17 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Écrans : `ui/pages_promo.gd` (fiche « Votre projet » avec le vrai bâtiment sur la parcelle, suivi des réservations, chantiers, demande).
 - Équilibrage : `tools/balance.gd -- --promo`. Sur 3 ans et 3 graines, patrimoine de 200 k€ à 2,4-3,0 M€ en vendant, 0,9-1,0 M€ en louant.
 - Clés de sauvegarde ajoutées, toutes optionnelles : `raises`, `cost_index`, et dans un chantier `spec`, `seed`, `plan`, `sold`, `wait`, `land`.
-- Vérifié : 71 tests, parcours complet au doigt (`tools/ui_flow.gd`, étape `_vente`).
-- Reste de la phase 3 : bâtir sur plusieurs parcelles, choix du plan des logements, modèles 3D des services publics.
+- Vérifié (première livraison) : 71 tests, parcours complet au doigt (`tools/ui_flow.gd`, étape `_vente`).
+- Deuxième livraison, équipements publics : 12 modèles du kit (`tools/blender/publics.py`, `pub_*.pkm` ; mairie, école, poste, médical, pompiers,
+  déchetterie, gare routière, tourisme, parc, salle des fêtes, église, place). Teintes, sapins et véhicules des parvis : `render/civic_look.gd`
+  (lignes 32 à 43 de la planche des teintes). L'ancien dessin en code est retiré de `render/civic_mesh.gd`, qui garde le chantier et l'abri de navette.
+- Grands programmes : `City.partner` trouve la parcelle voisine (même rue, libre, sans route entre les deux), réglage `wide` du projet, bouton
+  d'achat de la voisine dans la fiche. Un seul bâtiment de 40 m (`Promo.WIDE_W`, `Promo.is_wide`), deux ailes du kit et le corps central
+  `pub_pavillon` (`KitLook.parts`). Lots doublés, coût x1,86, durée x1,25. Aucune nouvelle clé de sauvegarde. Une rue ne peut plus traverser un immeuble.
+- Marges simulées (valeur livrée sur coût, une ou deux parcelles) : immeuble 65 / 73 %, résidence 45 / 56 %, hôtel 19 / 28 %.
+- Vérifié : 72 tests, parcours au doigt (`_grand`), version web ouverte dans un navigateur émulant un iPhone. Fluidité sur un vrai iPhone non mesurée.
+  Téléchargement de la démo : environ 29 Mo au lieu de 24.
+- Reste possible : choix du plan des logements (petits ou grands appartements), chantiers publics encore simples.
 
 ## Phase 2 bis, circulation, montagne et interface (28 déc. 2026, soir) : livrée, EN ATTENTE DE VALIDATION de Valentin
 - Circulation (`render/traffic.gd`) : voies, priorités, distances de sécurité, demi-tours, ronds-points ; `tests/test_traffic.gd` vérifie qu'aucun

@@ -495,7 +495,8 @@ func _ribbon(k: MeshKit, path: PackedVector2Array, width: float, lift: float, co
 
 func _add_mesh(k: MeshKit, shadows: bool) -> MeshInstance3D:
 	var mesh: ArrayMesh = k.commit()
-	mesh.surface_set_material(0, building_mat)
+	if mesh.get_surface_count() > 0:       # rien à dessiner : aucun chantier public, aucun arrêt
+		mesh.surface_set_material(0, building_mat)
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1116,7 +1117,7 @@ func refresh() -> void:
 
 ## Bâtiment démoli : plus rien à l'écran.
 func _forget(b: Building) -> void:
-	houses.remove(b.id)
+	_drop_parts(b.id)
 	_park.erase(b.id)
 	_chim.erase(b.id)
 	_life_dirty = true
@@ -1128,11 +1129,25 @@ func _forget(b: Building) -> void:
 		_nodes.erase(b.id)
 
 
+## Pièces du kit d'un bâtiment (une seule, ou trois pour un grand programme) : clés id, "id#1", "id#2".
+func _put_parts(id: Variant, b: Building, data: Color) -> void:
+	var base: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+	_drop_parts(id)
+	var parts: Array[Array] = KitLook.parts(b)
+	for i: int in parts.size():
+		houses.put(id if i == 0 else "%s#%d" % [str(id), i], String(parts[i][0]), base * (parts[i][1] as Transform3D), data, 15.0)
+
+
+func _drop_parts(id: Variant) -> void:
+	houses.remove(id)
+	for i: int in [1, 2]:
+		houses.remove("%s#%d" % [str(id), i])
+
+
 ## Bâtiment dessiné avec un modèle du kit ; seul un échafaudage éventuel reste fait en code.
 func _kit_house(b: Building, model: String, standing: float, cond: float, works: bool) -> void:
-	var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)).scaled_local(KitLook.scale_for(b, model)), Vector3(b.x, _pad_height(b), b.z))
 	var wear: float = clampf(1.15 - cond / 80.0, 0.0, 1.0)
-	houses.put(b.id, model, xf, Color(float(KitLook.row_for(b, standing)), wear, float(SimRng.hash2(b.id, b.style_seed, 41) % 1000) / 1000.0, 0.0), 15.0)
+	_put_parts(b.id, b, Color(float(KitLook.row_for(b, standing)), wear, float(SimRng.hash2(b.id, b.style_seed, 41) % 1000) / 1000.0, 0.0))
 	var old: MeshInstance3D = _nodes.get(b.id, null) as MeshInstance3D
 	if old != null:
 		old.queue_free()
@@ -1165,7 +1180,7 @@ func _life_for(b: Building, standing: float) -> void:
 		_park.erase(b.id)
 	var pts: PackedVector3Array = PackedVector3Array()
 	var model: String = KitLook.model_for(b)
-	for cp: Vector3 in (KitLook.chimneys(b, model) if model != "" else BuildingMesh.chimney_points(b, standing)):
+	for cp: Vector3 in (KitLook.smoke_points(b) if model != "" else BuildingMesh.chimney_points(b, standing)):
 		pts.append(bxf * cp)
 	_chim[b.id] = pts
 	_life_dirty = true
@@ -1256,7 +1271,7 @@ func roof_at(x: float, z: float) -> float:
 		_roofs.clear()
 		for b: Building in game.buildings:
 			if b.kind != "plot" and b.kind != "gone":
-				_add_roof(Vector2(b.x, b.z), maxf(maxf(b.w, b.d), 12.0) * 0.5 + 2.0, top_of(b).y)
+				_add_roof(Vector2(b.x, b.z), maxf(minf(maxf(b.w, b.d), 30.0), 12.0) * 0.5 + 2.0, top_of(b).y)
 		if game.city != null:
 			for key: Variant in game.city.civic:
 				var at: Vector2 = City.center(int(String(key)))
@@ -1638,12 +1653,11 @@ func _ov_frame(st: SurfaceTool, ctr: Vector2, h: float, t: float, col: Color) ->
 
 
 ## Aperçu fidèle d'un projet composé : le vrai modèle, avec sa façade et sa hauteur. it vide : on l'efface.
-func set_project(it: Dictionary, p: int, rot_deg: float) -> void:
-	if it.is_empty() or p < 0:
-		houses.remove("project")
+func set_project(it: Dictionary, ctr: Vector2, rot_deg: float) -> void:
+	if it.is_empty():
+		_drop_parts("project")
 		return
 	var spec: Dictionary = it["spec"] as Dictionary
-	var ctr: Vector2 = City.center(p)
 	var b: Building = Building.new()
 	b.kind = String(it["kind"])
 	b.floors = int(it["floors"])
@@ -1651,11 +1665,10 @@ func set_project(it: Dictionary, p: int, rot_deg: float) -> void:
 	b.d = float(it["d"])
 	b.x = ctr.x
 	b.z = ctr.y
+	b.rot = rot_deg
 	b.style_seed = 0
 	b.facade = int(spec.get("facade", 0))
-	var model: String = KitLook.model_for(b)
-	var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)).scaled_local(KitLook.scale_for(b, model)), Vector3(b.x, _pad_height(b), b.z))
-	houses.put("project", model, xf, Color(float(KitLook.row_for(b, float(int(spec.get("standing", 3))))), 0.0, 0.4, 0.0), 15.0)
+	_put_parts("project", b, Color(float(KitLook.row_for(b, float(int(spec.get("standing", 3))))), 0.0, 0.4, 0.0))
 
 
 ## Fantôme translucide du bâtiment à construire (vert si possible, rouge sinon). id vide : on l'efface.

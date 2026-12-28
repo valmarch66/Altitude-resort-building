@@ -150,6 +150,7 @@ func _initialize() -> void:
 	await _hameau()
 	await _transports()
 	await _vente()
+	await _grand()
 	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -520,6 +521,38 @@ func _transports() -> void:
 
 
 ## Phase 3 : projet composé, bureau de vente, suivi des réservations, puis démolition d'un immeuble à soi.
+func _grand() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	var c: City = game.city
+	hud.close_modal()
+	hud.close_sheet()
+	game.cash = 9000000
+	var p: int = -1
+	for q: int in City.parcel_count():
+		if c.can_buy(q) == "" and c.road_access(q) and not c.partner(q).is_empty() and not bool(c.partner(q)["owned"]):
+			c.buy_parcel(game, q)
+			p = q
+			break
+	var mate: int = int(c.partner(p)["q"])
+	var at: Vector2 = City.center(p)
+	bm.set_active(true)
+	bm.set_tool("build")
+	bm._pick_cat("logement")
+	bm.item_pick = "immeuble"
+	bm.set_spec("sale", false)
+	bm.on_map_tap(Vector2(10, 10), Vector3(at.x, 0.0, at.y))
+	await _press("Composer")
+	await _press_meta("mate", mate)
+	_check(c.owner[mate] == City.PLAYER and bool(bm.spec()["wide"]), "parcelle voisine achetée depuis la fiche")
+	await _press("Une parcelle")
+	_check(not bool(bm.spec()["wide"]), "retour à une parcelle")
+	await _press("Deux parcelles")
+	await _press("Lancer le chantier")
+	await _frames(10)
+	_check(c.bld[p] >= 0 and c.bld[p] == c.bld[mate], "grand programme lancé sur deux parcelles (%s)" % bm.message)
+	await _press("Terminer")
+
+
 func _vente() -> void:
 	var bm: BuildMode = main.get("build_mode")
 	var c: City = game.city

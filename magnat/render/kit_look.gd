@@ -13,6 +13,7 @@ const MODELS: Dictionary = {
 	"residence": [20.6, 13.6, 4, [Vector3(-6.2, 17.4, -1.3), Vector3(5.8, 17.4, -1.3)]],
 	"hotel": [20.6, 14.4, 4, [Vector3(-6.2, 17.6, -1.3), Vector3(5.8, 17.6, -1.3)]],
 }
+const PAVILION_W: float = 8.6      ## largeur du corps central des grands programmes
 const ROWS: int = 44               ## façades, peintures, tenues, puis équipements publics (CivicLook)
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["8d1f22", "24424a", "c9c2b4", "2a3550", "17181a", "6f7478", "39543f", "a97b34", "d8d2c4"]
@@ -125,9 +126,35 @@ static func row_for(b: Building, standing: float) -> int:
 	return st * 4 + (b.facade + b.style_seed) % 4
 
 
-static func chimneys(b: Building, model: String) -> PackedVector3Array:
+## Pièces du bâtiment : [modèle, repère local]. Un grand programme (deux parcelles) assemble deux ailes et un corps central.
+static func parts(b: Building) -> Array[Array]:
+	var out: Array[Array] = []
+	if not Promo.is_wide(b):
+		var model: String = model_for(b)
+		if model != "":
+			out.append([model, Transform3D(Basis.from_scale(scale_for(b, model)), Vector3.ZERO)])
+		return out
+	var wing: Building = Building.new()
+	wing.kind = b.kind
+	wing.floors = b.floors
+	wing.w = (Promo.WIDE_W - PAVILION_W) * 0.5
+	wing.d = b.d
+	for side: int in [-1, 1]:
+		var m: String = model_for(wing)
+		if side > 0 and m == "hotel":
+			m = "residence"                     # une seule tourelle et une seule enseigne
+		var s: Vector3 = scale_for(wing, m)
+		out.append([m, Transform3D(Basis.from_scale(s), Vector3(float(side) * (PAVILION_W * 0.5 - 0.15 + float(MODELS[m][0]) * s.x * 0.5), 0.0, 0.0))])
+	out.append(["pub_pavillon", Transform3D(Basis.from_scale(Vector3(1.0, clampf((float(b.floors) + 1.2) / 5.2, 0.62, 1.24), clampf(b.d / 13.6, 0.9, 1.1))), Vector3.ZERO)])
+	return out
+
+
+## Sorties de cheminée dans le repère du bâtiment.
+static func smoke_points(b: Building) -> PackedVector3Array:
 	var out: PackedVector3Array = PackedVector3Array()
-	var s: Vector3 = scale_for(b, model)
-	for c: Vector3 in (MODELS[model][3] as Array):
-		out.append(c * s + Vector3(0.0, 0.4, 0.0))
+	for part: Array in parts(b):
+		var m: String = String(part[0])
+		if MODELS.has(m):
+			for c: Vector3 in (MODELS[m][3] as Array):
+				out.append((part[1] as Transform3D) * c + Vector3(0.0, 0.4, 0.0))
 	return out

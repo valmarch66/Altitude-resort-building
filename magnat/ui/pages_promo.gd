@@ -49,8 +49,12 @@ static func project(hud: Hud, g: Game, p: int, body: VBoxContainer) -> Dictionar
 	# Destination.
 	if Promo.SELLABLE.has(id):
 		body.add_child(hud.pages._seg([[false, "Garder et louer"], [true, "Vendre sur plan"]], sale, func(v: Variant) -> void: pick.call("sale", v)))
+	# Terrain : une parcelle, ou deux voisines réunies.
+	var mate: Dictionary = c.partner(p) if Promo.WIDE.has(id) else {}
+	if not mate.is_empty() and bool(mate["owned"]):
+		body.add_child(hud.pages._seg([[false, "Une parcelle"], [true, "Deux parcelles"]], bool(spec["wide"]), func(v: Variant) -> void: pick.call("wide", v)))
 	# Résultat attendu, en grand.
-	var land: int = c.parcel_price(g, p)
+	var land: int = c.parcel_price(g, p) + (c.parcel_price(g, int(mate["q"])) if bool(spec["wide"]) else 0)
 	if sale:
 		var r: Dictionary = _all_sold(it, pre, spec, int(plan["down"]), land)
 		body.add_child(Kit.stats_row([["Vous apportez", Kit.short_money(int(plan["down"]))], ["Ventes prévues", Kit.short_money(int(r["total"]))],
@@ -62,6 +66,16 @@ static func project(hud: Hud, g: Game, p: int, body: VBoxContainer) -> Dictionar
 	var err: String = c.can_build(g, id, p, spec)
 	if err != "":
 		body.add_child(_note(err, Kit.RED))
+	if not mate.is_empty() and not bool(mate["owned"]):
+		var q: int = int(mate["q"])
+		var join: Button = Kit.button("Voir plus grand : la parcelle voisine · %s" % Kit.short_money(c.parcel_price(g, q)), "Ghost", func() -> void:
+			var why: String = c.buy_parcel(g, q)
+			if why != "":
+				hud.pages._err(why)
+				return
+			pick.call("wide", true))
+		join.set_meta("mate", q)
+		body.add_child(join)
 	# Standing et clientèle.
 	body.add_child(Kit.section("Standing"))
 	var grades: Array = []

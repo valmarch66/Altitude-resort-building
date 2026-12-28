@@ -328,7 +328,7 @@ func _clear_selection() -> void:
 	if ski_mode != null:
 		ski_mode.clear()
 	if view != null:
-		view.set_project({}, -1, 0.0)
+		view.set_project({}, Vector2.ZERO, 0.0)
 		view.set_ghost("", -1, 0.0, false)
 		view.set_preview([] as Array[int], [] as Array[int], true)
 
@@ -576,7 +576,7 @@ func _show_line_preview() -> void:
 
 
 func _show_ghost() -> void:
-	view.set_project({}, -1, 0.0)
+	view.set_project({}, Vector2.ZERO, 0.0)
 	if sel_parcel < 0:
 		view.set_ghost("", -1, 0.0, false)
 		return
@@ -586,8 +586,14 @@ func _show_ghost() -> void:
 	var free: bool = Promo.COMPOSABLE.has(item_pick) and game.city.is_empty(sel_parcel) and game.city.buildable[sel_parcel]
 	if free and (err == "" or composing):
 		view.set_ghost("", -1, 0.0, false)
-		view.set_project(it, sel_parcel, rot)
-		view.set_preview([] as Array[int], _one(sel_parcel), err == "")
+		var land: Array[int] = _one(sel_parcel)
+		var face: float = rot
+		if bool(spec().get("wide", false)):
+			var mate: Dictionary = game.city.partner(sel_parcel)
+			land.append(int(mate["q"]))
+			face = float(mate["rot"])
+		view.set_project(it, game.city.site_center(sel_parcel, spec()), face)
+		view.set_preview([] as Array[int], land, err == "")
 	else:
 		view.set_ghost(item_pick, sel_parcel, rot, err == "")
 		view.set_preview([] as Array[int], [] as Array[int], true)
@@ -892,6 +898,8 @@ func spec() -> Dictionary:
 	if sel_parcel >= 0:
 		d["facade"] = SimRng.hash2(sel_parcel, 5, 71) % 4
 	d.merge(specs.get(item_pick, {}) as Dictionary, true)
+	# Le réglage « deux parcelles » ne vaut que là où la voisine est disponible et à vous.
+	d["wide"] = bool(d["wide"]) and bool(game.city.partner(sel_parcel).get("owned", false))
 	return Promo.clean(game.city, item_pick, d)
 
 
@@ -900,6 +908,8 @@ func set_spec(key: String, val: Variant) -> void:
 		specs[item_pick] = {}
 	(specs[item_pick] as Dictionary)[key] = val
 	_show_ghost()
+	if key == "wide" and composing:
+		compose_view.emit(sel_parcel)   # le terrain change de taille : la caméra recadre
 
 
 func compose() -> void:

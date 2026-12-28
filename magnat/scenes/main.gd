@@ -79,9 +79,17 @@ func _ready() -> void:
 		if _compose_tilt == 0.0:
 			_compose_tilt = 20.0
 			rig.orbit(0.0, _compose_tilt)
-		var at: Vector2 = City.center(p)
-		var yaw: float = deg_to_rad(rig.yaw_deg)
-		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * 34.0, 84.0, 0.7))
+		var sp: Dictionary = build_mode.spec()
+		var at: Vector2 = game.city.site_center(p, sp)
+		var wide: bool = bool(sp.get("wide", false))
+		# Vue de la façade : la caméra tourne si elle regarde le bâtiment de dos ou de côté.
+		var face: float = float(game.city.partner(p)["rot"]) if wide else build_mode.rot
+		var look: float = rig.yaw_deg
+		if absf(wrapf(look - face, -180.0, 180.0)) > 50.0:
+			rig.orbit(wrapf(face + 28.0 - look, -180.0, 180.0), 0.0)
+			look = face + 28.0
+		var yaw: float = deg_to_rad(look)
+		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * (46.0 if wide else 34.0), 116.0 if wide else 84.0, 0.7))
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
@@ -513,7 +521,8 @@ func capture_setup(opts: Dictionary) -> void:
 			build_mode.set_tool("build")
 			var target: int = -1
 			for q: int in City.parcel_count():
-				if game.city.can_buy(q) == "" and game.city.road_access(q) and City.center(q).distance_to(City.CENTER) < 60.0:
+				if game.city.can_buy(q) == "" and game.city.road_access(q) and City.center(q).distance_to(City.CENTER) < 60.0 \
+						and (not opts.has("wide") or game.city.partner(q).has("q")):
 					target = q
 					break
 			game.city.buy_parcel(game, target)
@@ -524,6 +533,17 @@ func capture_setup(opts: Dictionary) -> void:
 			if opts.has("compose"):
 				game.cash += 3000000
 				build_mode.item_pick = String(opts["compose"])
+				if String(opts["compose"]) in ["residence", "hotel"]:
+					game.cash += 20000000
+					game.city.tier = 2
+					for need: String in ["mairie", "pompiers"]:
+						var spot: int = game.city.civic_spot(game, need)
+						game.city.start_build(game, need, spot, game.city.facing(spot))
+						(game.city.civic[str(spot)] as Dictionary)["left"] = 0
+				if opts.has("wide"):
+					game.city.buy_parcel(game, int(game.city.partner(target)["q"]))
+					build_mode.set_spec("wide", true)
+					c = game.city.site_center(target, build_mode.spec())
 				if opts.has("sale"):
 					build_mode.set_spec("sale", true)
 					build_mode.set_spec("standing", 4)
@@ -536,7 +556,8 @@ func capture_setup(opts: Dictionary) -> void:
 						game.step_day()
 					hud.close_modal()
 					view.refresh()
-					rig.focus_on(Vector3(c.x, 0.0, c.y + 12.0), 90.0, 0.0)
+					rig.yaw_deg = game.building(site).rot + float(opts.get("yoff", "28"))
+					rig.focus_on(Vector3(c.x, 0.0, c.y), float(opts.get("dist", "90")), 0.0)
 					if opts.has("fiche"):
 						PagesCity.show_site(hud, game, site)
 			return

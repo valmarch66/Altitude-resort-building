@@ -1033,5 +1033,30 @@ def place():
     return m
 
 
-PUBLICS = {"mairie": mairie, "ecole": ecole, "poste": poste, "medical": medical, "pompiers": pompiers, "dechets": dechets, "gare": gare,
+def pavillon():
+    """Corps central des grands programmes (deux parcelles) : porche à arcade, verrière d'escalier, pignon ouvragé."""
+    m = neuf(43)
+    W = 8.6
+    S = {"shutters": True, "box": True}
+    ws, e, rg = corps(m, W, 14.4, [
+        (3.6, "stone", {"f": [("d", W / 2, 2.0, 2.7), ("w", 1.45, .9, 1.2, 1.7), ("w", W - 1.45, .9, 1.2, 1.7)], "b": [("d", W / 2, 1.4, 2.4)]}),
+        (5.8, "plaster", {"f": [("s", W / 2, .3, 2.6, 4.9, 3), ("w", 1.4, .7, 1.0, 1.5, S), ("w", W - 1.4, .7, 1.0, 1.5, S), ("w", 1.4, 3.55, 1.0, 1.5, S), ("w", W - 1.4, 3.55, 1.0, 1.5, S)],
+                          "b": [("w", u, v, 1.1, 1.4, {"shutters": True}) for u in (2.2, 6.4) for v in (.7, 3.55)]}),
+        (3.9, "siding", {"f": [("w", W / 2, .35, 2.6, 2.3, {"panes": 4, "bars": 1, "snow": False}), ("w", 1.4, .75, 1.0, 1.5, S), ("w", W - 1.4, .75, 1.0, 1.5, S)], "b": [("w", 2.2, .7, 1.1, 1.4), ("w", 6.4, .7, 1.1, 1.4)]})],
+        41, "z", side=1.0, front=1.7, back=.8, gable=(2.2, .55, 1.6), purlins=5)
+    f = ws[0]
+    arc(f, W / 2, 2.72, 1.0)
+    f.balcony(1.9, W - 1.9, 9.45, 1.1)
+    f.balcony(2.4, W - 2.4, e - .02, .9)
+    for k in range(2):
+        garland(m, f.pt(1.95 + 2.4 * k, 10.35, 1.12), f.pt(4.3 + 2.4 * k, 10.35, 1.12), .2)
+    for s in (-1, 1):
+        f.lantern(W / 2 + s * 1.5, 2.3)
+        planter(f, W / 2 + s * 1.7, .9, 1.35)
+    marches(m, -1.6, 1.6, 7.2, 2, .16)
+    chimney(m, 1.8, -3.2, e + 1.2, rg + .6)
+    return m
+
+
+PUBLICS = {"pavillon": pavillon, "mairie": mairie, "ecole": ecole, "poste": poste, "medical": medical, "pompiers": pompiers, "dechets": dechets, "gare": gare,
            "tourisme": tourisme, "parc": parc, "fetes": fetes, "eglise": eglise, "place": place}

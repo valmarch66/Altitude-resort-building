@@ -339,6 +339,54 @@ func facing(p: int) -> float:
 	return 0.0
 
 
+## Parcelle voisine utilisable pour un grand programme : sur la même rue, libre, sans route entre les deux.
+## Préfère une parcelle déjà au joueur, sinon une parcelle à vendre. {q, rot, owned} ou {}.
+func partner(p: int) -> Dictionary:
+	if p < 0 or not is_empty(p) or not buildable[p]:
+		return {}
+	var e: Array[int] = parcel_edges(p)
+	var offer: Dictionary = {}
+	for side: Array in [[1, 0.0], [3, 90.0], [2, -90.0], [0, 180.0]]:
+		if not roads.has(e[int(side[0])]):
+			continue
+		var along_x: bool = int(side[0]) < 2
+		for s: int in [1, -1]:
+			var i: int = p_i(p) + (s if along_x else 0)
+			var j: int = p_j(p) + (0 if along_x else s)
+			if i < 0 or j < 0 or i >= NX or j >= NZ:
+				continue
+			var q: int = pidx(i, j)
+			var shared: int = e[(3 if s > 0 else 2) if along_x else (1 if s > 0 else 0)]
+			if roads.has(shared) or not is_empty(q) or not buildable[q] or not roads.has(parcel_edges(q)[int(side[0])]):
+				continue
+			if owner[q] == PLAYER:
+				return {"q": q, "rot": float(side[1]), "owned": true}
+			if offer.is_empty() and can_buy(q) == "":
+				offer = {"q": q, "rot": float(side[1]), "owned": false}
+	return offer
+
+
+## Milieu du terrain d'un projet : le centre de la parcelle, ou l'entre-deux d'un grand programme.
+func site_center(p: int, spec: Dictionary) -> Vector2:
+	if bool(spec.get("wide", false)):
+		var m: Dictionary = partner(p)
+		if not m.is_empty():
+			return (center(p) + center(int(m["q"]))) * 0.5
+	return center(p)
+
+
+## Vrai si un même bâtiment occupe les deux côtés de ce tronçon.
+func _under_building(k: int) -> bool:
+	var n: int = k / 2
+	var i: int = n % (NX + 1)
+	var j: int = n / (NX + 1)
+	var a: Vector2i = Vector2i(i, j - 1) if k % 2 == 0 else Vector2i(i - 1, j)
+	if a.x < 0 or a.y < 0 or i >= NX or j >= NZ:
+		return false
+	var b: int = bld[pidx(a.x, a.y)]
+	return b >= 0 and b == bld[pidx(i, j)]
+
+
 func is_empty(p: int) -> bool:
 	return bld[p] < 0 and feature[p] == F_NONE
 
@@ -504,6 +552,9 @@ func build_road(g: Game, a: Vector2i, b: Vector2i, kind: int = ROAD_STREET) -> S
 	var cost: int = road_cost(path, kind)
 	if cost == 0:
 		return "Cette avenue existe déjà." if kind == ROAD_AVENUE else "Cette route existe déjà."
+	for u: int in path:
+		if _under_building(u):
+			return "Un immeuble occupe ce tracé : contournez-le."
 	if g.cash < cost:
 		return "Il vous manque %s." % Catalog.money(cost - g.cash)
 	g.cash -= cost
@@ -773,6 +824,8 @@ func can_build(g: Game, id: String, p: int, spec: Dictionary = {}) -> String:
 		return "Achetez d'abord cette parcelle."
 	if not road_access(p):
 		return "Il faut une route le long de la parcelle."
+	if bool((it["spec"] as Dictionary).get("wide", false)) and not bool(partner(p).get("owned", false)):
+		return "Il faut aussi la parcelle voisine, sur la même rue."
 	if kind == "civic" and bool(it["unique"]) and has_civic(id, false):
 		return "La ville a déjà cet équipement : un seul suffit."
 	var permit: String = permit_error(id)
@@ -824,7 +877,18 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 		_update_demand(g)
 		g.changed.emit()
 		return ""
+	var land: int = parcel_price(g, p)
+	var mate: Dictionary = partner(p) if bool((it["spec"] as Dictionary).get("wide", false)) else {}
 	var b: Building = _new_site(g, it, p, rot, PLAYER)
+	if not mate.is_empty():
+		# Grand programme : un seul bâtiment à cheval sur les deux parcelles, face à leur rue commune.
+		var q: int = int(mate["q"])
+		var mid: Vector2 = (center(p) + center(q)) * 0.5
+		land += parcel_price(g, q)
+		bld[q] = b.id
+		b.x = mid.x
+		b.z = mid.y
+		b.rot = float(mate["rot"])
 	var s: Dictionary = sites[str(b.id)]
 	s["down"] = down
 	var sp: Dictionary = it["spec"] as Dictionary
@@ -837,7 +901,7 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 			s["sold"] = {}
 			s["wait"] = true
 			b.phase = "sale"   # bureau de vente sur le terrain, pas encore de grue
-			s["land"] = parcel_price(g, p)
+			s["land"] = land
 			g.flags["city_house"] = true
 			g.push_news("Bureau de vente ouvert : %s. Le chantier démarre à %d réservation%s." % [String(it["name"]).to_lower(), Promo.needed(s),
 				"s" if Promo.needed(s) > 1 else ""], "info")

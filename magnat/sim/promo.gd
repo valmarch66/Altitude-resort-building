@@ -4,10 +4,16 @@ extends RefCounted
 ## démolition d'un immeuble entier. Fonctions pures sur Game et City ; l'état vit dans les chantiers de City (`sites`) et
 ## dans `City.raises`.
 ##
-## Projet (« spec ») : {standing 2-5, floors, facade 0-3, sale, price}. Un projet vide garde les réglages du catalogue.
+## Projet (« spec ») : {standing 2-5, floors, facade 0-3, sale, price, wide = deux parcelles réunies}. Un projet vide garde les réglages du catalogue.
 
 const COMPOSABLE: Array[String] = ["chalet", "chalet_luxe", "immeuble", "residence", "hotel", "commerce"]
 const SELLABLE: Array[String] = ["chalet", "chalet_luxe", "immeuble", "residence"]
+## Grands programmes sur deux parcelles voisines : deux ailes et un corps central, deux fois plus de lots, un chantier
+## mutualisé un peu moins cher. La largeur du bâtiment sert de marque (aucune clé de sauvegarde en plus).
+const WIDE: Array[String] = ["immeuble", "residence", "hotel"]
+const WIDE_W: float = 40.0
+const WIDE_COST: float = 1.86
+const WIDE_DAYS: float = 1.25
 ## Coût de construction selon le standing. La valeur suit de près (Catalog.STANDING_MULT) : monter en gamme ne paie
 ## vraiment que si la clientèle existe.
 const STANDING_COST: Dictionary = {2: 0.86, 3: 1.0, 4: 1.22, 5: 1.52}
@@ -41,7 +47,7 @@ static func min_floors(id: String) -> int:
 
 
 static func default_spec(id: String) -> Dictionary:
-	return {"standing": 5 if id == "chalet_luxe" else 3, "floors": int(City.item(id)["floors"]), "facade": 0, "sale": false, "price": 0.96}
+	return {"standing": 5 if id == "chalet_luxe" else 3, "floors": int(City.item(id)["floors"]), "facade": 0, "sale": false, "price": 0.96, "wide": false}
 
 
 ## Projet remis dans les bornes permises (rang de la ville, type de bâtiment).
@@ -54,6 +60,7 @@ static func clean(c: City, id: String, spec: Dictionary) -> Dictionary:
 	d["floors"] = clampi(int(d["floors"]), min_floors(id), max_floors(c, id))
 	d["facade"] = clampi(int(d["facade"]), 0, 3)
 	d["sale"] = bool(d["sale"]) and SELLABLE.has(id)
+	d["wide"] = bool(d["wide"]) and WIDE.has(id)
 	d["price"] = clampf(float(d["price"]), 0.8, 1.1)
 	return d
 
@@ -70,11 +77,21 @@ static func item_for(id: String, spec: Dictionary) -> Dictionary:
 	# Fondations et toit pèsent un quart du prix ; chaque étage au-delà du gabarit de base coûte un peu plus cher.
 	var tall: float = 0.25 + 0.75 * f / f0 + 0.10 * maxf(0.0, f - f0)
 	var gamme: float = float(STANDING_COST[st]) / float(STANDING_COST[ref])
-	it["cost"] = int(round(float(int(it["cost"])) * tall * gamme / 5000.0)) * 5000
+	var wide: bool = bool(spec.get("wide", false))
+	it["cost"] = int(round(float(int(it["cost"])) * tall * gamme * (WIDE_COST if wide else 1.0) / 5000.0)) * 5000
 	it["rent"] = int(float(int(it.get("rent", 0))) * f / f0 * Catalog.STANDING_MULT[st] / Catalog.STANDING_MULT[ref])
 	it["days"] = int(it["days"]) + int(maxf(0.0, f - f0)) * 8 + maxi(0, st - ref) * 6
 	it["floors"] = int(f)
+	if wide:
+		it["rent"] = int(it["rent"]) * 2
+		it["days"] = int(round(float(int(it["days"])) * WIDE_DAYS))
+		it["w"] = WIDE_W
+		it["name"] = String({"immeuble": "Grand immeuble", "residence": "Grande résidence", "hotel": "Grand hôtel"}[id])
 	return it
+
+
+static func is_wide(b: Building) -> bool:
+	return absf(b.w - WIDE_W) < 0.05 and b.kind in WIDE
 
 
 ## Tirage propre à la parcelle : l'aperçu montre exactement les lots qui seront livrés.
@@ -94,7 +111,16 @@ static func make_lots(g: Game, b: Building, id: String, rng: SimRng, spec: Dicti
 			for i2: int in 10:
 				WorldGen._add_lot(g, b, "parking", "Place %d" % (i2 + 1), rng, 3, 100.0, 100.0, 2, 2, 1.0)
 		_:
-			WorldGen._make_lots(g, b, rng)
+			if is_wide(b) and id != "hotel":
+				b.w = float(City.item(id)["w"])
+				for wing: String in ["Aile A", "Aile B"]:
+					var from: int = b.lots.size()
+					WorldGen._make_lots(g, b, rng)
+					for q: int in range(from, b.lots.size()):
+						g.lots[b.lots[q]].label = wing + " · " + g.lots[b.lots[q]].label
+				b.w = WIDE_W
+			else:
+				WorldGen._make_lots(g, b, rng)
 	# Programmes neufs plus compacts que les bâtisses anciennes.
 	var lot0: Lot = g.lots[b.lots[0]]
 	match id:
@@ -103,7 +129,7 @@ static func make_lots(g: Game, b: Building, id: String, rng: SimRng, spec: Dicti
 		"chalet_luxe":
 			lot0.surface = rng.range_int(230, 270)
 		"hotel":
-			lot0.surface = int(float(rng.range_int(860, 1000)) * float(b.floors) / 4.0)
+			lot0.surface = int(float(rng.range_int(860, 1000)) * float(b.floors) / 4.0) * (2 if is_wide(b) else 1)
 			lot0.label = "Hôtel entier (%d chambres)" % Game.hotel_rooms(lot0)
 	var door: int = 0
 	for i3: int in b.lots.size():
@@ -391,7 +417,7 @@ static func raise_cost(g: Game, b: Building) -> int:
 	var st: float = 0.0
 	for id: int in b.lots:
 		st += float(g.lots[id].standing)
-	var spec: Dictionary = {"standing": clampi(int(round(st / maxf(1.0, float(b.lots.size())))), 2, 5), "floors": b.floors}
+	var spec: Dictionary = {"standing": clampi(int(round(st / maxf(1.0, float(b.lots.size())))), 2, 5), "floors": b.floors, "wide": is_wide(b)}
 	var a: int = g.city.priced(item_for(b.kind, spec))
 	spec["floors"] = b.floors + 1
 	return int(round(float(g.city.priced(item_for(b.kind, spec)) - a) * RAISE_EXTRA / 1000.0)) * 1000
@@ -445,17 +471,18 @@ static func _finish_raise(g: Game, b: Building, cost: int) -> void:
 	var standing: int = clampi(int(round(st / float(b.lots.size()))), 1, 5)
 	b.floors += 1
 	var boost: float = float(g.city.applied.get(str(b.id), 1.0))
-	for j: int in 2:
+	var doors: int = 4 if is_wide(b) else 2
+	for j: int in doors:
 		var kind: String = "t2" if g.rng.next_float() < 0.5 else "t3"
 		var l: Lot = WorldGen._add_lot(g, b, kind, WorldGen._floor_name(b.floors - 1) + " · porte " + str(j + 1), g.rng, standing, 100.0, 100.0, 1, 1, 1.06)
 		l.quality *= boost
 		l.is_new = true
 		l.owner = 0
-		l.buy_price = cost / 2
+		l.buy_price = cost / doors
 		l.buy_day = g.day
 	g.city.version += 1
 	g.flags["raised"] = true
-	g.push_news("Surélévation terminée : deux appartements neufs au sommet de %s." % b.name, "good")
+	g.push_news("Surélévation terminée : %s appartements neufs au sommet de %s." % ["quatre" if doors == 4 else "deux", b.name], "good")
 
 
 ## Coût pour raser l'immeuble : engins, puis remboursement des prêts en cours.

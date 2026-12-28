@@ -166,3 +166,53 @@ func test_save_keeps_the_programme() -> void:
 	check(Promo.sold_total(a) == Promo.sold_total(c) and Promo.is_waiting(a) == Promo.is_waiting(c) and Promo.needed(a) == Promo.needed(c), "programme identique")
 	_until_delivered(h, bid, 900)
 	check(h.city.site_of(bid).is_empty(), "le programme relu va jusqu'à la livraison")
+
+
+## Deux parcelles voisines à vendre sur la même rue, sans route entre elles : [p, q].
+func _pair(g: Game) -> Array[int]:
+	for p: int in City.parcel_count():
+		if g.city.can_buy(p) != "" or not g.city.road_access(p):
+			continue
+		var m: Dictionary = g.city.partner(p)
+		if not m.is_empty() and not bool(m["owned"]):
+			g.city.buy_parcel(g, p)
+			return [p, int(m["q"])]
+	return []
+
+
+func test_wide_project() -> void:
+	var g: Game = _hameau(11, 20000000)
+	var pq: Array[int] = _pair(g)
+	check(pq.size() == 2, "une paire de parcelles existe")
+	var p: int = pq[0]
+	var q: int = pq[1]
+	var spec: Dictionary = {"wide": true}
+	check(g.city.can_build(g, "immeuble", p, spec).contains("voisine"), "il faut la seconde parcelle")
+	check(g.city.buy_parcel(g, q) == "" and bool(g.city.partner(p)["owned"]), "voisine achetée")
+	var one: Dictionary = g.city.project("immeuble", {})
+	var two: Dictionary = g.city.project("immeuble", spec)
+	check(int(two["cost"]) > int(one["cost"]) and int(two["cost"]) < int(one["cost"]) * 2, "moins cher que deux immeubles")
+	var pre: Dictionary = Promo.preview(g, "immeuble", p, two["spec"] as Dictionary)
+	var single: Dictionary = Promo.preview(g, "immeuble", p, one["spec"] as Dictionary)
+	check((pre["lots"] as Array).size() == (single["lots"] as Array).size() * 2, "deux fois plus de lots")
+	var bid: int = g.buildings.size()
+	check(g.city.start_build(g, "immeuble", p, 45.0, spec) == "", "chantier lancé")
+	var b: Building = g.building(bid)
+	check(g.city.bld[p] == bid and g.city.bld[q] == bid, "les deux parcelles sont prises")
+	check(b.rot == float(g.city.facing(p)) or absf(fmod(b.rot, 90.0)) < 0.01, "face à la rue")
+	check(Vector2(b.x, b.z).distance_to((City.center(p) + City.center(q)) * 0.5) < 0.01, "à cheval sur la limite")
+	# Aucune rue ne peut traverser le bâtiment ; l'état survit à une sauvegarde.
+	for e: int in City.parcel_edges(p):
+		if City.parcel_edges(q).has(e):
+			var ends: Array[Vector2i] = City.edge_ends(e)
+			check(g.city.build_road(g, ends[0], ends[1]).contains("immeuble"), "pas de rue à travers l'immeuble")
+	var g2: Game = Game.new()
+	check(g2.from_dict(JSON.parse_string(JSON.stringify(g.to_dict())) as Dictionary), "partie relue")
+	_until_delivered(g2, bid, 120)
+	var b2: Building = g2.building(bid)
+	check(b2.kind == "immeuble" and Promo.is_wide(b2), "livré en un seul bâtiment")
+	check(b2.lots.size() == (pre["lots"] as Array).size(), "lots annoncés")
+	for i: int in b2.lots.size():
+		check(g2.lots[b2.lots[i]].surface == int(((pre["lots"] as Array)[i] as Dictionary)["surface"]), "surface %d" % i)
+	g2.cash = 20000000
+	check(Promo.wreck(g2, b2) == "" and g2.city.is_empty(p) and g2.city.is_empty(q), "démolition : les deux parcelles sont libérées")
