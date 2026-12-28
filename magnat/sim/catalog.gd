@@ -142,7 +142,29 @@ const ASSETS: Array[Dictionary] = [
 		"blurb": "Trente hôtels dans les Alpes. Suit la fréquentation touristique."},
 	{"id": "glisse", "name": "Glisse et Compagnie", "short": "Glisse", "start": 112.0, "mu": 0.07, "sigma": 0.34, "crash": 0.05, "snow": 0.8,
 		"blurb": "Fabricant de skis et de chaussures. Nerveux : de beaux gains comme de vraies chutes."},
+	{"id": "monde", "name": "Fonds Monde", "short": "Monde", "start": 96.0, "mu": 0.055, "sigma": 0.13, "crash": 0.0, "snow": 0.0,
+		"blurb": "Mille cinq cents entreprises de tous les continents dans une seule part. Le plus diversifié, donc le plus calme des fonds d'actions."},
+	{"id": "fonciere", "name": "Foncière des Alpes", "short": "Foncière", "start": 78.0, "mu": 0.02, "sigma": 0.15, "crash": 0.02, "snow": 0.2,
+		"blurb": "De l'immobilier sans les travaux : bureaux, commerces et résidences louées. Verse l'essentiel de ses loyers, souffre quand les taux montent."},
+	{"id": "hydro", "name": "Énergie des Vallées", "short": "Énergie", "start": 63.0, "mu": 0.02, "sigma": 0.14, "crash": 0.02, "snow": 0.1,
+		"blurb": "Barrages et petites centrales de montagne. Un cours tranquille et un dividende régulier."},
+	{"id": "banque", "name": "Banque des Cimes", "short": "Banque", "start": 41.0, "mu": 0.03, "sigma": 0.24, "crash": 0.05, "snow": 0.0,
+		"blurb": "Votre propre banquier, coté en bourse. Gagne plus quand les taux montent, chute fort pendant les krachs."},
+	{"id": "or", "name": "Or", "short": "Or", "start": 172.0, "mu": 0.03, "sigma": 0.14, "crash": 0.0, "snow": 0.0,
+		"blurb": "Ne verse rien, mais monte souvent quand tout le reste tombe. Une petite part calme un portefeuille."},
+	{"id": "neo", "name": "Altitude Tech", "short": "Tech", "start": 34.0, "mu": 0.09, "sigma": 0.48, "crash": 0.18, "snow": 0.2,
+		"blurb": "Jeune pousse de drones et de capteurs de neige. Peut doubler comme perdre la moitié : seulement ce que vous acceptez de perdre."},
 ]
+## Famille, dividende annuel, réaction aux taux (pour un point de hausse), réaction à un krach (1 = comme l'indice).
+const ASSET_MORE: Dictionary = {
+	"index": ["Fonds", 0.018, -0.04, 1.0], "monde": ["Fonds", 0.016, -0.03, 0.9],
+	"crs": ["Montagne", 0.025, -0.03, 0.8], "har": ["Montagne", 0.022, -0.04, 0.9], "glisse": ["Montagne", 0.0, -0.03, 0.9],
+	"fonciere": ["Rendement", 0.052, -0.09, 0.6], "hydro": ["Rendement", 0.044, -0.03, 0.4], "banque": ["Rendement", 0.048, 0.05, 1.3],
+	"or": ["Refuge", 0.0, -0.02, -0.35], "neo": ["Audacieux", 0.0, -0.08, 1.4],
+}
+const ASSET_FAMILIES: Array[String] = ["Fonds", "Rendement", "Montagne", "Refuge", "Audacieux"]
+## Obligations : durée en jours, nom, écart avec le taux directeur (points).
+const BOND_KINDS: Array[Array] = [[360, "1 an", -0.9], [1080, "3 ans", -0.4], [1800, "5 ans", 0.0]]
 const BROKER_FEE: float = 0.005       ## frais de courtage
 const BROKER_MIN: int = 5
 const FLAT_TAX: float = 0.3           ## prélèvement forfaitaire sur les plus-values et intérêts

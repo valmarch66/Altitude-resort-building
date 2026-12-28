@@ -14,7 +14,6 @@ const FLUO: Color = Color(1.0, 0.52, 0.08)
 const CABLE_COL: Color = Color(0.12, 0.125, 0.14)
 const WOOD_DARK: Color = Color(0.36, 0.23, 0.14)
 const SNOW: Color = Color(0.96, 0.96, 0.955)
-const SKIER_SCALE: float = 1.25
 const ROW_STEP: float = 5.0
 const ACROSS: Array[float] = [-1.14, -0.97, -0.62, -0.22, 0.22, 0.62, 0.97, 1.14]
 const POLE_STEP: float = 24.0
@@ -147,20 +146,17 @@ var _loop_t: float = 0.0
 var _drive: float = 1.0   ## allure des remontées, 0 à l'arrêt
 ## Tracés des pistes ouvertes (pour les skieurs) : {pts: PackedVector3Array (centre), cum, len, half, grad, diff}
 var _runs: Array[Dictionary] = []
-var _sk: PackedFloat32Array = PackedFloat32Array()   ## par skieur : piste, distance, phase, amplitude, période, vitesse, décalage
-const SK: int = 7
-var _queue: Array[Transform3D] = []
-var _queue_rows: PackedFloat32Array = PackedFloat32Array()
+var skiers: SkierField
 var _boxes: Array[Rect2] = []      ## emprise de chaque couloir (piste ou remontée), pour la forêt
 var _corr: Array[Dictionary] = []  ## {path: PackedVector2Array, half: float}
 var _skier_count: int = 0
 
 
-func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, skiers: int) -> void:
+func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, count: int) -> void:
 	view = v
 	domain = dom
 	building_mat = mat
-	_skier_count = skiers
+	_skier_count = count
 	piste_mat = ShaderMaterial.new()
 	var sh: Shader = Shader.new()
 	sh.code = PISTE_SHADER
@@ -180,6 +176,9 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, skiers: int) -> 
 	_preview_mi.material_override = pm
 	_preview_mi.visible = false
 	add_child(_preview_mi)
+	skiers = SkierField.new()
+	add_child(skiers)
+	skiers.setup(self)
 	rebuild()
 
 
@@ -248,8 +247,9 @@ func set_summer(v: float) -> void:
 	piste_mat.set_shader_parameter("summer", v)
 	_props_mi.visible = v < 0.5
 	for model: String in _kit:
-		if model.begins_with("skieur") or model.ends_with("_plein"):
+		if model.begins_with("skieur") or model.begins_with("surf") or model.contains("_plein"):
 			(_kit[model] as MultiMeshInstance3D).visible = v < 0.5
+	skiers.visible = v < 0.5
 
 
 func rebuild() -> void:
@@ -257,7 +257,7 @@ func rebuild() -> void:
 	_build_pistes()
 	_build_lifts()
 	_commit_fixed()
-	_build_skiers()
+	skiers.rebuild()
 	set_summer(summer)
 
 
@@ -607,6 +607,23 @@ func _loop_at(lp: Dictionary, d: float) -> Array[Vector3]:
 	return [pts[i].lerp(pts[i + 1], t), (pts[i + 1] - pts[i]) / seg]
 
 
+## Lecture seule pour la caméra de film (ui/ski_film.gd).
+func loops() -> Array[Dictionary]:
+	return _loops
+
+
+func runs() -> Array[Dictionary]:
+	return _runs
+
+
+func loop_at(lp: Dictionary, d: float) -> Array[Vector3]:
+	return _loop_at(lp, d)
+
+
+func ground(x: float, z: float) -> float:
+	return _gy(x, z)
+
+
 static func _put(buf: PackedFloat32Array, i: int, stride: int, b: Basis, o: Vector3) -> void:
 	var j: int = i * stride
 	buf[j] = b.x.x
@@ -629,6 +646,8 @@ func _fill_carriers(delta: float) -> void:
 	_drive = goal if delta <= 0.0 else move_toward(_drive, goal, delta * 0.4)
 	_loop_t += delta * _drive
 	var lists: Dictionary = {}
+	var near: bool = skiers.near_real        # film : sièges proches en détail complet
+	var eye: Vector3 = get_viewport().get_camera_3d().global_position if near else Vector3.ZERO
 	for lp: Dictionary in _loops:
 		var length: float = float(lp["len"])
 		var spacing: float = float(lp["spacing"])
@@ -650,14 +669,15 @@ func _fill_carriers(delta: float) -> void:
 			fwd = fwd.normalized()
 			var who: int = posmod(i - first, 997)      # le siège garde ses passagers d'un tour d'image à l'autre
 			var full: bool = car != "cabine" and d > 6.0 and d < up_len - 5.0 and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
-			var model: String = car + ("_plein" if full else "") + "_l" if car != "cabine" else "cabine_l"
+			var low: String = "" if near and eye.distance_squared_to(r[0]) < 2500.0 else "_l"
+			var model: String = (car + ("_plein" if full else "") if car != "cabine" else "cabine") + low
 			if not lists.has(model):
 				lists[model] = [[] as Array[Transform3D], PackedFloat32Array()]
 			(lists[model][0] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd) * Basis.from_scale(Vector3.ONE * size), r[0]))
 			var rows: PackedFloat32Array = lists[model][1]
 			rows.append(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]))
 			lists[model][1] = rows
-	for model2: String in ["siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l"]:
+	for model2: String in ["siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine"]:
 		var e: Array = lists.get(model2, [[] as Array[Transform3D], PackedFloat32Array()])
 		if _kit.has(model2) or not (e[0] as Array).is_empty():
 			_fill_mm(_pool(model2), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
@@ -687,110 +707,18 @@ static func _tint(buf: PackedFloat32Array, i: int, row: float) -> void:
 
 
 # =============================================================================================
-# Skieurs : descente en courbes, file d'attente aux gares
+# Skieurs : render/skiers.gd
 # =============================================================================================
 
-func _build_skiers() -> void:
-	var rng: SimRng = SimRng.new(4711 + domain.pistes.size())
-	var total_len: float = 0.0
-	for r: Dictionary in _runs:
-		total_len += float(r["len"])
-	var count: int = _skier_count if _skier_count > 0 else mini(10 + 14 * _runs.size(), 120)
-	if _runs.is_empty():
-		count = 0
-	_sk.resize(count * SK)
-	for i: int in count:
-		# Piste tirée au prorata de la longueur.
-		var pick: float = rng.next_float() * total_len
-		var ri: int = 0
-		for j: int in _runs.size():
-			pick -= float(_runs[j]["len"])
-			if pick <= 0.0:
-				ri = j
-				break
-		var diff: int = int(_runs[ri]["diff"])
-		_sk[i * SK] = float(ri)
-		_sk[i * SK + 1] = rng.next_float() * float(_runs[ri]["len"])
-		_sk[i * SK + 2] = rng.next_float() * TAU
-		_sk[i * SK + 3] = rng.range_float(0.25, 0.7)
-		_sk[i * SK + 4] = rng.range_float(16.0, 30.0) - float(diff) * 2.5
-		_sk[i * SK + 5] = rng.range_float(4.5, 7.5) + float(diff) * 0.8
-		_sk[i * SK + 6] = rng.range_float(-0.3, 0.3)
-	# Files d'attente en serpentin au pied des remontées ouvertes desservant une piste.
-	_queue.clear()
-	_queue_rows.clear()
-	for li: int in domain.lifts.size():
-		if not domain.is_open(li) or domain.open_pistes_of(li) == 0:
-			continue
-		var l: Dictionary = domain.lifts[li]
-		var a: Vector2 = l["a"]
-		var b: Vector2 = l["b"]
-		var d2: Vector2 = (b - a).normalized()
-		var s2: Vector2 = Vector2(-d2.y, d2.x)
-		var g: float = float((KINDS.get(String(l["kind"]), KINDS["teleski"]) as Dictionary)["gauge"])
-		var nq: int = 10 if String(l["kind"]) == "teleski" else 14
-		for q: int in nq:
-			var row: int = q / 5
-			var col: int = q % 5
-			var x: float = g + 0.3 + (float(col) if row % 2 == 0 else float(4 - col)) * 1.05
-			var p2: Vector2 = a + d2 * (9.5 + float(row) * 2.4) + s2 * (x - 2.4)
-			var face: Vector3 = Vector3(-d2.x, 0, -d2.y)
-			var bas: Basis = Basis(Vector3.UP.cross(face).normalized(), Vector3.UP, face) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
-			_queue.append(Transform3D(bas, Vector3(p2.x, _gy(p2.x, p2.y) + 0.05, p2.y)))
-			_queue_rows.append(float(KitLook.OUTFIT_ROW + rng.range_int(0, KitLook.OUTFITS.size() - 1)))
-	_fill_mm(_pool("skieur_debout_l"), _queue, _queue_rows)
+## Skieurs par jour en ce moment ; -1 pour un domaine établi, toujours fréquenté (Val Sorbier).
+func riders_now() -> int:
+	if _skier_count > 0 or view == null or view.game == null or view.game.city == null:
+		return -1
+	return int(Resort.month_result(domain, view.game.city, view.game.month_index())["riders"])
 
 
-func _step_skiers(delta: float) -> void:
-	var mm: MultiMesh = _pool("skieur_l").multimesh
-	var count: int = int(float(_sk.size()) / float(SK))
-	if mm.instance_count != count:
-		mm.instance_count = count
-	if count == 0:
-		return
-	var buf: PackedFloat32Array = mm.buffer
-	var stride: int = 20
-	# Skieurs grossis avec la distance de la caméra (lisibles sur un téléphone, réalistes de près).
-	var grow: float = 1.0
-	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam != null:
-		var cp: Vector3 = cam.global_position
-		grow = clampf((cp.y - _gy(cp.x, cp.z)) / 110.0, 1.0, 1.9)
-	var gs: Basis = Basis.from_scale(Vector3.ONE * grow)
-	for i: int in count:
-		var o: int = i * SK
-		var r: Dictionary = _runs[int(_sk[o])]
-		var length: float = float(r["len"])
-		var s: float = _sk[o + 1] + delta * _sk[o + 5]
-		if s >= length - 2.0:
-			s = 0.0
-		_sk[o + 1] = s
-		var cum: PackedFloat32Array = r["cum"]
-		var pts: PackedVector3Array = r["pts"]
-		var halves: PackedFloat32Array = r["half"]
-		var grads: PackedFloat32Array = r["grad"]
-		var path: PackedVector2Array = r["path"]
-		var j: int = clampi(cum.bsearch(s) - 1, 0, pts.size() - 2)
-		var t: float = clampf((s - cum[j]) / maxf(cum[j + 1] - cum[j], 0.001), 0.0, 1.0)
-		var c2: Vector2 = path[j].lerp(path[j + 1], t)
-		var tan2: Vector2 = (path[j + 1] - path[j]).normalized()
-		var n2: Vector2 = Vector2(-tan2.y, tan2.x)
-		var half: float = lerpf(halves[j], halves[j + 1], t)
-		var per: float = _sk[o + 4]
-		var ph: float = s * TAU / per + _sk[o + 2]
-		var amp: float = _sk[o + 3] * half * 0.8
-		var lat: float = _sk[o + 6] * half + amp * sin(ph)
-		lat = clampf(lat, -half * 0.85, half * 0.85)
-		var p2: Vector2 = c2 + n2 * lat
-		var dlat: float = amp * cos(ph) * TAU / per
-		var head2: Vector2 = (tan2 + n2 * dlat).normalized()
-		var y: float = lerpf(pts[j].y, pts[j + 1].y, t) + lerpf(grads[j], grads[j + 1], t) * lat
-		var fwd: Vector3 = Vector3(head2.x, 0, head2.y)
-		var bas: Basis = Basis(Vector3.UP.cross(fwd).normalized(), Vector3.UP, fwd)
-		bas = bas * Basis(Vector3.BACK, sin(ph) * 0.35) * Basis.from_scale(Vector3.ONE * SKIER_SCALE)
-		_put(buf, i, stride, bas * gs, Vector3(p2.x, y + 0.1, p2.y))
-		_tint(buf, i, float(KitLook.OUTFIT_ROW + i % KitLook.OUTFITS.size()))
-	mm.buffer = buf
+func has_school() -> bool:
+	return Resort.has(domain, "school")
 
 
 func _process(delta: float) -> void:
@@ -799,12 +727,12 @@ func _process(delta: float) -> void:
 	refresh()
 	_fill_carriers(delta)
 	if summer < 0.5:
-		_step_skiers(delta)
+		skiers.step(delta)
 
 
 ## Nombre de skieurs affichés (mesures).
 func skier_count() -> int:
-	return _pool("skieur_l").multimesh.instance_count
+	return skiers.active
 
 
 # =============================================================================================

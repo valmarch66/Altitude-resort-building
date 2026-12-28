@@ -1052,9 +1052,11 @@ func _process(delta: float) -> void:
 
 func _signature(b: Building) -> String:
 	var s: String = "%s|%d|%s|%d" % [b.kind, b.floors, b.phase, int(b.progress() * 6.0)]
-	if game.city != null and VillageLife.has_yard(b):
-		for d: Vector2 in [Vector2(12, 0), Vector2(-12, 0), Vector2(0, 12), Vector2(0, -12)]:
-			s += "r" if game.city.on_road(Vector2(b.x, b.z) + d, 4.0) else "-"
+	if game.city != null and b.kind != "gone":
+		for p: int in PlotFit.parcels(b):
+			if p >= 0:
+				for m: float in PlotFit.margins(game.city, p):
+					s += "%.1f/" % m
 	for id: int in b.lots:
 		var l: Lot = game.lots[id]
 		s += "|%d,%d,%d" % [l.standing, int(l.condition / 20.0), 1 if l.in_works() else 0]
@@ -1065,7 +1067,6 @@ func _signature(b: Building) -> String:
 
 ## Met à jour les maillages des bâtiments dont l'état visible a changé.
 func refresh() -> void:
-	VillageLife.city = game.city
 	if game.city != null:
 		_refresh_city()
 	for b: Building in game.buildings:
@@ -1073,6 +1074,7 @@ func refresh() -> void:
 		if _sig.get(b.id, "") == sig:
 			continue
 		_sig[b.id] = sig
+		_fits[b.id] = _place(b)
 		if b.kind == "gone":
 			_forget(b)
 			continue
@@ -1109,7 +1111,7 @@ func refresh() -> void:
 			add_child(mi)
 			_nodes[b.id] = mi
 		mi.mesh = mesh
-		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+		mi.transform = _base(b) * Transform3D(Basis.from_scale(_fit(b).scale), Vector3.ZERO)
 	if not _dirty_chunks.is_empty():
 		_rebuild_chunks()
 	if _life_dirty:
@@ -1133,9 +1135,10 @@ func _forget(b: Building) -> void:
 
 ## Pièces du kit d'un bâtiment (une seule, ou trois pour un grand programme) : clés id, "id#1", "id#2".
 func _put_parts(id: Variant, b: Building, data: Color) -> void:
-	var base: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+	var f: PlotFit.Fit = PlotFit.of(game.city, b) if id is String else _fit(b)
+	var base: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(f.rot)), Vector3(f.at.x, _pad_at(f), f.at.y))
 	_drop_parts(id)
-	var parts: Array[Array] = KitLook.parts(b)
+	var parts: Array[Array] = f.parts
 	for i: int in parts.size():
 		houses.put(id if i == 0 else "%s#%d" % [str(id), i], String(parts[i][0]), base * (parts[i][1] as Transform3D), data, 15.0)
 
@@ -1162,19 +1165,20 @@ func _kit_house(b: Building, model: String, standing: float, cond: float, works:
 		_dirty_chunks[_chunk_key(b)] = true
 	elif works:
 		var mi: MeshInstance3D = _add_mesh(k, true)
-		mi.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, _pad_height(b), b.z))
+		mi.transform = _base(b)
 		_nodes[b.id] = mi
 	_life_for(b, standing)
 
 
 ## Abords, voitures garées et cheminées d'un bâtiment du Hameau (render/village_life.gd).
 func _life_for(b: Building, standing: float) -> void:
+	var f: PlotFit.Fit = _fit(b)
 	var pad: float = _pad_height(b)
-	var bxf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b.rot)), Vector3(b.x, pad, b.z))
+	var bxf: Transform3D = _base(b)
 	if VillageLife.has_yard(b):
 		var yk: MeshKit = MeshKit.new()
 		var cars: Array[Transform3D] = []
-		VillageLife.yard(yk, b, pad, cars)
+		VillageLife.yard(yk, b, pad, f, cars)
 		_ymesh[b.id] = yk.commit()
 		_park[b.id] = cars
 	else:
@@ -1182,7 +1186,7 @@ func _life_for(b: Building, standing: float) -> void:
 		_park.erase(b.id)
 	var pts: PackedVector3Array = PackedVector3Array()
 	var model: String = KitLook.model_for(b)
-	for cp: Vector3 in (KitLook.smoke_points(b) if model != "" else BuildingMesh.chimney_points(b, standing)):
+	for cp: Vector3 in (KitLook.smoke_points(f.parts) if model != "" else BuildingMesh.chimney_points(b, standing)):
 		pts.append(bxf * cp)
 	_chim[b.id] = pts
 	_life_dirty = true
@@ -1229,9 +1233,9 @@ func _rebuild_chunks() -> void:
 		var st: SurfaceTool = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for b2: Building in (members.get(key2, []) as Array):
-			var xf: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(b2.rot)), Vector3(b2.x, _pad_height(b2), b2.z))
+			var xf: Transform3D = _base(b2)
 			if (_bmesh[b2.id] as ArrayMesh).get_surface_count() > 0:
-				st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf)
+				st.append_from(_bmesh[b2.id] as ArrayMesh, 0, xf * Transform3D(Basis.from_scale(_fit(b2).scale), Vector3.ZERO))
 			var ym: ArrayMesh = _ymesh.get(b2.id, null) as ArrayMesh
 			if ym != null and ym.get_surface_count() > 0:
 				st.append_from(ym, 0, xf)
@@ -1247,14 +1251,46 @@ func _rebuild_chunks() -> void:
 	_dirty_chunks.clear()
 
 
-func _pad_height(b: Building) -> float:
-	var r: float = maxf(b.w, b.d) * 0.4
-	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
-		r = 6.0
-	var lo: float = Terrain.height(b.x, b.z)
+## Place réelle du bâtiment à l'écran (derrière les trottoirs), calculée quand son état ou ses rues changent.
+var _fits: Dictionary = {}
+
+
+func _fit(b: Building) -> PlotFit.Fit:
+	if b.id < game.buildings.size() and game.buildings[b.id] == b:
+		if not _fits.has(b.id):
+			_fits[b.id] = _place(b)
+		return _fits[b.id] as PlotFit.Fit
+	return PlotFit.of(game.city, b)
+
+
+func _place(b: Building) -> PlotFit.Fit:
+	var f: PlotFit.Fit = PlotFit.of(game.city, b)
+	if game.city == null and b.kind != "plot" and b.kind != "gone":
+		if _free_paths.is_empty():
+			for r: Array in ROADS:
+				_free_paths.append(catmull(r, 4.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]]))
+		f.at = PlotFit.clear_roads(b, game.buildings, _free_paths, 5.8)
+	return f
+
+
+var _free_paths: Array[PackedVector2Array] = []
+
+
+func _base(b: Building) -> Transform3D:
+	var f: PlotFit.Fit = _fit(b)
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(f.rot)), Vector3(f.at.x, _pad_at(f), f.at.y))
+
+
+func _pad_at(f: PlotFit.Fit) -> float:
+	var r: float = maxf(f.foot.size.x, f.foot.size.y) * 0.4
+	var lo: float = Terrain.height(f.at.x, f.at.y)
 	for o: Vector2 in [Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
-		lo = minf(lo, Terrain.height(b.x + o.x, b.z + o.y))
+		lo = minf(lo, Terrain.height(f.at.x + o.x, f.at.y + o.y))
 	return lo + 0.3
+
+
+func _pad_height(b: Building) -> float:
+	return _pad_at(_fit(b))
 
 
 ## Point haut d'un bâtiment (pour poser les étiquettes à l'écran).
@@ -1302,7 +1338,8 @@ func top_of(b: Building) -> Vector3:
 			h = 16.0
 		_:
 			h = 3.8 + 3.0 * float(b.floors) + 6.0
-	return Vector3(b.x, _pad_height(b) + h, b.z)
+	var f: PlotFit.Fit = _fit(b)
+	return Vector3(f.at.x, _pad_at(f) + h * f.scale.y, f.at.y)
 
 
 func select(id: int) -> void:
@@ -1319,7 +1356,8 @@ func _place_ring() -> void:
 	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
 		r = 15.0
 	_ring.set_meta("r", r)
-	_ring.position = Vector3(b.x, Terrain.height(b.x, b.z) + 0.9, b.z)
+	var at: Vector2 = _fit(b).at
+	_ring.position = Vector3(at.x, Terrain.height(at.x, at.y) + 0.9, at.y)
 	_ring.visible = true
 
 
@@ -1502,20 +1540,32 @@ func _walk_blocked(p: Vector2) -> bool:
 	return false
 
 
+var _built_key: int = 0
+
+
+func _lay_roads(c: City) -> void:
+	if _city_roads != null:
+		_city_roads.queue_free()
+	var k: MeshKit = MeshKit.new()
+	var posts: Array[Transform3D] = []
+	CityRoads.build(k, c, posts)
+	_city_roads = _add_mesh(k, false)
+	if _city_roads.mesh != null and _city_roads.mesh.get_surface_count() > 0:
+		_city_roads.mesh.surface_set_material(0, road_mat)
+	_set_lamps(posts)
+
+
 func _refresh_city() -> void:
 	var c: City = game.city
+	var built: int = CityRoads.built_key(c)
+	if built != _built_key and c.road_version == _road_ver and _city_roads != null:
+		_built_key = built
+		_lay_roads(c)
 	if c.road_version != _road_ver:
 		_road_ver = c.road_version
+		_built_key = built
 		_road_paths = _city_runs()
-		if _city_roads != null:
-			_city_roads.queue_free()
-		var k: MeshKit = MeshKit.new()
-		var posts: Array[Transform3D] = []
-		CityRoads.build(k, c, posts)
-		_city_roads = _add_mesh(k, false)
-		if _city_roads.mesh != null and _city_roads.mesh.get_surface_count() > 0:
-			_city_roads.mesh.surface_set_material(0, road_mat)
-		_set_lamps(posts)
+		_lay_roads(c)
 		if _walkers != null:
 			_walkers.queue_free()
 		_walkers = VillageLife.walkers(_road_paths, 110, _walk_blocked)
@@ -1578,13 +1628,14 @@ func _rebuild_feats() -> void:
 	_city_feats = _add_mesh(k, true)
 
 
-func _civic_at(p: int, rot_deg: float) -> Transform3D:
-	var at: Vector2 = City.center(p)
-	return Transform3D(Basis(Vector3.UP, deg_to_rad(rot_deg)), Vector3(at.x, Terrain.height(at.x, at.y) + 0.12, at.y))
+func _civic_at(p: int, rot_deg: float, id: String) -> Transform3D:
+	var t: Transform3D = PlotFit.civic(game.city, p, rot_deg, PlotFit.box_of(CivicLook.model(id)))
+	t.origin.y = Terrain.height(t.origin.x, t.origin.z) + 0.12
+	return t
 
 
 func _put_civic(id: String, p: int, rot_deg: float) -> void:
-	_civic_keys.append_array(CivicLook.put(houses, _civic_firs, id, p, _civic_at(p, rot_deg)))
+	_civic_keys.append_array(CivicLook.put(houses, _civic_firs, id, p, _civic_at(p, rot_deg, id)))
 
 
 ## Calque des parcelles (mode Construire) : couleur de zone, parcelles à vous cerclées de laiton.
@@ -1674,6 +1725,9 @@ func set_project(it: Dictionary, ctr: Vector2, rot_deg: float) -> void:
 	_put_parts("project", b, Color(float(KitLook.row_for(b, float(int(spec.get("standing", 3))))), 0.0, 0.4, 0.0))
 
 
+var _ghost_xf: Transform3D = Transform3D.IDENTITY
+
+
 ## Fantôme translucide du bâtiment à construire (vert si possible, rouge sinon). id vide : on l'efface.
 func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 	if item_id == "" or p < 0:
@@ -1691,12 +1745,12 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 		add_child(_ghost)
 	var it: Dictionary = City.item(item_id)
 	var ctr: Vector2 = City.center(p)
-	var key: String = "%s|%d" % [item_id, p]
+	var key: String = "%s|%d|%.0f" % [item_id, p, rot_deg]
 	if String(_ghost.get_meta("key", "")) != key:
 		_ghost.set_meta("key", key)
 		if String(it["kind"]) in ["civic", "place"]:
 			_ghost.mesh = KitMesh.build(CivicLook.model(item_id if String(it["kind"]) == "civic" else "place") + "_l")
-			_ghost.position = _civic_at(p, 0.0).origin
+			_ghost_xf = _civic_at(p, rot_deg, item_id if String(it["kind"]) == "civic" else "place")
 			if String(it["kind"]) == "civic" and float(it["radius"]) > 0.0:
 				var kc: MeshKit = MeshKit.new()
 				CityRoads.radius_ring(kc, float(it["radius"]))
@@ -1712,8 +1766,12 @@ func set_ghost(item_id: String, p: int, rot_deg: float, ok: bool) -> void:
 			b.style_seed = 4242
 			var model: String = KitLook.model_for(b)
 			_ghost.mesh = KitMesh.build(model + "_l") if model != "" else BuildingMesh.build(b, 3.0, 100.0, false)
-			_ghost.position = Vector3(ctr.x, _pad_height(b), ctr.y)
-	_ghost.rotation = Vector3(0.0, deg_to_rad(rot_deg), 0.0)
+			b.rot = rot_deg
+			var gf: PlotFit.Fit = PlotFit.of(game.city, b)
+			if not gf.parts.is_empty():
+				_ghost.mesh = KitMesh.build(String(gf.parts[0][0]) + "_l")
+			_ghost_xf = Transform3D(Basis(Vector3.UP, deg_to_rad(gf.rot)), Vector3(gf.at.x, _pad_at(gf), gf.at.y)) * (gf.parts[0][1] as Transform3D if not gf.parts.is_empty() else Transform3D(Basis.from_scale(gf.scale), Vector3.ZERO))
+	_ghost.transform = _ghost_xf
 	(_ghost.material_override as StandardMaterial3D).albedo_color = Color(0.55, 0.95, 0.62, 0.7) if ok else Color(1.0, 0.38, 0.32, 0.7)
 	_ghost.visible = true
 

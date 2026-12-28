@@ -90,6 +90,7 @@ func _ready() -> void:
 			look = face + 28.0
 		var yaw: float = deg_to_rad(look)
 		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * (46.0 if wide else 34.0), 116.0 if wide else 84.0, 0.7))
+	hud.film_asked.connect(_play_film)
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
@@ -100,6 +101,31 @@ func _ready() -> void:
 	view.set_summer(_summer)
 	if not has_meta("capture_opts"):
 		_show_title(loaded)
+
+
+var film: SkiFilm
+
+
+## Film du domaine : le jeu continue derrière, l'interface revient à la sortie.
+func _play_film() -> void:
+	var why: String = SkiFilm.available(view)
+	if why != "":
+		hud.toast(why)
+		return
+	if film != null:
+		return
+	if build_mode.active:
+		build_mode.set_active(false)
+	film = SkiFilm.new()
+	add_child(film)
+	film.setup(view.ski, hud.safe_bottom, hud.theme)
+	layer.visible = false
+	rig.process_mode = Node.PROCESS_MODE_DISABLED
+	film.closed.connect(func() -> void:
+		film = null
+		rig.process_mode = Node.PROCESS_MODE_INHERIT
+		rig.camera.make_current()
+		layer.visible = true)
 
 
 func _on_resize() -> void:
@@ -544,12 +570,20 @@ func capture_setup(opts: Dictionary) -> void:
 			for k: int in int(opts.get("lots", "3")):
 				game.buy(game.listings()[0], game.listings()[0].ask, 0.3, 20)
 			if opts.has("butler"):
-				Butler.hire(game, true)
+				Butler.hire(game, true, "jeanne")
 				for bd: int in 34:
 					game.step_day()
 			hud.close_modal()
 			hud.clear_toasts()
-			hud.open_page(String(opts["sub"]), int(opts.get("id", "-1")))
+			if opts.has("invest"):
+				game.cash += 600000
+				for ia: Array in [["monde", 120000], ["fonciere", 60000], ["crs", 30000], ["or", 25000]]:
+					game.markets.buy(game, String(ia[0]), int(ia[1]))
+				for wd: int in 200:
+					game.step_day()
+				hud.close_modal()
+				hud.clear_toasts()
+			hud.open_page(String(opts["sub"]), int(opts.get("id", "-1")), {"asset": "fonciere", "who": "jeanne"})
 			hud.set_sheet_expanded(true)
 			return
 		if p == "hameau_civic":

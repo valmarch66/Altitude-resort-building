@@ -100,7 +100,8 @@ func _initialize() -> void:
 	# Placements : acheter puis vendre des parts de l'indice, livret.
 	game.cash += 100000
 	hud.open_page("bank", -1)
-	await _press("Gérer mes placements")
+	await _press("Marchés et placements")
+	await _press("Sans risque")
 	await _press("Verser")
 	_check(game.markets.livret > 0, "livret alimenté (%s)" % Catalog.money(game.markets.livret))
 	hud.open_page("asset", -1, {"asset": "index", "amount": 20000})
@@ -331,6 +332,7 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _frames(2)
 	await _press("Fermer")
 	await _domaine(bm)
+	await _nouveautes()
 
 
 func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
@@ -558,6 +560,51 @@ func _grand() -> void:
 	await _frames(10)
 	_check(c.bld[p] >= 0 and c.bld[p] == c.bld[mate], "grand programme lancé sur deux parcelles (%s)" % bm.message)
 	await _press("Terminer")
+
+
+## Patrimoine, choix du majordome, seuils de vente et film du domaine, par les vrais boutons.
+func _nouveautes() -> void:
+	(main.get("build_mode") as BuildMode).set_active(false)
+	hud.close_modal()
+	hud.close_sheet()
+	var tap: InputEventMouseButton = InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	hud._top.gui_input.emit(tap)
+	await _frames(3)
+	_check(hud._sheet_title.text == "Mon patrimoine", "bandeau du haut : fiche patrimoine")
+	await _press("3 ans")
+	hud.open_page("butler", -1, {})
+	await _press("Voir sa fiche")
+	await _press("Engager Inès")
+	_check(bool(game.butler["on"]) and String(game.butler["who"]) == "ines", "majordome engagé")
+	await _press("Changer de personne")
+	await _press("Voir sa fiche")
+	hud.open_page("butler", -1, {"pick": true, "who": "emile"})
+	await _press("Engager Émile")
+	_check(String(game.butler["who"]) == "emile", "majordome remplacé")
+	game.cash += 200000
+	hud.open_page("asset", -1, {"asset": "fonciere", "amount": 20000})
+	await _press("Acheter ·")
+	await _press("-20 %")
+	await _press_last("5 k€")
+	_check(game.markets.stops.has("fonciere") and int(game.markets.plans.get("fonciere", 0)) == 5000, "seuil et versement mensuel réglés")
+	var v: StationView = main.get("view")
+	v.set_summer(0.0)
+	await _frames(3)
+	hud.open_page("domain", -1)
+	await _press("Voir le film")
+	if SkiFilm.available(v) == "":
+		_check(main.get("film") != null and not (main.get("layer") as CanvasLayer).visible, "film du domaine lancé")
+		for w: String in ["Drone", "Suivre", "Travelling", "Vallée", "Télésiège"]:
+			await _press_last(w)
+			await _frames(20)
+		await _press_last("Quitter")
+		_check(main.get("film") == null and (main.get("layer") as CanvasLayer).visible, "film quitté, interface revenue")
+	else:
+		_check(false, "film indisponible : " + SkiFilm.available(v))
+	Butler.hire(game, false)
+	hud.close_modal()
+	hud.close_sheet()
 
 
 func _vente() -> void:

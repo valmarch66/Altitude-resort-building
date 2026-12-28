@@ -93,6 +93,27 @@ func test_markets_livret_bonds_and_prices_move() -> void:
 	check(g.cash > c0, "capital et intérêts reversés")
 
 
+func test_markets_dividends_plans_and_stops() -> void:
+	var g: Game = _game()
+	g.cash = 1000000
+	var m: Markets = g.markets
+	check((m.history["monde"] as Array).size() == 360, "un an de cours dès le départ")
+	m.buy(g, "fonciere", 200000)
+	m.set_plan("monde", 5000)
+	for i: int in 95:
+		g.step_day()
+	check(m.income > 0, "dividendes versés au trimestre")
+	check(m.position_basis("monde") >= 15000, "trois versements mensuels (%d)" % m.position_basis("monde"))
+	m.set_stop("fonciere", 0.0, 0.1)
+	m.prices["fonciere"] = m.price("fonciere") * 0.7
+	g.step_day()
+	check(m.units_of("fonciere") == 0.0 and m.stops.is_empty(), "vente automatique au seuil de perte")
+	check(m.buy_bond(g, 100000, 1800) == "" and m.bond_rate(g, 1800) > m.bond_rate(g, 360), "obligations longues mieux payées")
+	var m2: Markets = Markets.new()
+	m2.from_dict(JSON.parse_string(JSON.stringify(m.to_dict())) as Dictionary, 1)
+	check(m2.plans == m.plans and m2.income == m.income and is_equal_approx(m2.price("neo"), m.price("neo")), "sauvegarde complète")
+
+
 func test_index_long_run_return() -> void:
 	# Sur 30 trajectoires de 10 ans, l'indice rapporte en moyenne autour de 6 % par an.
 	var s: float = 0.0

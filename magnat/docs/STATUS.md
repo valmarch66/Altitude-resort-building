@@ -20,7 +20,18 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Vérifié : 83 tests ; parcours au doigt en 14 s : `xvfb-run -a -s "-screen 0 1200x2600x24" godot --audio-driver Dummy --fixed-fps 60 --path . --script res://tools/ui_flow.gd` ;
   version web ouverte en émulation iPhone et en 1280x720. Équilibrage 3 ans : 4,4-4,6 M€ en vendant, 7,2-8,2 M€ en louant (patrimoine net).
   Fluidité sur un vrai iPhone non mesurée.
-- Reste : skieurs, pistes et caméra de ski (en cours), puis phase 4 (entreprises et finances).
+
+### Deuxième mise à jour (28 déc., nuit)
+- Skieurs : `tools/blender/skieurs.py` (5 tenues à ski, 5 en surf, schuss, debout), `render/skiers.gd` (virages coupés, espacement, école de ski, files, traces).
+- Film du domaine : `ui/ski_film.gd` (télésiège, drone, suivre, travelling, vallée), ouvert depuis Station et l'outil Ski.
+- Rues et bâtiments : `render/plot_fit.gd` place chaque bâtiment, toit compris, derrière le trottoir ; murets et entrées (`VillageLife.yard`),
+  voiture garée seulement s'il y a la place ; quatre bâtiments de Val Sorbier écartés de la chaussée à l'affichage. `tests/test_plot_fit.gd`.
+- Majordome au choix : six personnes inventées (`Butler.PEOPLE`), portraits `tools/blender/portraits.py`. Une ancienne partie garde Inès aux mêmes conditions.
+- Patrimoine : `ui/pages_wealth.gd`, en touchant le bandeau du haut. Marchés : `ui/pages_invest.gd`, `sim/markets.gd` (6 nouvelles valeurs, dividendes
+  trimestriels, versements mensuels, seuils de vente, obligations 1, 3 et 5 ans). Clés de sauvegarde toutes optionnelles.
+- Vérifié : 87 tests, parcours au doigt complet, version web en émulation iPhone. Équilibrage 3 ans : 4,4 à 4,6 M€ en vendant, 7,6 à 8,0 M€ en louant.
+  Fluidité sur un vrai iPhone non mesurée. Téléchargement : environ 32 Mo.
+- Défaut connu : le bonhomme de neige reste visible l'été. Prochaine étape : phase 4 (entreprises et finances).
 
 ## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : livrée en deux fois, EN ATTENTE DE VALIDATION de Valentin
 - Règles : `sim/promo.gd` (fonctions pures), appelées par `City`. Projet composé (« spec » : standing 2-5, niveaux selon le rang de la ville,

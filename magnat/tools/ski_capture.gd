@@ -82,7 +82,17 @@ func _initialize() -> void:
 		dist = 95.0
 	rig.focus_on(Vector3(float(opts.get("x", str(cx))), 0.0, float(opts.get("z", str(cz)))), float(opts.get("dist", str(dist))), 0.0)
 	if opts.has("nohud"):
-		hud.visible = false
+		(main.get("layer") as CanvasLayer).visible = false
+	if opts.has("film"):
+		# --film=0..4 --t=secondes : un plan du film (ui/ski_film.gd), avancé sans dessiner.
+		main.call("_play_film")
+		var film: SkiFilm = main.get("film")
+		film.pick(int(opts["film"]))
+		var ski: SkiView = (main.get("view") as StationView).ski
+		for q: int in int(float(opts.get("t", "5")) * 30.0):
+			ski._fill_carriers(1.0 / 30.0)
+			ski.skiers.step(1.0 / 30.0)
+			film.step(1.0 / 30.0)
 	for i: int in 40:
 		await process_frame
 	await RenderingServer.frame_post_draw

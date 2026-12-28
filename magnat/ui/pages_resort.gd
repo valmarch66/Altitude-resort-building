@@ -94,6 +94,7 @@ static func page(hud: Hud, g: Game, body: VBoxContainer) -> Dictionary:
 	body.add_child(ac)
 	body.add_child(_note("L'hiver paie l'année. Plus la station compte de lits et d'habitants, plus vos remontées se remplissent."))
 	# Développer.
+	body.add_child(Kit.button("Voir le film du domaine", "", func() -> void: hud.film_asked.emit()))
 	body.add_child(Kit.section("Développer le domaine"))
 	body.add_child(Kit.button("Ouvrir une remontée ou une piste", "Primary", func() -> void:
 		if hud.guide != null:

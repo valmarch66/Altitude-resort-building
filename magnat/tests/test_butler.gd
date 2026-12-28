@@ -85,3 +85,36 @@ func test_butler_save() -> void:
 	var old: Dictionary = g.to_dict()
 	old.erase("butler")
 	check(g2.from_dict(old) and not bool(g2.butler["on"]), "ancienne partie : pas de majordome imposé")
+
+
+func test_butler_people_really_differ() -> void:
+	var g: Game = _game()
+	for l: Lot in g.my_lots():
+		l.condition = 90.0
+		l.dpe = 3
+		l.rent_mode = "saison"
+		l.rent_price = g.fair_week(l)
+	var l1: Lot = g.my_lots()[0]
+	var alone: int = g.est_month_rent(l1)
+	Butler.hire(g, true, "ines")
+	check(Butler.month_wage(g) == 900 and is_equal_approx(Butler.fee(g), 0.04), "Inès garde les conditions d'avant")
+	Butler.hire(g, true, "emile")
+	check(Butler.month_wage(g) == 4200, "le salaire suit la personne")
+	if l1.rent_mode == "saison":
+		check(g.est_month_rent(l1, "saison", g.fair_week(l1)) > alone, "un majordome expérimenté remplit mieux")
+	var g2: Game = Game.new()
+	check(g2.from_dict(JSON.parse_string(JSON.stringify(g.to_dict())) as Dictionary) and String(g2.butler["who"]) == "emile", "la personne est sauvegardée")
+	var old: Dictionary = g.to_dict()
+	(old["butler"] as Dictionary).erase("who")
+	check(g2.from_dict(old) and String(g2.butler["who"]) == "ines", "ancienne partie : conditions inchangées")
+
+
+func test_wealth_sums_to_net_worth() -> void:
+	var g: Game = _game()
+	g.cash = 900000
+	g.markets.buy(g, "monde", 100000)
+	for i: int in 40:
+		g.step_day()
+	var d: Dictionary = PagesWealth.assets(g)
+	var sum: int = int(d["immo"]) + int(d["terrain"]) + int(d["placement"]) + int(d["cash"]) - int(d["debt"])
+	check(absi(sum - g.net_worth()) <= 1, "le détail retombe sur le patrimoine net (%d / %d)" % [sum, g.net_worth()])

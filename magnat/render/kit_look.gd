@@ -150,9 +150,9 @@ static func parts(b: Building) -> Array[Array]:
 
 
 ## Sorties de cheminée dans le repère du bâtiment.
-static func smoke_points(b: Building) -> PackedVector3Array:
+static func smoke_points(pieces: Array[Array]) -> PackedVector3Array:
 	var out: PackedVector3Array = PackedVector3Array()
-	for part: Array in parts(b):
+	for part: Array in pieces:
 		var m: String = String(part[0])
 		if MODELS.has(m):
 			for c: Vector3 in (MODELS[m][3] as Array):

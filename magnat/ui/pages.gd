@@ -47,13 +47,15 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 		"domain":
 			return PagesResort.page(hud, game, body)
 		"butler":
-			return PagesButler.page(hud, game, body)
+			return PagesButler.page(hud, game, state, body)
 		"journal":
 			return _journal(body)
 		"invest":
-			return _invest(state, body)
+			return PagesInvest.page(hud, game, state, body)
 		"asset":
-			return _asset(state, body)
+			return PagesInvest.asset(hud, game, state, body)
+		"wealth":
+			return PagesWealth.page(hud, game, state, body)
 		"venture":
 			return _venture(id, body)
 		"venture_open":
@@ -337,6 +339,7 @@ func _mine(body: VBoxContainer) -> Dictionary:
 		v.add_child(Kit.label(String(kv[1]), "LightValue"))
 		g.add_child(v)
 	body.add_child(c)
+	body.add_child(Kit.button("Voir tout mon patrimoine", "", func() -> void: hud.open_page("wealth", -1, {})))
 	if mine.is_empty() and game.my_plots().is_empty():
 		body.add_child(_note("Vous ne possédez encore rien. Ouvrez le Marché : un studio au centre-village est un excellent premier pas."))
 		body.add_child(Kit.button("Voir le Marché", "Primary", func() -> void:
@@ -443,11 +446,7 @@ func _bank(state: Dictionary, body: VBoxContainer) -> Dictionary:
 			Catalog.pct(Catalog.OVERDRAFT_RATE), Catalog.money(-Catalog.OVERDRAFT_LIMIT)], Kit.RED))
 	body.add_child(card)
 	body.add_child(_invest_card())
-	body.add_child(Kit.section("Patrimoine net, mois par mois"))
-	var chart: Chart = Chart.new()
-	chart.values = game.worth_history
-	chart.custom_minimum_size = Vector2(0, 130)
-	body.add_child(chart)
+	body.add_child(Kit.button("Voir tout mon patrimoine", "", func() -> void: hud.open_page("wealth", -1, {})))
 	if not game.last_report.is_empty():
 		body.add_child(Kit.button("Revoir le dernier bilan", "", func() -> void: hud.show_report(game.last_report)))
 	return {"title": "Banque", "sub": "Banque des Cimes · conseiller M. Perrin", "live": true}
@@ -1631,7 +1630,7 @@ func _invest_card() -> PanelContainer:
 			v.add_child(Kit.kv("Plus-value latente en bourse", ("+" if latent >= 0 else "") + Catalog.money(latent), Kit.GREEN if latent >= 0 else Kit.RED))
 	else:
 		v.add_child(_note("Faites travailler votre trésorerie qui dort : livret sans risque, obligations, ou bourse pour viser plus."))
-	v.add_child(Kit.button("Gérer mes placements", "Primary", func() -> void: hud.open_page("invest", -1, {})))
+	v.add_child(Kit.button("Marchés et placements", "Primary", func() -> void: hud.open_page("invest", -1, {})))
 	return c
 
 
@@ -1651,90 +1650,6 @@ func _amounts(avail: int) -> Array:
 	if avail >= 500:
 		out.append([avail, "Tout"])
 	return out
-
-
-func _invest(state: Dictionary, body: VBoxContainer) -> Dictionary:
-	var m: Markets = game.markets
-	# Synthèse.
-	var c: PanelContainer = Kit.card("Ink")
-	var g: GridContainer = _grid()
-	c.add_child(g)
-	var latent: int = m.stocks_value() - _stocks_basis()
-	for kv: Array in [["Placé au total", Catalog.money(m.value())], ["Trésorerie disponible", Catalog.money(maxi(0, game.cash))],
-			["Plus-value latente", ("+" if latent >= 0 else "") + Catalog.money(latent)], ["Gains réalisés", Catalog.money(m.realized)]]:
-		var vv: VBoxContainer = Kit.vbox(0)
-		var k: Label = Kit.label(String(kv[0]).to_upper(), "Caption")
-		k.add_theme_color_override("font_color", Kit.BRASS_LIGHT)
-		vv.add_child(k)
-		vv.add_child(Kit.label(String(kv[1]), "LightValue"))
-		g.add_child(vv)
-	body.add_child(c)
-	body.add_child(_note("Les placements comptent dans votre patrimoine net. Sur la durée, un bien bien géré et financé à crédit rapporte souvent plus, mais la bourse ne demande aucun travail."))
-	# Livret.
-	var cash_av: int = maxi(0, game.cash)
-	var lc: PanelContainer = Kit.card()
-	var lv: VBoxContainer = Kit.vbox(6)
-	lc.add_child(lv)
-	var lh: HBoxContainer = Kit.hbox(6)
-	var lt: Label = Kit.label("Livret d'épargne", "H2")
-	lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lh.add_child(lt)
-	lh.add_child(Kit.chip(Catalog.pct(Catalog.LIVRET_RATE, 1) + " net", Kit.GREEN))
-	lv.add_child(lh)
-	lv.add_child(Kit.kv("Solde", "%s / %s" % [Catalog.money(m.livret), Catalog.money(Catalog.LIVRET_CAP)]))
-	lv.add_child(_note("Sans risque, sans impôt, retrait à tout moment. Intérêts versés chaque mois."))
-	var lrow: HBoxContainer = Kit.hbox(8)
-	var room: int = mini(cash_av, maxi(0, Catalog.LIVRET_CAP - m.livret))
-	var dep: Button = Kit.button("Verser %s" % Kit.short_money(room), "", func() -> void:
-		_err(m.livret_deposit(game, room))
-		hud.rerender())
-	dep.disabled = room <= 0
-	dep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lrow.add_child(dep)
-	var wd: Button = Kit.button("Tout retirer", "", func() -> void:
-		_err(m.livret_withdraw(game, m.livret))
-		hud.rerender())
-	wd.disabled = m.livret <= 0
-	wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lrow.add_child(wd)
-	lv.add_child(lrow)
-	body.add_child(lc)
-	# Obligations.
-	var bc: PanelContainer = Kit.card()
-	var bv: VBoxContainer = Kit.vbox(6)
-	bc.add_child(bv)
-	var bh: HBoxContainer = Kit.hbox(6)
-	var bt: Label = Kit.label("Obligations d'État · 12 mois", "H2")
-	bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bh.add_child(bt)
-	bh.add_child(Kit.chip(Catalog.pct(m.bond_rate(game) / 100.0, 2), Kit.SKY))
-	bv.add_child(bh)
-	bv.add_child(_note("Taux fixe, argent bloqué un an. Intérêts versés à l'échéance, moins 30 % de flat tax."))
-	for b: Dictionary in m.bonds:
-		bv.add_child(Kit.kv("%s à %s" % [Catalog.money(int(b["amount"])), Catalog.pct(float(b["rate"]) / 100.0, 2)],
-			"échéance dans " + Catalog.days(int(b["end"]) - game.day)))
-	var bamt: int = int(state.get("bond", 20000))
-	var bopts: Array = []
-	for a: int in [10000, 50000, 200000]:
-		bopts.append([a, Kit.short_money(a)])
-	bv.add_child(_seg(bopts, bamt, func(k: Variant) -> void:
-		state["bond"] = int(k)
-		hud.rerender()))
-	var bb: Button = Kit.button("Souscrire %s" % Catalog.money(bamt), "", func() -> void:
-		_err(m.buy_bond(game, bamt))
-		hud.rerender())
-	bb.disabled = bamt > cash_av
-	bv.add_child(bb)
-	body.add_child(bc)
-	# Bourse.
-	body.add_child(Kit.section("Bourse"))
-	for a2: Dictionary in Catalog.ASSETS:
-		body.add_child(_asset_row(a2))
-	body.add_child(_note("Courtage %s par ordre (minimum %s). Flat tax de 30 %% sur les plus-values ; les moins-values s'imputent sur les gains suivants." % [
-		Catalog.pct(Catalog.BROKER_FEE, 1), Catalog.money(Catalog.BROKER_MIN)]))
-	if m.loss_carry > 0:
-		body.add_child(_note("Moins-values à reporter : %s." % Catalog.money(m.loss_carry)))
-	return {"title": "Placements", "sub": "Banque des Cimes · conseil en gestion", "live": true}
 
 
 func _asset_row(a: Dictionary) -> Button:
@@ -1758,9 +1673,9 @@ func _asset_row(a: Dictionary) -> Button:
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(t)
 	var held: int = m.position_value(id)
-	v.add_child(Kit.label("Vous détenez %s" % Catalog.money(held) if held > 0 else "Volatilité %s par an" % Catalog.pct(float(a["sigma"])), "Caption"))
+	v.add_child(Kit.label("Vous détenez %s" % Catalog.money(held) if held > 0 else ("Dividende %s · %s" % [Catalog.pct(Markets.yield_of(id), 1), m.trend(id).to_lower()] if Markets.yield_of(id) > 0.0 else m.trend(id)), "Caption"))
 	h.add_child(v)
-	var spark: Control = _price_chart(m.history.get(id, []) as Array, false)
+	var spark: Control = _price_chart((m.history.get(id, []) as Array).slice(-360), false)
 	spark.custom_minimum_size = Vector2(64, 34)
 	spark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1823,67 +1738,6 @@ func _price_chart(values: Array, full: bool) -> Control:
 			var w: float = f.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			c.draw_string(f, Vector2(r.end.x - w, sz.y - 5), hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Kit.SLATE))
 	return c
-
-
-func _asset(state: Dictionary, body: VBoxContainer) -> Dictionary:
-	var id: String = String(state.get("asset", "index"))
-	var a: Dictionary = Catalog.asset(id)
-	var m: Markets = game.markets
-	var g: GridContainer = _grid()
-	g.add_child(_fact("Cours", Kit.label(_price_text(m.price(id)), "Value")))
-	var ch: float = m.change(id, 360)
-	var cl: Label = Kit.label(("+" if ch >= 0.0 else "") + Catalog.pct(ch, 1), "Value")
-	cl.add_theme_color_override("font_color", Kit.GREEN if ch >= 0.0 else Kit.RED)
-	g.add_child(_fact("Sur un an", cl))
-	body.add_child(g)
-	var chart: Control = _price_chart(m.history.get(id, []) as Array, true)
-	chart.custom_minimum_size = Vector2(0, 150)
-	body.add_child(chart)
-	body.add_child(_note(String(a["blurb"]) + " Rendement moyen visé %s par an, volatilité %s." % [Catalog.pct(float(a["mu"])), Catalog.pct(float(a["sigma"]))]))
-	# Position.
-	var held: int = m.position_value(id)
-	if held > 0:
-		var pc: PanelContainer = Kit.card()
-		var pv: VBoxContainer = Kit.vbox(5)
-		pc.add_child(pv)
-		pv.add_child(Kit.section("Votre position"))
-		pv.add_child(Kit.kv("Valeur actuelle", Catalog.money(held), Kit.INK, true))
-		pv.add_child(Kit.kv("Prix de revient (frais compris)", Catalog.money(m.position_basis(id))))
-		var lat: int = held - m.position_basis(id)
-		pv.add_child(Kit.kv("Plus-value latente", ("+" if lat >= 0 else "") + Catalog.money(lat), Kit.GREEN if lat >= 0 else Kit.RED))
-		var frac: float = float(state.get("sell", 1.0))
-		pv.add_child(_seg([[0.25, "Un quart"], [0.5, "La moitié"], [1.0, "Tout"]], frac, func(k: Variant) -> void:
-			state["sell"] = float(k)
-			hud.rerender()))
-		var sp: Dictionary = m.sale_preview(id, frac)
-		pv.add_child(Kit.kv("Frais · impôt", "%s · %s" % [Catalog.neg(int(sp["fee"])), Catalog.neg(int(sp["tax"]))]))
-		pv.add_child(Kit.kv("Vous recevrez", Catalog.money(int(sp["net"])), Kit.GREEN, true))
-		pv.add_child(Kit.button("Vendre · %s" % Kit.short_money(int(sp["net"])), "Accent", func() -> void:
-			_err(m.sell(game, id, frac))
-			hud.rerender()))
-		body.add_child(pc)
-	# Achat.
-	var bc: PanelContainer = Kit.card()
-	var bv: VBoxContainer = Kit.vbox(6)
-	bc.add_child(bv)
-	bv.add_child(Kit.section("Acheter"))
-	var avail: int = maxi(0, game.cash)
-	var opts: Array = _amounts(avail)
-	if opts.is_empty():
-		bv.add_child(_note("Pas de trésorerie disponible : on n'achète pas d'actions à découvert."))
-	else:
-		var amt: int = mini(int(state.get("amount", 20000)), avail)
-		bv.add_child(_seg(opts, amt, func(k: Variant) -> void:
-			state["amount"] = int(k)
-			hud.rerender()))
-		bv.add_child(Kit.kv("Frais de courtage", Catalog.neg(Markets.fee_for(amt))))
-		var bb: Button = Kit.button("Acheter · %s" % Catalog.money(amt), "Primary", func() -> void:
-			_err(m.buy(game, id, amt))
-			hud.rerender())
-		bb.disabled = amt < 500
-		bv.add_child(bb)
-	body.add_child(bc)
-	return {"title": String(a["name"]), "sub": "Bourse · cours du jour", "live": true}
 
 
 # =============================================================================================

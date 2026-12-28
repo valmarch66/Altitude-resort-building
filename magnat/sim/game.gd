@@ -324,7 +324,7 @@ func _agency_adjust(l: Lot) -> void:
 ## Part des loyers prise par qui gère le bien : majordome, agence, ou personne.
 func _manager_fee(l: Lot) -> float:
 	if Butler.handles(self, l):
-		return Butler.FEE
+		return Butler.fee(self)
 	return AGENCY_FEE if l.agency else 0.0
 
 
@@ -430,7 +430,7 @@ func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) ->
 	var p: float = float(week_price) / fair
 	var pf: float = clampf(1.0 - 1.5 * (p - 1.0), 0.0, 1.35)
 	var occ: float = demand * appeal * pf * (1.1 if mode == "luxe" else 1.0)
-	return clampf(occ, 0.0, 0.97)
+	return clampf(occ * (1.0 + Butler.fill(self, l)), 0.0, 0.97)
 
 
 func net_worth() -> int:
@@ -1522,7 +1522,7 @@ func _close_month() -> void:
 				flags["loan_paid"] = true
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
 	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) + int(acc.get("ventures", 0)) - charges - interest
-	var livret_it: int = markets.close_month()
+	var livret_it: int = markets.close_month(self)
 	var tax: int = maxi(0, int(float(taxable) * Catalog.RENT_TAX))
 	var overdraft: int = 0
 	if cash < 0:

@@ -12,17 +12,8 @@ const PACKED: Color = Color(0.80, 0.82, 0.87)      ## neige tassée (chemins)
 const STEP: Color = Color(0.60, 0.66, 0.80)        ## empreintes
 const SNOW: Color = Color(0.97, 0.96, 0.95)
 const HEDGE: Color = Color(0.13, 0.27, 0.20)
+const WALL: Color = Color(0.60, 0.56, 0.51)
 const BARN: Color = Color(0.43, 0.36, 0.30)
-const PARCEL_HALF: float = 12.0
-const ROAD_SIDE: float = 5.6   ## demi-largeur maximale d'une rue avec trottoir (+ marge)
-
-## Rues de la ville en cours (posé par StationView) : rien ne pousse au milieu d'une chaussée.
-static var city: City
-
-
-## Vrai si un point du monde est sur une rue ou un trottoir. Fonctionne sur le repère local d'un bâtiment.
-static func _on_road(b: Building, basis: Basis, lx: float, lz: float) -> bool:
-	return city != null and city.on_road(Vector2(b.x, b.z) + Vector2(basis.x.x * lx + basis.z.x * lz, basis.x.z * lx + basis.z.z * lz), 6.4)
 
 
 ## Vrai si le bâtiment reçoit des abords (pas les terrains nus, chantiers, parkings, garages).
@@ -34,116 +25,96 @@ static func _hash(b: Building, i: int) -> float:
 	return float(SimRng.hash2(b.id * 31 + b.style_seed, i, 6061)) / 4294967295.0
 
 
-## Abords du bâtiment, dans son repère local (origine = plancher à `pad`, +Z = façade côté rue).
-## `ground` donne la hauteur du relief en coordonnées monde. Les voitures garées sont ajoutées à `cars`
-## (transformations monde).
-static func yard(k: MeshKit, b: Building, pad: float, cars: Array[Transform3D]) -> void:
-	var basis: Basis = Basis(Vector3.UP, deg_to_rad(b.rot))
-	var origin: Vector3 = Vector3(b.x, pad, b.z)
+## Tirage stable d'un bâtiment (0 à 1).
+static func coin(b: Building, i: int) -> float:
+	return _hash(b, i)
+
+
+## Abords du bâtiment, dans son repère local (origine = plancher à `pad`, +Z = façade côté rue). Tout reste dans le
+## terrain libre de la parcelle (render/plot_fit.gd) : rien ne déborde sur le trottoir ni dans un mur.
+static func yard(k: MeshKit, b: Building, pad: float, f: PlotFit.Fit, cars: Array[Transform3D]) -> void:
+	var basis: Basis = Basis(Vector3.UP, deg_to_rad(f.rot))
+	var origin: Vector3 = Vector3(f.at.x, pad, f.at.y)
 	var gy: Callable = func(lx: float, lz: float) -> float:
 		var w: Vector3 = origin + basis * Vector3(lx, 0.0, lz)
 		return Terrain.height(w.x, w.z) - pad
-	var hw: float = b.w * 0.5
-	var hd: float = b.d * 0.5
-	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
-		var ch: Chalet = BuildingMesh.chalet_for(b, 3.0, 0.0)
-		_contact(k, gy, ch.width * 0.5 + 0.3, ch.depth * 0.5 + 0.3)
-	else:
-		_contact(k, gy, hw + 0.4, hd + 0.4)
-	var front: float = PARCEL_HALF - ROAD_SIDE   # bord du trottoir côté parcelle (repère local)
-	var side: float = 1.0 if _hash(b, 1) < 0.5 else -1.0
-	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
-		hw = 6.5 if b.kind == "chalet" else 8.0
-		hd = 6.5 if b.kind == "chalet" else 8.5
-		# Allée tassée : de la porte au trottoir, puis vers la place de stationnement sur le côté.
-		_strip(k, gy, Vector2(0.0, hd + 0.5), Vector2(0.0, front + 0.6), 0.8, PACKED)
-		var park_x: float = side * (hw + 3.2)
-		if absf(park_x) + 1.4 < PARCEL_HALF:
-			_strip(k, gy, Vector2(park_x, front + 0.6), Vector2(park_x, -1.5), 1.5, PACKED)
-			if _hash(b, 2) < 0.5 and not _on_road(b, basis, park_x, 0.6):
-				_car(b, basis, origin, gy, Vector2(park_x, 0.6), 0.0, cars)
-		# Clôture de bois au fond et sur un côté (une maison sur trois), sinon haie de buissons enneigés.
-		var hk: float = _hash(b, 4)
-		var fx: float = PARCEL_HALF - 0.8
-		if hk < 0.45:
-			if not _on_road(b, basis, 0.0, -fx):
-				_fence(k, gy, Vector2(-fx, -fx), Vector2(fx, -fx))
-			if not _on_road(b, basis, -side * fx, 0.0):
-				_fence(k, gy, Vector2(-side * fx, -fx), Vector2(-side * fx, front - 0.5))
+	var house: bool = b.kind in ["chalet", "chalet_luxe", "ferme"]
+	var shop: bool = b.floors <= 1 and not house
+	var lo: Vector2 = f.plot.position
+	var hi: Vector2 = f.plot.end
+	var foot: Rect2 = f.foot
+	# Entrée : allée tassée de la porte au trottoir.
+	var door: float = 0.0
+	if hi.y - foot.end.y > 0.4:
+		_strip(k, gy, Vector2(door, foot.end.y - 0.6), Vector2(door, hi.y + 0.4), 1.6 if house else 3.0, PACKED)
+	# Stationnement le long du pignon, seulement s'il y a la place.
+	var lane_x: float = 0.0
+	if f.lane != 0.0:
+		lane_x = (foot.end.x + PlotFit.LANE * 0.5) if f.lane > 0.0 else (foot.position.x - PlotFit.LANE * 0.5)
+		var room: float = hi.y - lo.y
+		_strip(k, gy, Vector2(lane_x, hi.y + 0.4), Vector2(lane_x, maxf(lo.y + 0.6, hi.y - 11.0)), 2.7, PACKED)
+		if _hash(b, 2) < 0.75:
+			_car(b, basis, origin, gy, Vector2(lane_x, hi.y - 3.4), 0.0, cars)
+		if not house and room > 12.0 and _hash(b, 8) < 0.6:
+			_car(b, basis, origin, gy, Vector2(lane_x, hi.y - 9.2), 0.0, cars)
+	# Muret de pierre au bord du trottoir : la limite entre la rue et la parcelle, ouvert à l'entrée et au garage.
+	var gaps: Array[Vector2] = [Vector2(door - (1.0 if house else 1.9), door + (1.0 if house else 1.9))]
+	if f.lane != 0.0:
+		gaps.append(Vector2(lane_x - 1.6, lane_x + 1.6))
+	if f.roads[1] and not shop:
+		_wall_run(k, gy, true, hi.y, lo.x, hi.x, gaps)
+	if f.roads[0]:
+		_wall_run(k, gy, true, lo.y, lo.x, hi.x, [])
+	if f.roads[2]:
+		_wall_run(k, gy, false, lo.x, lo.y, hi.y, [])
+	if f.roads[3]:
+		_wall_run(k, gy, false, hi.x, lo.y, hi.y, [])
+	# Fond de parcelle sans rue : clôture ou haie enneigée, dans l'espace qui reste.
+	var back: float = foot.position.y - lo.y
+	if house and not f.roads[0] and back > 0.9:
+		if _hash(b, 4) < 0.45:
+			_fence(k, gy, Vector2(lo.x + 0.2, lo.y + 0.2), Vector2(hi.x - 0.2, lo.y + 0.2))
 		else:
-			var n: int = 8 + int(hk * 3.0)
+			var n: int = maxi(3, int((hi.x - lo.x) / 2.1))
+			var rm: float = minf(1.15, back * 0.6)
 			for i: int in n:
-				var t: float = (float(i) + 0.5) / float(n)
-				var px: float = lerpf(-fx + 1.0, fx - 1.0, t) + (_hash(b, 40 + i) - 0.5) * 0.8
-				if _on_road(b, basis, px, -fx + 0.6):
-					continue
-				var r: float = 0.95 + 0.45 * _hash(b, 20 + i)
-				var by: float = float(gy.call(px, -fx + 0.6)) - 0.1
-				CivicMesh.dome(k, Vector3(px, by, -fx + 0.6), r, r * 1.0, 9, 3, HEDGE, MeshKit.KIND_PLAIN, r * 0.75)
-				CivicMesh.dome(k, Vector3(px + 0.08, by + r * 0.52, -fx + 0.6), r * 0.80, r * 0.58, 10, 3, SNOW, MeshKit.KIND_SNOW, r * 0.60)
-		# Bonhomme de neige (une maison sur quatre).
-		if _hash(b, 5) < 0.28 and not _on_road(b, basis, -side * (hw + 2.4), -hd - 1.5):
-			_snowman(k, Vector3(-side * (hw + 2.4), float(gy.call(-side * (hw + 2.4), -hd - 1.5)), -hd - 1.5), _hash(b, 6))
-		# Ferme : grange en bardage gris sur le côté et meule de bois.
-		if b.kind == "ferme":
-			_barn(k, gy, Vector2(-side * (hw + 1.0), -hd - 0.5), _hash(b, 7))
-	else:
-		# Immeubles : voitures garées le long du pignon, tas de neige déblayée, sapins d'ornement.
-		var px2: float = side * minf(hw + 3.0, PARCEL_HALF - 1.3)
-		_strip(k, gy, Vector2(px2, front + 0.6), Vector2(px2, -hd + 1.0), 2.4, PACKED)
-		var nc: int = 1 + int(_hash(b, 8) * 1.99)
-		for i: int in nc:
-			var cz: float = front - 2.8 - float(i) * 4.8
-			if cz > -hd:
-				_car(b, basis, origin, gy, Vector2(px2, cz), 0.0, cars)
-		var hx: float = -side * minf(hw + 1.6, PARCEL_HALF - 1.5)
-		for hp: Vector3 in [Vector3(hx, front - 1.0, 1.6), Vector3(hx * 0.95, -hd + 1.5, 1.2)]:
-			if not _on_road(b, basis, hp.x, hp.y):
-				CivicMesh.dome(k, Vector3(hp.x, float(gy.call(hp.x, hp.y)) - 0.35, hp.y), hp.z, hp.z * 0.72, 12, 4, SNOW, MeshKit.KIND_SNOW, hp.z * 0.8)
-		if _hash(b, 9) < 0.7 and not _on_road(b, basis, hx, 0.0):
-			CivicMesh.fir(k, Vector3(hx, float(gy.call(hx, 0.0)), 0.0), 3.6 + _hash(b, 10) * 1.5)
+				var px: float = lerpf(lo.x + 1.0, hi.x - 1.0, (float(i) + 0.5) / float(n))
+				var r: float = rm * (0.78 + 0.22 * _hash(b, 20 + i))
+				var by: float = float(gy.call(px, lo.y + r)) - 0.1
+				CivicMesh.dome(k, Vector3(px, by, lo.y + r), r, r, 9, 3, HEDGE, MeshKit.KIND_PLAIN, r * 0.75)
+				CivicMesh.dome(k, Vector3(px + 0.08, by + r * 0.52, lo.y + r), r * 0.80, r * 0.58, 10, 3, SNOW, MeshKit.KIND_SNOW, r * 0.60)
+	if house and back > 3.2 and _hash(b, 5) < 0.4:
+		var sx: float = lerpf(foot.position.x + 1.0, foot.end.x - 1.0, _hash(b, 7))
+		_snowman(k, Vector3(sx, float(gy.call(sx, foot.position.y - 1.4)), foot.position.y - 1.4), _hash(b, 6))
+	if b.kind == "ferme" and back > 7.6:
+		_barn(k, gy, Vector2(foot.get_center().x, lo.y + 4.0), _hash(b, 7))
+	elif not house and back > 3.4:
+		CivicMesh.fir(k, Vector3(foot.position.x + 1.6, float(gy.call(foot.position.x + 1.6, lo.y + 1.6)), lo.y + 1.6), 3.4 + _hash(b, 10) * 1.2)
 
 
-## Ombre de contact : la neige s'assombrit en bleu au pied des murs et retrouve sa teinte 2,2 m plus loin.
-static func _contact(k: MeshKit, gy: Callable, hx: float, hz: float) -> void:
-	var dark: Color = Color(0.80, 0.84, 0.92)
-	var clear: Color = Color(0.955, 0.94, 0.915)
-	var m: float = 2.2
-	var inner: Array[Vector2] = [Vector2(-hx, -hz), Vector2(hx, -hz), Vector2(hx, hz), Vector2(-hx, hz)]
-	var outer: Array[Vector2] = [Vector2(-hx - m, -hz - m), Vector2(hx + m, -hz - m), Vector2(hx + m, hz + m), Vector2(-hx - m, hz + m)]
-	for i: int in 4:
-		var j: int = (i + 1) % 4
-		var a: Vector3 = _gp(gy, inner[i], 0.05)
-		var b: Vector3 = _gp(gy, inner[j], 0.05)
-		var c: Vector3 = _gp(gy, outer[j], 0.05)
-		var d: Vector3 = _gp(gy, outer[i], 0.05)
-		_vtri(k, a, b, c, dark, dark, clear)
-		_vtri(k, a, c, d, dark, clear, clear)
-
-
-static func _gp(gy: Callable, q: Vector2, lift: float) -> Vector3:
-	return Vector3(q.x, float(gy.call(q.x, q.y)) + lift, q.y)
-
-
-## Triangle à couleurs par sommet (dégradé), face vers le haut, genre « neige au sol ».
-static func _vtri(k: MeshKit, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
-	var pa: Vector3 = k.xform * a
-	var pb: Vector3 = k.xform * b
-	var pc: Vector3 = k.xform * c
-	var n: Vector3 = (pc - pa).cross(pb - pa)
-	if n.y < 0.0:
-		var t: Vector3 = pb
-		pb = pc
-		pc = t
-		var tc: Color = cb
-		cb = cc
-		cc = tc
-	for v: Array in [[pa, ca], [pb, cb], [pc, cc]]:
-		k.st.set_color(v[1] as Color)
-		k.st.set_normal(Vector3.UP)
-		k.st.set_uv(Vector2(0.0, MeshKit.KIND_GROUND))
-		k.st.add_vertex(v[0] as Vector3)
-	k.tri_count += 1
+## Muret coiffé de neige le long d'un côté du terrain, avec ses ouvertures. `along_x` : suit x, à la cote `at`.
+static func _wall_run(k: MeshKit, gy: Callable, along_x: bool, at: float, s0: float, s1: float, gaps: Array[Vector2]) -> void:
+	var n: int = maxi(1, int((s1 - s0) / 1.5))
+	for i: int in n:
+		var t0: float = lerpf(s0, s1, float(i) / float(n))
+		var t1: float = lerpf(s0, s1, float(i + 1) / float(n))
+		for g: Vector2 in gaps:
+			if t1 > g.x and t0 < g.y:
+				if t0 < g.x:
+					t1 = g.x
+				elif t1 > g.y:
+					t0 = g.y
+				else:
+					t1 = t0
+		if t1 - t0 < 0.12:
+			continue
+		var m: float = (t0 + t1) * 0.5
+		var c: Vector2 = Vector2(m, at) if along_x else Vector2(at, m)
+		var h: Vector2 = Vector2((t1 - t0) * 0.5 + 0.01, 0.17) if along_x else Vector2(0.17, (t1 - t0) * 0.5 + 0.01)
+		var y: float = float(gy.call(c.x, c.y))
+		var tint: float = 0.94 + 0.10 * fposmod(sin(m * 12.9) * 43.7, 1.0)
+		k.box(Vector3(c.x, y + 0.28, c.y), Vector3(h.x, 0.46, h.y), WALL * tint)
+		k.box(Vector3(c.x, y + 0.81, c.y), Vector3(h.x + 0.05, 0.08, h.y + 0.06), SNOW, MeshKit.KIND_SNOW)
 
 
 ## Bande de neige tassée de a à b (repère local), largeur w, qui suit le relief.

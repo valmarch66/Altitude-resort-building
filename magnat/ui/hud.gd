@@ -6,6 +6,7 @@ extends Control
 
 signal speed_changed(speed: int)
 signal focus_building(id: int)
+signal film_asked
 
 const TABS: Array[Array] = [["market", "Marché", "market"], ["mine", "Mes biens", "keys"], ["bank", "Banque", "bank"],
 	["works", "Chantiers", "crane"], ["station", "Station", "mountain"]]
@@ -297,6 +298,13 @@ func _build_top() -> void:
 	add_child(_top)
 	var v: VBoxContainer = Kit.vbox(2)
 	_top.add_child(v)
+	# Toucher le bandeau ouvre « Mon patrimoine » (les boutons de vitesse gardent leur rôle).
+	_top.mouse_filter = Control.MOUSE_FILTER_STOP
+	_top.gui_input.connect(func(e: InputEvent) -> void:
+		var mb: InputEventMouseButton = e as InputEventMouseButton
+		if mb != null and mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _modal == null:
+			_stack.clear()
+			open_page("wealth", -1, {}))
 	var row: HBoxContainer = Kit.hbox(10)
 	v.add_child(row)
 	var c1: VBoxContainer = Kit.vbox(0)
@@ -306,7 +314,7 @@ func _build_top() -> void:
 	c1.add_child(_cash)
 	row.add_child(c1)
 	var c2: VBoxContainer = Kit.vbox(0)
-	c2.add_child(_mist("PATRIMOINE"))
+	c2.add_child(_mist("PATRIMOINE  ›"))
 	_worth = Kit.label("", "Value")
 	_worth.add_theme_color_override("font_color", Color.WHITE)
 	_worth.add_theme_font_size_override("font_size", 17)

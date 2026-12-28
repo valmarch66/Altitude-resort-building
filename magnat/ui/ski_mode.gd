@@ -156,6 +156,10 @@ func build_ctx(ctx: VBoxContainer) -> void:
 		var manage: Button = BuildMode._button("Forfait, comptes et équipements", Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
 		manage.pressed.connect(func() -> void: bm.hud.guide._open_page("domain", -1))
 		ctx.add_child(manage)
+		if not dom.pistes.is_empty():
+			var film: Button = BuildMode._button("Voir le film du domaine", Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
+			film.pressed.connect(func() -> void: bm.hud.film_asked.emit())
+			ctx.add_child(film)
 	var ready: bool = (mode == "piste" and lift_sel >= 0 and err == "") or (mode != "piste" and has_b and err == "")
 	if has_a or lift_sel >= 0:
 		var act: HBoxContainer = Kit.hbox(8)

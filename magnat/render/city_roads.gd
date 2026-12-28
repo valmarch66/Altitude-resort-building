@@ -183,6 +183,22 @@ static func _ring(k: MeshKit, c: City, n: Vector2i) -> void:
 		_arc_band(k, np, RING_PAVED - 0.16, RING_PAVED + 0.16, a + hole0, a + PI * 0.5 - hole1, L_CURB, CURB)
 
 
+## Vrai si la parcelle de ce côté du tronçon est bâtie : son muret remplace le bourrelet de neige.
+static func _built(c: City, e: int, side: float) -> bool:
+	var n: Vector2i = City.edge_ends(e)[0]
+	# Normale (-d.y, d.x) : vers +z pour un tronçon en x, vers -x pour un tronçon en z.
+	var q: Vector2i = Vector2i(n.x, n.y if side > 0.0 else n.y - 1) if e % 2 == 0 else Vector2i(n.x - 1 if side > 0.0 else n.x, n.y)
+	return q.x >= 0 and q.y >= 0 and q.x < City.NX and q.y < City.NZ and not c.is_empty(City.pidx(q.x, q.y))
+
+
+static func built_key(c: City) -> int:
+	var h: int = 17
+	for p: int in City.parcel_count():
+		if not c.is_empty(p):
+			h = (h * 31 + p) & 0x7FFFFFFFFFFF
+	return h
+
+
 ## `lamps` reçoit la position des lampadaires (dessinés à part, avec le modèle du kit).
 static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 	# 1. Tronçons : trottoir, chaussée, bordures (raccourcies là où un congé arrondit l'angle), axe des avenues.
@@ -227,7 +243,7 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 				b0 = RING_SIDE + 0.5
 			if rb:
 				b1 = len - RING_SIDE - 0.5
-			if b1 - b0 > 2.0:
+			if b1 - b0 > 2.0 and not _built(c, e, side):
 				_berm(k, a, b, b0, b1, w.y, side)
 		# Lampadaires : un par tronçon (côté alterné), des deux côtés sur les avenues.
 		var sides: Array[float] = [1.0 if (na.x + na.y) % 2 == 0 else -1.0]

@@ -15,3 +15,4 @@ Blender (module Python `bpy`) sert à fabriquer les fichiers ; il n'est pas emba
 
 - `assets/hero/*.webp` (accueil) : images rendues dans Blender à partir des modèles du jeu (`tools/blender/accueil.py`), création propre, aucun asset externe.
 - `web/titre.woff2` : sous-ensemble de la police Caladea Bold déjà utilisée par le jeu (même licence).
+- `assets/people/*.png` (candidats majordomes, personnages inventés) et `assets/street/skieur*`, `surf*` : créations propres (`tools/blender/portraits.py`, `skieurs.py`), aucun asset externe.
