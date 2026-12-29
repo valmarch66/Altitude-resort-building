@@ -1,0 +1,310 @@
+# Pierre & Poudreuse — état du projet
+
+Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Altitude : Resort Builder mais
+**totalement séparé** (projet Godot autonome dans `magnat/`, sauvegardes et stockage web propres).
+
+- Démo jouable : https://claude.ai/artifact/Jva3Rq5Mph5jZAWZUvgZeu (même lien à chaque version)
+- Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
+- Cahier des charges : `../docs/PROMPT_MAGNAT.md`
+
+## Phase 6, les régions (29 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+- Six territoires (`sim/region.gd`, `Region.PLACES`) : Arcelles (départ), Soléane (familiale), Valmire (lac, saison d'été), Forgeval (industrielle),
+  Aulneval (réserve), Hautecime (prestige). Chacun a son relief, son lac, ses rues, ses maisons et ses coefficients (prix, chantiers, habitants, skieurs, entreprises).
+  Ils s'ouvrent quand Arcelles est un village et selon le patrimoine du groupe (2 à 9 M€), contre des droits (450 k€ à 1,8 M€) et une dotation.
+- Chaque village ouvert est une vraie partie (`Game`) qui continue d'avancer quand on n'y est pas (`Region.away`), sans second salaire ni seconds placements.
+  En jeu, un seul village lointain avance par image (`Region.lazy`, `tick`) ; tout est rattrapé avant un voyage, une clôture ou une sauvegarde.
+- Voyager (`Region.travel`, `main._travel`) échange le contenu de la partie affichée et reconstruit la vue 3D derrière un voile.
+- Groupe : transferts, trésorerie centralisée, caution pour emprunter, liaisons (autocar, train, téléphérique), quatre services communs, dont l'intégration fiscale (holding).
+- Secteurs (`sim/sectors.gd`, `render/sector_look.gd`) : forêt, versant, lac, alpage autour de chaque village, un aménagement au choix parmi deux.
+- Écrans : carte de la région (`ui/region_map.gd`, bouton « Région »), pages « Votre groupe » et « Les secteurs » (`ui/pages_group.gd`). Image : `tools/blender/region.py`.
+- `City.place` et `Terrain` sont statiques : toute partie qui avance ou se charge pose son territoire, et `StationView.setup` celui qu'elle affiche.
+- Sauvegarde : clés facultatives `place`, `region`, `city.sectors`. Dans le navigateur, une partie de plus de 300 000 signes est compressée (`SaveStore._pack`) :
+  six villages après deux ans font 1,4 Mo, 160 Ko compressés. Une version plus ancienne du jeu ne saurait pas relire une partie compressée.
+- Vérifié : 113 tests, parcours au doigt complet, version web ouverte dans un navigateur émulant un iPhone (partie compressée relue, carte ouverte). Fluidité sur un vrai iPhone non mesurée.
+- Contrôle : `tests/test_region.gd`, étape `_region` du parcours au doigt, `tools/balance_region.gd` (3 ans avec 1 M€, avant le dernier réglage de Soléane) : Arcelles inchangé
+  (3,5 à 4 M€ en vendant, 6,1 à 7,1 M€ en louant), autres territoires de 4 à 16 M€.
+- Reste possible : fusion d'entreprises, liaisons visibles dans les villages en 3D, identité architecturale propre à chaque territoire (mêmes modèles partout).
+
+## Phase 5, concurrence et enchères (29 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Concurrents : `sim/rivals.gd` (classe `Rivals`, `game.rivals`), six groupes inventés dans `Catalog.RIVALS` (trois dans Val Sorbier). Goûts, humeur,
+  caisse, crises ; ils réservent des terrains (rachetables), bâtissent, achètent des biens et des affaires familiales, proposent rachats et copromotions.
+  Rachat d'un groupe : trois fois son patrimoine, ou en crise (rabais). Il reste toujours au moins huit terrains libres.
+- Niveau Paisible, Normal, Compétitif, réglable à tout moment : Station > Concurrents et partenaires (`ui/pages_rivals.gd`).
+- Enchères : `sim/auctions.gd`. Annonce (visite à 600 €, défaut ou bonne surprise cachés, inscription), séance au tour par tour dans
+  `ui/auction_hall.gd` (enchérir, frapper fort, intimider une fois, laisser courir, se retirer), puis résultat et financement choisi après coup (12 jours).
+  Le temps du jeu est arrêté dans la salle ; un joueur inscrit est attendu.
+- Images : `tools/blender/salle.py`, `portraits.py`.
+- Sauvegarde : clé `rivals`, optionnelle ; une enchère commencée avec l'ancienne règle redevient une annonce.
+- Contrôle : `tests/test_rivals.gd`, `tools/balance_rivals.gd`. En suivant jusqu'à la valeur du bien, on gagne 60 ventes sur 60 en Paisible,
+  47 en Normal, 24 en Compétitif, à 90, 95 et 96 % de la valeur (médiane). Partie automatique sur 3 ans : 3,5 à 4 M€ en vendant, 6,1 à 7,1 M€ en louant,
+  soit environ 10 à 15 % de moins qu'avant, sans utiliser ni enchères ni partenariats.
+- Test des marges : moyenne sur douze parties au lieu de quatre (le hasard du marché dominait ; marges inchangées sur 24 parties).
+- Pas encore fait : alliances durables entre concurrents, enchères de terrains.
+
+## Phase 4, entreprises et finances (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Règles : `sim/firms.gd` (classe `Firms`, `game.firms`). Huit métiers, trois tailles, trois politiques de prix, demande selon habitants,
+  visiteurs et chantiers, conjoncture en quatre temps, prêt porté par l'entreprise, caisse, dividendes, associé à 30 %, rachat des affaires familiales.
+- Synergies (contrôle d'au moins la moitié) : bois et construction sur les chantiers, menuiserie sur les rénovations, hydro sur l'énergie et les
+  remontées, autocars sur les skieurs, fromagerie et brasserie sur l'attractivité et les commerces, blanchisserie sur les frais de location.
+- Structure : nom propre, société immobilière (25 %, amortissements et travaux déduits, déficits reportés, pas d'abattement à la revente), holding.
+- Trésorerie : note de la banque A à D, crédit de trésorerie sur les biens, compte à terme avec réserve automatique.
+- Placement : les entreprises réutilisent les équipements publics de la carte (`F_CIVIC`, `city.civic`). Terrain à soi ou loué à la commune.
+- Modèles `tools/blender/entreprises.py` ; photos des fiches `assets/firms/*.webp`, prises dans le jeu.
+- Écrans : `ui/pages_firms.gd` (Mes biens > Entreprises, fiche, impôts, encarts Banque), catégorie « Métiers » de Construire, patrimoine, bilan du mois.
+- Sauvegarde : clé `firms`, optionnelle ; une ancienne partie démarre sans entreprise, en nom propre.
+- Contrôle : `tests/test_firms.gd`, `tools/balance_firms.gd` (rentabilité par taille de village), étape `_entreprises` du parcours au doigt.
+- Vérifié : 96 tests, parcours au doigt complet, équilibrage 3 ans inchangé sans entreprise (4,4 à 4,8 M€ en vendant, 6,9 à 8,2 M€ en louant).
+- Pas encore fait : fusion de deux entreprises, intégration fiscale, terrain agricole.
+
+## Phase 3 bis, accueil, station au joueur, majordome (28 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Accueil : tableau rendu par `tools/blender/accueil.py` (Cycles, deux plans, portrait et paysage), étalonné par `tools/make_hero.py` vers
+  `assets/hero/` ; animé sur la page de chargement (`web/shell.html`) puis dans le jeu (`ui/hero.gd`), même cadrage. Le jeu appelle
+  `window.ppHandoff()` quand son écran d'accueil est prêt. Au lancement, plongée dans le village puis descente de la caméra.
+- Nouvelle partie du Hameau : 1 000 000 €, une rue, 8 bâtiments, une remontée, une piste (`WorldGen`). Les parties en cours gardent tout.
+- Domaine au joueur : `sim/resort.gd` (forfait, fréquentation, recettes, charges, 7 équipements), fiche `ui/pages_resort.gd` (onglet Station, outil Ski).
+- Services : `City.funding` (commune 30 % selon sa caisse, région, joueur comptant ou emprunt sur 15 ans). Le foncier suit les équipements ouverts ;
+  un terrain nu se revend (`City.sell_parcel`).
+- Majordome : `sim/butler.gd`, `ui/pages_butler.gd` (page Mes biens). 900 €/mois + 4 % des loyers, remplace l'agence sur les biens confiés.
+- Sauvegarde, clés toutes optionnelles : `butler`, `treasury`, `credits`, `land_paid`, `works`, `pass_price`, `history`, `butler_off` (lot).
+- Vérifié : 83 tests ; parcours au doigt en 14 s : `xvfb-run -a -s "-screen 0 1200x2600x24" godot --audio-driver Dummy --fixed-fps 60 --path . --script res://tools/ui_flow.gd` ;
+  version web ouverte en émulation iPhone et en 1280x720. Équilibrage 3 ans : 4,4-4,6 M€ en vendant, 7,2-8,2 M€ en louant (patrimoine net).
+  Fluidité sur un vrai iPhone non mesurée.
+
+### Deuxième mise à jour (28 déc., nuit)
+- Skieurs : `tools/blender/skieurs.py` (5 tenues à ski, 5 en surf, schuss, debout), `render/skiers.gd` (virages coupés, espacement, école de ski, files, traces).
+- Film du domaine : `ui/ski_film.gd` (télésiège, drone, suivre, travelling, vallée), ouvert depuis Station et l'outil Ski.
+- Rues et bâtiments : `render/plot_fit.gd` place chaque bâtiment, toit compris, derrière le trottoir ; murets et entrées (`VillageLife.yard`),
+  voiture garée seulement s'il y a la place ; quatre bâtiments de Val Sorbier écartés de la chaussée à l'affichage. `tests/test_plot_fit.gd`.
+- Majordome au choix : six personnes inventées (`Butler.PEOPLE`), portraits `tools/blender/portraits.py`. Une ancienne partie garde Inès aux mêmes conditions.
+- Patrimoine : `ui/pages_wealth.gd`, en touchant le bandeau du haut. Marchés : `ui/pages_invest.gd`, `sim/markets.gd` (6 nouvelles valeurs, dividendes
+  trimestriels, versements mensuels, seuils de vente, obligations 1, 3 et 5 ans). Clés de sauvegarde toutes optionnelles.
+- Vérifié : 87 tests, parcours au doigt complet, version web en émulation iPhone. Équilibrage 3 ans : 4,4 à 4,6 M€ en vendant, 7,6 à 8,0 M€ en louant.
+  Fluidité sur un vrai iPhone non mesurée. Téléchargement : environ 32 Mo.
+- Défaut connu : le bonhomme de neige reste visible l'été. Prochaine étape : phase 4 (entreprises et finances).
+
+## Phase 3, immobilier du Hameau (28 déc. 2026, nuit) : livrée en deux fois, EN ATTENTE DE VALIDATION de Valentin
+- Règles : `sim/promo.gd` (fonctions pures), appelées par `City`. Projet composé (« spec » : standing 2-5, niveaux selon le rang de la ville,
+  façade, destination, prix). Un projet vide garde l'ancien comportement (promoteurs, anciennes sauvegardes, tests).
+- Aperçu fidèle : le tirage dépend de la parcelle (`Promo.seed_for`), les lots annoncés sont les lots livrés.
+- Vente sur plan : apport 25 %, bureau de vente, chantier à 40 % de réservations, un programme à la fois par rang ; à la livraison les ventes paient
+  frais (5 %), impôt et chantier, les invendus reviennent au joueur avec le solde du prêt. Abandon possible avant le chantier (3 % perdus).
+- Immeuble entier : surélever (`City.raises`), démolir (bâtiment `kind = "gone"`, lots neutralisés car indexés par identifiant).
+- Local commercial transformable en logement (`Catalog.WORKS`, `convert`). Chalet de prestige au catalogue dès le rang Village.
+- Marché : la pénurie ou la vacance d'un standing joue sur le loyer (±6 %) et le temps de relocation. Le coût des chantiers suit la ville
+  (`City.cost_index`, 1 à 1,36).
+- Écrans : `ui/pages_promo.gd` (fiche « Votre projet » avec le vrai bâtiment sur la parcelle, suivi des réservations, chantiers, demande).
+- Équilibrage : `tools/balance.gd -- --promo`. Sur 3 ans et 3 graines, patrimoine de 200 k€ à 2,4-3,0 M€ en vendant, 0,9-1,0 M€ en louant.
+- Clés de sauvegarde ajoutées, toutes optionnelles : `raises`, `cost_index`, et dans un chantier `spec`, `seed`, `plan`, `sold`, `wait`, `land`.
+- Vérifié (première livraison) : 71 tests, parcours complet au doigt (`tools/ui_flow.gd`, étape `_vente`).
+- Deuxième livraison, équipements publics : 12 modèles du kit (`tools/blender/publics.py`, `pub_*.pkm` ; mairie, école, poste, médical, pompiers,
+  déchetterie, gare routière, tourisme, parc, salle des fêtes, église, place). Teintes, sapins et véhicules des parvis : `render/civic_look.gd`
+  (lignes 32 à 43 de la planche des teintes). L'ancien dessin en code est retiré de `render/civic_mesh.gd`, qui garde le chantier et l'abri de navette.
+- Grands programmes : `City.partner` trouve la parcelle voisine (même rue, libre, sans route entre les deux), réglage `wide` du projet, bouton
+  d'achat de la voisine dans la fiche. Un seul bâtiment de 40 m (`Promo.WIDE_W`, `Promo.is_wide`), deux ailes du kit et le corps central
+  `pub_pavillon` (`KitLook.parts`). Lots doublés, coût x1,86, durée x1,25. Aucune nouvelle clé de sauvegarde. Une rue ne peut plus traverser un immeuble.
+- Marges simulées (valeur livrée sur coût, une ou deux parcelles) : immeuble 65 / 73 %, résidence 45 / 56 %, hôtel 19 / 28 %.
+- Vérifié : 72 tests, parcours au doigt (`_grand`), version web ouverte dans un navigateur émulant un iPhone. Fluidité sur un vrai iPhone non mesurée.
+  Téléchargement de la démo : environ 29 Mo au lieu de 24.
+- Reste possible : choix du plan des logements (petits ou grands appartements), chantiers publics encore simples.
+
+## Phase 2 bis, circulation, montagne et interface (28 déc. 2026, soir) : livrée, EN ATTENTE DE VALIDATION de Valentin
+- Circulation (`render/traffic.gd`) : voies, priorités, distances de sécurité, demi-tours, ronds-points ; `tests/test_traffic.gd` vérifie qu'aucun
+  véhicule n'en recouvre un autre. Bus sur les lignes de navette.
+- Ronds-points (`City.build_round`, outil Route) et chemin de fer (`City.build_rail`, outil Lignes > Train, vue `render/rail_view.gd` : gare, quais,
+  caténaire, passages à niveau, rame). Sauvegarde : clés optionnelles `rounds` et `rail`.
+- Remontées : téléski remplacé à l'écran par un télésiège 2 places (l'identifiant interne `teleski` est gardé pour les sauvegardes), sièges occupés, gares,
+  pylônes, enneigeurs, dameuse, skieurs habillés (`KitLook.OUTFITS`). Pistes : `PISTE_SHADER` de `render/ski_view.gd`.
+- Arbres refaits (`tools/blender/decor.py`, `epicea`), piétons : 4 silhouettes, 11 tenues, marche articulée, groupes (`VillageLife.walkers`).
+- Caméra : boussole (`ui/compass.gd`) à glisser pour tourner sans limite et incliner, la toucher recadre ; clavier (flèches ou ZQSD, A/E, R/F, page haut/bas) ;
+  la caméra se relève devant les toits (`StationView.roof_at`).
+- Lumière : ombres de nuages (`clouds_on`), contraste, rayons adoucis. Interface : verre bleu nuit, fiches blanches, corail (`ui/kit.gd`).
+- Mesures (Hameau de 2 ans, vue courante) : 60 à 108 appels de dessin, 0,9 à 1,6 million de triangles, plus lourd que la phase 2. Fluidité sur iPhone NON mesurée.
+- Restes : équipements publics encore faits en code, rues de Val Sorbier très droites, passants sombres à contre-jour.
+
+## Phase 2, style propagé à tout le jeu (28 déc. 2026) : livrée, EN ATTENTE DE VALIDATION de Valentin
+- Rue témoin validée le 28 déc. ; le Hameau et Val Sorbier utilisent les mêmes modèles, matières, ciel et lumière.
+- `render/kit_field.gd` : bâtiments et voitures instanciés, modèle complet de près, `_l` au loin et pour les ombres.
+  `render/kit_look.gd` : quel modèle et quelle façade pour quel bâtiment (le standing choisit le style).
+- `render/building.gdshader` (maillages faits en code), `render/terrain.gdshader` (relief), `street.gdshader` avec `world = 1` (rues du Hameau).
+- `render/sun_shafts.gd` : rayons du soleil, un appel de dessin, posés à la limite entre ombre et lumière.
+- Heure décorative (sans effet sur la partie) : `StationView.light_mode`, réglage dans la page Station, clé `view/light` de `pp_settings.cfg`.
+- Qualité baissée seule sous 28 images/s pendant 5 s (`StationView.set_quality`, web seulement).
+- Mesures (Hameau de 2 ans) : 62 à 84 appels de dessin, 0,90 à 1,0 million de triangles (avant : 36 à 43 et 0,55 à 0,63 million).
+  Fluidité sur iPhone NON mesurée.
+- Restes : équipements publics encore faits en code (aire de jeux, clinique), clocher de Val Sorbier anguleux, passants de près.
+- Piège : un MultiMesh sans `use_colors` annule la couleur des sommets en Compatibility.
+
+## Phase 1, rue témoin (28 déc. 2026) : livrée et VALIDÉE par Valentin
+- Scène à part, bouton « Rue témoin » de l'écran titre : détails et commandes dans `RUE_TEMOIN.md`, licences dans `ASSETS_LICENCES.md`.
+- Sauvegardes : copie `.bak` de la session précédente, fichier illisible gardé en `.illisible` (`scenes/save_store.gd`, `tests/test_save.gd`).
+- Vrai gras Open Sans (fini le texte moucheté), losange dessiné à la place du caractère manquant.
+- Construction rééquilibrée (28 déc.) : coûts relevés (chalet 260 -> 480 k€, immeuble 720 k -> 1,2 M€...), chalets et hôtels neufs plus
+  compacts, prêt limité par les revenus (`City.finance`, l'apport complète), dette des chantiers dans la dette et le patrimoine
+  (`City.pending`). Biens déjà livrés inchangés. Joueur simulé actif : 1,5 à 2,4 M€ en 4 ans (avant : 9 à 13 M€). `tests/test_finance.gd`.
+- Audit : `PHASE0_AUDIT.md` (défauts 1 à 6 corrigés).
+
+## Cycle C, habitants (phase 4, 12 déc. 2026, branche magnat-habitants)
+- `sim/population.gd` : population agrégée par quartier et 6 profils (+ résidences secondaires), budget, besoins
+  (logement par standing, emploi, école, santé, commerces, transports, loisirs), satisfaction, emplois/chômage,
+  demande par standing (bas/moyen/haut) qui fait bouger loyers et prix par quartier, saisonnalité.
+- Fiche « Habitants » (barre du haut « N hab. · humeur % » ou bouton de la fiche Commune) : profils, besoins non
+  couverts avec conseils concrets. Calques carte (bouton Calques) : Prix au m², Satisfaction, Demande.
+- Mode Construire : les barres H/C/T sont remplacées par « Manque : … » en clair.
+- Sauvegarde : clé optionnelle `people` dans `city` ; sans elle (ancien Hameau), équilibre recalculé (testé).
+- Captures : `tools/people_capture.gd`, préfixe H_ dans captures/cycleC/.
+
+## Ce qui est jouable (nuit du 11 au 12 déc. 2026)
+- Station fictive « Val Sorbier 1850 » en 3D carte postale : 25 bâtiments, 5 terrains, 5 quartiers aux prix au m² différents.
+- Marché : annonces de particuliers et de rivaux (vendeur pressé, succession), offre, contre-offre, refus.
+- Crédit : apport, durée 15/20/25 ans, taux selon le marché, capacité d'emprunt (40 % des revenus), frais de notaire.
+- Location : saisonnière à la semaine (prix par saison), à l'année, conciergerie de luxe ; occupation et note des locataires.
+- Travaux : 5 types, 3 artisans (prix, délai, aléas), chantiers visibles sur la carte.
+- Revente : agence, impôt sur la plus-value avec abattement, remboursement du prêt, vente express.
+- Promotion : achat de terrain, permis (relation avec la mairie), 5 programmes, vente sur plan, livraison de lots neufs ;
+  le programme le plus rentable est mis en tête.
+- Ventes aux enchères : une tous les 40 à 70 jours, 10 jours, rivaux à plafond secret, prolongation en fin de vente.
+- 3 investisseurs rivaux, événements (taux, neige, star, loi, train...), bilans mensuels, 5 rangs, 13 objectifs guidés.
+- Sauvegarde automatique (user://pierre_poudreuse.json + localStorage `pierre_poudreuse_save_v1`).
+- Absence : 2 jours de jeu par heure réelle, 30 jours maximum, avec un résumé au retour.
+- Travaux en plus : extension/surélévation (chalets, fermes ; une fois, mairie ≥ 35), division en deux lots ;
+  chaque devis affiche l'estimation après travaux et le gain net.
+- Copropriété : majoritaire dans un immeuble, on vote un ravalement (+20 % d'état, +6 % de valeur pour tous les lots).
+- Clientèle par bien (familles, aisés, internationaux...) et dernier avis des locataires.
+- Calque « Prix au m² » sur la carte (prix et évolution sur un an par quartier).
+- Banque : renégociation quand les taux baissent (1 % + 1 500 €), remboursement anticipé (2 %).
+- Gestion locative par une agence (7 %) : loyer remis au prix du marché chaque mois.
+- Hôtel : bail commercial ou exploitation en direct (65 chambres, prix à la nuit, 55 % de frais, séminaires en intersaison).
+- Village vivant : voitures sur les routes, skieurs ; l'été, pistes et bas-côtés verdissent.
+- 9 défis à primes en parallèle des objectifs (onglet Station).
+- Musique, vent et sons d'interface repris d'Altitude ; réglages Sons / Musique (user://pp_settings.cfg).
+
+## Commandes (depuis `magnat/`)
+- Tests : `godot --headless --path . --script res://tests/run_tests.gd`
+- Capture téléphone : `xvfb-run -a -s "-screen 0 1200x2600x24" godot --path . --script res://tools/capture.gd -- out/x.png --page=market`
+  (pages : title, report, market, mine, bank, works, station, offer, lot_mine, offline, et `mid_<page>` après ~14 mois
+  de jeu automatique : mid_rent, mid_renovate, mid_sell, mid_plot, mid_program, mid_site, mid_auction...)
+- Parcours complet de l'interface (vrais boutons) : `xvfb-run -a godot --path . --script res://tools/ui_flow.gd`
+- Équilibrage : `godot --headless --path . --script res://tools/balance.gd`
+- Web : `godot --headless --path . --export-release "Web" build/web/index.html && python3 tools/pack_web.py build/web`
+
+## Pistes suivantes
+- Types de clientèle (familles, aisés, internationaux) et avis détaillés ; agence de gestion.
+- Calque d'occupation sur la carte.
+- Autres stations, scénarios, sons.
+
+## Étape 2 (12 déc. 2026, version 9 de la démo)
+Brief : docs/STEP2_BRIEF.md. Deux lots fusionnés :
+- **Prestige** : chalets à 3 habillages (madriers, crépi + bois, crépi), volets, encadrements, toits épais à stalactites,
+  guirlandes ; immeubles en 3 standings ; place en marché de Noël, chapelle refaite ; titres de section laiton (Kit.section
+  renvoie un Control). Perf carte : ~137-158 appels, ~440-464 k primitives.
+- **Contenu** : placements (sim/markets.gd : livret, obligations, indice Europe 50, 3 actions tourisme, courtage, flat tax),
+  résidence sociale et résidence palace, garages et parkings, parking souterrain, activités (sim/ventures.gd : boulangerie,
+  bar, location de skis, restaurant, spa, patinoire ; gamme, personnel, améliorations, gérance, revente), 8 défis,
+  bâtiments 3D dans render/extra_mesh.gd.
+- Sauvegarde : clés optionnelles (markets, acc.ventures/invest, lot.social/venture/v_*) ; anciennes parties reçoivent les
+  nouveaux bâtiments une seule fois (drapeau content2).
+- 25 tests verts, ui_flow PARCOURS OK. Worktree neuf : lancer `godot --headless --path . --import` avant les tests.
+- Restes : fumée de cheminée, traces de pas, village encore aéré, marges des programmes larges (palace très rentable).
+
+## Cycle A, phase 1 « identité » (12 déc. 2026, branche magnat-identite)
+- Chargement web (web/shell.html) : village alpin au crépuscule en SVG, fenêtres qui s'allument avec la jauge, cheminées,
+  neige, blason et marque « Pierre & Poudreuse », jauge laiton avec pourcentage, astuces qui défilent. Mécanismes gardés
+  (altitudeDownload, watchdog 45 s, Réessayer, zones sûres --sat/--sab).
+- Achat en un écran : la fiche d'un bien en vente propose « Acheter au prix » (apport 10/20/40 %/comptant pré-rempli au
+  plus juste, crédit 20 ans, tuiles À sortir / Crédit / Solde par mois) ; « Faire une offre plus basse » ouvre la
+  négociation habituelle. Terrain : bouton d'achat avec le total frais compris.
+- Identité : vignettes illustrées par type de bien (ui/icon.gd, rendues une fois en texture : pas d'appel de dessin en
+  plus), en-têtes de fiches avec chiffre clé en grand (Kit.hero, Kit.stat), coins plus ronds, boutons 50 px, segments
+  et curseurs 44 px, boutons de vitesse et de fiche 44 px. Lignes de listes sans trou d'appui entre deux cartes.
+- Formes douces : render/props.gd (sapins à étages bombés et bord festonné, voitures galbées, lampadaires le long des
+  routes du village) ; neige des toits aux coins arrondis et rives à festons adoucis (chalet.gd, aussi pour les immeubles).
+- Perf carte (page=map, échelle 2) : 160 appels / 528 k primitives (avant 159 / 476 k). Vue large : 178 / 495 k.
+- Captures : /mnt/project-files/altitude/magnat/captures/cycleA/I_*.png.
+
+## Cycle A (12 déc. 2026, version 10 de la démo) — voir docs/AUDIT_ROADMAP.md et docs/CYCLE_A_BRIEF.md
+- Phase 1 : défilement tactile des listes réparé (tools/scroll_check.gd), feuille agrandissable par la poignée, achat
+  « au prix » en un écran, vignettes illustrées par type de bien, boutons ≥ 44 px, chargement web illustré (village au
+  crépuscule), sapins/voitures/lampadaires adoucis (render/props.gd).
+- Phase 2 : mode « Hameau » (Arcelles) : sim/city.gd (grille de parcelles 24 m, routes, zones, foncier, demande,
+  promoteurs non joueurs, rangs Hameau → Village 80 hab. → Commune 220 hab.), ui/build_mode.gd (Route, Zoner, Acheter,
+  Bâtir avec fantôme et rotation, Démolir), ui/pages_city.gd. Sauvegarde séparée user://pp_hameau.json +
+  localStorage pierre_poudreuse_hameau_v1 ; Val Sorbier inchangé.
+- 32 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 175 appels / 495 k ; Hameau 97-191 appels / 140-360 k.
+- Restes : objectifs, onglet Chantiers et page Station pas encore adaptés au Hameau ; bâtiments sur une seule
+  parcelle ; pas de démolition de bâtiment ni de permis dans le Hameau ; onglets sans icônes redessinées.
+
+## Cycle B, agent « premium » (12 déc. 2026, branche magnat-premium)
+- Fin de l'effet « Game Boy » : relief en maillage indexé à normales lissées (maille 10 m au village, diagonale choisie
+  selon la pente), occlusion douce des creux peinte dans les sommets, bosses et congères par le shader (s'estompent au
+  loin), neige bleutée dans les pentes et les creux, rochers à strates. Lumière filmique (exposition 0,86), ambiance bleu
+  ciel, soleil chaud, brume bleutée plus légère, saturation +8 %. Ombres : portée ajustée à la hauteur de la caméra
+  (200-820 m, bords nets de près), 1re cascade resserrée, fondu entre cascades, flou 1,6. Matières procédurales dans le
+  shader des bâtiments (bois en planches veinées, pierre en moellons, crépi grainé, neige des toits bleutée côté ombre,
+  feuillage des sapins en touffes) qui s'effacent avec la distance. Sapins proches à 10 pans (au lieu de 8), LOD à 600 m.
+- Banque : tableau de bord (dette totale, mensualités, intérêts restants, jauge du taux d'endettement avec la limite de
+  40 %, capacité restante), un encart par prêt (bien et type de prêt, taux, capital restant, mensualité, date de fin,
+  barre « remboursé », Renégocier / Solder), échéancier de la dette jusqu'à extinction (repères 5/10/15/20 ans),
+  simulateur « Combien puis-je emprunter ? » (montant, 15/20/25 ans → mensualité, taux, coût du crédit, avis de la
+  banque). Marche aussi dans le Hameau (prêts de construction). Aucune donnée de sauvegarde ajoutée.
+- Perf (échelle 2) : carte page=map 158 → 140 appels, 528 k → 534 k primitives ; vue large 175 → 181 appels, 495 k → 488 k ;
+  village rapproché 60 → 40 appels, 546 k → 500 k ; Hameau 97 appels, 198 k → 233 k.
+- 32 tests, PARCOURS OK, DÉFILEMENT OK. Captures : /mnt/project-files/altitude/magnat/captures/cycleB/P_*.png.
+- Restes : routes encore en aplat (fichier de l'agent infrastructures), pas d'ombre de contact au pied des bâtiments,
+  dans le Hameau le bouton « Construire » chevauche la feuille ouverte (ui/build_mode.gd).
+
+## Cycle B (12 déc. 2026, version 11 de la démo) — docs/CYCLE_B_BRIEF.md
+- Chantiers du Hameau de 1 à 2 mois (chalet 40 j ... hôtel 60 j). MSAA 2× sur le web.
+- Infrastructures (sim/city.gd, render/civic_mesh.gd, render/city_roads.gd) : 10 équipements publics avec coût, chantier,
+  entretien, rayon d'effet (valeur, demande), conditions de rang (Village : mairie ; Commune : école + médical ; Station :
+  office de tourisme + gare routière, 400 hab.), budget communal mensuel (taxe foncière, subventions, navettes), fiche
+  Commune ; rues et avenues ; lignes de navette avec bus. Clés optionnelles city.avenues/civic/lines/applied/budget.
+- Banque : tableau de bord, carte par prêt, échéancier, simulateur (Val Sorbier et Hameau).
+- Rendu : relief lisse (maille 10 m au village, détail par shader), neige bleutée, ombres suivant la caméra, matériaux
+  procéduraux (bois, pierre, crépi), sapins en touffes.
+- 38 tests, PARCOURS OK, DÉFILEMENT OK. Perf : Val Sorbier 181 appels / 488 k ; Hameau 2 ans 166 / 408 k.
+- Restes : toucher un équipement n'ouvre pas de fiche ; panneau Bâtir haut ; page Banque ~260-340 appels (interface) ;
+  pas d'ombre de contact ; objectifs pas encore adaptés au Hameau.
+
+## Cycle C, agent « domaine » (12 déc. 2026, branche magnat-domaine) — docs/CYCLE_C_BRIEF.md
+- Pistes refaites (render/ski_view.gd, deux modes) : couloir damé clair (velours et raccords de dameuse, traces de ski,
+  bosses sur rouges/noires), bourrelet de bord bleuté, liseré fin de couleur, voile pastel très léger, piquets de
+  balisage, panneau de départ, forêt dégagée le long des pistes. Plus de bandes de couleur.
+- Remontées : gares aval/amont modelées (toit, poulie, quai), pylônes sur le relief, câbles en chaînette, sièges,
+  cabines et perches animés ; skieurs modelés qui descendent en courbes.
+- Phase 9 au Hameau : outil « Ski » dans Construire (ui/ski_mode.gd) : téléski 90 k€, télésiège 320 k€, télécabine
+  900 k€ (gare aval puis gare amont, chantier 1-2 mois), puis pistes verte/bleue/rouge/noire tracées seules depuis la
+  gare amont selon la pente. Effets : attractivité, clientèle (demande touristique), valeur des parcelles proches de la
+  gare (jusqu'à +35 %), quartier de front de neige zoné à l'ouverture, forfaits et entretien au bilan mensuel.
+- Sauvegarde : clé optionnelle `ski` dans `city` (absente = vieux téléski et sa verte).
+- Tests : tests/test_ski.gd (4 tests, 42 au total) ; tools/ui_flow.gd étendu (télésiège + piste rouge par les boutons).
+- Captures : /mnt/project-files/altitude/magnat/captures/cycleC/S_avant_* et S_apres_* ; outil tools/ski_capture.gd.
+
+## Cycle D, agent « parcours » (12 déc. 2026, branche magnat-parcours) — docs/CYCLE_D_BRIEF.md
+- Hameau : accueil en 3 cartes illustrées (« Achetez et louez », « Bâtissez la ville », « Faites venir skieurs et
+  habitants »), puis parcours guidé de 9 étapes (studio, location, premier loyer, parcelle, chalet, zonage, mairie,
+  piste, rang Village) suivi des rangs Commune et Station. Bandeau « ÉTAPE n / 9 · PRIME » avec un bouton qui ouvre
+  directement la bonne fiche ou le bon outil (annonce la moins chère, page Location, outil Acheter avec la parcelle
+  choisie, chalet ou mairie prêt à poser, piste déjà tracée) ; halo pulsé sur le bouton à toucher, anneau doré sur la
+  parcelle à zoner ; prime à chaque étape (sim/game.gd : HAMEAU_GOALS, ui/guide.gd).
+- Conseiller « Que faire maintenant ? » (toucher le bandeau) : 1 à 3 actions concrètes avec bouton.
+- Bilan mensuel du Hameau en 4 lignes (locations nettes du crédit, chantiers, commune, habitants), détail sur demande.
+- Fiches : action principale en tête (acheter au prix, louer ce bien, « voir le moins cher » d'un immeuble) ;
+  étiquettes « À vendre » hors de portée masquées au Hameau, annonce du studio mise en avant à l'étape 1 ; annonces,
+  rivaux et événements ne s'affichent plus en bandeau pendant le tutoriel (journal inchangé).
+- Sauvegarde : clé optionnelle `guide`. Sans elle, un Hameau déjà lancé (plus de 20 jours, ou bien/parcelle acheté)
+  saute le tutoriel et reprend aux rangs, sans prime rétroactive ; Val Sorbier garde ses objectifs.
+- Tests : tests/test_guide.gd (3 tests, 53 au total) ; tools/ui_flow.gd joue le parcours complet par les boutons ;
+  captures : tools/guide_capture.gd, préfixe G_ dans captures/cycleD/.
+- Restes : l'étape Village dépend de la croissance (80 habitants) et peut prendre plusieurs mois ; le premier bilan
+  de novembre est négatif (intersaison) malgré la mention « l'hiver rapporte bien plus ».
+
+## Cycle D (12-13 déc. 2026, version 13 de la démo) — docs/CYCLE_D_BRIEF.md
+- v12.1 : Hameau à 200 000 €, immeubles avec studios/T2 dès 90 k€, promoteurs qui bâtissent des immeubles ; aide unique
+  aux parties commencées avant (drapeau hameau_v121).
+- Parcours guidé du Hameau (ui/guide.gd, clé `guide`) : accueil en 3 cartes, 9 étapes à primes avec bouton d'action et
+  halo, conseiller « Que faire maintenant ? », bilan en 4 lignes, annonces hors de portée masquées.
+- Toucher une parcelle vide ouvre directement Acheter (ou Bâtir si elle est à vous) ; l'achat enchaîne sur Bâtir.
+- Visuel : caméra 3/4 plus basse et proche, lumière de fin d'après-midi, abords des maisons, routes déneigées, fumées et
+  piétons animés par le GPU (render/village_life.gd), chiens-assis, granges.
+- 53 tests, PARCOURS OK, DÉFILEMENT OK. Perf : hameau 112 / 327 k ; hameau 2 ans 174 / 535 k ; Val Sorbier 177 / 516 k.
+- Restes : pas de ciel dans la vue de départ, pas de montagnes lointaines, Val Sorbier sans les abords ni la vie du village.

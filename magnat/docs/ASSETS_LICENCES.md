@@ -1,0 +1,21 @@
+# Registre des ressources externes
+
+Règle : rien n'entre dans le jeu sans licence lue, usage commercial permis, poids et rendu vérifiés. Budget : 0 à 100 €. Dépensé : 0 €.
+
+| Ressource | Où | Source | Licence | Usage commercial | Attribution |
+|---|---|---|---|---|---|
+| Matières de la rue témoin (`assets/street/mat_*.webp`) : painted_plaster_wall, weathered_plank_siding, rough_wood, stone_wall_04, roof_slates_02, grey_roof_tiles_02, snow_02, snow_01, clean_asphalt, cobblestone_pavement, wood_shutter | retaillées, uniformisées et assemblées par `tools/blender/make_textures.py` | polyhaven.com | CC0 | oui | non exigée |
+| Roche des sommets (`assets/street/rock.webp`) : rock_face_03, cliff_side, marble_cliff_02 | réduites à leur contraste par `tools/blender/make_rock.py` | polyhaven.com | CC0 | oui | non exigée |
+| Open Sans Bold (`ui/theme/fonts/OpenSans-Bold.woff2`) | interface, textes en gras | paquet @fontsource/open-sans | SIL Open Font License 1.1 | oui (ne pas vendre la police seule) | garder la notice de licence (`OpenSans-LICENSE.txt`) |
+| Caladea Bold (`ui/theme/fonts/Caladea-Bold.ttf`) | titres | déjà présente avant cette phase | à revérifier avant publication sur les magasins | | |
+
+Tous les modèles 3D de la rue témoin et du Hameau (bâtiments, équipements publics, véhicules, arbres, passants, mobilier, montagnes) sont **créés pour ce jeu** par les
+scripts de `tools/blender/` : aucun modèle acheté ni téléchargé. Les véhicules ne reproduisent aucune marque.
+Blender (module Python `bpy`) sert à fabriquer les fichiers ; il n'est pas embarqué dans le jeu.
+
+- `assets/hero/*.webp` (accueil) : images rendues dans Blender à partir des modèles du jeu (`tools/blender/accueil.py`), création propre, aucun asset externe.
+- `web/titre.woff2` : sous-ensemble de la police Caladea Bold déjà utilisée par le jeu (même licence).
+- `assets/auction/*.webp` (salle des ventes) et portraits des six concurrents et de la commissaire-priseuse : créations propres (`tools/blender/salle.py`, `portraits.py`), aucun asset externe.
+- `assets/people/*.png` (candidats majordomes, personnages inventés) et `assets/street/skieur*`, `surf*` : créations propres (`tools/blender/portraits.py`, `skieurs.py`), aucun asset externe.
+- `assets/street/pub_{scierie,menuiserie,btp,hydro,fromagerie,brasserie,cars,blanchisserie}*` (`tools/blender/entreprises.py`) et `assets/firms/*.webp` (vues prises dans le jeu) : créations propres, aucun asset externe.
+- `assets/region/carte.webp` (carte de la région) : maquette rendue dans Blender avec les modèles du jeu (`tools/blender/region.py`), création propre, aucun asset externe.
