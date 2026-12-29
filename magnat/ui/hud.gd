@@ -103,6 +103,13 @@ func set_safe(top: float, bottom: float) -> void:
 
 
 func _layout() -> void:
+	# Grands textes : l'écran compte moins de points de large, le bandeau se resserre pour garder les trois vitesses.
+	var tight: bool = size.x < 372.0
+	_cash.add_theme_font_size_override("font_size", 18 if tight else 21)
+	_worth.add_theme_font_size_override("font_size", 15 if tight else 17)
+	(_cash.get_parent().get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if tight else 10)
+	for sb: Button in _speed_btns:
+		sb.custom_minimum_size = Vector2(38.0 if tight else 44.0, 44.0)
 	_top.position = Vector2(10.0, safe_top + 8.0)
 	_top.size = Vector2(size.x - 20.0, 0.0)
 	_objective.position = Vector2(10.0, _top.position.y + _top.size.y + 6.0)

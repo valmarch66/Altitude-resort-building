@@ -16,7 +16,7 @@ const MODELS: Dictionary = {
 const PAVILION_W: float = 8.6      ## largeur du corps central des grands programmes
 const ROWS: int = 52               ## façades, peintures, tenues, puis équipements publics (CivicLook)
 const PAINT_ROW: int = 12
-const PAINTS: Array[String] = ["8d1f22", "24424a", "c9c2b4", "2a3550", "17181a", "6f7478", "39543f", "a97b34", "d8d2c4"]
+const PAINTS: Array[String] = ["a31a1e", "1f3d5c", "e2e1dc", "8f959b", "15161a", "5c6166", "2f4a3c", "c2c6cb", "ecebe7"]
 
 ## Tenues de ski : veste, pantalon, casque (une ligne de palette chacune).
 const OUTFIT_ROW: int = 21

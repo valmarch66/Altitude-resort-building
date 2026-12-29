@@ -111,10 +111,12 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 		body.add_child(_note("Versements programmés : %s par mois." % Catalog.money(m.plan_total())))
 	# Rubriques.
 	var tab: String = String(state.get("tab", "bourse"))
-	body.add_child(pages._seg([["bourse", "Bourse"], ["surs", "Sans risque"], ["mouv", "Actualité"]], tab, func(key: Variant) -> void:
+	body.add_child(pages._seg([["bourse", "Bourse"], ["panier", "Paniers"], ["surs", "Sans risque"], ["mouv", "Actualité"]], tab, func(key: Variant) -> void:
 		state["tab"] = String(key)
 		hud.rerender()))
 	match tab:
+		"panier":
+			_baskets(hud, g, state, body, cash)
 		"surs":
 			_safe(hud, g, state, body, cash)
 		"mouv":
@@ -209,6 +211,37 @@ static func _stake_card(g: Game, a: Dictionary) -> PanelContainer:
 	for t: Array in [[Markets.SEAT, "Siège au conseil : les relations s'améliorent chaque mois"], [Markets.BLOCK, "Minorité de blocage : plus d'enchères contre vous, rachat du groupe facilité"]]:
 		v.add_child(_note(("Acquis à %s. " if s >= float(t[0]) else "À partir de %s. ") % Catalog.pct(float(t[0])) + String(t[1]) + ".", Kit.GREEN if s >= float(t[0]) else Kit.SLATE_SOFT))
 	return c
+
+
+static func _baskets(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer, cash: int) -> void:
+	var pages: Pages = hud.pages
+	body.add_child(_note("Un seul geste pour répartir une somme sur cinq ou six placements. Chaque ligne se revend ensuite séparément."))
+	var amt: int = int(state.get("basket", 50000))
+	body.add_child(pages._seg([[10000, "10 k€"], [50000, "50 k€"], [200000, "200 k€"], [1000000, "1 M€"]], amt, func(k: Variant) -> void:
+		state["basket"] = int(k)
+		hud.rerender()))
+	for b: Dictionary in Markets.BASKETS:
+		var c: PanelContainer = Kit.card()
+		var v: VBoxContainer = Kit.vbox(6)
+		c.add_child(v)
+		v.add_child(Kit.label(String(b["name"]), "H2"))
+		v.add_child(_note(String(b["text"])))
+		var segs: Array = []
+		var words: PackedStringArray = PackedStringArray()
+		for p: Array in (b["mix"] as Array):
+			segs.append([int(float(p[1]) * 100.0), FAMILY_COLORS[Markets.family(String(p[0]))]])
+			words.append("%s %d %%" % [String(Catalog.asset(String(p[0]))["short"]), roundi(float(p[1]) * 100.0)])
+		v.add_child(PagesWealth.share_bar(segs))
+		v.add_child(_note(" · ".join(words)))
+		var go: Button = Kit.button("Acheter ce panier · %s" % Kit.short_money(amt), "Primary", func() -> void:
+			var err: String = g.markets.buy_basket(g, String(b["id"]), amt)
+			if err != "":
+				hud.toast(err, "bad")
+			hud.rerender())
+		go.set_meta("basket", String(b["id"]))
+		go.disabled = amt > cash
+		v.add_child(go)
+		body.add_child(c)
 
 
 static func _safe(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer, cash: int) -> void:

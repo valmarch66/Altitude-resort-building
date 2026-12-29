@@ -1842,12 +1842,36 @@ const MISSIONS: Array[Dictionary] = [
 	{"id": "resort", "text": "Gagnez 50 000 € en un mois avec votre domaine skiable", "reward": 20000},
 	{"id": "works", "text": "Équipez votre domaine (location, école, restaurant...)", "reward": 8000},
 	{"id": "land", "text": "Revendez un terrain nu avec une plus-value", "reward": 8000},
+	{"id": "level3", "text": "Portez votre station de ski au niveau 3", "reward": 40000},
+	{"id": "level6", "text": "Portez votre station de ski au niveau 6", "reward": 120000},
+	{"id": "level10", "text": "Atteignez le niveau 10 de la station de ski", "reward": 500000},
+	{"id": "offers", "text": "Faites tourner trois offres de ski en même temps", "reward": 15000},
+	{"id": "parkings", "text": "Ouvrez les trois parkings des pistes", "reward": 60000},
+	{"id": "world", "text": "Détenez cinq indices mondiaux différents", "reward": 10000},
+	{"id": "board", "text": "Entrez au conseil d'un concurrent (10 % de son capital)", "reward": 25000},
+	{"id": "blocking", "text": "Prenez un tiers du capital d'un concurrent", "reward": 80000},
 	{"id": "attract", "text": "Portez l'attractivité de la station à 80", "reward": 40000},
 ]
 
 
 func mission_met(id: String) -> bool:
 	match id:
+		"level3", "level6", "level10":
+			return city != null and city.domain.level >= int(id.substr(5))
+		"offers":
+			return city != null and city.domain.offers.size() >= Resort.MAX_OFFERS
+		"parkings":
+			return city != null and Resort.has(city.domain, "parking3")
+		"world":
+			var held: int = 0
+			for a: Dictionary in Catalog.ASSETS:
+				held += 1 if Markets.family(String(a["id"])) == "Indices" and markets.position_value(String(a["id"])) >= 500 else 0
+			return held >= 5
+		"board", "blocking":
+			for i: int in Catalog.RIVALS.size():
+				if markets.stake(i) >= (Markets.SEAT if id == "board" else Markets.BLOCK):
+					return true
+			return false
 		"auction":
 			return flags.has("auction_won")
 		"split":

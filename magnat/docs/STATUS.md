@@ -7,6 +7,20 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 7, première livraison (30 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
+- Ski : `sim/ski_plan.gd`, station en dix niveaux proposés par le jeu (pistes et remontées fixées à chaque niveau ; le tracé libre n'est plus demandé au joueur).
+  Le versant est élargi (environ 1 300 m), les skieurs sont dessinés au même plan que la neige, la file d'attente est devant le départ, côté village.
+- Front de neige (`render/snow_front.gd`) : guichets, trois parkings, magasin, bar, garderie, secours. Neuf offres commerciales, trois à la fois (`Resort.OFFERS`),
+  dont le coût grandit avec la station (niveau puissance 1,45).
+- Placements : 28 titres dont dix suivent des années réelles 2015-2025, actions des six concurrents, trois paniers. Voir `PLACEMENTS.md`.
+- Rues : passages piétons, marquages, mobilier, passants à l'arrêt, chiens, lumière de midi adoucie, été sans neige, herbe refaite.
+- Confort (`ui/pages_settings.gd`, bouton en bas de la page Station) : taille des textes, qualité de l'image, trois points de sauvegarde (`SaveStore.write_slot`, `restore_slot`).
+- Huit défis de plus (niveaux de station, offres, parkings, placements).
+- Station avec tous les équipements au meilleur prix, sans offre : 1,2 M€ par an au niveau 1, 3,6 au niveau 4, 6,2 au niveau 6, 14 au niveau 10, soit un retour de deux à trois ans.
+  Sans aucun équipement, une station de niveau 6 ou plus perd de l'argent : c'est voulu.
+- Poids de l'image : 110 à 165 appels de dessin et 1,1 à 1,6 M de triangles en qualité complète. Fluidité sur un vrai iPhone : NON MESURÉE.
+- Pas fait : traduction anglaise, compilation iOS et Android, achat unique. Préparation : `MISE_EN_MAGASIN.md`.
+
 ## Phase 6, les régions (29 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 - Six territoires (`sim/region.gd`, `Region.PLACES`) : Arcelles (départ), Soléane (familiale), Valmire (lac, saison d'été), Forgeval (industrielle),
   Aulneval (réserve), Hautecime (prestige). Chacun a son relief, son lac, ses rues, ses maisons et ses coefficients (prix, chantiers, habitants, skieurs, entreprises).

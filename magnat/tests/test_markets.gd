@@ -95,3 +95,17 @@ func test_save() -> void:
 	var o: Markets = Markets.new()
 	o.from_dict(old, 1)
 	check(o.price("index") == 300.0 and (o.history["index"] as Array).size() == 2 and o.price("usa") > 0.0, "ancienne partie lue")
+
+
+func test_baskets() -> void:
+	var g: Game = _game()
+	g.cash = 5000000
+	for b: Dictionary in Markets.BASKETS:
+		var sum: float = 0.0
+		for p: Array in (b["mix"] as Array):
+			sum += float(p[1])
+		check(is_equal_approx(sum, 1.0), "panier %s complet" % b["name"])
+		var before: int = g.markets.value()
+		check(g.markets.buy_basket(g, String(b["id"]), 100000) == "", "panier %s acheté" % b["name"])
+		check(absi(g.markets.value() - before - 100000) < 1500, "placé, aux frais près")
+	check(g.markets.risk() > 0.0 and g.markets.buy_basket(g, "vif", 900) != "", "minimum exigé")

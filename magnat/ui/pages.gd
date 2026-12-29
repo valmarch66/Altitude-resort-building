@@ -48,6 +48,8 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesResort.page(hud, game, body)
 		"butler":
 			return PagesButler.page(hud, game, state, body)
+		"settings":
+			return PagesSettings.page(hud, game, state, body)
 		"journal":
 			return _journal(body)
 		"invest":
@@ -729,6 +731,7 @@ func _station(body: VBoxContainer) -> Dictionary:
 		body.add_child(_seg(opts, StationView.light_mode, func(k: Variant) -> void:
 			hud.markers.view.set_light_mode(String(k))
 			hud.rerender()))
+	body.add_child(Kit.button("Textes, qualité et points de sauvegarde", "", func() -> void: hud.open_page("settings", -1, {})))
 	body.add_child(Kit.section("Classement des investisseurs"))
 	var board: Array[Array] = [["Vous", game.net_worth(), game.my_lots().size()]]
 	for i2: int in Rivals.total(game):

@@ -26,6 +26,7 @@ const OFFLINE_MAX_DAYS: int = 30
 
 
 func _ready() -> void:
+	PagesSettings.apply_zoom(get_tree().root, PagesSettings.zoom())
 	City.relief = Terrain.height  # la ville du Hameau lit le relief (la simulation ne dépend pas du rendu)
 	game = Game.new()
 	var data: Dictionary = SaveStore.load_data()
@@ -760,6 +761,8 @@ func capture_setup(opts: Dictionary) -> void:
 				hud.close_sheet()
 				hud.clear_toasts()
 				return
+			if opts.has("zoom"):
+				PagesSettings.apply_zoom(get_tree().root, float(opts["zoom"]))
 			if String(opts["sub"]) == "map":
 				hud.clear_toasts()
 				hud.open_map(int(opts.get("id", "-1")))
@@ -767,7 +770,7 @@ func capture_setup(opts: Dictionary) -> void:
 			var target: int = int(opts.get("id", "-1"))
 			if opts.has("firm"):
 				target = int(game.firms.find(String(opts["firm"]))["p"])
-			hud.open_page(String(opts["sub"]), target, {"asset": "fonciere", "who": "jeanne"})
+			hud.open_page(String(opts["sub"]), target, {"asset": String(opts.get("asset", "fonciere")), "tab": String(opts.get("tab", "bourse")), "fam": String(opts.get("fam", "Indices")), "who": "jeanne"})
 			hud.set_sheet_expanded(true)
 			return
 		if p == "hameau_civic":

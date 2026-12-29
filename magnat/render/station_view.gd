@@ -308,8 +308,19 @@ func _exit_tree() -> void:
 	get_viewport().scaling_3d_scale = _scale0
 
 
+static var quality_mode: String = ""
+
+
+## « auto » : complète au départ, baissée si l'appareil ne suit pas ; sinon le choix du joueur est tenu.
+func set_quality_mode(m: String) -> void:
+	quality_mode = m
+	set_quality(2 if m == "auto" else int(m))
+
+
 func _watch_speed(delta: float) -> void:
-	if not OS.has_feature("web") or quality == 0:
+	if quality_mode == "":
+		set_quality_mode(PagesSettings.quality())
+	if not OS.has_feature("web") or quality == 0 or quality_mode != "auto":
 		return
 	_frames += 1
 	_span += delta

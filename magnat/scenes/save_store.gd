@@ -158,3 +158,56 @@ static func erase(hameau: bool = false) -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 		if _web():
 			JavaScriptBridge.eval("try{localStorage.removeItem(%s)}catch(e){}" % JSON.stringify(key_for(hameau) + suffix), true)
+
+
+# ---- Points de sauvegarde choisis par le joueur -------------------------------------------------------
+
+const SLOTS: int = 3
+
+
+static func _slot(hameau: bool, i: int) -> Array[String]:
+	return [path_for(hameau) + ".moment%d" % (i + 1), key_for(hameau) + ".moment%d" % (i + 1)]
+
+
+static func _slot_data(hameau: bool, i: int) -> Dictionary:
+	if not enabled():
+		return {}
+	var at: Array[String] = _slot(hameau, i)
+	var d: Dictionary = _parse(FileAccess.get_file_as_string(at[0])) if FileAccess.file_exists(at[0]) else {}
+	return d if not d.is_empty() else _parse(_raw_web(at[1]))
+
+
+## Vide si l'emplacement est libre, sinon {label, worth}.
+static func slot_info(hameau: bool, i: int) -> Dictionary:
+	var d: Dictionary = _slot_data(hameau, i)
+	return {} if d.is_empty() else {"label": String(d.get("slot_label", "Moment gardé")), "worth": int(d.get("slot_worth", 0))}
+
+
+static func write_slot(g: Game, i: int) -> bool:
+	if not enabled():
+		return false
+	var d: Dictionary = g.to_dict()
+	d["slot_label"] = "%s · %s" % [g.city_name(), g.date_label()]
+	d["slot_worth"] = g.group_worth() if g.city != null else g.net_worth()
+	var at: Array[String] = _slot(g.city != null, i)
+	_store(at[0], at[1], JSON.stringify(d))
+	if _web():
+		JavaScriptBridge.force_fs_sync()
+	return not slot_info(g.city != null, i).is_empty()
+
+
+## Remet un moment gardé à la place de la partie en cours, qui devient la copie de secours.
+static func restore_slot(g: Game, i: int) -> bool:
+	var hameau: bool = g.city != null
+	var d: Dictionary = _slot_data(hameau, i)
+	if not _playable(d, hameau):
+		return false
+	var now: Dictionary = g.to_dict()
+	now["saved_at"] = Time.get_unix_time_from_system()
+	_backed_up[hameau] = true
+	_store(path_for(hameau) + BAK, key_for(hameau) + BAK, JSON.stringify(now))
+	d["saved_at"] = Time.get_unix_time_from_system()
+	_store(path_for(hameau), key_for(hameau), JSON.stringify(d))
+	if _web():
+		JavaScriptBridge.force_fs_sync()
+	return true

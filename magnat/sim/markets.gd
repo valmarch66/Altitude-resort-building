@@ -414,6 +414,30 @@ func sell(g: Game, id: String, frac: float) -> String:
 	return ""
 
 
+## Paniers tout faits : un seul geste, plusieurs placements. [titre, part].
+const BASKETS: Array[Dictionary] = [
+	{"id": "calme", "name": "Prudent", "text": "Surtout des intérêts et des loyers, un peu de bourse.", "mix": [["credit", 0.40], ["scpi", 0.25], ["monde", 0.20], ["or", 0.10], ["foret", 0.05]]},
+	{"id": "juste", "name": "Équilibré", "text": "La moitié en bourse mondiale, le reste pour amortir.", "mix": [["monde", 0.35], ["emergents", 0.08], ["japon", 0.07], ["credit", 0.20], ["scpi", 0.18], ["or", 0.12]]},
+	{"id": "vif", "name": "Dynamique", "text": "Le monde entier en actions, avec une part de technologie.", "mix": [["monde", 0.30], ["usa", 0.20], ["tech", 0.20], ["emergents", 0.12], ["france", 0.10], ["luxe", 0.08]]},
+]
+
+
+func buy_basket(g: Game, id: String, amount: int) -> String:
+	if amount < 10000:
+		return "Montant minimum d'un panier : 10 000 €."
+	if amount > g.cash:
+		return "Trésorerie insuffisante : on n'investit pas à découvert."
+	for b: Dictionary in BASKETS:
+		if String(b["id"]) != id:
+			continue
+		for part: Array in (b["mix"] as Array):
+			var err: String = buy(g, String(part[0]), int(float(amount) * float(part[1])))
+			if err != "":
+				return err
+		return ""
+	return "Panier inconnu."
+
+
 func livret_deposit(g: Game, amount: int) -> String:
 	var room: int = maxi(0, Catalog.LIVRET_CAP - livret)
 	var a: int = mini(amount, room)

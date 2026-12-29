@@ -70,3 +70,20 @@ func test_two_games_stay_separate() -> void:
 	check(int(SaveStore.load_data(false).get("cash", 0)) == 777000, "Val Sorbier intact")
 	check(int(SaveStore.load_data(true).get("cash", 0)) == 88000, "Hameau intact")
 	_end()
+
+
+func test_slots() -> void:
+	_begin()
+	OS.set_environment("MAGNAT_SAVE", "")
+	var g: Game = _hameau(1234567)
+	check(SaveStore.slot_info(true, 1).is_empty(), "emplacement libre")
+	check(SaveStore.write_slot(g, 1), "moment gardé")
+	SaveStore.write(g)
+	g.cash = 42
+	SaveStore.write(g)
+	check(int((SaveStore.load_data(true) as Dictionary)["cash"]) == 42, "la partie continue")
+	check(SaveStore.restore_slot(g, 1), "retour au moment gardé")
+	check(int((SaveStore.load_data(true) as Dictionary)["cash"]) == 1234567, "la partie reprend au bon endroit")
+	check(int(SaveStore._parse(FileAccess.get_file_as_string(SaveStore.path_for(true) + SaveStore.BAK))["cash"]) == 42, "la partie quittée reste en copie de secours")
+	check(not SaveStore.restore_slot(g, 2), "un emplacement vide ne remplace rien")
+	_end()

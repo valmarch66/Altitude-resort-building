@@ -93,7 +93,7 @@ static func offer_effect(d: SkiDomain) -> Dictionary:
 		if d.offers.has(String(o["id"])):
 			e["price"] = float(e["price"]) * float(o["price"])
 			e["spend"] = float(e["spend"]) + float(o["spend"])
-			e["cost"] = int(e["cost"]) + int(float(int(o["cost"])) * (1.0 + 0.55 * float(d.level - 1)))
+			e["cost"] = int(e["cost"]) + int(float(int(o["cost"])) * pow(float(maxi(d.level, 1)), 1.45))
 			gains.append(float(o["crowd"]) - 1.0)
 	gains.sort()
 	gains.reverse()

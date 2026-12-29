@@ -51,13 +51,25 @@ void fragment() {
 	rk = mix(rk, vec3(0.78, 0.81, 0.87), snow * smoothstep(0.50, 0.74, vnoise(p / 9.0 + 2.0) * 0.30 + vnoise(p / 3.4) * 0.16 + n.y * 0.46) * 0.75);
 	vec3 sn = vec3(0.81, 0.81, 0.815) * (0.92 + 0.08 * a + 0.05 * r0);
 	sn = mix(sn, sn * vec3(0.90, 0.95, 1.06), clamp((1.0 - COLOR.r) * 5.0 + (0.6 - s0) * 0.5, 0.0, 0.8));
-	vec3 grass = mix(vec3(0.19, 0.25, 0.085), vec3(0.32, 0.34, 0.14), vnoise(p / 27.0)) * mix(0.75 + 0.5 * vnoise(p / 3.1), 0.86 + 0.28 * a, smoothstep(70.0, 280.0, dist));
+	// Prairie : grandes nappes, touffes et brins de près, fleurs éparses. Rien de tout cela ne compte sous la neige.
+	vec3 grass = mix(vec3(0.23, 0.30, 0.095), vec3(0.36, 0.38, 0.15), vnoise(p / 27.0) * 0.7 + 0.3 * vnoise(p / 7.0)) * (0.88 + 0.26 * a);
+	if (snow < 0.99 && dist < 190.0) {
+		float nearby = 1.0 - smoothstep(60.0, 190.0, dist);
+		float fine = 1.0 - smoothstep(18.0, 75.0, dist);
+		float tufts = vnoise(p * 1.9) * 0.6 + vnoise(p * 4.7 + 3.0) * 0.4;
+		float blades = vnoise(vec2(p.x * 21.0 + p.y * 6.0, p.y * 7.0 - p.x * 2.0));
+		grass *= mix(1.0, 0.72 + 0.56 * tufts, nearby) * mix(1.0, 0.70 + 0.60 * blades, fine);
+		vec2 fc = floor(p * 2.6);
+		float fh = hsh(fc);
+		float fl = step(0.955, fh) * smoothstep(0.55, 0.75, vnoise(p / 8.0 + 11.0)) * (1.0 - smoothstep(0.10, 0.17, length(fract(p * 2.6) - vec2(0.3 + 0.4 * hsh(fc + 7.0), 0.5))));
+		grass = mix(grass, fh > 0.98 ? vec3(0.80, 0.68, 0.16) : vec3(0.80, 0.80, 0.76), fl * nearby);
+	}
 	vec3 c = mix(mix(grass, sn, snow), rk, rock);
 	c *= mix(1.0, COLOR.r, 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	if (dist < 160.0) {
 		vec3 t = texture(mat_n, vec3(p / 5.0, 6.0)).rgb;
-		NORMAL = bump(NORMAL, VERTEX, p, mix(vec2(0.5), t.rg, 1.0 - smoothstep(60.0, 160.0, dist)), 0.8 * (1.0 - rock));
+		NORMAL = bump(NORMAL, VERTEX, p, mix(vec2(0.5), t.rg, 1.0 - smoothstep(60.0, 160.0, dist)), 0.8 * (1.0 - rock) * mix(0.25, 1.0, snow));
 	}
 	float gl = step(0.988, hsh(floor(p * 20.0) + floor(VIEW.xy * 16.0))) * snow * (1.0 - rock) * (1.0 - smoothstep(30.0, 90.0, dist));
 	ALBEDO = c * clouds_on(p);
