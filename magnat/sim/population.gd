@@ -235,7 +235,7 @@ func _supply_and_jobs(c: City, g: Game) -> void:
 	jobs_peak += beds * 0.09
 	if c.has_method("ski_jobs"):
 		jobs_peak += float(c.call("ski_jobs"))
-	jobs_season = jobs_peak * clampf(Catalog.SEASON_DEMAND[g.month_index()] / 0.8, 0.05, 1.0)
+	jobs_season = jobs_peak * clampf(g.season_demand(g.month_index()) / 0.8, 0.05, 1.0)
 
 
 func _wants(c: City, g: Game) -> void:
@@ -257,8 +257,11 @@ func _wants(c: City, g: Game) -> void:
 	ski_cap = (150.0 + 90.0 * float(c.tier) + 25.0 * places) * fa * (1.0 + 0.5 * dt)
 	if c.has_method("ski_capacity"):
 		ski_cap += float(c.call("ski_capacity")) * fa
+	ski_cap *= float(Region.PLACES[g.place]["tour"]) * (1.0 + g.group_tour)
+	for who: String in ["permanents", "familles", "jeunes"]:
+		want[who] = float(want[who]) * float(Region.PLACES[g.place]["res"])
 	want["secondaires"] = ((0.06 + 0.05 * float(c.tier)) * ski_cap + 10.0 * float(c.tier)) * fa
-	var sd: float = Catalog.SEASON_DEMAND[g.month_index()]
+	var sd: float = g.season_demand(g.month_index())
 	var prem: float = 0.12 * clampf(g.attract / 50.0, 0.5, 1.6)
 	want["touristes"] = ski_cap * sd * (1.0 - prem)
 	want["premium"] = ski_cap * sd * prem

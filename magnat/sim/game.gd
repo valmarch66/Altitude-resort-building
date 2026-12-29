@@ -53,6 +53,12 @@ var venue_boost: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
 ## qui suit la taille de la ville (1.0 à Val Sorbier).
 var city: City = null
 var price_factor: float = 1.0
+## Groupe (sim/region.gd) : territoire de cette partie, villages où le joueur n'est pas, et ce que le groupe apporte ici.
+var place: int = 0
+var region: Region = null              ## seulement dans la partie affichée du Hameau
+var branch: bool = false               ## vrai pour un village où le joueur n'est pas (non sauvegardé)
+var group_charm: float = 0.0
+var group_tour: float = 0.0
 
 
 ## Toute action qui modifie la partie (ville, domaine skiable...) peut franchir une étape du parcours du Hameau.
@@ -65,6 +71,9 @@ func _init() -> void:
 # =============================================================================================
 
 func new_game(seed_value: int = 20261211) -> void:
+	place = 0
+	City.place = 0
+	region = null
 	butler = Butler.fresh()
 	rivals = Rivals.new()
 	firms = Firms.new()
@@ -89,12 +98,24 @@ func new_game(seed_value: int = 20261211) -> void:
 
 ## Nouvelle partie « Hameau » : quelques fermes, une chapelle, une route, un téléski ; tout reste à construire.
 func new_hameau(seed_value: int = 20261212) -> void:
+	new_village(0, seed_value, WorldGen.HAMEAU_CASH)
+	region = Region.new()
+
+
+## Nouveau village sur un territoire de la région (0 = Arcelles, le point de départ).
+func new_village(p: int, seed_value: int, purse: int) -> void:
+	place = p
+	City.place = p
+	region = null
+	branch = false
+	group_charm = 0.0
+	group_tour = 0.0
 	butler = Butler.fresh()
 	rivals = Rivals.new()
 	firms = Firms.new()
 	rng = SimRng.new(seed_value)
 	day = 0
-	cash = WorldGen.HAMEAU_CASH
+	cash = purse
 	rate = Catalog.START_RATE
 	attract = 34.0
 	mairie = 60.0
@@ -106,15 +127,15 @@ func new_hameau(seed_value: int = 20261212) -> void:
 	WorldGen.populate_hameau(self)
 	markets.reset(seed_value)
 	Ventures.refresh_effects(self)
-	guide = 0
+	guide = 0 if p == 0 else HAMEAU_GOALS.size() - 3   # ailleurs, seuls les rangs restent à gagner
 	_reset_acc()
 	worth_history = [net_worth()]
 	price_history = [district_prices()]
-	push_news("Bienvenue aux %s. La remontée et sa piste sont à vous : à vous d'en faire une station." % WorldGen.HAMEAU_NAME, "info")
+	push_news("Bienvenue à %s. La remontée et sa piste sont à vous : à vous d'en faire une station." % city_name(), "info")
 
 
 func city_name() -> String:
-	return WorldGen.HAMEAU_NAME if city != null else WorldGen.STATION_NAME
+	return Region.pname(place) if city != null else WorldGen.STATION_NAME
 
 
 func month_index() -> int:
@@ -199,7 +220,7 @@ func plot_listings() -> Array[Building]:
 
 
 func rank() -> int:
-	return Catalog.rank_for(net_worth())
+	return Catalog.rank_for(group_worth())
 
 
 func rank_name() -> String:
@@ -212,7 +233,7 @@ func rank_name() -> String:
 
 ## Attractivité effective : celle de la station plus l'apport des établissements du joueur.
 func station_attract() -> float:
-	return clampf(attract + attract_bonus, 0.0, 100.0)
+	return clampf(attract + attract_bonus + group_charm, 0.0, 100.0)
 
 
 func station_factor() -> float:
@@ -221,7 +242,7 @@ func station_factor() -> float:
 
 func district_price(did: String) -> int:
 	var i: int = Catalog.district_index(did)
-	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor() * (1.0 + venue_boost[i]) * price_factor)
+	return int(float(Catalog.DISTRICTS[i]["price"]) * district_idx[i] * station_factor() * (1.0 + venue_boost[i]) * price_factor * float(Region.PLACES[place]["price"]))
 
 
 func district_prices() -> Array[int]:
@@ -424,7 +445,7 @@ func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
 func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) -> float:
 	var b: Building = building_of(l)
 	var dist: Dictionary = Catalog.district(b.district)
-	var demand: float = Catalog.SEASON_DEMAND[mi] * boost * (0.7 + station_attract() / 200.0)
+	var demand: float = season_demand(mi) * boost * (0.7 + station_attract() / 200.0)
 	if mode == "hotel":
 		demand = maxf(demand, 0.38)  # séminaires et groupes remplissent l'intersaison
 	var appeal: float = 0.72 + 0.22 * float(dist["ski"]) + 0.1 * float(dist["view"]) + 0.07 * float(l.standing - 3)
@@ -439,6 +460,19 @@ func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) ->
 	return clampf(occ * (1.0 + Butler.fill(self, l)), 0.0, 0.97)
 
 
+## Demande touristique du mois : l'été compte davantage au bord d'un lac ou sur un balcon ensoleillé.
+func season_demand(mi: int) -> float:
+	var d: float = Catalog.SEASON_DEMAND[mi]
+	if city != null and mi >= 5 and mi <= 8:
+		d = lerpf(d, [0.62, 0.95, 1.0, 0.50][mi - 5], float(Region.PLACES[place]["summer"]))
+	return d
+
+
+## Patrimoine de tout le groupe : ce village et les autres.
+func group_worth() -> int:
+	return net_worth() + (region.others_worth(self) if region != null else 0)
+
+
 func net_worth() -> int:
 	var w: int = cash
 	for l: Lot in lots:
@@ -450,7 +484,7 @@ func net_worth() -> int:
 	if city != null:
 		w += int(city.pending(self)["paid"])   # chantiers : comptés au prix de revient, moins le prêt à venir
 		w += city.land_value(self) - city.credit_debt()
-		w += firms.value(self) - firms.loan_debt() + firms.deposit + rivals.deals_value()
+		w += firms.value(self) - firms.loan_debt() + firms.deposit + rivals.deals_value() + Sectors.worth(city)
 	return w + markets.value()
 
 
@@ -470,12 +504,19 @@ func rival_count(i: int) -> int:
 # Banque
 # =============================================================================================
 
+## Salaire du joueur : une seule fois, là où il se trouve.
+func salary() -> int:
+	return 0 if branch else Catalog.SALARY
+
+
 func monthly_income() -> int:
-	var inc: int = Catalog.SALARY
+	var inc: int = salary()
 	for l: Lot in lots:
 		if l.owner == 0 and l.rent_mode != "":
 			inc += int(float(est_month_rent(l)) * 0.8)
 	if city != null:
+		for so: Dictionary in Sectors.active(city):
+			inc += int(float(Sectors.year(self, so)) / 12.0 * 0.7)
 		inc += int(float(maxi(0, Resort.year_net(city.domain, city))) / 12.0 * 0.7)   # le domaine skiable rassure la banque
 		for f: Dictionary in firms.mine():
 			inc += int(float(maxi(0, firms.year_net(self, f))) / 12.0 * float(f["share"]) * 0.5)
@@ -499,7 +540,7 @@ func borrow_room() -> int:
 		var pend: Dictionary = city.pending(self)
 		income += int(float(int(pend["rent"])) * 0.8)
 		debt += int(pend["monthly"])
-	return int(float(income) * Catalog.DEBT_RATIO) - debt
+	return int(float(income) * Catalog.DEBT_RATIO) - debt + (region.backing(self) if region != null else 0)
 
 
 ## Capital restant dû, prêts des chantiers en cours compris.
@@ -1209,11 +1250,13 @@ func _program_name(b: Building, p: Dictionary) -> String:
 # =============================================================================================
 
 func step_day() -> void:
+	City.place = place
 	day += 1
 	_step_market()
 	_step_rentals()
 	Ventures.step_day(self)
-	markets.step_day(self)
+	if not branch:
+		markets.step_day(self)
 	for l: Lot in lots:
 		if l.owner == 0 and l.in_works():
 			l.work_days_left -= 1
@@ -1235,7 +1278,10 @@ func step_day() -> void:
 	firms.step_day(self)
 	if city != null:
 		city.step_day(self)
+		Sectors.step_day(self)
 		_check_guide()
+	if region != null:
+		region.step_day(self)
 	if day % Catalog.DAYS_PER_MONTH == 0:
 		_close_month()
 	changed.emit()
@@ -1444,7 +1490,9 @@ func _close_month() -> void:
 				flags["loan_paid"] = true
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
 	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) + int(acc.get("ventures", 0)) - charges - interest
-	var livret_it: int = markets.close_month(self)
+	var livret_it: int = 0 if branch else markets.close_month(self)
+	if city != null:
+		Sectors.close_month(self)
 	var tax: int = firms.property_tax(self, taxable, int(acc["works"]))
 	firms.close_month(self)
 	rivals.close_month(self)
@@ -1454,7 +1502,7 @@ func _close_month() -> void:
 	var wage: int = Butler.month_wage(self)
 	cash -= wage
 	acc["rent_costs"] = int(acc["rent_costs"]) + wage
-	cash += Catalog.SALARY - charges - interest - principal - tax - overdraft
+	cash += salary() - charges - interest - principal - tax - overdraft
 	if cash < Catalog.OVERDRAFT_LIMIT:
 		overdraft_months += 1
 		if overdraft_months >= 3:
@@ -1472,7 +1520,7 @@ func _close_month() -> void:
 	var mi: int = (month_index() + 11) % 12
 	last_report = {
 		"title": "Bilan de %s" % Catalog.MONTH_NAMES[mi],
-		"rent": int(acc["rent"]), "rent_costs": int(acc["rent_costs"]), "salary": Catalog.SALARY, "charges": charges,
+		"rent": int(acc["rent"]), "rent_costs": int(acc["rent_costs"]), "salary": salary(), "charges": charges,
 		"interest": interest, "principal": principal, "tax": tax, "overdraft": overdraft, "works": int(acc["works"]),
 		"build": int(acc["build"]), "sales": int(acc["sales"]), "purchases": int(acc["purchases"]),
 		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
@@ -1499,6 +1547,8 @@ func _close_month() -> void:
 		last_report["partners"] = int(acc.get("partners", 0))
 		last_report["firms_n"] = firms.mine().size()
 		last_report["sites"] = nsite
+		last_report["sectors"] = int(acc.get("sectors", 0))
+		last_report["group"] = int(acc.get("group", 0))
 	if int(acc["rent"]) > 0:
 		flags["rent_month"] = true
 	Ventures.close_month(self)
@@ -1919,6 +1969,8 @@ func push_news(text: String, kind: String) -> void:
 # =============================================================================================
 
 func to_dict() -> Dictionary:
+	if region != null:
+		region.flush(self)   # les villages lointains sont enregistrés à la même date
 	var ls: Array = []
 	for l: Lot in lots:
 		ls.append(l.to_dict())
@@ -1940,6 +1992,9 @@ func to_dict() -> Dictionary:
 		out["city"] = city.to_dict()
 		(out["city"] as Dictionary)["ski"] = city.domain.to_dict()   # clé optionnelle (cycle C)
 		out["guide"] = guide   # clé optionnelle (cycle D)
+		out["place"] = place   # clés optionnelles (phase 6)
+		if region != null:
+			out["region"] = region.to_dict()
 	return out
 
 
@@ -1959,6 +2014,12 @@ func _load_guide(d: Dictionary) -> void:
 func from_dict(d: Dictionary) -> bool:
 	if not d.has("lots") or not d.has("buildings"):
 		return false
+	region = Region.from_dict(d.get("region", {}) as Dictionary) if d.get("city", null) is Dictionary else null
+	place = clampi(int(d.get("place", 0)), 0, Region.PLACES.size() - 1)
+	City.place = place
+	branch = false
+	group_charm = 0.0
+	group_tour = 0.0
 	rng = SimRng.new(int(d.get("rng", 1)))
 	day = int(d.get("day", 0))
 	cash = int(d.get("cash", Catalog.START_CASH))
@@ -2035,6 +2096,8 @@ func from_dict(d: Dictionary) -> bool:
 	else:
 		firms = Firms.new()
 		WorldGen.extend(self)  # anciennes parties : ajoute les nouveaux bâtiments (garages, commerces...)
+	if region != null:
+		region.refresh(self)
 	Ventures.refresh_effects(self)
 	if worth_history.is_empty():
 		worth_history.append(net_worth())

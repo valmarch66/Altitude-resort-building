@@ -18,3 +18,4 @@ Blender (module Python `bpy`) sert à fabriquer les fichiers ; il n'est pas emba
 - `assets/auction/*.webp` (salle des ventes) et portraits des six concurrents et de la commissaire-priseuse : créations propres (`tools/blender/salle.py`, `portraits.py`), aucun asset externe.
 - `assets/people/*.png` (candidats majordomes, personnages inventés) et `assets/street/skieur*`, `surf*` : créations propres (`tools/blender/portraits.py`, `skieurs.py`), aucun asset externe.
 - `assets/street/pub_{scierie,menuiserie,btp,hydro,fromagerie,brasserie,cars,blanchisserie}*` (`tools/blender/entreprises.py`) et `assets/firms/*.webp` (vues prises dans le jeu) : créations propres, aucun asset externe.
+- `assets/region/carte.webp` (carte de la région) : maquette rendue dans Blender avec les modèles du jeu (`tools/blender/region.py`), création propre, aucun asset externe.

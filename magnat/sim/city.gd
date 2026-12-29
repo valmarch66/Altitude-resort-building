@@ -51,6 +51,13 @@ const RAIL_FARE: float = 6.5
 ## Remontée du hameau (gare aval, gare amont).
 const LIFT_BOTTOM: Vector2 = Vector2(48.0, -200.0)
 const LIFT_TOP: Vector2 = Vector2(22.0, -440.0)
+## Territoire en cours de lecture (Region.PLACES) : relief, lac et remontée d'origine en dépendent. Posé par la partie qui s'exécute.
+static var place: int = 0
+const LIFTS: Array[Array] = [[LIFT_BOTTOM, LIFT_TOP], [Vector2(96.0, -200.0), Vector2(128.0, -470.0)], [Vector2(-96.0, -200.0), Vector2(-128.0, -440.0)],
+	[Vector2(-24.0, -200.0), Vector2(-52.0, -420.0)], [Vector2(72.0, -200.0), Vector2(98.0, -430.0)], [Vector2(0.0, -200.0), Vector2(-34.0, -480.0)]]
+## Lac de chaque territoire : centre x, centre z, demi-largeur, demi-profondeur.
+const LAKES: Array[Vector4] = [Vector4(-40.0, 462.0, 96.0, 44.0), Vector4(-120.0, 470.0, 84.0, 46.0), Vector4(-30.0, 236.0, 205.0, 98.0),
+	Vector4(60.0, 466.0, 70.0, 42.0), Vector4(-70.0, 458.0, 120.0, 44.0), Vector4(30.0, 460.0, 88.0, 42.0)]
 ## Centre du hameau (la chapelle).
 const CENTER: Vector2 = Vector2(12.0, -12.0)
 
@@ -194,6 +201,9 @@ var land_paid: Dictionary = {}       ## prix payé pour vos terrains : parcelle 
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
 var build_rebate: float = 0.0      ## remise de vos entreprises sur vos chantiers (Firms.refresh, non sauvegardé)
+var group_rebate: float = 0.0       ## remise de la centrale d'achats du groupe (Region.refresh, non sauvegardé)
+var site_mult: float = float(Region.PLACES[place]["build"])   ## prix des chantiers sur ce territoire
+var sectors: Dictionary = {}        ## secteurs hors grille (sim/sectors.gd), clé optionnelle
 var build_speed: float = 1.0       ## délai des chantiers avec votre entreprise de construction
 var firm_jobs: float = 0.0         ## emplois des entreprises ouvertes
 var domain: SkiDomain = SkiDomain.hameau_start()   ## domaine skiable (sim/ski.gd), clé de sauvegarde `ski`
@@ -309,9 +319,25 @@ func _compute_buildable() -> void:
 			hi = maxf(hi, h)
 		if hi - lo > 6.0:
 			ok = false
-		if Geometry2D.get_closest_point_to_segment(c, LIFT_BOTTOM, LIFT_TOP).distance_to(c) < 16.0:
+		if Geometry2D.get_closest_point_to_segment(c, lift_a(), lift_b()).distance_to(c) < 16.0:
+			ok = false
+		if lake_d(c.x, c.y) < 1.36:
 			ok = false
 		buildable[p] = ok
+
+
+static func lift_a() -> Vector2:
+	return LIFTS[place][0] as Vector2
+
+
+static func lift_b() -> Vector2:
+	return LIFTS[place][1] as Vector2
+
+
+## Distance au lac du territoire : moins de 1 dans l'eau, la rive jusqu'à 1,35.
+static func lake_d(x: float, z: float) -> float:
+	var l: Vector4 = LAKES[place]
+	return Vector2((x - l.x) / l.z, (z - l.y) / l.w).length()
 
 
 static func height(x: float, z: float) -> float:
@@ -479,7 +505,7 @@ func parcel_price(g: Game, p: int) -> int:
 	var v: float = CELL * CELL * 18.0 * float(d["price"]) / 11200.0
 	v *= 1.0 + 0.4 * clampf(1.0 - c.distance_to(CENTER) / 380.0, 0.0, 1.0)
 	v *= 1.35 if road_access(p) else 0.8
-	v *= 1.0 + 0.3 * clampf(1.0 - c.distance_to(LIFT_BOTTOM) / 260.0, 0.0, 1.0)
+	v *= 1.0 + 0.3 * clampf(1.0 - c.distance_to(lift_a()) / 260.0, 0.0, 1.0)
 	v *= 1.0 + clampf(height(c.x, c.y) - height(CENTER.x, CENTER.y), 0.0, 40.0) / 100.0
 	v *= ZONE_PRICE[zone[p]]
 	# Les places publiques voisines valorisent ; équipements, avenue et navette aussi.
@@ -487,7 +513,7 @@ func parcel_price(g: Game, p: int) -> int:
 		if feature[q] == F_PLACE:
 			v *= 1.08
 	v *= uplift(g, p)
-	v *= g.price_factor / 0.45
+	v *= g.price_factor / 0.45 * float(Region.PLACES[g.place]["land"])
 	return int(round(v / 500.0)) * 500
 
 
@@ -602,6 +628,9 @@ func build_road(g: Game, a: Vector2i, b: Vector2i, kind: int = ROAD_STREET) -> S
 	for u: int in path:
 		if _under_building(u):
 			return "Un immeuble occupe ce tracé : contournez-le."
+		for wn: Vector2i in edge_ends(u):
+			if lake_d(node_pos(wn.x, wn.y).x, node_pos(wn.x, wn.y).y) < 1.18:
+				return "Pas de route sur le lac."
 	if g.cash < cost:
 		return "Il vous manque %s." % Catalog.money(cost - g.cash)
 	g.cash -= cost
@@ -677,6 +706,8 @@ func rail_error(g: Game, p: int, credit: bool = false) -> String:
 	if not road_access(p):
 		return "La gare doit toucher une rue."
 	for q: int in rail_path(p):
+		if lake_d(center(q).x, center(q).y) < 1.25:
+			return "Le lac barre la voie : posez la gare plus à l'est ou à l'ouest."
 		if not is_empty(q):
 			return "La voie descend plein sud depuis la gare : une construction la bloque."
 		if owner[q] != COMMUNE and owner[q] != PLAYER:
@@ -843,9 +874,9 @@ func pending(g: Game) -> Dictionary:
 ## Coût du jour : les entreprises augmentent leurs prix quand la ville grandit (services publics et places exceptés).
 func priced(it: Dictionary) -> int:
 	var cost: int = int(it["cost"])
-	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0):
+	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0 and group_rebate <= 0.0 and sectors.is_empty() and site_mult == 1.0):
 		return cost
-	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) / 5000.0)) * 5000
+	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) * (1.0 - group_rebate) * (1.0 - Sectors.rebate(self)) * site_mult / 5000.0)) * 5000
 
 
 ## Fiche d'un projet, réglages compris (voir Promo) : c'est elle qui donne coût, durée et financement.
@@ -1621,7 +1652,7 @@ func _update_demand(g: Game) -> void:
 		civ_attract += float(item(id).get("attract", 0.0))
 	if rail_open():
 		civ_attract += 8.0
-	civ_attract += g.firms.attract(g)
+	civ_attract += g.firms.attract(g) + Sectors.charm(self) + float(Region.PLACES[g.place]["charm"])
 	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(mini(shops, 16)) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
 	g.attract = clampf(g.attract + domain.attract_bonus() * 0.15, 0.0, 100.0)   # domaine skiable du joueur
 	_apply_services(g)
@@ -1745,7 +1776,8 @@ func to_dict() -> Dictionary:
 	return {"zone": zone.duplicate(), "owner": owner.duplicate(), "bld": bld.duplicate(), "feature": feature.duplicate(),
 		"roads": rk, "sites": sites.duplicate(true), "tier": tier, "growth_cd": growth_cd, "built_npc": built_npc,
 		"avenues": av, "civic": civic.duplicate(true), "lines": ls, "applied": applied.duplicate(), "budget": budget.duplicate(), "cost_index": cost_index,
-		"treasury": treasury, "credits": credits.duplicate(true), "land_paid": land_paid.duplicate(), "people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate(), "raises": raises.duplicate(true)}
+		"treasury": treasury, "credits": credits.duplicate(true), "land_paid": land_paid.duplicate(), "people": people.to_dict(), "rounds": rounds.keys(), "rail": rail.duplicate(), "raises": raises.duplicate(true),
+		"sectors": sectors.duplicate(true)}
 
 
 static func from_dict(d: Dictionary) -> City:
@@ -1782,6 +1814,7 @@ static func from_dict(d: Dictionary) -> City:
 		c.feature[p] = F_CIVIC
 	for rk: Variant in (d.get("rounds", []) as Array):
 		c.rounds[int(rk)] = true
+	c.sectors = Sectors.from_dict(d.get("sectors", {}) as Dictionary)
 	c.raises = (d.get("raises", {}) as Dictionary).duplicate(true)
 	var rl: Dictionary = d.get("rail", {}) as Dictionary
 	if rl.has("i") and rl.has("j"):

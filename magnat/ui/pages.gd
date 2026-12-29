@@ -56,6 +56,10 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesInvest.asset(hud, game, state, body)
 		"wealth":
 			return PagesWealth.page(hud, game, state, body)
+		"group":
+			return PagesGroup.page(hud, game, state, body)
+		"sectors":
+			return PagesGroup.sectors(hud, game, id, body)
 		"rivals":
 			return PagesRivals.page(hud, game, state, body)
 		"rival":
@@ -646,6 +650,8 @@ func _works(body: VBoxContainer) -> Dictionary:
 func _station(body: VBoxContainer) -> Dictionary:
 	if game.city != null:
 		body.add_child(PagesResort.entry(hud, game))
+		if game.region != null:
+			body.add_child(PagesGroup.entry(hud, game))
 		body.add_child(PagesRivals.entry(hud, game))
 	var c: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(5)
@@ -742,7 +748,7 @@ func _station(body: VBoxContainer) -> Dictionary:
 	for n: Dictionary in game.news.slice(0, 8):
 		body.add_child(_note("%s · %s" % [_day_label(int(n["day"])), String(n["text"])], Kit.SLATE))
 	body.add_child(Kit.button("Tout le journal", "", func() -> void: hud.open_page("journal", -1)))
-	return {"title": WorldGen.STATION_NAME, "sub": "%s · altitude 1 850 m" % game.season_label(), "live": true}
+	return {"title": game.city_name(), "sub": "%s · altitude %s m" % [game.season_label(), Region.alt_text(game.place)], "live": true}
 
 
 func _day_label(d: int) -> String:

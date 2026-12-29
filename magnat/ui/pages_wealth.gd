@@ -31,7 +31,7 @@ static func assets(g: Game) -> Dictionary:
 		if b.is_plot() and b.plot_owner == 0:
 			d["terrain"] = int(d["terrain"]) + g.plot_value(b) + b.cost_paid
 	if g.city != null:
-		d["terrain"] = int(d["terrain"]) + int(g.city.pending(g)["paid"]) + g.city.land_value(g)
+		d["terrain"] = int(d["terrain"]) + int(g.city.pending(g)["paid"]) + g.city.land_value(g) + Sectors.worth(g.city)
 		d["debt"] = int(d["debt"]) + g.city.credit_debt() + g.firms.loan_debt()
 		d["firms"] = g.firms.value(g)
 		d["placement"] = int(d["placement"]) + g.firms.deposit + g.rivals.deals_value()
@@ -59,6 +59,11 @@ static func month_flow(g: Game) -> Array[Array]:
 		out.append(["Commerces", shops])
 	if g.city != null:
 		out.append(["Domaine skiable", int(float(Resort.year_net(g.city.domain, g.city)) / 12.0)])
+		var sect: int = 0
+		for so: Dictionary in Sectors.active(g.city):
+			sect += int(float(Sectors.year(g, so)) / 12.0)
+		if sect != 0:
+			out.append(["Secteurs", sect])
 		var part: int = 0
 		for f: Dictionary in g.firms.mine():
 			if Firms.is_open(g, f):
@@ -140,6 +145,8 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 	if not deltas.is_empty():
 		v.add_child(Kit.stats_row(deltas, true))
 	body.add_child(c)
+	if g.region != null and not g.region.away.is_empty():
+		body.add_child(Kit.button("Votre groupe : %s, %d villages" % [Kit.short_money(g.group_worth()), g.region.opened(g).size()], "Primary", func() -> void: hud.open_page("group", -1, {})))
 	# Courbe, avec la période au choix.
 	var span: int = int(state.get("span", 12))
 	var vals: Array[int] = hist.slice(maxi(0, hist.size() - span)) if span > 0 else hist.duplicate()
@@ -214,7 +221,7 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 			body.add_child(Kit.button("Voir les %d biens" % mine.size(), "", func() -> void:
 				state["all"] = true
 				hud.rerender()))
-	return {"title": "Mon patrimoine", "sub": g.rank_name(), "live": true}
+	return {"title": "Mon patrimoine", "sub": g.rank_name() if g.region == null or g.region.away.is_empty() else "À %s" % g.city_name(), "live": true}
 
 
 ## Barre de répartition : segments arrondis proportionnels.

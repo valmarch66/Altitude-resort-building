@@ -155,7 +155,7 @@ func demand(g: Game, id: String) -> float:
 		return d
 	if d > 1.0:
 		d = 1.0 + (d - 1.0) * 0.62      # au-delà du village, il faut aller chercher ses clients plus loin
-	return d * conj()
+	return d * conj() * float(Region.PLACES[g.place]["firm"])
 
 
 ## Compte d'un mois : {demand, cap, volume, sales, mat, energy, wages, fixed, costs, ebitda}.
@@ -662,7 +662,7 @@ func close_month(g: Game) -> void:
 		if int(loans[i]["left"]) <= 0:
 			loans.remove_at(i)
 			g.push_news("Crédit de trésorerie entièrement remboursé.", "good")
-	var fee: int = int(STRUCTURES[structure][2])
+	var fee: int = 0 if g.branch else int(STRUCTURES[structure][2])
 	g.cash -= paid + fee
 	g.acc["group_costs"] = int(g.acc.get("group_costs", 0)) + paid + fee
 	_step_cycle(g)

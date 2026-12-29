@@ -7,6 +7,8 @@ extends Control
 signal speed_changed(speed: int)
 signal focus_building(id: int)
 signal film_asked
+signal travel_asked(to: int)                    ## partir pour un autre village du groupe
+signal site_seen(sector: int)                   ## montrer un secteur sur la carte 3D
 signal site_asked(item: String, parcel: int)   ## ouvrir Construire sur une parcelle, entreprise déjà choisie
 
 const TABS: Array[Array] = [["market", "Marché", "market"], ["mine", "Mes biens", "keys"], ["bank", "Banque", "bank"],
@@ -51,6 +53,8 @@ var _refresh_cd: float = 0.0
 var _sheet_tween: Tween
 var _layer_btn: Button
 var compass: Compass
+var map: RegionMap        ## carte de la région ouverte (le temps est alors arrêté)
+var _map_btn: Button
 var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
 var _compass_floor: float = -1.0
 var _sheet_pad: Control
@@ -112,6 +116,7 @@ func _layout() -> void:
 	if _sheet_pad != null:
 		_sheet_pad.custom_minimum_size.y = tab_h + 4.0
 	_layer_btn.position = Vector2(size.x - 12.0 - _layer_btn.size.x, size.y - tab_h - 12.0 - _layer_btn.size.y)
+	_map_btn.position = Vector2(_layer_btn.position.x + _layer_btn.size.x - _map_btn.size.x, _layer_btn.position.y - 8.0 - _map_btn.size.y)
 	if _compass_floor < 0.0:
 		place_compass(-1.0)
 	var sh_h: float = _sheet_height()
@@ -124,7 +129,8 @@ func _layout() -> void:
 func place_compass(floor_y: float) -> void:
 	_compass_floor = floor_y
 	_layer_btn.visible = floor_y < 0.0
-	compass.position = Vector2(size.x - 12.0 - compass.size.x, (floor_y if floor_y >= 0.0 else _layer_btn.position.y - 10.0) - compass.size.y)
+	_map_btn.visible = floor_y < 0.0 and game.region != null
+	compass.position = Vector2(size.x - 12.0 - compass.size.x, (floor_y if floor_y >= 0.0 else (_map_btn if game.region != null else _layer_btn).position.y - 10.0) - compass.size.y)
 
 
 func _sheet_height() -> float:
@@ -263,6 +269,15 @@ func _build_layer_btn() -> void:
 	_layer_btn.toggled.connect(_on_layer_toggled)
 	add_child(_layer_btn)
 	move_child(_layer_btn, markers.get_index() + 1)
+	_map_btn = Kit.button("Région", "Ghost", open_map)
+	_map_btn.custom_minimum_size = Vector2(92, 44)
+	for st: String in ["normal", "hover", "pressed"]:
+		_map_btn.add_theme_stylebox_override(st, sb)
+	for fc2: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_map_btn.add_theme_color_override(fc2, Color.WHITE)
+	_map_btn.add_theme_font_size_override("font_size", 14)
+	add_child(_map_btn)
+	move_child(_map_btn, markers.get_index() + 1)
 	compass = Compass.new()
 	add_child(compass)
 	move_child(compass, markers.get_index() + 1)
@@ -397,7 +412,8 @@ func set_speed(s: int) -> void:
 func refresh_bar() -> void:
 	_cash.text = Catalog.money(game.cash)
 	_cash.add_theme_color_override("font_color", Color("FF8F7E") if game.cash < 0 else Color.WHITE)
-	_worth.text = Catalog.money(game.net_worth())
+	_worth.text = Catalog.money(game.group_worth())
+	_map_btn.visible = game.region != null and _layer_btn.visible
 	_date.text = game.date_label()
 	_season.text = "· " + game.season_label()
 	_rank.text = game.rank_name().to_upper()
@@ -434,7 +450,7 @@ func _refresh_guide() -> void:
 	_obj_kick.visible = true
 	if g.is_empty():
 		_obj_kick.text = "STATION"
-		_obj_label.text = "Les Arcelles sont devenues une station. Continuez à bâtir !"
+		_obj_label.text = "%s est devenue une station. Continuez à bâtir !" % game.city_name()
 		_obj_hint.visible = false
 		_obj_go.visible = false
 	else:
@@ -903,7 +919,7 @@ func close_modal() -> void:
 
 
 func has_modal() -> bool:
-	return _modal != null or hall != null
+	return _modal != null or hall != null or map != null
 
 
 func show_report(r: Dictionary, detail: bool = false) -> void:
@@ -973,13 +989,15 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
 		["Vos entreprises", "%d entreprise%s, impôts et prêts payés" % [int(r.get("firms_n", 0)), "s" if int(r.get("firms_n", 0)) > 1 else ""], int(r.get("firms", 0))],
 		["Vos copromotions", "Mises et retours avec vos partenaires", int(r.get("partners", 0))],
+		["Vos secteurs", "Forêt, versant, lac et alpage", int(r.get("sectors", 0))],
+		["Votre groupe", "Liaisons, services communs, fonds remontés", int(r.get("group", 0))],
 		["Vos chantiers", ("%d en cours · apports versés" % int(r.get("sites", 0))) if int(r.get("sites", 0)) > 0 else "Aucun chantier en cours", -int(r["build"])],
 		["La commune", "Taxes reversées, subventions, entretien", int(r.get("city_net", 0))],
 	]
 	for row: Array in rows:
 		if String(row[0]) == "Vos entreprises" and int(r.get("firms_n", 0)) == 0 and int(row[2]) == 0:
 			continue
-		if String(row[0]) == "Vos copromotions" and int(row[2]) == 0:
+		if String(row[0]) in ["Vos copromotions", "Vos secteurs", "Votre groupe"] and int(row[2]) == 0:
 			continue
 		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
 			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))
@@ -1019,6 +1037,22 @@ func _report_line(title: String, sub: String, value: String, col: Color) -> HBox
 	vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(vl)
 	return h
+
+
+## Carte de la région, sur le village `sel`.
+func open_map(sel: int = -1) -> void:
+	if map != null or game.region == null:
+		return
+	close_modal()
+	close_sheet()
+	clear_toasts()
+	map = RegionMap.new(self, sel)
+	map.closed.connect(func() -> void:
+		map = null
+		refresh_bar())
+	map.travel_asked.connect(func(to: int) -> void: travel_asked.emit(to))
+	add_child(map)
+	move_child(_toasts, -1)   # les bandeaux restent lisibles devant la carte
 
 
 ## Entre dans la salle des ventes (ou y revient pour payer).

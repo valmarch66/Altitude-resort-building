@@ -51,7 +51,7 @@ static func write(g: Game) -> void:
 		f.close()
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
 	if _web():
-		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [JSON.stringify(key_for(hameau)), JSON.stringify(text)], true)
+		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [JSON.stringify(key_for(hameau)), JSON.stringify(_pack(text))], true)
 		JavaScriptBridge.force_fs_sync()
 
 
@@ -75,14 +75,25 @@ static func _store(path: String, key: String, text: String) -> void:
 		f.store_string(text)
 		f.close()
 	if _web():
-		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [JSON.stringify(key), JSON.stringify(text)], true)
+		JavaScriptBridge.eval("try{localStorage.setItem(%s,%s)}catch(e){}" % [JSON.stringify(key), JSON.stringify(_pack(text))], true)
 
 
 static func _raw_web(key: String) -> String:
 	if not _web():
 		return ""
 	var raw: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)||''}catch(e){return ''}})()" % JSON.stringify(key), true)
-	return String(raw) if raw is String else ""
+	return _unpack(String(raw)) if raw is String else ""
+
+
+## Un groupe de plusieurs villages dépasse vite ce que le navigateur accepte de garder : au-delà de 300 000 signes, on compresse.
+static func _pack(text: String) -> String:
+	return text if text.length() < 300000 else "gz1:" + Marshalls.raw_to_base64(text.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP))
+
+
+static func _unpack(text: String) -> String:
+	if not text.begins_with("gz1:"):
+		return text
+	return Marshalls.base64_to_raw(text.substr(4)).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()
 
 
 static func _parse(text: String) -> Dictionary:

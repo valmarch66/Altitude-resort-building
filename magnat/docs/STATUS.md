@@ -7,6 +7,24 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Phase 6, les régions (29 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+- Six territoires (`sim/region.gd`, `Region.PLACES`) : Arcelles (départ), Soléane (familiale), Valmire (lac, saison d'été), Forgeval (industrielle),
+  Aulneval (réserve), Hautecime (prestige). Chacun a son relief, son lac, ses rues, ses maisons et ses coefficients (prix, chantiers, habitants, skieurs, entreprises).
+  Ils s'ouvrent quand Arcelles est un village et selon le patrimoine du groupe (2 à 9 M€), contre des droits (450 k€ à 1,8 M€) et une dotation.
+- Chaque village ouvert est une vraie partie (`Game`) qui continue d'avancer quand on n'y est pas (`Region.away`), sans second salaire ni seconds placements.
+  En jeu, un seul village lointain avance par image (`Region.lazy`, `tick`) ; tout est rattrapé avant un voyage, une clôture ou une sauvegarde.
+- Voyager (`Region.travel`, `main._travel`) échange le contenu de la partie affichée et reconstruit la vue 3D derrière un voile.
+- Groupe : transferts, trésorerie centralisée, caution pour emprunter, liaisons (autocar, train, téléphérique), quatre services communs, dont l'intégration fiscale (holding).
+- Secteurs (`sim/sectors.gd`, `render/sector_look.gd`) : forêt, versant, lac, alpage autour de chaque village, un aménagement au choix parmi deux.
+- Écrans : carte de la région (`ui/region_map.gd`, bouton « Région »), pages « Votre groupe » et « Les secteurs » (`ui/pages_group.gd`). Image : `tools/blender/region.py`.
+- `City.place` et `Terrain` sont statiques : toute partie qui avance ou se charge pose son territoire, et `StationView.setup` celui qu'elle affiche.
+- Sauvegarde : clés facultatives `place`, `region`, `city.sectors`. Dans le navigateur, une partie de plus de 300 000 signes est compressée (`SaveStore._pack`) :
+  six villages après deux ans font 1,4 Mo, 160 Ko compressés. Une version plus ancienne du jeu ne saurait pas relire une partie compressée.
+- Vérifié : 113 tests, parcours au doigt complet, version web ouverte dans un navigateur émulant un iPhone (partie compressée relue, carte ouverte). Fluidité sur un vrai iPhone non mesurée.
+- Contrôle : `tests/test_region.gd`, étape `_region` du parcours au doigt, `tools/balance_region.gd` (3 ans avec 1 M€, avant le dernier réglage de Soléane) : Arcelles inchangé
+  (3,5 à 4 M€ en vendant, 6,1 à 7,1 M€ en louant), autres territoires de 4 à 16 M€.
+- Reste possible : fusion d'entreprises, liaisons visibles dans les villages en 3D, identité architecturale propre à chaque territoire (mêmes modèles partout).
+
 ## Phase 5, concurrence et enchères (29 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
 - Concurrents : `sim/rivals.gd` (classe `Rivals`, `game.rivals`), six groupes inventés dans `Catalog.RIVALS` (trois dans Val Sorbier). Goûts, humeur,
   caisse, crises ; ils réservent des terrains (rachetables), bâtissent, achètent des biens et des affaires familiales, proposent rachats et copromotions.

@@ -41,6 +41,7 @@ var last: Dictionary = {}      ## dernier bilan mensuel des forfaits
 var version: int = 0           ## change à chaque modification visible
 var pass_price: int = 24       ## forfait journée (€), fixé par le joueur (voir Resort)
 var power: float = 1.0         ## entretien, baissé par votre centrale (Firms.refresh, non sauvegardé)
+var reach: float = 1.0         ## neige du territoire et forfait commun du groupe (Region.refresh, non sauvegardé)
 var coach: float = 1.0         ## skieurs amenés par vos autocars
 var works: Dictionary = {}     ## équipements du domaine : identifiant -> jours de travaux restants (0 : ouvert)
 var history: Array[int] = []   ## résultat net des 24 derniers mois
@@ -56,10 +57,10 @@ static func lift_def(kind: String) -> Dictionary:
 ## Domaine de départ du Hameau : le petit télésiège de la commune et sa piste verte.
 static func hameau_start() -> SkiDomain:
 	var s: SkiDomain = SkiDomain.new()
-	s.lifts.append({"kind": "teleski", "a": City.LIFT_BOTTOM, "b": City.LIFT_TOP, "left": 0, "days": 1,
-		"name": "Télésiège des Arcelles", "orig": true})
-	s.pistes.append({"lift": 0, "color": 0, "pts": trace(City.LIFT_TOP, City.LIFT_BOTTOM, 0, 1.0, [[City.LIFT_BOTTOM, City.LIFT_TOP]]), "w": COLOR_WIDTH[0],
-		"left": 0, "days": 1, "name": "Les Arcelles", "orig": true})
+	s.lifts.append({"kind": "teleski", "a": City.lift_a(), "b": City.lift_b(), "left": 0, "days": 1,
+		"name": "Télésiège des Arcelles" if City.place == 0 else "Télésiège %s" % Region.of_name(City.place), "orig": true})
+	s.pistes.append({"lift": 0, "color": 0, "pts": trace(City.lift_b(), City.lift_a(), 0, 1.0, [[City.lift_a(), City.lift_b()]]), "w": COLOR_WIDTH[0],
+		"left": 0, "days": 1, "name": "Les Arcelles" if City.place == 0 else "La Première", "orig": true})
 	return s
 
 
@@ -511,8 +512,8 @@ static func from_dict(d: Dictionary) -> SkiDomain:
 		if not v is Dictionary:
 			continue
 		var e: Dictionary = v
-		s.lifts.append({"kind": String(lift_def(String(e.get("kind", "teleski")))["id"]), "a": _v2(e.get("a"), City.LIFT_BOTTOM),
-			"b": _v2(e.get("b"), City.LIFT_TOP), "left": int(e.get("left", 0)), "days": maxi(1, int(e.get("days", 1))),
+		s.lifts.append({"kind": String(lift_def(String(e.get("kind", "teleski")))["id"]), "a": _v2(e.get("a"), City.lift_a()),
+			"b": _v2(e.get("b"), City.lift_b()), "left": int(e.get("left", 0)), "days": maxi(1, int(e.get("days", 1))),
 			"name": String(e.get("name", "Télésiège")).replace("Téléski", "Télésiège"), "orig": bool(e.get("orig", false))})
 	for v2: Variant in (d.get("pistes", []) as Array):
 		if not v2 is Dictionary:

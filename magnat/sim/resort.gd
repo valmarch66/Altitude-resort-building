@@ -100,7 +100,7 @@ static func demand(d: SkiDomain, city: City, month: int, price: int) -> float:
 	var clients: float = 40.0 + 0.06 * d.capacity()
 	if city != null:
 		clients += float(city.tourists) * 0.75 + float(city.pop) * 0.20
-	return clients * d.coach * (0.6 + 0.8 * appeal(d)) * price_effect(float(price), float(fair_price(d))) * season(d, month)
+	return clients * d.coach * d.reach * (0.6 + 0.8 * appeal(d)) * price_effect(float(price), float(fair_price(d))) * season(d, month)
 
 
 ## Compte d'exploitation d'un mois : {riders, demand, capacity, passes, extras, revenue, staff, groom, upkeep, costs, net}.

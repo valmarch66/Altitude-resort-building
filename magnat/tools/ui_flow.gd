@@ -165,6 +165,7 @@ func _initialize() -> void:
 	await _transports()
 	await _vente()
 	await _grand()
+	await _region()
 	print("\n%s" % ("PARCOURS OK" if fails == 0 else "%d ÉCHEC(S)" % fails))
 	quit(1 if fails > 0 else 0)
 
@@ -737,6 +738,56 @@ func _vente() -> void:
 	_check(b.kind == "gone" and c.is_empty(p), "immeuble démoli, parcelle libre (%s)" % bm.message)
 	await _frames(5)
 	await _press("Terminer")
+
+
+## La région : s'installer, envoyer des fonds, ouvrir une ligne, voyager, aménager un secteur, revenir.
+func _region() -> void:
+	hud.close_modal()
+	hud.close_sheet()
+	game.city.tier = maxi(1, game.city.tier)
+	game.cash = 30000000
+	hud.set_speed(0)
+	await _press("Région")
+	_check(hud.map != null and hud.has_modal(), "carte ouverte, temps arrêté")
+	await _press("Soléane")
+	await _press("600 k€")
+	await _press("S'installer")
+	_check(game.region.is_open(game, 1) and (game.region.away[1] as Game).cash == 600000, "Soléane ouverte avec sa dotation")
+	await _press_meta("fund", [0, 200000])
+	_check((game.region.away[1] as Game).cash == 800000, "fonds envoyés")
+	await _press("Ligne d'autocars")
+	_check(game.region.links.size() == 1, "ligne d'autocars lancée")
+	var worth: int = game.group_worth()
+	var before: StationView = main.get("view")
+	await _press("S'y rendre")
+	await _frames(260)
+	_check(game.place == 1 and hud.map == null and main.get("view") != before, "arrivée à Soléane")
+	_check(absi(game.group_worth() - worth) < worth / 1000, "patrimoine du groupe inchangé par le voyage (%d, %d)" % [worth, game.group_worth()])
+	hud.open_page("station", -1, {})
+	await _press("Secteurs ·")
+	await _press("Acheter ·")
+	_check(game.city.sectors.has("foret"), "forêt achetée")
+	await _press("Aménager ·")
+	_check(String((game.city.sectors["foret"] as Dictionary)["opt"]) == "bois", "exploitation lancée")
+	for i: int in 45:
+		game.step_day()
+		hud.close_modal()
+	while game.region.tick(game):
+		pass
+	_check(Sectors.active(game.city).size() == 1 and int(game.region.links[0]["left"]) == 0, "secteur et ligne ouverts")
+	hud.close_sheet()
+	hud.open_page("group", -1, {})
+	await _press("Laisser 100 k€")
+	_check(game.region.pool, "trésorerie centralisée")
+	game.cash = 5000000
+	hud.rerender()
+	await _press("Mettre en place · 140")
+	_check(game.region.services.has("achats"), "centrale d'achats")
+	await _press("Ouvrir la carte")
+	await _press("Arcelles")
+	await _press("S'y rendre")
+	await _frames(260)
+	_check(game.place == 0 and game.region.is_open(game, 1), "retour à Arcelles")
 
 
 ## Dernier bouton visible portant ce texte (l'outil et l'action ont parfois le même nom).

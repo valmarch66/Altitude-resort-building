@@ -91,6 +91,11 @@ func _ready() -> void:
 		var yaw: float = deg_to_rad(look)
 		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * (46.0 if wide else 34.0), 116.0 if wide else 84.0, 0.7))
 	hud.film_asked.connect(_play_film)
+	hud.travel_asked.connect(_travel)
+	hud.site_seen.connect(func(i: int) -> void:
+		var s: Vector2 = Sectors.at(game.place, String(Sectors.LIST[i]["id"]))
+		var yaw: float = deg_to_rad(rig.yaw_deg)
+		rig.focus_on(Vector3(s.x, 0.0, s.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * 54.0, 135.0, 0.9))
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
@@ -158,6 +163,9 @@ func _process(delta: float) -> void:
 			rig.yaw_deg = sin(Time.get_ticks_msec() * 0.00012) * 18.0
 		return
 	hud.compass.yaw = rig.yaw_deg
+	if game.region != null:
+		game.region.lazy = true
+		game.region.tick(game)   # un village lointain à la fois : jamais d'à-coup
 	var running: bool = not hud.has_modal()
 	if running:
 		_acc += delta * DAYS_PER_SEC[hud.speed]
@@ -178,7 +186,7 @@ func _process(delta: float) -> void:
 		view.set_summer(_summer)
 	_save_cd -= delta
 	if _save_cd <= 0.0:
-		_save_cd = 25.0
+		_save_cd = 25.0 if game.region == null or game.region.away.size() < 3 else 75.0   # un grand groupe est plus long à écrire
 		SaveStore.write(game)
 
 
@@ -207,6 +215,12 @@ func _on_tap(pos: Vector2) -> void:
 		var gp: Variant = rig.screen_to_ground(pos)
 		if game.city != null and gp != null:
 			var gq: int = City.parcel_at((gp as Vector3).x, (gp as Vector3).z)
+			var gs: int = Sectors.near(game.place, Vector2((gp as Vector3).x, (gp as Vector3).z)) if gq < 0 else -1
+			if gs >= 0:
+				hud._stack.clear()
+				hud.open_page("sectors", gs, {})
+				hud.site_seen.emit(gs)
+				return
 			if not game.firms.at(gq).is_empty():
 				hud._stack.clear()
 				hud.open_page("firm", gq, {})
@@ -362,7 +376,7 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 	var hg: Game = Game.new()
 	var has_hameau: bool = not hd.is_empty() and hg.from_dict(hd) and hg.city != null
 	if has_hameau:
-		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.net_worth())], "Accent", _launch.bind(true, false)))
+		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.group_worth())], "Accent", _launch.bind(true, false)))
 	var nh: Button = Kit.button("Nouvelle partie : le Hameau", "Primary" if has_hameau else "Accent")
 	nh.pressed.connect(func() -> void:
 		if has_hameau and not nh.has_meta("armed"):
@@ -444,6 +458,61 @@ func _rebuild_view() -> void:
 	view.set_summer(_summer)
 	hud.refresh_bar()
 	build_mode.sync_visibility()
+
+
+## Partir pour un autre village : un voile porte son nom pendant que la vallée change, puis la caméra descend.
+func _travel(to: int) -> void:
+	if game.region == null or has_meta("travelling"):
+		return
+	set_meta("travelling", true)
+	var veil: ColorRect = ColorRect.new()
+	veil.color = RegionMap.NIGHT
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	veil.theme = hud.theme
+	layer.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var v: VBoxContainer = Kit.vbox(4)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	veil.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var d: Dictionary = Region.place(to)
+	var n: Label = Kit.label(String(d["name"]), "Title")
+	n.add_theme_font_override("font", Kit.display_font())
+	n.add_theme_font_size_override("font_size", 46)
+	n.add_theme_color_override("font_color", Color.WHITE)
+	var s: Label = Kit.label("%s · %s m" % [String(d["kind"]), Region.alt_text(to)], "Light")
+	for l: Label in [n, s]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	veil.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.tween_property(veil, "modulate:a", 1.0, 0.35)
+	tw.tween_interval(0.12)
+	await tw.finished
+	if hud.map != null:
+		hud.map.leave()
+	hud.close_sheet()
+	hud.clear_toasts()
+	build_mode.reset()
+	hud.markers.layer = ""
+	hud.markers.selected = -1
+	hud.markers.highlight = -1
+	_focused = -1
+	game.region.travel(game, to)
+	SaveStore.write(game)
+	_summer = SUMMER_BY_MONTH[game.month_index()]
+	_rebuild_view()
+	rig.yaw_deg = HOME_YAW + 30.0
+	rig.focus_on(_home(), 560.0, 0.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	rig.focus_on(_home(), _home_distance() + 40.0, 2.2)
+	create_tween().tween_property(rig, "yaw_deg", HOME_YAW, 2.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var out: Tween = create_tween()
+	out.tween_property(veil, "modulate:a", 0.0, 0.6)
+	out.tween_callback(veil.queue_free)
+	remove_meta("travelling")
+	hud.refresh_bar()
 
 
 const HOME_YAW: float = -28.0
@@ -565,6 +634,32 @@ func _capture_hameau(days: int) -> void:
 		game.buildings.size(), game.city.roads.size(), Catalog.money(game.cash)])
 
 
+## Groupe de démonstration pour les captures : n villages de plus, quelques mois, lignes et services.
+func _capture_group(n: int) -> void:
+	var keep: int = game.cash
+	game.cash = 90000000
+	game.city.tier = maxi(1, game.city.tier)
+	for p: int in range(1, n + 1):
+		game.region.found(game, p, 600000)
+	if n > 1:
+		game.region.build_link(game, 0, 1, "train")
+		game.region.build_link(game, 0, 2, "bus")
+		game.region.start_service(game, "achats")
+	if n > 4:
+		game.region.build_link(game, 0, 5, "cable")
+	for d: int in 185:
+		for p2: int in game.region.away:
+			if d % 10 == 0:
+				AutoPlayer.play(game.region.away[p2] as Game)
+				City.place = game.place
+		game.step_day()
+	if n > 2:
+		game.region.build_link(game, 2, 3, "train")
+	game.cash = keep + 2500000
+	hud.close_modal()
+	hud.clear_toasts()
+
+
 ## Préparation d'une capture (outil tools/capture.gd).
 func capture_setup(opts: Dictionary) -> void:
 	if opts.has("page"):
@@ -626,6 +721,38 @@ func capture_setup(opts: Dictionary) -> void:
 						Auctions.act(game, "bid")
 					hud.hall._refresh()
 					return
+			if opts.has("away"):
+				_capture_group(int(opts["away"]))
+			if opts.has("go"):
+				if not game.region.is_open(game, int(opts["go"])):
+					_capture_group(5)
+				game.region.travel(game, int(opts["go"]))
+				_summer = SUMMER_BY_MONTH[game.month_index()] if not opts.has("summer") else float(opts["summer"])
+				_rebuild_view()
+				rig.focus_on(Vector3(float(opts.get("cx", "32")), 0.0, float(opts.get("cz", "-72"))), float(opts.get("dist", "245")), 0.0)
+				rig.yaw_deg = float(opts.get("yaw", "-28"))
+			if opts.has("sectors"):
+				game.cash += 9000000
+				game.city.tier = 2
+				var so: String = String(opts["sectors"])
+				for sd: Dictionary in Sectors.LIST:
+					Sectors.buy(game, String(sd["id"]))
+					if so != "bought":
+						Sectors.build(game, String(sd["id"]), String(((sd["options"] as Array)[int(so)] as Dictionary)["id"]))
+				for sdd: int in 131:
+					game.step_day()
+				hud.close_modal()
+				view.refresh()
+			if opts.has("seen"):
+				hud.site_seen.emit(int(opts["seen"]))
+			if String(opts["sub"]) == "none":
+				hud.close_sheet()
+				hud.clear_toasts()
+				return
+			if String(opts["sub"]) == "map":
+				hud.clear_toasts()
+				hud.open_map(int(opts.get("id", "-1")))
+				return
 			var target: int = int(opts.get("id", "-1"))
 			if opts.has("firm"):
 				target = int(game.firms.find(String(opts["firm"]))["p"])

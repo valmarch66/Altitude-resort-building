@@ -120,8 +120,11 @@ func setup(g: Game) -> void:
 	houses.mat = kit_mat
 	add_child(houses)
 	_build_environment()
+	City.place = g.place
+	Terrain.bare = g.city == null
 	_build_terrain()
 	if g.city != null:
+		_build_lake()
 		_road_paths = _city_runs()
 		_build_ski(g.city.domain, 0)
 		_build_forest()
@@ -327,6 +330,8 @@ func set_summer(v: float) -> void:
 	cycle.cover = 0.75 * (1.0 - smoothstep(0.6, 1.0, summer))
 	refresh_light()
 	terrain_mat.set_shader_parameter("snowline", lerpf(-9999.0, 260.0, summer))
+	if _water != null:
+		(_water.material_override as ShaderMaterial).set_shader_parameter("summer", summer)
 	if _walkers != null:
 		VillageLife.walkers_season(_walkers, summer)
 	if ski != null:
@@ -406,6 +411,31 @@ func _build_terrain() -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+## Eau du lac : bleue l'été, prise par la glace et la neige en hiver.
+var _water: MeshInstance3D
+
+
+func _build_lake() -> void:
+	var l: Vector4 = City.LAKES[game.place]
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var y: float = Terrain.lake_level()
+	for i: int in 48:
+		var a: float = TAU * float(i) / 48.0
+		var b: float = TAU * float(i + 1) / 48.0
+		for q: Vector2 in [Vector2.ZERO, Vector2(cos(a), sin(a)), Vector2(cos(b), sin(b))]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(q)
+			st.add_vertex(Vector3(l.x + q.x * l.z * 1.08, y, l.y + q.y * l.w * 1.08))
+	_water = MeshInstance3D.new()
+	_water.mesh = st.commit()
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = load("res://render/lake.gdshader") as Shader
+	_water.material_override = m
+	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_water)
 
 
 ## Hauteur exacte de la surface affichée du relief (mêmes facettes et même choix de diagonale que le maillage) :
@@ -844,6 +874,10 @@ func _build_forest() -> void:
 			var p2: Vector2 = Vector2(px, pz)
 			if ski.near_corridor(p2, 7.0):
 				continue
+			if game.city != null and game.place == 3 and p2.distance_to(SectorLook.FORGE) < 38.0:
+				continue
+			if game.city != null and (City.lake_d(px, pz) < 1.16 or Sectors.near(game.place, p2) >= 0):
+				continue
 			if _near_roads(p2, road_paths, 9.0):
 				continue
 			if _near_buildings(p2):
@@ -1203,6 +1237,8 @@ func _rebuild_life() -> void:
 				cars.append(t)
 		if _chim.has(b.id):
 			chim.append_array(_chim[b.id] as PackedVector3Array)
+	if game.city != null:
+		chim.append_array(SectorLook.smoke_of(game.place))
 	parked.items.clear()
 	for i: int in cars.size():
 		var h: int = SimRng.hash2(i, int(cars[i].origin.x), 919)
@@ -1410,6 +1446,8 @@ func _city_runs() -> Array[PackedVector2Array]:
 func _tree_allowed(p: Vector2) -> bool:
 	var c: City = game.city
 	if ski != null and ski.near_corridor(p, 7.0):
+		return false
+	if City.lake_d(p.x, p.y) < 1.14:
 		return false
 	var q: int = City.parcel_at(p.x, p.y)
 	if q < 0:
@@ -1625,6 +1663,7 @@ func _rebuild_feats() -> void:
 	for n: Vector2i in c.all_stops():
 		var sp: Vector3 = CityRoads.stop_spot(c, n)
 		CivicMesh.shelter(k, Vector3(sp.x, Terrain.height(sp.x, sp.z), sp.z), sp.y)
+	SectorLook.build(self, k, c, _civic_keys, _civic_firs)
 	_city_feats = _add_mesh(k, true)
 
 
