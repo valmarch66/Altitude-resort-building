@@ -102,20 +102,26 @@ void fragment() {
 		} else {
 			rs = road_snow(p, n1, n2, n3);
 		}
+		// Distance au carrefour (rues du Hameau) : les ornières s'y dispersent au lieu de s'arrêter net.
+		bool zeb = world > 0.5 && zone < 0.5 && COLOR.r < 0.5;
+		float at = cell * 0.5 - abs(fract((p.y - origin.x) / cell) - 0.5) * cell;
+		if (zeb) { rs.y *= smoothstep(4.6, 8.6, at + (n2 - 0.5) * 2.0); }
 		float thaw = vnoise(vec2(p.y * 0.17, sign(p.x) * 5.0 + d * 0.8));
-		float depth = cover * 1.55 - 0.25 + rs.z * 0.6 + (n1 - 0.5) * 0.7 + (n3 - 0.5) * 0.30 + (n4 - 0.5) * 0.16 * near;
+		float still = smoothstep(0.02, 0.25, cover);     // l'été, plus rien ne reste sur l'enrobé
+		rs.z *= still;
+		float depth = cover * 1.55 - 0.25 - 0.4 * (1.0 - still) + rs.z * 0.6 + (n1 - 0.5) * 0.7 + (n3 - 0.5) * 0.30 + (n4 - 0.5) * 0.16 * near;
 		s = smoothstep(0.02, 0.34, depth - rs.y * (0.30 + 0.62 * thaw));
 		// Entre deux dégels, la trace reste blanche et tassée ; de loin, le contraste s'adoucit.
-		s = max(s, 0.92 - 0.75 * smoothstep(0.42, 0.72, thaw) - 0.10 * n3 + 0.35 * smoothstep(60.0, 220.0, dist));
-		s = clamp(s, mix(0.60, 0.12, smoothstep(0.50, 0.80, thaw)), 1.0);
+		s = max(s, still * (0.92 - 0.75 * smoothstep(0.42, 0.72, thaw) - 0.10 * n3 + 0.35 * smoothstep(60.0, 220.0, dist)));
+		s = clamp(s, still * mix(0.70, 0.40, smoothstep(0.50, 0.80, thaw)), 1.0);
 		float slush = s * (1.0 - smoothstep(0.30, 0.95, depth - rs.y * (0.30 + 0.62 * thaw))) ;
-		float wet = smoothstep(0.62, 0.95, thaw * 0.75 + n2 * 0.40 + (0.30 - a.g) * 0.9) * (1.0 - s) * (1.0 - s);
+		float wet = smoothstep(0.62, 0.95, thaw * 0.75 + n2 * 0.40 + (0.30 - a.g) * 0.9) * (1.0 - s) * (1.0 - s) * (0.15 + 0.85 * still);
 		// Bandes de roulement imprimées, en chevrons, là où la neige tient encore.
 		float lane = fract(p.x * 4.4);
 		float tread = smoothstep(0.30, 0.55, abs(fract(p.y * 7.0 + abs(lane - 0.5) * 1.7) - 0.5) * 2.0) * rs.y * s * near;
 		h = (rs.x - 0.010 * tread) * smoothstep(0.0, 1.0, s) * 0.55 + 0.004 * n4 * s * near;
-		vec3 asph = vec3(0.115, 0.110, 0.108) * a * 4.0 * (0.70 + 0.6 * n1);
-		asph *= mix(1.0, 0.50, wet);
+		vec3 asph = vec3(0.165, 0.158, 0.152) * a * 4.0 * (0.70 + 0.6 * n1);
+		asph *= mix(1.0, 0.70, wet);
 		asph = mix(asph, vec3(0.42, 0.42, 0.44), 0.35 * n3 * (1.0 - wet));   // pellicule de sel et de givre
 		vec3 pack_ = mix(vec3(0.46, 0.47, 0.50), snow, smoothstep(0.15, 0.95, depth - rs.y * 0.9));
 		pack_ *= mix(vec3(1.0), vec3(0.66, 0.62, 0.58), slush * (0.45 + 0.55 * n2));
@@ -125,6 +131,21 @@ void fragment() {
 		float grit = step(0.90, hsh(gc)) * (1.0 - smoothstep(0.10, 0.30, length(fract(g * 21.0) - 0.5 + (vec2(hsh(gc + 3.0), hsh(gc + 9.0)) - 0.5) * 0.5)));
 		grit *= smoothstep(0.42, 0.7, n1 + rs.y * 0.25) * (1.0 - smoothstep(7.0, 20.0, dist));
 		pack_ = mix(pack_, vec3(0.22, 0.17, 0.13), grit * 0.75 * (1.0 - rs.z));
+		// Peinture routière : axe, rives et passages piétons, usés, et grattés par la lame l'hiver.
+		float mark = 0.0;
+		if (zone < 0.5) {
+			float worn = smoothstep(0.18, 0.50, n2 * 0.5 + n3 * 0.5 + 0.10);
+			float aa = max(fwidth(p.x), fwidth(p.y)) * 0.75;
+			float axis = (1.0 - smoothstep(0.055, 0.055 + aa, d)) * step(0.5, fract(p.y / 6.0));
+			if (zeb && at > 7.6) { axis = 0.0; }
+			float band = zeb ? smoothstep(8.0, 8.35, at + (n3 - 0.5) * 0.5) * smoothstep(10.8, 10.45, at + (n2 - 0.5) * 0.5) : 0.0;
+			if (band > 0.0) {
+				axis = (1.0 - smoothstep(0.27, 0.27 + aa, abs(fract(p.x / 1.06 + 0.5) - 0.5) * 1.06)) * step(d, 3.05) * band;
+				s *= 1.0 - 0.5 * band;
+			}
+			mark = axis * worn;
+		}
+		asph = mix(asph, vec3(0.62, 0.62, 0.60), mark * 0.85);
 		c = mix(asph, pack_, s);
 		rough = mix(mix(0.72, 0.20, wet), mix(0.80, 0.48, slush), s);
 		spec = mix(mix(0.35, 0.42, wet), 0.32, s);
@@ -140,10 +161,11 @@ void fragment() {
 		c = (curb ? vec3(0.27, 0.27, 0.28) : vec3(0.215, 0.20, 0.19)) * a * 4.0 * (0.75 + 0.5 * n1);
 		if (curb) { c *= 0.45 + 0.55 * smoothstep(0.0, 0.025, abs(fract(p.y) - 0.5)); }
 		float path = 1.0 - smoothstep(0.30, 0.95, abs(d - 4.50) + (n1 - 0.5) * 1.1);
-		float depth = cover * 1.5 - 0.22 - path * 0.95 + (n2 - 0.5) * 0.5 + (n1 - 0.5) * 0.6 + (n4 - 0.5) * 0.14 * near;
+		float still = smoothstep(0.02, 0.25, cover);
+		float depth = cover * 1.5 - 0.22 - 0.5 * (1.0 - still) - path * 0.95 + (n2 - 0.5) * 0.5 + (n1 - 0.5) * 0.6 + (n4 - 0.5) * 0.14 * near;
 		// La neige reste dans les joints des pavés.
 		depth += (0.27 - a.g) * 0.9;
-		s = max(smoothstep(0.16, 0.46, depth), 0.35 + 0.40 * smoothstep(60.0, 220.0, dist));
+		s = max(smoothstep(0.16, 0.46, depth), smoothstep(0.02, 0.25, cover) * (0.35 + 0.40 * smoothstep(60.0, 220.0, dist)));
 		float foot = near > 0.0 ? max(steps_mask(vec2(d, p.y), 4.95, 1.0), max(steps_mask(vec2(d, p.y + 0.3), 5.35, -1.0), steps_mask(vec2(d, p.y), 4.12, 1.0))) * s * near : 0.0;
 		h = 0.05 * smoothstep(0.1, 0.9, depth) + 0.020 * n3 * s - 0.03 * foot;
 		float wet = smoothstep(0.35, 0.65, vnoise(g * 0.7 + 4.0)) * (1.0 - s);
@@ -163,7 +185,7 @@ void fragment() {
 		nk = 0.5 + 0.3 * tramp;
 		rough = 0.82;
 		s = 1.0 - summer;
-		c = mix(c, mix(vec3(0.13, 0.19, 0.055), vec3(0.24, 0.26, 0.09), n1) * (0.75 + 0.5 * n2), summer);
+		c = mix(c, mix(vec3(0.19, 0.25, 0.085), vec3(0.32, 0.34, 0.14), n1) * (0.75 + 0.5 * n2), summer);
 	}
 	n = relief(n, VERTEX, h * (1.0 - smoothstep(35.0, 90.0, dist)));
 	NORMAL = bump(n, VERTEX, g, nt, nk);

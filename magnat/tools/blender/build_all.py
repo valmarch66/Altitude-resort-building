@@ -40,7 +40,8 @@ GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},
        "siege2": lambda: E.siege(2, 0), "siege2_plein": lambda: E.siege(2, 1), "siege4": lambda: E.siege(4, 0), "siege4_plein": lambda: E.siege(4, 1),
        "cabine": E.cabine, "perche": E.perche, "pylone_mat": E.pylone_mat, "pylone_tete": E.pylone_tete, "gare_ts": E.gare_ts, "canon": E.canon, "dameuse": E.dameuse,
        "passant_a": lambda: D.passant(1), "passant_b": lambda: D.passant(2, 1.66, bag=True), "passant_c": lambda: D.passant(3, 1.80, skis=True),
-       "passant_d": lambda: D.passant(4, 1.22), "lampadaire": D.lampadaire, "banc": D.banc, "guirlande": D.guirlande, "buisson": lambda: D.buisson(1)}
+       "passant_d": lambda: D.passant(4, 1.22), "lampadaire": D.lampadaire, "banc": D.banc, "guirlande": D.guirlande, "buisson": lambda: D.buisson(1),
+       "passant_e": lambda: D.dame(6), "chien": D.chien, "bac": D.bac, "poubelle": D.poubelle, "panneau": D.panneau, "passage": D.passage}
 
 
 
@@ -56,7 +57,7 @@ def lite(g):
 
 
 GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "train_voiture", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine",
-                                          "pylone_mat", "pylone_tete", "gare_ts", "passant_a", "passant_b", "passant_c", "passant_d")})
+                                          "pylone_mat", "pylone_tete", "gare_ts", "passant_a", "passant_b", "passant_c", "passant_d", "passant_e")})
 
 
 GEN.update(S.MODELS)

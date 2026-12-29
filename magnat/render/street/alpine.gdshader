@@ -37,6 +37,7 @@ void vertex() {
 	if (kind > 0.5 && kind < 1.5) {
 		// Les plaques de neige des toits et des appuis montent et fondent avec l'enneigement.
 		VERTEX.y -= extra * (1.0 - clamp(cover * 1.15, 0.0, 1.15)) * 1.02 + 0.14 * smoothstep(0.24, 0.04, cover);
+		if (cover < 0.03) { VERTEX = vec3(0.0); }      // plus de neige : la plaque disparaît
 	}
 	if (walk > 0.0) {
 		float s = sin(TIME * 5.2 + phase);

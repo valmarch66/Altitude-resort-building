@@ -37,7 +37,7 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(game)
 	rig = CameraRig.new()
-	rig.min_distance = 60.0
+	rig.min_distance = 38.0
 	rig.max_distance = 1300.0
 	rig.distance = 340.0
 	# Vue 3/4 basse comme Altitude : rasante de près, jamais plongeante à pic (horizon et ciel visibles).

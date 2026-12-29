@@ -334,6 +334,8 @@ func set_summer(v: float) -> void:
 		(_water.material_override as ShaderMaterial).set_shader_parameter("summer", summer)
 	if _walkers != null:
 		VillageLife.walkers_season(_walkers, summer)
+		if street_props != null:
+			street_props.season(summer)
 	if ski != null:
 		ski.set_summer(summer)
 
@@ -1578,6 +1580,18 @@ func _walk_blocked(p: Vector2) -> bool:
 	return false
 
 
+## Demi-chaussée de la rue sous ce point : les passants restent sur le trottoir, avenue comprise.
+func _paved_at(p: Vector2) -> float:
+	var c: City = game.city
+	var n: Vector2i = Vector2i(floori((p.x - City.X0) / City.CELL + 0.02), floori((p.y - City.Z0) / City.CELL + 0.02))
+	for k: int in 2:
+		var e: int = City.edge_key(n.x, n.y, k)
+		if e >= 0 and c.roads.has(e) and (absf(p.y - City.node_pos(n.x, n.y).y) < 1.0) == (k == 0):
+			return CityRoads._hw(c, e).x
+	return CityRoads.STREET_PAVED
+
+
+var street_props: StreetProps
 var _built_key: int = 0
 
 
@@ -1599,6 +1613,8 @@ func _refresh_city() -> void:
 	if built != _built_key and c.road_version == _road_ver and _city_roads != null:
 		_built_key = built
 		_lay_roads(c)
+		if street_props != null:
+			_road_ver = -1       # le mobilier et les passants suivent les nouvelles façades
 	if c.road_version != _road_ver:
 		_road_ver = c.road_version
 		_built_key = built
@@ -1606,7 +1622,12 @@ func _refresh_city() -> void:
 		_lay_roads(c)
 		if _walkers != null:
 			_walkers.queue_free()
-		_walkers = VillageLife.walkers(_road_paths, 110, _walk_blocked)
+		if street_props == null:
+			street_props = StreetProps.new()
+			add_child(street_props)
+		street_props.rebuild(c, kit_mat, tree_mat)
+		street_props.season(summer)
+		_walkers = VillageLife.walkers(_road_paths, 150, _walk_blocked, _paved_at, street_props.idle, quality == 2)
 		add_child(_walkers)
 		VillageLife.walkers_season(_walkers, summer)
 		if rail == null:

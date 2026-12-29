@@ -74,7 +74,7 @@ void fragment() {
 		vec3 nr = texture(mat_n, vec3((wpos.xz + wpos.y * 0.6) / 2.8, 6.0)).rgb;
 		NORMAL = bump(normalize(NORMAL), VERTEX, (wpos.xz + wpos.y * 0.6) / 2.8, nr.rg, 0.6 * (1.0 - smoothstep(60.0, 160.0, dist)));
 		c = vec3(0.81, 0.81, 0.815) * mix(vec3(1.0), c / 0.90, 0.30) * (0.95 + 0.07 * vnoise(wpos.xz * 0.8));
-		c = mix(c, roof ? vec3(0.115, 0.085, 0.062) : vec3(0.20, 0.23, 0.08), melt * 0.92);
+		c = mix(c, roof ? vec3(0.115, 0.085, 0.062) : vec3(0.26, 0.30, 0.11), melt * 0.92);
 		rough = 0.8;
 	} else if (kind < 3.5) {
 		// Vitres et lampes : de jour un reflet sombre du ciel, le soir une pièce éclairée.

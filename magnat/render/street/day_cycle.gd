@@ -99,8 +99,11 @@ func apply() -> void:
 	sun.shadow_opacity = lerpf(0.92, 0.45, over)
 	var grey: Color = Color(0.62, 0.67, 0.75)
 	var amb: Color = _mix(i, 3, t)
-	env.ambient_light_color = amb.lerp(Color(amb.get_luminance(), amb.get_luminance(), amb.get_luminance() * 1.08), over * 0.6)
-	env.ambient_light_energy = _num(i, 4, t) * 0.86 * lerpf(1.0, 1.55, over)
+	# Le jour, la neige et les façades renvoient de la lumière dans les ombres : elles restent froides, mais ni noires ni bleu vif.
+	var noon: float = clampf(dir.y * 3.2, 0.0, 1.0) if day else 0.0
+	var soft: Color = Color(amb.get_luminance(), amb.get_luminance(), amb.get_luminance() * 1.08)
+	env.ambient_light_color = amb.lerp(soft, maxf(over * 0.6, noon * 0.70))
+	env.ambient_light_energy = _num(i, 4, t) * lerpf(0.86, 1.36, noon) * lerpf(1.0, 1.55 / lerpf(1.0, 1.45, noon), over)
 	var hor: Color = _mix(i, 6, t)
 	var top: Color = _mix(i, 5, t)
 	var k: float = clampf(hor.get_luminance() * 1.1, 0.0, 1.0)
@@ -109,7 +112,7 @@ func apply() -> void:
 	var fogc: Color = _mix(i, 9, t).lerp(grey * k, over * 0.8)
 	env.fog_light_color = fogc
 	env.fog_density = lerpf(0.00026, 0.0030, over)
-	env.tonemap_exposure = _num(i, 10, t) * 0.95
+	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.95, 0.83, noon * (1.0 - over))
 	night = 1.0 - smoothstep(6.4, 7.9, hour) if hour < 12.0 else smoothstep(16.5, 18.0, hour)
 	night = maxf(night, over * 0.25)
 	if absf(hour - _sky_hour) > 0.02 or absf(fall - _sky_fall) > 0.02:

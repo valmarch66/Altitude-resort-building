@@ -69,17 +69,28 @@ static func _straight(c: City, n: Vector2i) -> bool:
 	return false
 
 
+## Vrai carrefour (trois branches au moins, sans rond-point) : passages piétons devant chaque branche.
+static func crossing(c: City, n: Vector2i) -> bool:
+	if c.is_round(n):
+		return false
+	var m: int = 0
+	for d: Vector2i in DIRS:
+		m += 1 if edge_dir(c, n, d) >= 0 else 0
+	return m >= 3
+
+
 static func _p(q: Vector2, lift: float) -> Vector3:
 	return Vector3(q.x, Terrain.height(q.x, q.y) + lift, q.y)
 
 
-static func _quad(k: MeshKit, v: Array[Vector3], u: Array[float], kind: float, up: Vector3 = Vector3.UP) -> void:
-	k.tri(v[0], v[1], v[2], Color.WHITE, kind, up, u[0], u[1], u[2])
-	k.tri(v[0], v[2], v[3], Color.WHITE, kind, up, u[0], u[2], u[3])
+static func _quad(k: MeshKit, v: Array[Vector3], u: Array[float], kind: float, up: Vector3 = Vector3.UP, col: Color = Color.WHITE) -> void:
+	k.tri(v[0], v[1], v[2], col, kind, up, u[0], u[1], u[2])
+	k.tri(v[0], v[2], v[3], col, kind, up, u[0], u[2], u[3])
 
 
+## `zebra` : 1 = passage piéton au bout a, 2 = au bout b (lu dans le rouge du sommet).
 ## Bande qui suit le relief entre a et b, de o0 à o1 sur la normale ; u0 et u1 : distances à l'axe lues par la matière.
-static func _strip(k: MeshKit, a: Vector2, b: Vector2, o0: float, o1: float, lift: float, u0: float, u1: float) -> void:
+static func _strip(k: MeshKit, a: Vector2, b: Vector2, o0: float, o1: float, lift: float, u0: float, u1: float, zebra: int = 0) -> void:
 	var d: Vector2 = (b - a).normalized()
 	var nrm: Vector2 = Vector2(-d.y, d.x)
 	var kind: float = RUN_X if absf(d.x) > 0.5 else RUN_Z
@@ -87,7 +98,8 @@ static func _strip(k: MeshKit, a: Vector2, b: Vector2, o0: float, o1: float, lif
 	for i: int in n:
 		var p0: Vector2 = a.lerp(b, float(i) / float(n))
 		var p1: Vector2 = a.lerp(b, float(i + 1) / float(n))
-		_quad(k, [_p(p0 + nrm * o0, lift), _p(p1 + nrm * o0, lift), _p(p1 + nrm * o1, lift), _p(p0 + nrm * o1, lift)], [u0, u0, u1, u1], kind)
+		_quad(k, [_p(p0 + nrm * o0, lift), _p(p1 + nrm * o0, lift), _p(p1 + nrm * o1, lift), _p(p0 + nrm * o1, lift)], [u0, u0, u1, u1], kind, Vector3.UP,
+			Color(0.0, 1.0, 1.0) if (zebra & 1 and i < 2) or (zebra & 2 and i >= n - 2) else Color.WHITE)
 
 
 ## Bourrelet de neige déblayée le long du trottoir (côté side), de s0 à s1 sur le tronçon a → b.
@@ -210,8 +222,9 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 		var a: Vector2 = City.node_pos(na.x, na.y)
 		var b: Vector2 = City.node_pos(nb.x, nb.y)
 		var w: Vector2 = _hw(c, e)
-		_strip(k, a, b, -w.x, 0.0, L_PAVED, -3.21, 0.0)
-		_strip(k, a, b, 0.0, w.x, L_PAVED, 0.0, 3.21)
+		var zb: int = (1 if crossing(c, na) else 0) | (2 if crossing(c, nb) else 0)
+		_strip(k, a, b, -w.x, 0.0, L_PAVED, -3.21, 0.0, zb)
+		_strip(k, a, b, 0.0, w.x, L_PAVED, 0.0, 3.21, zb)
 		for sw: float in [-1.0, 1.0]:
 			_strip(k, a, b, sw * (w.x - 0.1), sw * w.y, L_SIDE, sw * 3.52, sw * 5.77)
 		var ra: bool = c.is_round(na)

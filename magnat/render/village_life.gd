@@ -311,7 +311,8 @@ void vertex() {
 	float ph = INSTANCE_CUSTOM.x;
 	float size = INSTANCE_CUSTOM.z;
 	float speed = INSTANCE_CUSTOM.w;
-	float u = fract(TIME * speed / (2.0 * len) + ph);
+	bool idle = length(seg.xz) < 0.6;      // badaud arrêté : il regarde dans la direction de seg
+	float u = idle ? 0.25 : fract(TIME * speed / (2.0 * len) + ph);
 	float s = u < 0.5 ? u * 2.0 : 2.0 - u * 2.0;
 	// Demi-tour en douceur au bout du trottoir.
 	float turn = smoothstep(0.0, 0.03, u) - smoothstep(0.5, 0.53, u);
@@ -320,8 +321,8 @@ void vertex() {
 	vec3 side0 = vec3(-d.z, 0.0, d.x);
 	vec3 f = d * cos(a) + side0 * sin(a);
 	vec3 r = vec3(f.z, 0.0, -f.x);
-	float w = TIME * speed * 6.2 / size + ph * 60.0;
-	float swing = sin(w) * sign(VERTEX.x);
+	float w = idle ? 1.5708 : TIME * speed * 6.2 / size + ph * 60.0;
+	float swing = idle ? 0.0 : sin(w) * sign(VERTEX.x);
 	vec3 q = VERTEX;
 	float leg = step(0.5, UV.x) * step(UV.x, 1.5);
 	float arm = step(1.5, UV.x);
@@ -334,6 +335,13 @@ void vertex() {
 	float hang = max(1.36 - q.y, 0.0);
 	q.z -= hang * 0.42 * swing * arm;
 	q.y += abs(cos(w)) * 0.028 - 0.014;
+	if (idle) {
+		// Appui d'une jambe sur l'autre et mains qui parlent.
+		float br = TIME * 0.9 + ph * 40.0;
+		q.x += sin(br) * 0.022 * q.y;
+		q.z += arm * hang * max(sin(br * 1.7), 0.0) * 0.55;
+		q.y += arm * hang * max(sin(br * 1.7), 0.0) * 0.18;
+	}
 	q *= size;
 	vec3 p = start + seg * s + r * q.x + f * q.z + vec3(0.0, q.y, 0.0);
 	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
@@ -343,17 +351,17 @@ void vertex() {
 	ao = COLOR.a;
 }
 void fragment() {
-	ALBEDO = base * mix(0.55, 1.0, ao);
+	ALBEDO = min(base * 1.35 + 0.022, vec3(0.86)) * mix(0.68, 1.0, ao);
 	// Liseré de contre-jour : la silhouette se détache de la neige comme du bitume.
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.55, 0.62, 0.75) * rim * 0.10 * (1.0 - night);
+	EMISSION = vec3(0.55, 0.62, 0.75) * rim * 0.16 * (1.0 - night);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
 }
 """
 
 const SKI_WALKER: int = 2   ## le passant aux skis sur l'épaule
-const WALKER_MODELS: Array[String] = ["passant_a", "passant_b", "passant_c", "passant_d"]
+const WALKER_MODELS: Array[String] = ["passant_a", "passant_b", "passant_c", "passant_d", "passant_e"]
 const WALKER_SLOTS: Dictionary = {"coat": 1, "trousers": 2, "fabric_a": 3, "fabric_b": 3, "shutter": 4, "letters": 4}
 static var walker_mat: ShaderMaterial
 
@@ -377,7 +385,7 @@ static func walker_mesh(model: String = "passant_a") -> ArrayMesh:
 		col.append(c)
 		p[i] *= k
 		var part: float = 0.0
-		if p[i].y < 0.84:
+		if p[i].y < 0.84 and slot in ["trousers", "tyre", "shutter"] and absf(p[i].x) < 0.2:
 			part = 1.0
 		elif absf(p[i].x) > 0.205 and p[i].y < 1.36 and slot in ["coat", "tyre"]:
 			part = 2.0
@@ -429,11 +437,11 @@ static func walkers_season(root: Node3D, summer: float) -> void:
 	for n: Node in root.get_children():
 		var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
 		if int(mm.get_meta("model", -1)) == SKI_WALKER:
-			mm.mesh = walker_mesh(WALKER_MODELS[0 if summer > 0.5 else SKI_WALKER] + "_l")
+			mm.mesh = walker_mesh(WALKER_MODELS[0 if summer > 0.5 else SKI_WALKER] + String(mm.get_meta("tail", "_l")))
 
 
-static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callable = Callable()) -> Node3D:
-	var xfs: Array[Array] = [[], [], [], []]
+static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callable = Callable(), paved: Callable = Callable(), idle: Array[Array] = [], full: bool = false) -> Node3D:
+	var xfs: Array[Array] = [[], [], [], [], []]
 	var total: int = 0
 	var idx: int = 0
 	for run: PackedVector2Array in runs:
@@ -458,8 +466,9 @@ static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callab
 				continue
 			var group: int = 1 + (1 if h > 0.45 else 0) + (1 if h > 0.86 else 0)
 			var pace: float = 1.0 + 0.35 * float(SimRng.hash2(idx, 6, 8181) % 100) / 100.0
+			var edge: float = float(paved.call((c0 + c1) * 0.5)) if paved.is_valid() else 3.4
 			for gi: int in group:
-				var lat: float = 4.10 + 0.80 * float(gi % 2) + 0.2 * h
+				var lat: float = edge + 0.42 + 0.62 * float(gi % 2) + 0.12 * h
 				var lag: float = 0.75 * float(gi / 2) - 0.25 * float(gi % 2)
 				var p0: Vector2 = c0 + nrm * side * lat - d * lag
 				var p1: Vector2 = c1 + nrm * side * lat - d * lag
@@ -467,7 +476,7 @@ static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callab
 				var y1: float = Terrain.height(p1.x, p1.y) + 0.42
 				var seg: Vector3 = Vector3(p1.x - p0.x, y1 - y0, p1.y - p0.y)
 				var kid: bool = gi == 2
-				var model: int = 3 if kid else SimRng.hash2(idx, 20 + gi, 8282) % 3
+				var model: int = 3 if kid else [0, 1, 2, 4, 4][SimRng.hash2(idx, 20 + gi, 8282) % 5]
 				if model == 2 and h < 0.40:
 					model = 0
 				var outfit: int = SimRng.hash2(idx, 9 + gi, 8282) % KitLook.OUTFITS.size()
@@ -478,6 +487,12 @@ static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callab
 				total += 1
 			if total >= max_n:
 				break
+	for q: Array in idle:
+		var f2: Vector2 = q[1]
+		var fig: int = int(q[2])
+		xfs[fig].append([Transform3D(Basis(Vector3(f2.x, 0.0, f2.y) * 0.5, Vector3.UP, Vector3(-f2.y, 0.0, f2.x)), (q[0] as Vector3) - Vector3(f2.x, 0.0, f2.y) * 0.25),
+			Color(float(int(q[3]) % 97) * 0.13, float(int(q[3]) % KitLook.OUTFITS.size()), 0.80 if fig == 3 else 1.13, 1.0)])
+	var tail: String = "" if full else "_l"
 	var root: Node3D = Node3D.new()
 	for mi2: int in WALKER_MODELS.size():
 		var list: Array = xfs[mi2]
@@ -486,7 +501,8 @@ static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callab
 		var mm: MultiMesh = MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = walker_mesh(WALKER_MODELS[mi2] + "_l")
+		mm.mesh = walker_mesh(WALKER_MODELS[mi2] + tail)
+		mm.set_meta("tail", tail)
 		mm.set_meta("model", mi2)
 		mm.instance_count = list.size()
 		for i: int in list.size():

@@ -51,7 +51,7 @@ void fragment() {
 	rk = mix(rk, vec3(0.78, 0.81, 0.87), snow * smoothstep(0.50, 0.74, vnoise(p / 9.0 + 2.0) * 0.30 + vnoise(p / 3.4) * 0.16 + n.y * 0.46) * 0.75);
 	vec3 sn = vec3(0.81, 0.81, 0.815) * (0.92 + 0.08 * a + 0.05 * r0);
 	sn = mix(sn, sn * vec3(0.90, 0.95, 1.06), clamp((1.0 - COLOR.r) * 5.0 + (0.6 - s0) * 0.5, 0.0, 0.8));
-	vec3 grass = mix(vec3(0.13, 0.19, 0.055), vec3(0.24, 0.26, 0.09), vnoise(p / 27.0)) * (0.75 + 0.5 * vnoise(p / 3.1));
+	vec3 grass = mix(vec3(0.19, 0.25, 0.085), vec3(0.32, 0.34, 0.14), vnoise(p / 27.0)) * mix(0.75 + 0.5 * vnoise(p / 3.1), 0.86 + 0.28 * a, smoothstep(70.0, 280.0, dist));
 	vec3 c = mix(mix(grass, sn, snow), rk, rock);
 	c *= mix(1.0, COLOR.r, 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
