@@ -1,6 +1,8 @@
 class_name Markets
 extends RefCounted
-## Placements financiers : livret, obligations à 12 mois, indice actions et actions du tourisme.
+## Placements financiers : livret, obligations, indices mondiaux, actions de la montagne, actions des concurrents.
+## Les indices, l'or et le bitcoin rejouent chaque année de jeu une année réelle tirée au sort entre 2015 et 2025, la même
+## pour tous, dévoilée une fois l'année finie. L'action d'un concurrent suit la fortune de son groupe (sim/rivals.gd).
 ## Cours simulés chaque jour avec un générateur dédié (le reste de la partie n'en dépend pas).
 ## Dividendes trimestriels, versements programmés chaque mois, seuils de vente automatiques, trois durées d'obligations.
 ## Frais de courtage à l'achat et à la vente, flat tax de 30 % sur les plus-values et les intérêts,
@@ -25,6 +27,13 @@ var income: int = 0             ## dividendes et intérêts reçus, nets d'impô
 var plans: Dictionary = {}      ## id -> versement mensuel programmé
 var stops: Dictionary = {}      ## id -> {hi, lo} : seuils de vente, en fraction du prix de revient (0 = aucun)
 var worth: Array[int] = []      ## valeur des placements en fin de mois
+var rng3: SimRng = SimRng.new(7373)   ## tirage des années rejouées et des actions des concurrents
+var replay: int = 0             ## année réelle en cours (0 : à tirer)
+var left: int = 0               ## jours restants dans l'année rejouée
+var goals: Dictionary = {}      ## id -> cours visé en fin d'année
+var played: Array = []          ## années déjà rejouées, de la plus ancienne à la plus récente
+var fair: Dictionary = {}       ## id de concurrent -> cours justifié par la fortune du groupe
+var seen: Dictionary = {}       ## id de concurrent -> dernière fortune relevée {place, v}
 
 
 func reset(seed_value: int) -> void:
@@ -36,7 +45,7 @@ func reset(seed_value: int) -> void:
 	for a: Dictionary in Catalog.ASSETS:
 		var id: String = String(a["id"])
 		prices[id] = float(a["start"])
-		history[id] = _past(a, seed_value)
+		history[id] = _past_real(a, seed_value) if a.has("years") else _past(a, seed_value)
 	livret = 0
 	bonds.clear()
 	loss_carry = 0
@@ -48,6 +57,38 @@ func reset(seed_value: int) -> void:
 	plans.clear()
 	stops.clear()
 	worth.clear()
+	rng3 = SimRng.new(seed_value ^ 0x7C7C)
+	replay = 0
+	left = 0
+	goals.clear()
+	played.clear()
+	fair.clear()
+	seen.clear()
+
+
+static func real_return(a: Dictionary, year: int) -> float:
+	return float((a["years"] as Array)[year - Catalog.FIRST_YEAR]) / 100.0
+
+
+static func last_year() -> int:
+	return Catalog.FIRST_YEAR + (Catalog.ASSETS[0]["years"] as Array).size() - 1
+
+
+## Avant la partie : la dernière année réelle connue, qui s'achève au cours de départ.
+static func _past_real(a: Dictionary, seed_value: int) -> Array:
+	var r: SimRng = SimRng.new((seed_value * 37 + int(float(a["start"]) * 11.0)) ^ 0x3D3D)
+	var end: float = log(float(a["start"]))
+	var x: float = end - log(1.0 + real_return(a, last_year()))
+	var out: Array = []
+	for i: int in 360:
+		out.append(snappedf(exp(x), 0.01))
+		var n: float = float(360 - i)
+		x += (end - x) / n + float(a["sigma"]) / sqrt(360.0) * _bell(r) * sqrt((n - 1.0) / n)
+	return out
+
+
+static func _bell(r: SimRng) -> float:
+	return (r.next_float() + r.next_float() + r.next_float() + r.next_float() - 2.0) * 1.7320508
 
 
 ## Une année de cours avant le début de la partie, pour que les courbes parlent dès le premier jour.
@@ -189,6 +230,122 @@ func trend(id: String) -> String:
 
 
 # =============================================================================================
+# Actions des concurrents
+# =============================================================================================
+
+const FLOAT_MAX: float = 0.49        ## part du capital en bourse : le reste appartient à la famille
+const SEAT: float = 0.10             ## siège au conseil : dividende et relations
+const BLOCK: float = 0.33            ## minorité de blocage : le groupe n'enchérit plus contre vous
+
+
+static func rival_id(i: int) -> String:
+	return "r_" + String(Catalog.RIVALS[i]["id"])
+
+
+static func shares_total(i: int) -> float:
+	return float(Catalog.RIVALS[i]["cash"]) * 1.4 / 100.0
+
+
+## Part du capital d'un concurrent détenue par le joueur (0 à 0,49).
+func stake(i: int) -> float:
+	return units_of(rival_id(i)) / shares_total(i)
+
+
+## Titres proposés dans cette partie : les concurrents absents de la vallée ne sont pas cotés.
+static func listed(g: Game, a: Dictionary) -> bool:
+	return not a.has("rival") or (g.city != null and int(a["rival"]) < Rivals.total(g))
+
+
+## Montant encore achetable sur un titre.
+func room(g: Game, id: String) -> int:
+	if Catalog.ASSET_CAP.has(id):
+		return int(Catalog.ASSET_CAP[id]) - position_basis(id)
+	var a: Dictionary = Catalog.asset(id)
+	if a.has("rival"):
+		var i: int = int(a["rival"])
+		if not listed(g, a) or g.rivals.gone[i]:
+			return 0
+		return maxi(0, int((FLOAT_MAX - stake(i)) * shares_total(i) * price(id)))
+	return 0x7FFFFFFF
+
+
+## Actions échangées lors du rachat du groupe, à hauteur de `amount` au plus.
+func swap(id: String, amount: float) -> void:
+	var v: float = float(position_value(id))
+	if v <= 0.0:
+		return
+	var keep: float = 1.0 - minf(1.0, amount / v)
+	if keep < 0.001:
+		units.erase(id)
+		basis.erase(id)
+		stops.erase(id)
+		plans.erase(id)
+	else:
+		units[id] = units_of(id) * keep
+		basis[id] = int(float(position_basis(id)) * keep)
+
+
+func _step_rival(g: Game, a: Dictionary, zm: float) -> float:
+	var id: String = String(a["id"])
+	var i: int = int(a["rival"])
+	var f: float = float(fair.get(id, price(id)))
+	if g.city != null and g.day % Catalog.DAYS_PER_MONTH == 0:
+		# Une fois par mois : l'action suit l'enrichissement du groupe dans la vallée où vous êtes.
+		var v: float = float(maxi(1, g.rivals.assets(g, i) + maxi(0, g.rival_cash[i])))
+		var was: Dictionary = seen.get(id, {}) as Dictionary
+		if not was.is_empty() and String(was["place"]) == str(g.place) and not g.rivals.gone[i]:
+			f = clampf(f * clampf(pow(v / maxf(1.0, float(was["v"])), 0.6), 0.85, 1.12), 12.0, 900.0)
+		seen[id] = {"place": str(g.place), "v": v}
+	fair[id] = snappedf(f, 0.0001)
+	var goal: float = f * (0.58 if g.city != null and g.rivals.trouble[i] > 0 else 1.0)
+	return price(id) * exp(log(goal / price(id)) * 0.022 + float(a["sigma"]) / sqrt(360.0) * (0.4 * zm + 0.92 * _bell(rng3)))
+
+
+# =============================================================================================
+# Années réelles rejouées
+# =============================================================================================
+
+func _open_year() -> void:
+	var y: int = replay
+	while y == replay:
+		y = Catalog.FIRST_YEAR + mini(int(rng3.next_float() * float(last_year() - Catalog.FIRST_YEAR + 1)), last_year() - Catalog.FIRST_YEAR)
+	replay = y
+	left = 360
+	for a: Dictionary in Catalog.ASSETS:
+		if a.has("years"):
+			goals[a["id"]] = price(String(a["id"])) * (1.0 + real_return(a, y))
+
+
+func _close_year(g: Game) -> void:
+	played.append(replay)
+	if played.size() > 40:
+		played.remove_at(0)
+	var best: Dictionary = {}
+	var worst: Dictionary = {}
+	for a: Dictionary in Catalog.ASSETS:
+		if family(String(a["id"])) == "Indices":
+			if best.is_empty() or real_return(a, replay) > real_return(best, replay):
+				best = a
+			if worst.is_empty() or real_return(a, replay) < real_return(worst, replay):
+				worst = a
+	g.push_news("Bourse : l'année écoulée a rejoué %d. Meilleur indice : %s (%s). Dernier : %s (%s)." % [replay, String(best["name"]), signed(real_return(best, replay)),
+		String(worst["name"]), signed(real_return(worst, replay))], "info")
+
+
+static func signed(v: float) -> String:
+	return ("+" if v >= 0.0 else "") + Catalog.pct(v, 1)
+
+
+## Pas quotidien d'un indice : bruit de marché, ramené vers le cours réel de fin d'année.
+func _step_real(a: Dictionary, zm: float) -> float:
+	var id: String = String(a["id"])
+	var n: float = float(maxi(1, left))
+	var link: float = float(a["link"])
+	var z: float = link * zm + sqrt(1.0 - link * link) * _bell(rng3)
+	return price(id) * exp(log(float(goals.get(id, price(id))) / price(id)) / n + float(a["sigma"]) / sqrt(360.0) * z * sqrt((n - 1.0) / n))
+
+
+# =============================================================================================
 # Ordres
 # =============================================================================================
 
@@ -197,6 +354,8 @@ func buy(g: Game, id: String, amount: int) -> String:
 		return "Montant minimum : 500 €."
 	if amount > g.cash:
 		return "Trésorerie insuffisante : on n'investit pas à découvert."
+	if amount > room(g, id):
+		return "Il reste %s à acheter au plus sur ce titre." % Catalog.money(maxi(0, room(g, id)))
 	var fee: int = fee_for(amount)
 	units[id] = units_of(id) + float(amount - fee) / price(id)
 	basis[id] = position_basis(id) + amount
@@ -313,31 +472,18 @@ func step_day(g: Game) -> void:
 	if rng.next_float() < float(Catalog.ASSETS[0]["crash"]) / 360.0:
 		crash = rng.range_float(0.15, 0.3)
 		g.push_news("Krach boursier : l'indice perd %s en une séance. Les marchés finissent toujours par repartir... en général." % Catalog.pct(crash), "bad")
+	if left <= 0:
+		_open_year()
 	var snow_mood: float = (g.station_attract() - 62.0) * 0.004 + (g.demand_boost - 1.0) * 0.8
 	for a: Dictionary in Catalog.ASSETS:
 		var id: String = String(a["id"])
-		var old_one: bool = FIRST.has(id)
-		var die: SimRng = rng if old_one else rng2
-		var sigma: float = float(a["sigma"])
-		var mu: float = float(a["mu"]) + float(a["snow"]) * snow_mood
-		var z: float = zm
-		if not old_one:
-			# L'or va à contre-courant, le fonds Monde suit l'indice, le reste s'en détache.
-			var g2: float = (rng2.next_float() + rng2.next_float() + rng2.next_float() + rng2.next_float() - 2.0) * 1.7320508
-			var link: float = -0.15 if id == "or" else (0.85 if id == "monde" else 0.5)
-			z = link * zm + sqrt(1.0 - link * link) * g2
-		elif id != "index":
-			z = 0.6 * zm + 0.8 * _gauss()
-		# Tendance compensée des krachs : rendement géométrique attendu proche de mu.
-		var comp: float = float(a["crash"]) * 0.25 + (0.0 if id == "index" else float(Catalog.ASSETS[0]["crash"]) * 0.22 * (1.0 if old_one else _shock(id)))
-		var r: float = (mu + comp) / 360.0 + sigma / sqrt(360.0) * z
-		var p: float = price(id) * exp(r)
-		if crash > 0.0:
-			p *= 1.0 - crash * (1.0 if id == "index" else die.range_float(0.6, 1.1) if old_one else _shock(id))
-		elif id != "index" and die.next_float() < float(a["crash"]) / 360.0:
-			var drop: float = die.range_float(0.15, 0.3)
-			p *= 1.0 - drop
-			g.push_news("%s : avertissement sur résultats, l'action chute de %s." % [String(a["name"]), Catalog.pct(drop)], "bad")
+		var p: float
+		if a.has("years"):
+			p = _step_real(a, zm) * (1.0 - crash * _shock(id))
+		elif a.has("rival"):
+			p = _step_rival(g, a, zm) * (1.0 - crash * _shock(id))
+		else:
+			p = _step_sim(g, a, zm, crash, snow_mood)
 		p = snappedf(maxf(1.0, p), 0.0001)  # arrondi : identique après sauvegarde JSON
 		prices[id] = p
 		var h: Array = history.get(id, []) as Array
@@ -352,6 +498,9 @@ func step_day(g: Game) -> void:
 				g.push_news("Seuil atteint sur %s : vente automatique." % String(a["name"]), "deal")
 				stops.erase(id)
 				sell(g, id, 1.0)
+	left -= 1
+	if left <= 0:
+		_close_year(g)
 	# Dividendes tous les trois mois, nets de flat tax.
 	if g.day % (Catalog.DAYS_PER_MONTH * 3) == 0:
 		_dividends(g)
@@ -370,6 +519,33 @@ func step_day(g: Game) -> void:
 		g.acc["invest"] = int(g.acc.get("invest", 0)) - (int(b["amount"]) + interest - tax)
 		g.push_news("Obligations remboursées : %s + %s d'intérêts nets." % [Catalog.money(int(b["amount"])), Catalog.money(interest - tax)], "good")
 	bonds = keep
+
+
+## Pas quotidien d'une action simulée (sans modèle réel).
+func _step_sim(g: Game, a: Dictionary, zm: float, crash: float, snow_mood: float) -> float:
+	var id: String = String(a["id"])
+	var old_one: bool = FIRST.has(id)
+	var die: SimRng = rng if old_one else rng2
+	var sigma: float = float(a["sigma"])
+	var mu: float = float(a["mu"]) + float(a["snow"]) * snow_mood
+	var z: float = zm
+	if not old_one:
+		var g2: float = (rng2.next_float() + rng2.next_float() + rng2.next_float() + rng2.next_float() - 2.0) * 1.7320508
+		var link: float = 0.5
+		z = link * zm + sqrt(1.0 - link * link) * g2
+	else:
+		z = 0.6 * zm + 0.8 * _gauss()
+	# Tendance compensée des krachs : rendement géométrique attendu proche de mu.
+	var comp: float = float(a["crash"]) * 0.25 + float(Catalog.ASSETS[0]["crash"]) * 0.22 * (1.0 if old_one else _shock(id))
+	var r: float = (mu + comp) / 360.0 + sigma / sqrt(360.0) * z
+	var p: float = price(id) * exp(r)
+	if crash > 0.0:
+		p *= 1.0 - crash * (die.range_float(0.6, 1.1) if old_one else _shock(id))
+	elif die.next_float() < float(a["crash"]) / 360.0:
+		var drop: float = die.range_float(0.15, 0.3)
+		p *= 1.0 - drop
+		g.push_news("%s : avertissement sur résultats, l'action chute de %s." % [String(a["name"]), Catalog.pct(drop)], "bad")
+	return p
 
 
 func _shock(id: String) -> float:
@@ -435,10 +611,44 @@ func on_event(id: String) -> void:
 # =============================================================================================
 
 func to_dict() -> Dictionary:
-	return {"rng": rng.state, "prices": prices.duplicate(), "history": history.duplicate(true), "units": units.duplicate(),
+	return {"rng": rng.state, "prices": prices.duplicate(), "history": _thin(history), "units": units.duplicate(),
 		"basis": basis.duplicate(), "livret": livret, "bonds": bonds.duplicate(true), "loss_carry": loss_carry,
 		"realized": realized, "taxes": taxes, "fees": fees,
-		"rng2": rng2.state, "income": income, "plans": plans.duplicate(), "stops": stops.duplicate(true), "worth": worth.duplicate()}
+		"rng2": rng2.state, "income": income, "plans": plans.duplicate(), "stops": stops.duplicate(true), "worth": worth.duplicate(),
+		"rng3": rng3.state, "replay": replay, "left": left, "goals": goals.duplicate(), "played": played.duplicate(), "fair": fair.duplicate(), "seen": seen.duplicate(true)}
+
+
+## Courbes allégées pour la sauvegarde : 120 derniers jours complets, un point tous les cinq jours avant.
+static func _thin(h: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in h:
+		var v: Array = h[k] as Array
+		var cut: int = maxi(0, v.size() - 120)
+		cut -= cut % 5
+		var old: Array = []
+		for i: int in range(0, cut, 5):
+			old.append(v[i])
+		out[k] = {"o": old, "d": v.slice(cut)}
+	return out
+
+
+static func _thick(v: Variant) -> Array:
+	var out: Array = []
+	if v is Array:
+		for x: Variant in (v as Array):
+			out.append(float(x))
+		return out
+	var d: Dictionary = v as Dictionary
+	var old: Array = d.get("o", []) as Array
+	var fresh: Array = d.get("d", []) as Array
+	for i: int in old.size():
+		var a: float = float(old[i])
+		var b: float = float(old[i + 1]) if i + 1 < old.size() else (float(fresh[0]) if not fresh.is_empty() else a)
+		for j: int in 5:
+			out.append(snappedf(lerpf(a, b, float(j) / 5.0), 0.01))
+	for y: Variant in fresh:
+		out.append(float(y))
+	return out
 
 
 func from_dict(d: Dictionary, seed_value: int) -> void:
@@ -449,10 +659,7 @@ func from_dict(d: Dictionary, seed_value: int) -> void:
 	for k: String in (d.get("prices", {}) as Dictionary).keys():
 		prices[k] = float((d["prices"] as Dictionary)[k])
 	for k2: String in (d.get("history", {}) as Dictionary).keys():
-		var arr: Array = []
-		for x: Variant in ((d["history"] as Dictionary)[k2] as Array):
-			arr.append(float(x))
-		history[k2] = arr
+		history[k2] = _thick((d["history"] as Dictionary)[k2])
 	for k3: String in (d.get("units", {}) as Dictionary).keys():
 		units[k3] = float((d["units"] as Dictionary)[k3])
 	for k4: String in (d.get("basis", {}) as Dictionary).keys():
@@ -476,3 +683,15 @@ func from_dict(d: Dictionary, seed_value: int) -> void:
 		stops[k6] = {"hi": float(st.get("hi", 0.0)), "lo": float(st.get("lo", 0.0))}
 	for w: Variant in (d.get("worth", []) as Array):
 		worth.append(int(w))
+	rng3 = SimRng.new(int(d.get("rng3", seed_value ^ 0x7C7C)))
+	replay = int(d.get("replay", 0))
+	left = int(d.get("left", 0))
+	for k7: String in (d.get("goals", {}) as Dictionary).keys():
+		goals[k7] = float((d["goals"] as Dictionary)[k7])
+	for y: Variant in (d.get("played", []) as Array):
+		played.append(int(y))
+	for k8: String in (d.get("fair", {}) as Dictionary).keys():
+		fair[k8] = float((d["fair"] as Dictionary)[k8])
+	for k9: String in (d.get("seen", {}) as Dictionary).keys():
+		var sn: Dictionary = (d["seen"] as Dictionary)[k9] as Dictionary
+		seen[k9] = {"place": String(sn.get("place", "")), "v": float(sn.get("v", 1.0))}

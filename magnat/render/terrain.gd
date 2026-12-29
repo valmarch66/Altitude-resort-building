@@ -39,7 +39,10 @@ const SHAPES: Array[Array] = [
 	[0.27, 0.00040, 170.0, 0.12, 350.0, 480.0, -320.0, -430.0, 0.040, 1.0, 4.6],
 	[0.33, 0.00078, 180.0, 0.10, 360.0, 470.0, -330.0, -440.0, 0.030, 1.9, 2.2],
 ]
+const WIDE: float = 400.0          ## élargissement de la face nord, de chaque côté
+const SKI_DEPTH: float = 830.0     ## profondeur skiable au-dessus du village
 static var _for: int = 0
+static var _for_bare: bool = false
 static var _s: PackedFloat64Array = PackedFloat64Array(SHAPES[0])
 static var _lake: float = 0.0     ## niveau du lac
 static var bare: bool = false     ## Val Sorbier : ni lac ni secteurs, relief d'origine
@@ -48,6 +51,7 @@ static var _pads: Array[Vector3] = []   ## replats des secteurs : x, z, hauteur
 
 static func _load() -> void:
 	_for = City.place
+	_for_bare = bare
 	_s = PackedFloat64Array(SHAPES[_for])
 	var l: Vector4 = City.LAKES[_for]
 	# Le lac se cale sur la rive la plus basse : jamais d'eau en surplomb.
@@ -71,7 +75,7 @@ static func lake_level() -> float:
 
 
 static func height(x: float, z: float) -> float:
-	if _for != City.place or _lake == 0.0:
+	if _for != City.place or _for_bare != bare or _lake == 0.0:
 		_load()
 	var h: float = _land(x, z)
 	if bare:
@@ -93,18 +97,31 @@ static func _land(x: float, z: float) -> float:
 	var t: float = maxf(0.0, -215.0 - z)
 	var ph: float = float(_for) * 1.7
 	var ridge: float = 1.0 + 0.35 * sin(x * 0.0052 + 1.3 + ph) + 0.18 * sin(x * 0.013 + 0.4 + ph)
-	var mount: float = (t * _s[0] + t * t * _s[1]) * ridge
-	mount += noise(x, z, 160.0, 3 + sd) * 45.0 * _sstep(0.0, 300.0, t) + noise(x, z, 70.0, 5 + sd) * 14.0 * _sstep(0.0, 200.0, t)
-	mount += noise(x, z, 110.0, 7 + sd) * 26.0 * _sstep(100.0, 500.0, t)
+	var mount: float = 0.0
+	var wide: float = 0.0
+	if bare:
+		mount = (t * _s[0] + t * t * _s[1]) * ridge
+		mount += noise(x, z, 160.0, 3 + sd) * 45.0 * _sstep(0.0, 300.0, t) + noise(x, z, 70.0, 5 + sd) * 14.0 * _sstep(0.0, 200.0, t)
+		mount += noise(x, z, 110.0, 7 + sd) * 26.0 * _sstep(100.0, 500.0, t)
+	t = t if bare else maxf(0.0, -242.0 - z)      # front de neige : une bande plate au pied des pistes
+	if not bare and t > 0.0:
+		# Domaine skiable : un pan large et régulier (1 400 m de front), les parois ne se dressent qu'au-dessus.
+		wide = WIDE * _sstep(0.0, 260.0, t)
+		var up: float = maxf(0.0, t - SKI_DEPTH)
+		var soft: float = 1.0 + (ridge - 1.0) * (0.30 + 0.70 * _sstep(SKI_DEPTH, SKI_DEPTH + 260.0, t))
+		mount = (t * (_s[0] - 0.02) * _sstep(-20.0, 70.0, t) + t * t * 0.00016 + up * up * 0.0015) * soft
+		var wild: float = _sstep(SKI_DEPTH - 60.0, SKI_DEPTH + 240.0, t)
+		mount += noise(x, z, 210.0, 3 + sd) * lerpf(24.0, 52.0, wild) * _sstep(0.0, 300.0, t)
+		mount += noise(x, z, 80.0, 5 + sd) * lerpf(4.5, 20.0, wild) * _sstep(0.0, 200.0, t) + noise(x, z, 120.0, 7 + sd) * 30.0 * wild
 	h += mount
 	# Adret (est) : pente douce habitée, puis crête.
-	var e: float = x - _s[2]
+	var e: float = x - _s[2] - wide
 	if e > 0.0:
-		h += e * _s[3] + _flank(maxf(0.0, x - _s[4]) * 0.55 + maxf(0.0, x - _s[5]) * 0.9, x, z)
+		h += e * _s[3] + _flank(maxf(0.0, x - _s[4] - wide) * 0.55 + maxf(0.0, x - _s[5] - wide) * 0.9, x, z)
 	# Ouest : versant boisé.
-	var wv: float = _s[6] - x
+	var wv: float = _s[6] - wide - x
 	if wv > 0.0:
-		h += _flank(wv * 0.45 + maxf(0.0, _s[7] - x) * 0.8, x, z)
+		h += _flank(wv * 0.45 + maxf(0.0, _s[7] - wide - x) * 0.8, x, z)
 	# Sud lointain : la vallée descend.
 	h -= maxf(0.0, z - 380.0) * 0.12
 	# Massifs d'arrière-plan au sud-est et au sud-ouest (cadre de carte postale).

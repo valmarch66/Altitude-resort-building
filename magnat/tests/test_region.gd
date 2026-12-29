@@ -41,7 +41,8 @@ func test_every_village_stands() -> void:
 	City.place = 0
 
 
-## La vallée d'origine n'a pas bougé (hauteurs relevées avant la phase 6), hors lac et secteurs, au-delà de la grille.
+## Le fond de vallée d'origine n'a pas bougé (hauteurs relevées avant la phase 6) : les biens des parties en cours restent posés.
+## Le versant des pistes (z < -242), élargi le 29 décembre à la demande de Valentin, est contrôlé à part.
 func test_home_relief_unchanged() -> void:
 	City.place = 0
 	for e: Variant in HEIGHTS:
@@ -49,7 +50,15 @@ func test_home_relief_unchanged() -> void:
 		check(absf(Terrain.height(float(a[0]), float(a[1])) - float(a[2])) < 0.001, "relief en %s, %s" % [a[0], a[1]])
 
 
-const HEIGHTS: Array = [[-300.0, -214.0, 8.321], [-300.0, 131.0, -4.9843], [-237.9, -30.0, 1.5144], [-237.9, 315.0, -9.378], [-175.8, -191.0, 8.9931], [-175.8, 154.0, -5.8858], [-113.7, -7.0, -1.5625], [-113.7, 338.0, -12.9806], [-51.6, -168.0, 4.5736], [-51.6, 177.0, -6.9028], [10.5, 16.0, 0.2146], [10.5, 361.0, -11.2029], [72.6, -145.0, 5.9624], [72.6, 200.0, -5.9399], [134.7, 39.0, -1.5054], [196.8, -122.0, 11.6405], [196.8, 223.0, 0.7334], [258.9, 62.0, 16.7681], [22.0, -440.0, 155.7857], [90.0, -500.0, 238.662], [500.0, 0.0, 126.3099], [-500.0, 100.0, 87.5088], [0.0, -900.0, 638.8469]]
+const HEIGHTS: Array = [[-300.0, -214.0, 8.321], [-300.0, 131.0, -4.9843], [-237.9, -30.0, 1.5144], [-237.9, 315.0, -9.378], [-175.8, -191.0, 8.9931], [-175.8, 154.0, -5.8858], [-113.7, -7.0, -1.5625], [-113.7, 338.0, -12.9806], [-51.6, -168.0, 4.5736], [-51.6, 177.0, -6.9028], [10.5, 16.0, 0.2146], [10.5, 361.0, -11.2029], [72.6, -145.0, 5.9624], [72.6, 200.0, -5.9399], [134.7, 39.0, -1.5054], [196.8, -122.0, 11.6405], [196.8, 223.0, 0.7334], [258.9, 62.0, 16.7681], [500.0, 0.0, 126.3099], [-500.0, 100.0, 87.5088]]
+
+
+func test_wide_ski_face() -> void:
+	City.place = 0
+	for x: float in [-450.0, -225.0, 0.0, 225.0, 450.0]:
+		var foot: float = Terrain.height(x, -260.0)
+		var top: float = Terrain.height(x, -900.0)
+		check(top - foot > 150.0, "la montagne monte en x %d (%d m)" % [int(x), int(top - foot)])
 
 
 func test_found_conditions() -> void:

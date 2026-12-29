@@ -405,6 +405,15 @@ def siege(places, full, seed=7):
     return m
 
 
+def perche(seed=14):
+    """Perche de téléski de longueur 1, étirée par le jeu : enrouleur au câble, canne et sellette."""
+    m = Mesh(seed)
+    m.tube([V(-.10, -.02, 0), V(.10, -.02, 0)], .16, "paint", 10)
+    m.tube([V(0, 0, 0), V(0, -.96, 0)], .026, "chrome", 5)
+    m.tube([V(0, -.985, 0), V(0, -.96, 0)], [.17, .17], "tyre", 10)
+    return m
+
+
 def cabine(seed=8):
     """Cabine 8 places aux flancs bombés, vitrée à mi-hauteur, origine à la pince."""
     m = Mesh(seed)
@@ -508,13 +517,15 @@ def gare_ts(cab=False, seed=11):
     m.box(V(-1.5, -.6, -2.8), V(1.5, .30, 4.0), "stone", .06)
     m.box(V(-5.0, -.7, -4.2), V(5.0, .14, 9.5), "snow", .25, ((1, -1),))
     m.box(V(1.75, .13, 1.0), V(3.45, .19, 6.6), "tyre")          # tapis d'embarquement
-    for s in (-1, 1):                                # portillons et barrières
-        m.box(V(2.6 + s * .95 - .07, .15, 7.2), V(2.6 + s * .95 + .07, 1.25, 7.5), "metal", .02)
-        m.beam(V(2.6 + s * .95, 1.0, 7.35), V(2.6 + s * .10, 1.0, 7.35), .05, .05, "paint")
-        for z in (8.0, 9.6, 11.2):
-            m.beam(V(2.6 + s * 1.25, 0, z), V(2.6 + s * 1.25, 1.05, z), .06, .06, "beam")
+    for s in (-1, 1):                                # portillons et couloirs d'attente, côté village (derrière la poulie)
+        m.box(V(2.6 + s * .95 - .07, .15, -5.0), V(2.6 + s * .95 + .07, 1.25, -4.7), "metal", .02)
+        m.beam(V(2.6 + s * .95, 1.0, -4.85), V(2.6 + s * .10, 1.0, -4.85), .05, .05, "paint")
+    for x, z0, z1 in ((3.85, -12.6, -5.2), (1.35, -10.6, -5.2), (-1.15, -12.6, -5.2)):
+        for z in np.linspace(z0, z1, 4):
+            m.beam(V(x, -.3, z), V(x, 1.05, z), .06, .06, "beam")
         for y in (.55, .98):
-            m.beam(V(2.6 + s * 1.25, y, 7.6), V(2.6 + s * 1.25, y, 11.3), .05, .08, "beam")
+            m.beam(V(x, y, z0), V(x, y, z1), .05, .08, "beam")
+    m.box(V(1.75, .13, -3.9), V(3.45, .19, 1.0), "tyre")         # tapis d'embarquement, côté file
     # Cabane : pierre, bardage, grande vitre vers le quai, toit enneigé.
     cx, cz = 6.6, 2.4
     m.box(V(cx - 1.5, -.5, cz - 1.8), V(cx + 1.5, .75, cz + 1.8), "stone")

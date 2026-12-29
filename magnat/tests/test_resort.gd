@@ -133,3 +133,28 @@ func test_land_appreciates() -> void:
 	var cash: int = g.cash
 	check(c.sell_parcel(g, p) == "" and g.cash > cash + price, "revendu avec une plus-value")
 	check(c.sell_parcel(g, p) != "", "déjà vendu")
+
+
+func test_parking_and_offers() -> void:
+	var g: Game = _hameau()
+	var d: SkiDomain = g.city.domain
+	d.level = 5
+	var fair: int = Resort.fair_price(d)
+	var a: Dictionary = Resort.day_trips(d, 1, fair)
+	check(float(a["want"]) > float(a["room"]) and float(a["come"]) <= float(a["room"]) + 1.0, "sans parking, on fait demi-tour")
+	check(Resort.upgrade_error(g, d, "parking2") != "", "le grand parking demande le premier")
+	g.cash = 9000000
+	check(Resort.build_upgrade(g, d, "parking1") == "", "parking lancé")
+	for i: int in 40:
+		Resort.step_day(g, d)
+	check(Resort.spots(d) == Resort.FREE_SPOTS + 70, "70 places de plus")
+	check(float(Resort.day_trips(d, 1, fair)["come"]) > float(a["come"]), "plus de skieurs à la journée")
+	check(Resort.upgrade_gain(d, g.city, "tickets") > 0, "le guichet rapporte")
+	var n: int = 0
+	for o: Dictionary in Resort.OFFERS:
+		if Resort.offer_error(d, String(o["id"])) == "":
+			Resort.toggle_offer(g, d, String(o["id"]))
+			n += 1
+	check(d.offers.size() == Resort.MAX_OFFERS and n == Resort.MAX_OFFERS, "trois offres à la fois")
+	check(float(Resort.offer_effect(d)["crowd"]) > 1.0, "les offres attirent")
+	check(int(Resort.month_result(d, g.city, 1)["promo"]) > 0, "les offres ont un coût")

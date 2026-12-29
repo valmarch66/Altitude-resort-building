@@ -43,8 +43,8 @@ func _ready() -> void:
 	# Vue 3/4 basse comme Altitude : rasante de près, jamais plongeante à pic (horizon et ciel visibles).
 	rig.pitch_near_deg = 13.0
 	rig.pitch_far_deg = 36.0
-	rig.bounds_min = Vector3(-420.0, -100.0, -700.0)
-	rig.bounds_max = Vector3(420.0, 600.0, 380.0)
+	rig.bounds_min = Vector3(-640.0, -100.0, -1000.0)
+	rig.bounds_max = Vector3(640.0, 700.0, 380.0)
 	add_child(rig)
 	rig.set_height_sampler(Terrain.height)
 	rig.obstacle_sampler = func(x: float, z: float) -> float: return view.roof_at(x, z) if view != null and game != null else -INF
@@ -621,6 +621,17 @@ func _capture_hameau(days: int) -> void:
 	_launch(true, true)
 	hud.close_modal()
 	hud.clear_toasts()
+	var co: Dictionary = get_meta("capture_opts", {})
+	if co.has("level"):
+		var dm: SkiDomain = game.city.domain
+		for lv: int in range(2, int(co["level"]) + 1):
+			SkiPlan._lay(dm, lv, 0)
+			dm.level = lv
+		for u: Dictionary in Resort.UPGRADES:
+			if not co.has("bare"):
+				dm.works[String(u["id"])] = 0
+		dm.pass_price = Resort.fair_price(dm)
+		dm.version += 1
 	for d: int in days:
 		if d % 30 == 0:
 			game.city.autoplay(game)
@@ -772,6 +783,11 @@ func capture_setup(opts: Dictionary) -> void:
 			_capture_hameau(int(opts.get("days", "720")))
 			if opts.has("cx"):
 				rig.focus_on(Vector3(float(opts["cx"]), 0.0, float(opts.get("cz", "0"))), float(opts.get("dist", "300")), 0.0)
+			if opts.has("skier"):
+				var sk0: SkierField.Skier = view.ski.skiers.all[int(opts["skier"])]
+				for w0: int in 240:
+					view.ski.skiers.step(1.0 / 30.0)
+				rig.focus_on(sk0.pos, float(opts.get("dist", "20")), 0.0)
 			if opts.has("nohud"):
 				hud.visible = false
 			if p == "hameau_2y_build":

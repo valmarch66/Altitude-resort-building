@@ -97,3 +97,67 @@ func test_ski_save_roundtrip_and_old_save() -> void:
 	for i: int in 40:
 		g3.step_day()
 	check(g3.city.domain.is_open(0), "la partie continue")
+
+
+# ---- Station en dix niveaux (sim/ski_plan.gd) ---------------------------------------------------------
+
+func _rich(place: int) -> Game:
+	City.place = place
+	City.relief = Terrain.height
+	var g: Game = Game.new()
+	g.new_hameau(21)
+	g.cash = 60000000
+	return g
+
+
+func test_ten_levels() -> void:
+	var g: Game = _rich(0)
+	var d: SkiDomain = g.city.domain
+	check(d.level == 1, "niveau 1 au départ")
+	for lv: int in range(2, SkiPlan.MAX_LEVEL + 1):
+		var n: int = d.lifts.size()
+		var want: int = (SkiPlan.def(lv)["lifts"] as Array).size()
+		check((SkiPlan.preview(d)[0] as Array).size() == want, "aperçu complet du niveau %d" % lv)
+		var cash: int = g.cash
+		check(SkiPlan.start(g, g.city, d) == "", "niveau %d lancé" % lv)
+		check(g.cash == cash - int(SkiPlan.def(lv)["cost"]), "niveau %d payé" % lv)
+		check(SkiPlan.start(g, g.city, d) != "", "un seul niveau à la fois")
+		check(d.lifts.size() == n + want, "remontées du niveau %d (%d)" % [lv, d.lifts.size() - n])
+		while d.level_left > 0:
+			d.step_day(g, g.city)
+		check(d.level == lv and d.is_open(d.lifts.size() - 1), "niveau %d ouvert" % lv)
+	check(SkiPlan.start(g, g.city, d) != "", "dix niveaux, pas onze")
+	var kinds: Dictionary = {}
+	for l: Dictionary in d.lifts:
+		kinds[l["kind"]] = true
+	check(kinds.has("tire") and kinds.has("telesiege") and kinds.has("telecabine"), "téléski, télésiège et télécabine")
+	for p: Dictionary in d.pistes:
+		for q: Vector2 in (p["pts"] as PackedVector2Array):
+			if absf(q.x) > 720.0:
+				check(false, "piste hors de la montagne")
+				break
+
+
+func test_levels_fit_everywhere() -> void:
+	for place: int in Region.PLACES.size():
+		var g: Game = _rich(place)
+		var d: SkiDomain = g.city.domain
+		for lv: int in range(2, SkiPlan.MAX_LEVEL + 1):
+			check(SkiPlan.layout(d, lv).size() == (SkiPlan.def(lv)["lifts"] as Array).size(), "territoire %d, niveau %d entier" % [place, lv])
+			SkiPlan._lay(d, lv, 0)
+			d.level = lv
+	City.place = 0
+
+
+func test_level_save() -> void:
+	var g: Game = _rich(0)
+	var d: SkiDomain = g.city.domain
+	SkiPlan.start(g, g.city, d)
+	d.offers["famille"] = true
+	var e: SkiDomain = SkiDomain.from_dict(JSON.parse_string(JSON.stringify(d.to_dict())) as Dictionary)
+	check(e.level == 1 and e.level_left == d.level_left and e.lifts.size() == d.lifts.size() and e.offers.has("famille"), "travaux et offres sauvegardés")
+	var old: Dictionary = d.to_dict()
+	for k: String in ["level", "level_left", "offers"]:
+		old.erase(k)
+	var f: SkiDomain = SkiDomain.from_dict(old)
+	check(f.level == 1 and f.lifts.size() == d.lifts.size(), "une ancienne partie garde ses remontées")

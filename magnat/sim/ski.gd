@@ -12,6 +12,12 @@ const LIFTS: Array[Dictionary] = [
 	{"id": "teleski", "name": "Télésiège 2 places", "cost": 90000, "days": 30, "upkeep": 900, "cap": 320, "min_len": 120.0, "max_len": 520.0,
 		"attract": 2.0, "value": 0.6, "spacing": 44.0, "tower": 7.0,
 		"blurb": "Petits sièges à deux pour débutants, pas cher et vite monté."},
+	{"id": "tire", "name": "Téléski", "cost": 60000, "days": 25, "upkeep": 600, "cap": 260, "min_len": 100.0, "max_len": 420.0,
+		"attract": 1.2, "value": 0.4, "spacing": 40.0, "tower": 6.4,
+		"blurb": "Des perches qui tirent les skieurs, skis sur la neige."},
+	{"id": "tsd", "name": "Télésiège débrayable", "cost": 720000, "days": 55, "upkeep": 4300, "cap": 1300, "min_len": 200.0, "max_len": 1200.0,
+		"attract": 5.5, "value": 1.2, "spacing": 72.0, "tower": 11.0,
+		"blurb": "Les sièges ralentissent en gare et filent sur la ligne."},
 	{"id": "telesiege", "name": "Télésiège 4 places", "cost": 320000, "days": 45, "upkeep": 2600, "cap": 900, "min_len": 200.0, "max_len": 950.0,
 		"attract": 4.0, "value": 1.0, "spacing": 64.0, "tower": 10.0,
 		"blurb": "Sièges quatre places : le cœur d'un vrai domaine."},
@@ -44,6 +50,9 @@ var power: float = 1.0         ## entretien, baissé par votre centrale (Firms.r
 var reach: float = 1.0         ## neige du territoire et forfait commun du groupe (Region.refresh, non sauvegardé)
 var coach: float = 1.0         ## skieurs amenés par vos autocars
 var works: Dictionary = {}     ## équipements du domaine : identifiant -> jours de travaux restants (0 : ouvert)
+var level: int = 1             ## niveau de la station, de 1 à 10 (SkiPlan)
+var level_left: int = 0        ## jours de travaux restants pour le niveau suivant
+var offers: Dictionary = {}    ## offres en cours (Resort.OFFERS) : identifiant -> vrai
 var history: Array[int] = []   ## résultat net des 24 derniers mois
 
 
@@ -109,6 +118,15 @@ func capacity(player_only: bool = false) -> float:
 	return t
 
 
+## Débit des remontées hors plan de station (celle d'origine et celles tracées par le joueur).
+func own_capacity() -> float:
+	var t: float = 0.0
+	for i: int in lifts.size():
+		if not lifts[i].has("lvl"):
+			t += lift_capacity(i)
+	return t
+
+
 func upkeep() -> int:
 	var t: int = 0
 	for i: int in lifts.size():
@@ -154,7 +172,7 @@ func value_bonus(c: Vector2) -> float:
 func lift_error(g: Game, city: City, kind: String, a: Vector2, b: Vector2) -> String:
 	var d: Dictionary = lift_def(kind)
 	var length: float = a.distance_to(b)
-	if a.x < -420.0 or a.x > 420.0 or a.y < -700.0 or a.y > 380.0 or b.x < -420.0 or b.x > 420.0 or b.y < -760.0:
+	if a.x < -690.0 or a.x > 690.0 or a.y < -900.0 or a.y > 380.0 or b.x < -690.0 or b.x > 690.0 or b.y < -1060.0:
 		return "Hors du domaine skiable."
 	if length < float(d["min_len"]):
 		return "Trop court : au moins %d m pour un %s." % [int(d["min_len"]), String(d["name"]).to_lower()]
@@ -224,6 +242,9 @@ func piste_path(lift: int, color: int) -> PackedVector2Array:
 	var avoid: Array[Array] = []
 	for o: Dictionary in lifts:
 		avoid.append([o["a"], o["b"]])
+	var pad: Vector2 = Sectors.at(City.place, "alpage")
+	avoid.append([pad - Vector2(34.0, 34.0), pad + Vector2(34.0, 34.0)])
+	avoid.append([pad - Vector2(34.0, -34.0), pad + Vector2(34.0, -34.0)])
 	return trace(l["b"] as Vector2, l["a"] as Vector2, color, piste_side(lift), avoid)
 
 
@@ -381,7 +402,9 @@ func step_day(g: Game, city: City) -> void:
 		l["left"] = left
 		if left % 5 == 0:
 			version += 1   # pylônes et câble montent à l'écran
-		if left <= 0:
+		if left <= 0 and l.has("lvl"):
+			version += 1
+		elif left <= 0:
 			_open_lift(g, city, i)
 	for j: int in pistes.size():
 		var p: Dictionary = pistes[j]
@@ -390,10 +413,13 @@ func step_day(g: Game, city: City) -> void:
 			continue
 		lf -= 1
 		p["left"] = lf
-		if lf <= 0:
+		if lf <= 0 and p.has("lvl"):
+			version += 1
+		elif lf <= 0:
 			version += 1
 			g.push_news("Piste %s « %s » ouverte : damée, balisée, les premiers skieurs descendent." % [
 				COLOR_NAMES[int(p["color"])].to_lower(), String(p["name"])], "good")
+	SkiPlan.step_day(g, city, self)
 	Resort.step_day(g, self)
 	if g.day % Catalog.DAYS_PER_MONTH == 0:
 		Resort.close_month(g, city, self)
@@ -487,6 +513,8 @@ func to_dict() -> Dictionary:
 		var b: Vector2 = l["b"]
 		ls.append({"kind": l["kind"], "a": [a.x, a.y], "b": [b.x, b.y], "left": l["left"], "days": l["days"], "name": l["name"],
 			"orig": l.get("orig", false)})
+		if l.has("lvl"):
+			(ls[ls.size() - 1] as Dictionary)["lvl"] = l["lvl"]
 	var ps: Array = []
 	for p: Dictionary in pistes:
 		var pts: Array = []
@@ -494,7 +522,9 @@ func to_dict() -> Dictionary:
 			pts.append([q.x, q.y])
 		ps.append({"lift": p["lift"], "color": p["color"], "pts": pts, "w": p["w"], "left": p["left"], "days": p["days"],
 			"name": p["name"], "orig": p.get("orig", false)})
-	return {"lifts": ls, "pistes": ps, "last": last.duplicate(), "pass_price": pass_price, "works": works.duplicate(), "history": history.duplicate()}
+		if p.has("lvl"):
+			(ps[ps.size() - 1] as Dictionary)["lvl"] = p["lvl"]
+	return {"level": level, "level_left": level_left, "offers": offers.keys(), "lifts": ls, "pistes": ps, "last": last.duplicate(), "pass_price": pass_price, "works": works.duplicate(), "history": history.duplicate()}
 
 
 static func _v2(v: Variant, dflt: Vector2) -> Vector2:
@@ -515,6 +545,8 @@ static func from_dict(d: Dictionary) -> SkiDomain:
 		s.lifts.append({"kind": String(lift_def(String(e.get("kind", "teleski")))["id"]), "a": _v2(e.get("a"), City.lift_a()),
 			"b": _v2(e.get("b"), City.lift_b()), "left": int(e.get("left", 0)), "days": maxi(1, int(e.get("days", 1))),
 			"name": String(e.get("name", "Télésiège")).replace("Téléski", "Télésiège"), "orig": bool(e.get("orig", false))})
+		if e.has("lvl"):
+			s.lifts[s.lifts.size() - 1]["lvl"] = int(e["lvl"])
 	for v2: Variant in (d.get("pistes", []) as Array):
 		if not v2 is Dictionary:
 			continue
@@ -529,6 +561,13 @@ static func from_dict(d: Dictionary) -> SkiDomain:
 		s.pistes.append({"lift": lift, "color": col, "pts": pts, "w": float(e2.get("w", COLOR_WIDTH[col])),
 			"left": int(e2.get("left", 0)), "days": maxi(1, int(e2.get("days", 1))), "name": String(e2.get("name", "Piste")),
 			"orig": bool(e2.get("orig", false))})
+		if e2.has("lvl"):
+			s.pistes[s.pistes.size() - 1]["lvl"] = int(e2["lvl"])
+	s.level = clampi(int(d.get("level", 1)), 1, SkiPlan.MAX_LEVEL)
+	s.level_left = maxi(0, int(d.get("level_left", 0)))
+	for of: Variant in (d.get("offers", []) as Array):
+		if not Resort.offer(String(of)).is_empty():
+			s.offers[String(of)] = true
 	s.last = (d.get("last", {}) as Dictionary).duplicate()
 	s.pass_price = clampi(int(d.get("pass_price", Resort.fair_price(s))), Resort.PRICE_MIN, Resort.PRICE_MAX)
 	for w: Variant in (d.get("works", {}) as Dictionary):

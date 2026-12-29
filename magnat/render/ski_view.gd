@@ -21,6 +21,8 @@ const POLE_STEP: float = 24.0
 ## espacement des transports et vitesse (m/s, accélérée pour la lisibilité).
 ## `size` : échelle des modèles du kit (gare et pylônes dessinés pour un demi-écart de 2,6 m) ; `row` : peinture.
 const KINDS: Dictionary = {
+	"tire": {"gauge": 1.5, "station_h": 4.2, "clear": 4.0, "spacing": 11.0, "speed": 3.0, "size": 0.62, "car": "perche", "row": 14},
+	"tsd": {"gauge": 2.9, "station_h": 5.8, "clear": 6.6, "spacing": 21.0, "speed": 5.2, "size": 1.1, "car": "siege4", "row": 13},
 	"teleski": {"gauge": 2.2, "station_h": 4.4, "clear": 5.4, "spacing": 13.0, "speed": 2.6, "size": 0.846, "car": "siege2", "row": 13},
 	"telesiege": {"gauge": 2.6, "station_h": 5.2, "clear": 6.2, "spacing": 17.0, "speed": 3.6, "size": 1.0, "car": "siege4", "row": 12},
 	"telecabine": {"gauge": 3.25, "station_h": 6.5, "clear": 7.6, "spacing": 34.0, "speed": 4.6, "size": 1.25, "car": "cabine", "row": 12},
@@ -131,6 +133,7 @@ const PREVIEW_BAD: Color = Color(0.95, 0.22, 0.18, 0.75)
 var view: StationView
 var domain: SkiDomain
 var building_mat: ShaderMaterial
+var skier_mat: ShaderMaterial      ## matière du kit, tirée devant la neige damée
 var piste_mat: ShaderMaterial
 var summer: float = 0.0
 var _ver: int = -1
@@ -143,10 +146,14 @@ var _put_kit: Dictionary = {}      ## modèle -> [transformations, lignes de pal
 ## Boucle de câble de chaque remontée ouverte : {kind, pts, cum, len, up_len, spacing, speed}
 var _loops: Array[Dictionary] = []
 var _loop_t: float = 0.0
+var pulled: Array[Transform3D] = []   ## skieurs tirés par une perche (téléskis), dessinés par SkierField
 var _drive: float = 1.0   ## allure des remontées, 0 à l'arrêt
 ## Tracés des pistes ouvertes (pour les skieurs) : {pts: PackedVector3Array (centre), cum, len, half, grad, diff}
 var _runs: Array[Dictionary] = []
 var skiers: SkierField
+var front_keys: Array[String] = []      ## bâtiments du front de neige (SnowFront)
+var front_spots: Dictionary = {}
+var front_mi: MeshInstance3D
 var _boxes: Array[Rect2] = []      ## emprise de chaque couloir (piste ou remontée), pour la forêt
 var _corr: Array[Dictionary] = []  ## {path: PackedVector2Array, half: float}
 var _skier_count: int = 0
@@ -157,6 +164,8 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, count: int) -> v
 	domain = dom
 	building_mat = mat
 	_skier_count = count
+	skier_mat = view.kit_mat.duplicate() as ShaderMaterial
+	skier_mat.set_shader_parameter("pull", 1.0)
 	piste_mat = ShaderMaterial.new()
 	var sh: Shader = Shader.new()
 	sh.code = PISTE_SHADER
@@ -208,7 +217,7 @@ static func kit_mm(model: String, mat: Material, count: int = 0) -> MultiMeshIns
 ## Tampon d'un modèle, créé à la demande.
 func _pool(model: String, shadows: bool = false) -> MultiMeshInstance3D:
 	if not _kit.has(model):
-		var mi: MultiMeshInstance3D = kit_mm(model, view.kit_mat)
+		var mi: MultiMeshInstance3D = kit_mm(model, skier_mat if model.begins_with("skieur") or model.begins_with("surf") or model == "dameuse" else view.kit_mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_kit[model] = mi
@@ -257,6 +266,7 @@ func rebuild() -> void:
 	_build_pistes()
 	_build_lifts()
 	_commit_fixed()
+	SnowFront.build(self)
 	skiers.rebuild()
 	set_summer(summer)
 
@@ -646,6 +656,7 @@ func _fill_carriers(delta: float) -> void:
 	_drive = goal if delta <= 0.0 else move_toward(_drive, goal, delta * 0.4)
 	_loop_t += delta * _drive
 	var lists: Dictionary = {}
+	pulled.clear()
 	var near: bool = skiers.near_real        # film : sièges proches en détail complet
 	var eye: Vector3 = get_viewport().get_camera_3d().global_position if near else Vector3.ZERO
 	for lp: Dictionary in _loops:
@@ -667,6 +678,9 @@ func _fill_carriers(delta: float) -> void:
 			if fwd.length_squared() < 1e-6:
 				continue
 			fwd = fwd.normalized()
+			if car == "perche":
+				_perche(lists, lp, r[0], fwd, d > 5.0 and d < up_len - 9.0 and summer < 0.5 and SimRng.hash2(posmod(i - first, 997), n, 77) % 4 != 0)
+				continue
 			var who: int = posmod(i - first, 997)      # le siège garde ses passagers d'un tour d'image à l'autre
 			var full: bool = car != "cabine" and d > 6.0 and d < up_len - 5.0 and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
 			var low: String = "" if near and eye.distance_squared_to(r[0]) < 2500.0 else "_l"
@@ -677,10 +691,27 @@ func _fill_carriers(delta: float) -> void:
 			var rows: PackedFloat32Array = lists[model][1]
 			rows.append(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]))
 			lists[model][1] = rows
-	for model2: String in ["siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine"]:
+	for model2: String in ["perche", "siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine"]:
 		var e: Array = lists.get(model2, [[] as Array[Transform3D], PackedFloat32Array()])
 		if _kit.has(model2) or not (e[0] as Array).is_empty():
 			_fill_mm(_pool(model2), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
+
+
+## Perche de téléski : tendue jusqu'à la taille du skieur qu'elle tire, rentrée quand elle est libre.
+func _perche(lists: Dictionary, lp: Dictionary, at: Vector3, fwd: Vector3, busy: bool) -> void:
+	if not lists.has("perche"):
+		lists["perche"] = [[] as Array[Transform3D], PackedFloat32Array()]
+	var gy: float = _gy(at.x, at.z)
+	var drop: float = clampf(at.y - gy - 0.75, 1.5, 9.0) if busy else 1.7
+	(lists["perche"][0] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP.cross(fwd), Vector3.UP * drop, fwd), at))
+	var rows: PackedFloat32Array = lists["perche"][1]
+	rows.append(float(lp["row"]))
+	lists["perche"][1] = rows
+	if busy:
+		var ahead: Vector3 = at + fwd * 2.0
+		var f: Vector3 = Vector3(fwd.x, (_gy(ahead.x, ahead.z) - gy) * 0.5, fwd.z).normalized()
+		var x: Vector3 = Vector3.UP.cross(f).normalized()
+		pulled.append(Transform3D(Basis(x, f.cross(x), f), Vector3(at.x, gy + 0.06, at.z)))
 
 
 func _fill_mm(mmi: MultiMeshInstance3D, xf: Array[Transform3D], rows: PackedFloat32Array) -> void:
@@ -747,6 +778,25 @@ func clear_preview() -> void:
 func preview_lift(kind: String, a: Vector2, b: Vector2, ok: bool) -> void:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_pv_lift(st, kind, a, b, ok)
+	st.generate_normals()
+	_preview_mi.mesh = st.commit()
+	_preview_mi.visible = true
+
+
+## Aperçu de tout un niveau de station : ses remontées et ses pistes, posées sur la montagne.
+func preview_plan(plan: Array[Dictionary], pistes: Array[Dictionary]) -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p: Dictionary in pistes:
+		_pv_piste(st, p["pts"] as PackedVector2Array, int(p["color"]), float(p["w"]), true)
+	for l: Dictionary in plan:
+		_pv_lift(st, String(l["kind"]), l["a"] as Vector2, l["b"] as Vector2, true)
+	_preview_mi.mesh = st.commit()
+	_preview_mi.visible = true
+
+
+func _pv_lift(st: SurfaceTool, kind: String, a: Vector2, b: Vector2, ok: bool) -> void:
 	var col: Color = PREVIEW_OK if ok else PREVIEW_BAD
 	var d: Vector2 = (b - a).normalized()
 	var s: Vector2 = Vector2(-d.y, d.x)
@@ -772,15 +822,18 @@ func preview_lift(kind: String, a: Vector2, b: Vector2, ok: bool) -> void:
 			var o1: Vector3 = Vector3(cos(a1), 0, sin(a1)) * 7.0
 			var base: Vector3 = Vector3(p.x, y, p.y)
 			_pv_quad(st, base + o0, base + o1, base + o1 + Vector3.UP * tower, base + o0 + Vector3.UP * tower, Color(col, 0.45))
-	st.generate_normals()
-	_preview_mi.mesh = st.commit()
-	_preview_mi.visible = true
 
 
 ## Aperçu d'une piste tracée automatiquement : bande de la couleur choisie.
 func preview_piste(pts: PackedVector2Array, color: int, w: float, ok: bool) -> void:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_pv_piste(st, pts, color, w, ok)
+	_preview_mi.mesh = st.commit()
+	_preview_mi.visible = true
+
+
+func _pv_piste(st: SurfaceTool, pts: PackedVector2Array, color: int, w: float, ok: bool) -> void:
 	var arr: Array = []
 	for q: Vector2 in pts:
 		arr.append(q)
@@ -805,8 +858,6 @@ func preview_piste(pts: PackedVector2Array, color: int, w: float, ok: bool) -> v
 			var b1: Vector2 = path[i + 1] + side[i + 1] * o0
 			_pv_quad(st, Vector3(a0.x, _gy(a0.x, a0.y) + 0.4, a0.y), Vector3(a1.x, _gy(a1.x, a1.y) + 0.4, a1.y),
 				Vector3(b1.x, _gy(b1.x, b1.y) + 0.4, b1.y), Vector3(b0.x, _gy(b0.x, b0.y) + 0.4, b0.y), band[2] as Color)
-	_preview_mi.mesh = st.commit()
-	_preview_mi.visible = true
 
 
 static func _pv_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:

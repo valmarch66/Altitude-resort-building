@@ -85,17 +85,10 @@ func go() -> void:
 				return
 			_open_build("public", "mairie", m)
 		"piste":
-			var pi: Array[int] = game.guide_piste()
-			if pi.size() < 2:
-				hud.toast("Aucune piste traçable pour l'instant (trésorerie ou relief).", "info")
-				return
+			bm.ski_mode.mode = "plan"
 			_tool("ski")
-			bm.ski_mode.mode = "piste"
-			bm.ski_mode.color = pi[1]
-			var top: Vector2 = game.city.domain.lifts[pi[0]]["b"]
-			bm.ski_mode.on_tap(Vector3(top.x, 0.0, top.y))
-			var pts: PackedVector2Array = bm.ski_mode.pts
-			var mid: Vector2 = pts[pts.size() / 2] if pts.size() > 0 else top
+			var top: Vector2 = game.city.domain.lifts[0]["b"]
+			var mid: Vector2 = (top + (game.city.domain.lifts[0]["a"] as Vector2)) * 0.5
 			rig.focus_on(Vector3(mid.x, 0.0, mid.y) + _toward_cam() * 160.0, 520.0, 0.8)
 		"village":
 			_rank_go(1)
@@ -227,7 +220,7 @@ func _wanted() -> Array:
 		"zone":
 			return [["zone", City.Z_RES]] if bm.active and bm.tool == "zone" and bm.zone_pick != City.Z_RES else []
 		"piste":
-			return [["ski_validate", true]] if bm.active and bm.tool == "ski" else []
+			return [["ski_level", 2], ["ski_validate", true]] if bm.active and bm.tool == "ski" else []
 		"village", "commune", "station":
 			return ["Construire ·"] if bm.active and bm.tool == "build" else []
 	return []

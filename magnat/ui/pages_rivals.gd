@@ -188,6 +188,11 @@ static func rival(hud: Hud, g: Game, i: int, state: Dictionary, body: VBoxContai
 		body.add_child(_note("Ce groupe est à vous : ses biens et ses entreprises sont dans « Mes biens »."))
 		return out
 	body.add_child(Kit.stats_row([["Biens", str(g.rival_count(i))], ["Chantiers", str(o.sites_of(g, i))], ["Vaut ici", Kit.short_money(o.assets(g, i))]]))
+	var sid: String = Markets.rival_id(i)
+	body.add_child(Kit.section("Son action en bourse"))
+	body.add_child(hud.pages._asset_row(Catalog.asset(sid)))
+	if g.markets.stake(i) > 0.0:
+		body.add_child(_note("Vous détenez %s de son capital." % Catalog.pct(g.markets.stake(i), 1), Kit.GREEN))
 	var lands: Array[Dictionary] = o.lands_of(i)
 	if not lands.is_empty():
 		body.add_child(Kit.section("Terrains réservés"))

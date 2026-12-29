@@ -98,6 +98,8 @@ func close_month(g: Game) -> void:
 	for i: int in total(g):
 		if gone[i]:
 			continue
+		if g.markets.stake(i) >= Markets.SEAT and mood[i] < 75:
+			shift(i, 1)      # un actionnaire au conseil, ça crée des liens
 		var held: int = assets(g, i)
 		var pace: float = [0.7, 1.0, 1.25][level]
 		g.rival_cash[i] += int((float(held) * 0.0042 + 9000.0 * float(g.city.tier + 1)) * pace * g.firms.conj())
@@ -375,7 +377,9 @@ func buy_land(g: Game, d: Dictionary) -> String:
 
 ## Prix du groupe : au rabais s'il est en difficulté, avec une forte prime s'il va bien (et seulement si vous êtes bien plus gros).
 func takeover_price(g: Game, i: int) -> int:
-	return int(float(assets(g, i)) * (0.86 if trouble[i] > 0 else 1.35) / 1000.0) * 1000
+	# Vos actions servent de monnaie d'échange : le reste se paie comptant.
+	var full: float = float(assets(g, i)) * (0.86 if trouble[i] > 0 else 1.35)
+	return int(maxf(full * 0.15, full - float(g.markets.position_value(Markets.rival_id(i)))) / 1000.0) * 1000
 
 
 func takeover_error(g: Game, i: int) -> String:
@@ -383,8 +387,8 @@ func takeover_error(g: Game, i: int) -> String:
 		return "Ce groupe est déjà à vous."
 	if assets(g, i) < 50000:
 		return "Ce groupe ne possède encore presque rien ici."
-	if trouble[i] <= 0 and g.net_worth() < 3 * (assets(g, i) + maxi(0, g.rival_cash[i])):
-		return "%s ne vendra que si votre patrimoine dépasse trois fois le sien, ou s'il traverse une crise." % String(who(i)["lead"])
+	if trouble[i] <= 0 and g.net_worth() < (1 if g.markets.stake(i) >= Markets.BLOCK else 3) * (assets(g, i) + maxi(0, g.rival_cash[i])):
+		return "%s ne vendra que si votre patrimoine dépasse trois fois le sien, si vous détenez un tiers de ses actions, ou s'il traverse une crise." % String(who(i)["lead"])
 	if g.cash < takeover_price(g, i):
 		return "Il vous manque %s." % Catalog.money(takeover_price(g, i) - g.cash)
 	return ""
@@ -398,6 +402,7 @@ func takeover(g: Game, i: int) -> String:
 	var total_v: float = float(maxi(1, assets(g, i)))
 	g.cash -= price
 	g.acc["purchases"] = int(g.acc["purchases"]) + price
+	g.markets.swap(Markets.rival_id(i), float(assets(g, i)) * (0.86 if trouble[i] > 0 else 1.35) * 0.85)
 	for l: Lot in g.lots:
 		if l.owner == i + 1:
 			l.buy_price = int(float(price) * float(g.value_of(l)) / total_v)

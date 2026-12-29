@@ -10,6 +10,7 @@ uniform float cover = 0.7;        // neige accumulée
 uniform float walk = 0.0;         // passants : balancement des jambes et des bras
 uniform float phase = 0.0;
 uniform float tree = 0.0;         // 1 = sapins
+uniform float pull = 0.0;         // skieurs : avancés vers la caméra d'un peu plus que la piste, sinon la neige damée leur mange les jambes
 uniform float use_pal = 0.0;      // 1 = objets instanciés : teintes lues dans la planche, ligne INSTANCE_CUSTOM.x
 uniform sampler2D pal : filter_nearest;
 varying flat vec2 inst;           // usure, graine des fenêtres
@@ -47,6 +48,12 @@ void vertex() {
 	}
 	// Sapins : normales de cône, pour que tout le flanc au soleil s'éclaire au lieu de scintiller rameau par rameau.
 	if (kind > 4.5 && kind < 5.5 && UV2.x > 9.5 && length(VERTEX.xz) > 0.0 && tree > 0.5) { NORMAL = normalize(NORMAL * 0.45 + vec3(VERTEX.x, 0.35 * length(VERTEX.xz), VERTEX.z) / max(length(VERTEX.xz), 0.01)); }
+	if (pull > 0.5 && !IN_SHADOW_PASS) {
+		vec3 w0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec3 ray = CAMERA_POSITION_WORLD - w0;
+		float rl = length(ray);
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * (ray / rl * min(rl * 0.5, 0.42 + rl * 0.0046));
+	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

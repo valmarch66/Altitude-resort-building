@@ -181,7 +181,7 @@ func rebuild() -> void:
 			c.size = 1.0 if k == 0 else 0.70 + 0.03 * float(k % 3)
 			c.outfit = 0 if k == 0 else 2 + k
 			all.append(c)
-	var n: int = ski._skier_count if ski._skier_count > 0 else mini(8 + 15 * runs.size(), 96)
+	var n: int = ski._skier_count if ski._skier_count > 0 else mini(14 + 14 * runs.size(), 150)
 	while all.size() < n:
 		var sk: Skier = Skier.new()
 		var pick: float = rng.next_float() * total
@@ -219,26 +219,29 @@ static func _longest(runs: Array[Dictionary]) -> int:
 	return b
 
 
-## File au pied de chaque remontée : une ligne qui serpente, chacun avance d'une place quand un siège passe.
+## File d'attente : elle arrive du village, derrière la gare aval, passe les portillons deux par deux et finit sur le tapis
+## d'embarquement. Au-delà de cinq rangs, la file fait demi-tour dans un second couloir.
 func _build_queues() -> void:
 	_queues.clear()
 	for lp: Dictionary in ski._loops:
 		var a: Vector2 = lp["a"]
 		var dir: Vector3 = lp["dir"]
 		var side: Vector3 = lp["side"]
+		var sz: float = float(lp["size"])
 		var g: float = float((SkiView.KINDS[String(lp["kind"])] as Dictionary)["gauge"])
+		var spots: Array[Vector3] = []
+		for z: float in [0.6, -2.6, -5.2, -6.8, -8.3, -9.8, -11.3]:
+			spots.append(Vector3(a.x, 0.0, a.y) + dir * (z * sz - 1.0) + side * g)
+		for z2: float in [-11.6, -10.1, -8.6, -7.1, -5.6]:
+			spots.append(Vector3(a.x, 0.0, a.y) + dir * (z2 * sz - 1.0) + side * (g - 2.5 * maxf(sz, 0.9)))
 		var slots: Array[Transform3D] = []
-		for q: int in 16:
-			var row: int = q / 5
-			var col: int = q % 5
-			var x: float = g + 0.3 + (float(col) if row % 2 == 0 else float(4 - col)) * 1.15 - 2.4
-			var w: Vector3 = Vector3(a.x, 0.0, a.y) + dir * (9.5 + float(row) * 2.5) + side * x
-			w.y = ski._gy(w.x, w.z) + 0.04
-			# On regarde vers la place suivante, donc vers la sortie de la file.
-			var f: Vector3 = -dir
-			if col > 0:
-				f = (-dir * 0.5 + side * (-1.0 if row % 2 == 0 else 1.0)).normalized()
-			slots.append(Transform3D(Basis(Vector3.UP.cross(f).normalized(), Vector3.UP, f), w))
+		for q: int in spots.size():
+			var to: Vector3 = (spots[q - 1] - spots[q]).normalized() if q > 0 else dir
+			var x: Vector3 = Vector3.UP.cross(to).normalized()
+			for m: float in [-0.36, 0.36]:
+				var w: Vector3 = spots[q] + x * m
+				w.y = ski._gy(w.x, w.z) + (0.20 if q < 2 else 0.04)
+				slots.append(Transform3D(Basis(x, Vector3.UP, to), w))
 		_queues.append({"slots": slots, "loop": lp, "n": 0})
 
 
@@ -252,13 +255,13 @@ func _recount() -> void:
 	if riders < 0:
 		active = all.size()   # Val Sorbier : domaine établi
 	else:
-		active = clampi(int(ceilf(float(riders) / 5.0)), mini(5, all.size()), all.size()) if riders > 0 else 0
+		active = clampi(int(ceilf(float(riders) / 2.6)), mini(9, all.size()), all.size()) if riders > 0 else 0
 		if ski.has_school() and active > 0:
 			active = mini(all.size(), active + 6)
 	for q: Dictionary in _queues:
-		q["n"] = clampi(int(float(maxi(riders, 0)) / 9.0) + 2, 2, 16) if riders != 0 else 0
+		q["n"] = clampi(int(float(maxi(riders, 0)) / 7.0 / sqrt(float(_queues.size()))) + 4, 4, 24) if riders != 0 else 0
 		if riders < 0:
-			q["n"] = 12
+			q["n"] = 18
 
 
 func hero() -> Skier:
@@ -312,6 +315,9 @@ func step(delta: float) -> void:
 			spray_x.append(Transform3D(bas * Basis.from_scale(Vector3.ONE * k.size * grow), k.pos))
 			spray_c.append(Color(-signf(k.turn), minf(force, 1.0), fposmod(float(i2) * 0.377, 1.0), 0.0))
 	_step_queues(lists, cp, grow)
+	for i4: int in ski.pulled.size():
+		var px: Transform3D = ski.pulled[i4]
+		_add(lists, "skieur_debout" + ("" if cp.distance_to(px.origin) < FULL_DIST else "_l"), Transform3D(px.basis * Basis.from_scale(Vector3.ONE * SCALE * grow), px.origin), i4 * 3 + 1)
 	for model2: String in ski._kit:
 		if (model2.begins_with("skieur") or model2.begins_with("surf")) and not lists.has(model2):
 			lists[model2] = [[] as Array[Transform3D], PackedFloat32Array()]
@@ -439,10 +445,10 @@ func _step_queues(lists: Dictionary, cp: Vector3, grow: float) -> void:
 		# On avance pendant le premier tiers, puis on attend.
 		var mv: float = smoothstep(0.0, 0.38, turn - floorf(turn))
 		for i: int in n:
-			var from: Transform3D = slots[mini(i + 1, slots.size() - 1)]
+			var from: Transform3D = slots[mini(i + 2, slots.size() - 1)]
 			var to: Transform3D = slots[i]
 			var xf: Transform3D = from.interpolate_with(to, mv)
-			var o: int = posmod(who + i, 997)
+			var o: int = posmod(who * 2 + i, 997)
 			var sz: float = 0.74 if o % 7 == 3 else 0.94 + 0.02 * float(o % 5)
 			xf.basis = xf.basis.orthonormalized() * Basis(Vector3.UP, 0.25 * sin(float(o) * 2.4)) * Basis.from_scale(Vector3.ONE * SCALE * sz * grow)
 			_add(lists, "skieur_debout" + ("" if cp.distance_to(xf.origin) < FULL_DIST else "_l"), xf, o * 5)

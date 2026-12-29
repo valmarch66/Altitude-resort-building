@@ -4,11 +4,11 @@ extends RefCounted
 ## amont) ou tracer une piste depuis la gare amont d'une remontée en choisissant sa couleur (tracé automatique
 ## selon la pente). Ne fait qu'appeler SkiDomain (sim/ski.gd) ; l'aperçu est dessiné par SkiView.
 
-const MODES: Array[Array] = [["teleski", "2 places"], ["telesiege", "4 places"], ["telecabine", "Télécabine"], ["piste", "Piste"]]
+const MODES: Array[Array] = [["plan", "Niveaux"], ["teleski", "2 places"], ["telesiege", "4 places"], ["telecabine", "Cabine"], ["piste", "Piste"]]
 const COLOR_UI: Array[Color] = [Color("2E9A4E"), Color("2C6FD6"), Color("D0302C"), Color("1B1C20")]
 
 var bm: BuildMode
-var mode: String = "telesiege"
+var mode: String = "plan"      ## « plan » : le niveau suivant de la station ; sinon tracé libre
 var color: int = 1
 var a: Vector2 = Vector2.ZERO
 var b: Vector2 = Vector2.ZERO
@@ -28,6 +28,13 @@ func _dom() -> SkiDomain:
 
 
 func hint() -> String:
+	if mode == "plan":
+		var d0: SkiDomain = _dom()
+		if d0.level >= SkiPlan.MAX_LEVEL:
+			return "Votre station a atteint le niveau 10."
+		if d0.level_left > 0:
+			return "Travaux du niveau %d : ouverture dans %s." % [d0.level + 1, Catalog.days(d0.level_left)]
+		return "En orange, ce que le niveau %d ajoute à la montagne." % (d0.level + 1)
 	if mode == "piste":
 		return "Touchez la gare amont d'une remontée (en haut). La piste se trace seule selon la pente et la couleur."
 	var d: Dictionary = SkiDomain.lift_def(mode)
@@ -46,6 +53,9 @@ func clear() -> void:
 
 func on_tap(g: Vector3) -> void:
 	var p: Vector2 = Vector2(g.x, g.z)
+	if mode == "plan":
+		bm._say(hint())
+		return
 	if mode == "piste":
 		lift_sel = _dom().lift_top_near(p, 70.0)
 		if lift_sel < 0:
@@ -114,12 +124,15 @@ func _validate() -> void:
 
 ## Bandeau de l'outil : type de remontée ou piste, couleur, bilan du domaine, Annuler / Construire.
 func build_ctx(ctx: VBoxContainer) -> void:
+	if mode == "plan":
+		_plan_ctx(ctx)
+		return
 	var row: HBoxContainer = Kit.hbox(6)
 	for m: Array in MODES:
 		var key: String = String(m[0])
 		var on: bool = key == mode
 		var label: String = String(m[1])
-		if key != "piste":
+		if key != "piste" and key != "plan":
 			label += "\n" + Kit.short_money(int(SkiDomain.lift_def(key)["cost"]))
 		var btn: Button = BuildMode._button(label, Kit.INK if on else Kit.PAPER, Kit.BRASS_LIGHT if on else Kit.INK,
 			Kit.BRASS if on else Kit.LINE, 50.0)
@@ -177,6 +190,41 @@ func build_ctx(ctx: VBoxContainer) -> void:
 		go.pressed.connect(_validate)
 		act.add_child(go)
 		ctx.add_child(act)
+
+
+## Niveau suivant de la station : ce qu'il ajoute, ce qu'il coûte, un seul bouton.
+func _plan_ctx(ctx: VBoxContainer) -> void:
+	var d: SkiDomain = _dom()
+	var g: Game = bm.game
+	if d.level < SkiPlan.MAX_LEVEL and d.level_left <= 0:
+		var pv: Array[Array] = SkiPlan.preview(d)
+		var ls: Array[Dictionary] = []
+		ls.assign(pv[0])
+		var ps: Array[Dictionary] = []
+		ps.assign(pv[1])
+		bm.view.ski.preview_plan(ls, ps)
+	else:
+		bm.view.ski.clear_preview()
+	ctx.add_child(PagesResort.level_card(g, d, func() -> void:
+		var e: String = SkiPlan.start(g, g.city, d)
+		if e == "":
+			bm.view.ski.clear_preview()
+		bm._after_action(e, "Chantier lancé : les pylônes et les gares montent dans les semaines qui viennent.")))
+	var row: HBoxContainer = Kit.hbox(8)
+	var manage: Button = BuildMode._button("Commerces et offres", Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
+	manage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	manage.pressed.connect(func() -> void: bm.hud.guide._open_page("domain", -1))
+	row.add_child(manage)
+	var free: Button = BuildMode._button("Tracé libre", Kit.PAPER, Kit.INK, Kit.LINE, 44.0)
+	free.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	free.set_meta("ski_mode", "libre")
+	free.pressed.connect(func() -> void:
+		mode = "telesiege"
+		clear()
+		bm._say(hint())
+		bm._rebuild_ctx())
+	row.add_child(free)
+	ctx.add_child(row)
 
 
 ## Pictogramme de l'outil : sommet, câble et deux sièges.

@@ -38,7 +38,7 @@ GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},
        "epicea_c": lambda: D.epicea(3, 9.4, 12, 9, segs=2, trunk=4, fat=1.35), "sapin_loin": lambda: D.sapin_loin(1), "chalet_loin": D.chalet_loin,
        **{k: (lambda k=k: E.voiture(k)) for k in E.CARS}, "bus": E.bus, "train_tete": lambda: E.train(True), "train_voiture": lambda: E.train(False),
        "siege2": lambda: E.siege(2, 0), "siege2_plein": lambda: E.siege(2, 1), "siege4": lambda: E.siege(4, 0), "siege4_plein": lambda: E.siege(4, 1),
-       "cabine": E.cabine, "pylone_mat": E.pylone_mat, "pylone_tete": E.pylone_tete, "gare_ts": E.gare_ts, "canon": E.canon, "dameuse": E.dameuse,
+       "cabine": E.cabine, "perche": E.perche, "pylone_mat": E.pylone_mat, "pylone_tete": E.pylone_tete, "gare_ts": E.gare_ts, "canon": E.canon, "dameuse": E.dameuse,
        "passant_a": lambda: D.passant(1), "passant_b": lambda: D.passant(2, 1.66, bag=True), "passant_c": lambda: D.passant(3, 1.80, skis=True),
        "passant_d": lambda: D.passant(4, 1.22), "lampadaire": D.lampadaire, "banc": D.banc, "guirlande": D.guirlande, "buisson": lambda: D.buisson(1)}
 

@@ -3,9 +3,10 @@ extends RefCounted
 ## Marchés financiers (sim/markets.gd) : portefeuille, familles de titres, fiche d'un titre avec courbe par période,
 ## versement mensuel, seuils de vente automatiques, livret et obligations de 1 à 5 ans.
 
-const FAMILY_COLORS: Dictionary = {"Fonds": Color("1F3B63"), "Rendement": Color("3E8E6B"), "Montagne": Color("4F8FC0"), "Refuge": Color("C99A3B"), "Audacieux": Color("C2543A"),
+const FAMILY_COLORS: Dictionary = {"Indices": Color("1F3B63"), "Concurrents": Color("B5657A"), "Rendement": Color("3E8E6B"), "Montagne": Color("4F8FC0"), "Refuge": Color("C99A3B"), "Audacieux": Color("C2543A"),
 	"Livret": Color("A9B7C6"), "Obligations": Color("7A6BA8")}
-const FAMILY_NOTE: Dictionary = {"Fonds": "Des centaines d'entreprises en une part : le socle d'un portefeuille.", "Rendement": "Des dividendes versés tous les trois mois.",
+const FAMILY_NOTE: Dictionary = {"Indices": "Chaque année de jeu rejoue une vraie année de bourse entre 2015 et 2025, tirée au sort et dévoilée à la fin.",
+	"Concurrents": "Leur fortune dans la vallée fait le cours. À 10 %, un siège au conseil ; à 33 %, ils ne surenchérissent plus contre vous.", "Rendement": "Des dividendes versés tous les trois mois.",
 	"Montagne": "Votre vallée en bourse : la neige et la fréquentation font les cours.", "Refuge": "Pour amortir les krachs.", "Audacieux": "Fort potentiel, fort risque : à petite dose."}
 
 
@@ -50,10 +51,10 @@ static func advice(g: Game) -> String:
 	var m: Markets = g.markets
 	var v: int = m.value()
 	if v == 0:
-		return "Pour commencer : le livret pour les imprévus, puis un versement mensuel sur le Fonds Monde."
+		return "Pour commencer : le livret pour les imprévus, puis un versement mensuel sur l'indice Monde entier."
 	var parts: Array[Array] = split(m)
 	if m.risk() > 0.62:
-		return "Votre portefeuille bougera beaucoup. Un peu de Fonds Monde, d'or ou d'obligations le calmerait."
+		return "Votre portefeuille bougera beaucoup. Un peu d'indice Monde entier, d'or ou d'obligations le calmerait."
 	if not parts.is_empty() and float(int(parts[0][1])) / float(v) > 0.7 and String(parts[0][0]) in ["Montagne", "Rendement"]:
 		return "Presque tout est dans la famille %s. Votre immobilier dépend déjà de la vallée : diversifiez ailleurs." % String(parts[0][0])
 	if m.stocks_value() == 0:
@@ -119,17 +120,95 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 		"mouv":
 			_news(hud, g, body)
 		_:
-			for f: String in Catalog.ASSET_FAMILIES:
-				body.add_child(Kit.section(f))
-				body.add_child(_note(String(FAMILY_NOTE[f])))
-				for a: Dictionary in Catalog.ASSETS:
-					if Markets.family(String(a["id"])) == f:
-						body.add_child(pages._asset_row(a))
+			var fam: String = String(state.get("fam", "Indices"))
+			var names: Array = Catalog.ASSET_FAMILIES.filter(func(x: String) -> bool: return x != "Concurrents" or g.city != null)
+			for r: int in ceili(float(names.size()) / 3.0):
+				var line: Array = []
+				for x2: Variant in names.slice(r * 3, r * 3 + 3):
+					line.append([x2, String(x2)])
+				body.add_child(pages._seg(line, fam, func(key3: Variant) -> void:
+					state["fam"] = String(key3)
+					hud.rerender()))
+			body.add_child(_note(String(FAMILY_NOTE[fam])))
+			for a: Dictionary in Catalog.ASSETS:
+				if Markets.family(String(a["id"])) == fam and Markets.listed(g, a):
+					body.add_child(pages._asset_row(a))
+			if fam == "Indices":
+				body.add_child(_played(m))
 			body.add_child(_note("Courtage %s par ordre (minimum %s). Flat tax de 30 %% sur les gains et les dividendes ; les pertes s'imputent sur les gains suivants." % [
 				Catalog.pct(Catalog.BROKER_FEE, 1), Catalog.money(Catalog.BROKER_MIN)]))
 			if m.loss_carry > 0:
 				body.add_child(_note("Pertes à imputer : %s." % Catalog.money(m.loss_carry)))
 	return {"title": "Marchés et placements", "sub": "%s disponibles" % Catalog.money(cash), "live": true}
+
+
+## Années réelles déjà rejouées dans cette partie.
+static func _played(m: Markets) -> PanelContainer:
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(5)
+	c.add_child(v)
+	v.add_child(Kit.label("Années déjà rejouées", "H2"))
+	if m.played.is_empty():
+		v.add_child(_note("Aucune pour l'instant. La première se dévoile dans %s." % Catalog.days(maxi(1, m.left if m.left > 0 else 360))))
+	for i: int in mini(5, m.played.size()):
+		var y: int = int(m.played[m.played.size() - 1 - i])
+		var w: float = Markets.real_return(Catalog.asset("monde"), y)
+		v.add_child(Kit.kv(str(y), "Monde entier %s" % Markets.signed(w), Kit.GREEN if w >= 0.0 else Kit.RED))
+	return c
+
+
+## Variations annuelles réelles, en barres.
+static func _bars(a: Dictionary) -> Control:
+	var c: Control = Control.new()
+	c.custom_minimum_size = Vector2(0, 176)
+	var ys: Array = a["years"] as Array
+	c.draw.connect(func() -> void:
+		var f: Font = c.get_theme_default_font()
+		var hi: float = 5.0
+		var lo: float = 0.0
+		for y: Variant in ys:      # une année hors norme (bitcoin 2017) ne doit pas écraser les autres
+			hi = maxf(hi, minf(float(y), 160.0))
+			lo = minf(lo, float(y))
+		var top: float = 18.0
+		var h: float = c.size.y - top - 34.0
+		var zero: float = top + h * hi / (hi - lo)
+		var w: float = c.size.x / float(ys.size())
+		c.draw_line(Vector2(0, zero), Vector2(c.size.x, zero), Kit.LINE, 1.0)
+		for i: int in ys.size():
+			var v: float = float(ys[i])
+			var len: float = maxf(2.0, h * absf(minf(v, hi)) / (hi - lo))
+			var x: float = w * float(i) + w * 0.18
+			c.draw_rect(Rect2(x, zero - len if v >= 0.0 else zero, w * 0.64, len), Kit.GREEN if v >= 0.0 else Kit.RED)
+			c.draw_string(f, Vector2(w * float(i) - 4.0, (zero - len - 4.0) if v >= 0.0 else (zero + len + 11.0)), "%+d" % roundi(v), HORIZONTAL_ALIGNMENT_CENTER, w + 8.0, 10, Kit.INK)
+			c.draw_string(f, Vector2(w * float(i), c.size.y - 3.0), "%02d" % ((Catalog.FIRST_YEAR + i) % 100), HORIZONTAL_ALIGNMENT_CENTER, w, 10, Kit.SLATE))
+	return c
+
+
+static func _real_card(a: Dictionary) -> PanelContainer:
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(6)
+	c.add_child(v)
+	v.add_child(Kit.label("Les vraies années, en %", "H2"))
+	v.add_child(_bars(a))
+	var k: float = 1.0
+	for y: Variant in (a["years"] as Array):
+		k *= 1.0 + float(y) / 100.0
+	v.add_child(Kit.kv("10 000 € placés début 2015", Catalog.money(int(k * 100.0) * 100), Kit.INK, true))
+	v.add_child(_note("Valeur fin %d. Les performances passées ne disent rien des suivantes : le jeu les tire dans le désordre." % Markets.last_year()))
+	return c
+
+
+static func _stake_card(g: Game, a: Dictionary) -> PanelContainer:
+	var i: int = int(a["rival"])
+	var s: float = g.markets.stake(i)
+	var c: PanelContainer = Kit.card()
+	var v: VBoxContainer = Kit.vbox(6)
+	c.add_child(v)
+	v.add_child(Kit.kv("Votre part du capital", Catalog.pct(s, 1), Kit.INK, true))
+	v.add_child(Kit.progress(s / Markets.FLOAT_MAX, Kit.BRASS))
+	for t: Array in [[Markets.SEAT, "Siège au conseil : les relations s'améliorent chaque mois"], [Markets.BLOCK, "Minorité de blocage : plus d'enchères contre vous, rachat du groupe facilité"]]:
+		v.add_child(_note(("Acquis à %s. " if s >= float(t[0]) else "À partir de %s. ") % Catalog.pct(float(t[0])) + String(t[1]) + ".", Kit.GREEN if s >= float(t[0]) else Kit.SLATE_SOFT))
+	return c
 
 
 static func _safe(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer, cash: int) -> void:
@@ -206,7 +285,7 @@ static func _news(hud: Hud, g: Game, body: VBoxContainer) -> void:
 	v.add_child(_note("Il porte les titres de la famille Montagne."))
 	body.add_child(c)
 	body.add_child(Kit.section("Les mouvements du mois"))
-	var list: Array = Catalog.ASSETS.duplicate()
+	var list: Array = Catalog.ASSETS.filter(func(x: Dictionary) -> bool: return Markets.listed(g, x))
 	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return m.change(String(a["id"]), 30) > m.change(String(b["id"]), 30))
 	for a2: Variant in list:
 		var id: String = String((a2 as Dictionary)["id"])
@@ -249,7 +328,14 @@ static func asset(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> 
 		state["span"] = int(key)
 		hud.rerender()))
 	body.add_child(_note(String(a["blurb"])))
-	body.add_child(_note("%s · risque %s · rendement moyen visé %s par an, dividendes compris." % [m.trend(id), "faible" if float(a["sigma"]) < 0.16 else ("moyen" if float(a["sigma"]) < 0.27 else "élevé"),
+	if a.has("years"):
+		body.add_child(_real_card(a))
+	elif a.has("rival"):
+		body.add_child(_stake_card(g, a))
+	if a.has("years") or a.has("rival"):
+		body.add_child(_note("%s · risque %s." % [m.trend(id), "faible" if float(a["sigma"]) < 0.16 else ("moyen" if float(a["sigma"]) < 0.27 else "élevé")]))
+	else:
+		body.add_child(_note("%s · risque %s · rendement moyen visé %s par an, dividendes compris." % [m.trend(id), "faible" if float(a["sigma"]) < 0.16 else ("moyen" if float(a["sigma"]) < 0.27 else "élevé"),
 		Catalog.pct(float(a["mu"]) + Markets.yield_of(id), 1)]))
 	var held: int = m.position_value(id)
 	if held > 0:
@@ -289,9 +375,10 @@ static func asset(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> 
 	bc.add_child(bv)
 	bv.add_child(Kit.label("Acheter", "H2"))
 	var avail: int = maxi(0, g.cash)
+	avail = mini(avail, maxi(0, m.room(g, id)))
 	var opts: Array = pages._amounts(avail)
 	if opts.is_empty():
-		bv.add_child(_note("Pas de trésorerie disponible : on n'achète pas d'actions à découvert."))
+		bv.add_child(_note("Pas de trésorerie disponible : on n'achète pas d'actions à découvert." if g.cash < 500 else "Vous avez atteint le maximum autorisé sur ce titre."))
 	else:
 		var amt: int = mini(int(state.get("amount", 20000)), avail)
 		bv.add_child(pages._seg(opts, amt, func(k4: Variant) -> void:

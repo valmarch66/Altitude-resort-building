@@ -52,7 +52,10 @@ func _initialize() -> void:
 			sv._step_cars(0.25)
 		if sv.rail != null and sv.rail.visible:
 			sv.rail.step(1.0)
-	for i: int in int(opts.get("frames", "30")):
+	# Images d'attente non dessinées (plus rapide sans carte graphique). Demande --fixed-fps 60 ; à retirer si le jeu gagne des particules GPU.
+	var frames: int = int(opts.get("frames", "30"))
+	for i: int in frames:
+		RenderingServer.render_loop_enabled = i < 2 or i >= frames - 6
 		await process_frame
 		if opts.has("scroll") and i == 10:
 			((main.get("hud") as Hud).get("_scroll") as ScrollContainer).scroll_vertical = int(opts["scroll"])
