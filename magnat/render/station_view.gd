@@ -251,7 +251,7 @@ func refresh_light() -> void:
 	var sd: Vector3 = DayCycle.sun_dir(cycle.hour)
 	if terrain_mat != null:
 		terrain_mat.set_shader_parameter("graze", clampf(maxf(sd.y, 0.25 if n > 0.5 else 0.0) * 3.0, 0.54, 1.10))
-	Forest.season(cycle.cover, sd, 0.50 * clampf(sd.y * 6.0, 0.0, 1.0) * (1.0 - n) * (1.0 - clampf(cycle.fall * 1.2, 0.0, 1.0) * 0.8))
+	Forest.season(cycle.cover, sd, lerpf(0.55, 0.78, clampf(cycle.cover * 1.4, 0.0, 1.0)) * clampf(sd.y * 6.0, 0.0, 1.0) * (1.0 - n) * (1.0 - clampf(cycle.fall * 1.2, 0.0, 1.0) * 0.8))
 	building_mat.set_shader_parameter("night", n)
 	building_mat.set_shader_parameter("lit", rooms)
 	road_mat.set_shader_parameter("night", n)

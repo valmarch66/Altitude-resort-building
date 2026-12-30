@@ -57,7 +57,7 @@ void fragment() {
 		t = textureGrad(larch, (q + cells.xy) / vec2(8.0, 3.0), dx, dy);
 		if (look.x > 0.01) { t = mix(t, textureGrad(larch, (q + cells.zw) / vec2(8.0, 3.0), dx, dy), look.x); }
 		t.r *= 1.25;
-		t.g = 0.0;
+		t.g = t.r * 0.9 * smoothstep(0.3, 0.8, cover);
 	} else if (cover > 0.35) {
 		t = textureGrad(sheet, (q + cells.xy) / vec2(8.0, 3.0), dx, dy);
 		if (look.x > 0.01) { t = mix(t, textureGrad(sheet, (q + cells.zw) / vec2(8.0, 3.0), dx, dy), look.x); }

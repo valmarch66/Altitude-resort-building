@@ -34,6 +34,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform, d
 // Neige damée : même blanc que le relief, relief du velours et des bosses éclairé par le soleil, bords fondus.
 #include "res://render/street/common.gdshaderinc"
 uniform float summer = 0.0;
+uniform sampler2D piste_tex : hint_default_white, repeat_enable, filter_linear_mipmap_anisotropic;   // tools/make_piste.py
+uniform sampler2D snow_tex : hint_default_white, repeat_enable, filter_linear_mipmap;
 varying float v_dist;
 varying float v_half;
 varying float v_diff;
@@ -78,39 +80,39 @@ void fragment() {
 	float n1 = fbm(g / 26.0);
 	float n2 = vnoise(g / 3.1);
 	float n3 = vnoise(g * 1.7);
-	// Passages de dameuse : bandes de 5,2 m, légèrement décalées, avec leur arête entre deux.
-	float lane = m / 5.2 + 0.12 * sin(along / 38.0);
-	float pass_ = floor(lane);
-	float lf = fract(lane);
-	float tone = hsh(vec2(pass_, floor(along / 190.0))) - 0.5;
-	float ridge = smoothstep(0.045, 0.0, min(lf, 1.0 - lf));
-	float cord = 0.5 + 0.5 * sin(m * 6.2832 / 0.34);
-	float ck = 1.0 - smoothstep(0.05, 0.20, fw);
+	// Neige damée puis skiée : la même trame lue à deux échelles, mêlées par nappes pour que rien ne se répète à l'œil.
+	vec2 q1 = vec2(m / 26.0, along / 52.0);
+	vec2 q2 = vec2(m / 26.0 * 0.71 + 0.37, along / 52.0 * 0.71 + 0.19);
+	vec4 t1 = texture(piste_tex, q1);
+	vec4 t2 = texture(piste_tex, q2);
+	vec4 t = mix(t1, t2, smoothstep(0.38, 0.62, n1));
+	// Vallonnement du terrain sous la lame : mêmes dunes que la neige vierge, adoucies.
+	vec4 big = texture(snow_tex, vec2(g.x * 0.80 - g.y * 0.60, g.x * 0.60 + g.y * 0.80) / 168.0 + 0.31);
 	float mog = step(1.5, v_diff) * smoothstep(0.26, 0.46, v_steep) * (v_diff > 2.5 ? 1.0 : 0.65) * (1.0 - smoothstep(0.8, 2.4, fw))
 		* smoothstep(0.30, 0.55, fbm(g / 34.0 + 4.0)) * (1.0 - 0.85 * smoothstep(140.0, 380.0, v_dist));
-	float worn = smoothstep(0.35, 0.75, n1 + 0.25 * v_steep) * (1.0 - mog);
-	// Virages laissés par les skieurs : sillons qui serpentent et se croisent.
-	float tr = 0.0;
-	for (int i = 0; i < 6 && fw < 1.3; i++) {
-		float fi = float(i);
-		float c = (fi - 2.5) * 0.27 * v_half + sin(along / (8.5 + fi * 1.7 - v_diff * 0.8) + fi * 2.1) * (2.2 + fi * 0.35);
-		tr = max(tr, (1.0 - smoothstep(0.05, 0.16 + fw, abs(abs(m - c) - 0.16))) * (0.55 + 0.45 * hsh(vec2(fi, floor(along / 40.0)))));
-	}
-	float tk = 1.0 - smoothstep(0.35, 1.3, fw);
-	float h = 0.030 * cord * ck * (1.0 - mog) * (1.0 - 0.7 * worn) + 0.07 * ridge * (1.0 - smoothstep(0.3, 0.9, fw)) * (1.0 - mog)
-		+ mog * 0.85 * moguls(m, along) - 0.05 * tr * tk + 0.05 * n2 * worn + 0.012 * n3 * tk;
-	vec3 n = relief(normalize(NORMAL), VERTEX, h);
-	NORMAL = n;
-	vec3 snow = vec3(0.775, 0.795, 0.835) * (0.96 + 0.05 * n1);
-	vec3 col = snow * (1.0 + 0.035 * tone * (1.0 - mog)) * (1.0 - 0.035 * ridge);
-	col *= 1.0 - 0.09 * tr * tk - 0.04 * worn * n3;
-	col = mix(col, col * vec3(0.86, 0.92, 1.04), clamp(tr * tk * 0.5 + mog * (1.0 - moguls(m, along)) * 0.55, 0.0, 0.8));
+	float dome = mog > 0.01 ? moguls(m, along) : 0.0;
 	// Bord : bourrelet poussé par la lame, puis fondu irrégulier dans la neige vierge.
 	float wob = (vnoise(vec2(along / 6.0, u > 0.0 ? 3.0 : 9.0)) - 0.5) * 0.10 + (n3 - 0.5) * 0.03;
 	float e = abs(u) + wob;
-	float bank = smoothstep(0.88, 0.94, e) * (1.0 - smoothstep(0.94, 1.03, e));
+	float bank = smoothstep(0.84, 0.93, e) * (1.0 - smoothstep(0.95, 1.05, e));
+	vec3 n = normalize(NORMAL);
+	n = bump(n, VERTEX, vec2(m, along), (t.rg * 2.0 - 1.0) * vec2(1.0, 1.0), 0.56 * (1.0 - 0.6 * mog) * mix(1.0, 0.45, smoothstep(60.0, 300.0, v_dist)));
+	vec2 bg = big.rg * 2.0 - 1.0;
+	n = normalize(n - (VIEW_MATRIX * vec4(bg.x * 0.80 + bg.y * 0.60, 0.0, bg.y * 0.80 - bg.x * 0.60, 0.0)).xyz * 0.12);
+	float berm = smoothstep(0.80, 0.93, abs(u)) * (1.0 - smoothstep(0.93, 1.08, abs(u)));
+	n = relief(n, VERTEX, mog * 0.85 * dome + berm * 0.16);
+	NORMAL = n;
+	// Même blanc que la neige du relief ; creux bleutés, neige brassée un peu plus mate.
+	float cav = t.b * 0.72 + big.b * 0.28;
+	vec3 col = mix(vec3(0.56, 0.63, 0.75), vec3(0.765, 0.768, 0.782), smoothstep(0.05, 0.50, cav));
+	col *= 0.965 + 0.06 * n1 - 0.05 * t.a;
+	col = mix(col, col * vec3(0.80, 0.88, 1.03), mog * (1.0 - dome) * 0.6);
+	// Passages de dameuse montants puis descendants : le velours couché dans un sens puis dans l'autre prend la lumière autrement.
+	float lane = m / 5.2 + 0.10 * sin(along / 38.0);
+	float comb = smoothstep(0.42, 0.50, abs(fract(lane * 0.5) - 0.5) * 2.0 * 0.5 + 0.22) * 2.0 - 1.0;
+	col *= (1.0 + 0.026 * comb * (1.0 - mog) * (1.0 - 0.6 * t.a)) * vec3(0.965, 0.978, 1.0);
 	col *= 1.0 + 0.05 * bank;
-	col = mix(col, col * vec3(0.80, 0.87, 1.0), smoothstep(0.93, 1.02, e) * 0.55);
+	col = mix(col, col * vec3(0.84, 0.90, 1.0), smoothstep(0.96, 1.05, e) * 0.45);
 	// Couleur de la piste : invisible de près (les jalons suffisent), léger filet au loin pour lire le domaine.
 	float far = smoothstep(220.0, 700.0, v_dist);
 	float bw = max(0.5, v_dist * 0.0016) / v_half;
@@ -120,7 +122,7 @@ void fragment() {
 	col = mix(col, vec3(0.20, 0.25, 0.08) * (0.8 + 0.5 * n2), melt * 0.92);
 	float alpha = (1.0 - smoothstep(0.96, 1.10, e)) * COLOR.a * mix(1.0, 0.55, melt);
 	float gl = step(0.990, hsh(floor(g * 18.0) + floor(VIEW.xy * 16.0))) * (1.0 - melt) * (1.0 - smoothstep(30.0, 110.0, v_dist));
-	ALBEDO = col * clouds_on(g);
+	ALBEDO = col * clouds_on(g) * near_ao(g);
 	EMISSION = ALBEDO * lamp_on(wpos.xz);
 	ALPHA = alpha;
 	ROUGHNESS = mix(0.66, 0.9, melt) - gl * 0.45;
@@ -171,6 +173,8 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, count: int) -> v
 	var sh: Shader = Shader.new()
 	sh.code = PISTE_SHADER
 	piste_mat.shader = sh
+	piste_mat.set_shader_parameter("piste_tex", load("res://assets/street/piste.webp") as Texture2D)
+	piste_mat.set_shader_parameter("snow_tex", load("res://assets/street/neige.webp") as Texture2D)
 	_pistes_mi = _new_mi(false)
 	_props_mi = _new_mi(true)
 	_lifts_mi = _new_mi(true)

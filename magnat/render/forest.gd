@@ -37,8 +37,8 @@ static func season(cover: float, sun: Vector3, strength: float) -> void:
 
 
 ## Mélèzes selon le mois : nus l'hiver, vert tendre en mai, or en octobre, à demi dépouillés en novembre.
-const LEAF: Array[float] = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.72, 0.0]
-const LEAF_TINT: Array[String] = ["8a6a3a", "8a6a3a", "8a6a3a", "8a6a3a", "94a84c", "7d9444", "71873e", "75863a", "a3933a", "cf9a2c", "b9772a", "8a6a3a"]
+const LEAF: Array[float] = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.22, 0.0]
+const LEAF_TINT: Array[String] = ["8a6a3a", "8a6a3a", "8a6a3a", "8a6a3a", "94a84c", "7d9444", "71873e", "75863a", "a3933a", "b98a34", "8f6a3c", "8a6a3a"]
 ## Part de mélèzes par territoire.
 const LARCHES: Array[float] = [0.16, 0.34, 0.26, 0.08, 0.20, 0.46]
 

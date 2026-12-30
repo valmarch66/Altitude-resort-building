@@ -11,8 +11,8 @@ const KEYS: Array[Array] = [
 	[7.7, "ffbd80", 1.05, "8898d0", 0.58, "5a86c4", "f8cfae", "ffa267", 0.9, "bcb8cc", 1.04],
 	[9.2, "ffdfb4", 1.22, "8aa8e2", 0.60, "4c88d2", "d6e4f0", "ffe2b8", 0.45, "bccde4", 1.0],
 	[12.5, "fff1de", 1.12, "8fb2ec", 0.62, "3f80d0", "c8def2", "fff2da", 0.30, "bcd2ea", 0.98],
-	[15.0, "ffdca6", 1.30, "8caae4", 0.60, "4c84ca", "d8e4ee", "ffdcaa", 0.50, "c4d2e2", 1.0],
-	[16.4, "ffc06a", 1.85, "7f94d6", 0.52, "6088c4", "fbd6aa", "ffa050", 0.9, "b9bfd8", 1.04],
+	[15.0, "ffe6c2", 1.30, "8caae4", 0.60, "4c84ca", "d8e4ee", "ffdcaa", 0.50, "c4d2e2", 1.0],
+	[16.4, "ffce90", 1.70, "7f94d6", 0.52, "6088c4", "fbd6aa", "ffa050", 0.9, "b9bfd8", 1.04],
 	[17.2, "ff9a4c", 1.25, "7486cc", 0.52, "4a76b8", "f2c0a0", "ff7038", 1.0, "9a98bc", 1.08],
 	[17.9, "d58aa0", 0.03, "6478b4", 0.54, "2c5090", "9094c0", "e8604c", 0.5, "626a96", 1.12],
 	[19.0, "b0bfe4", 0.26, "5a6c9a", 0.40, "182850", "465a8c", "5a4668", 0.12, "2e4068", 1.15],
@@ -82,7 +82,7 @@ func _num(i: int, k: int, t: float) -> float:
 static func sun_dir(h: float) -> Vector3:
 	var f: float = clampf((h - RISE) / (SET - RISE), -0.06, 1.06)
 	var az: float = lerpf(deg_to_rad(74.0), deg_to_rad(-30.0), f)
-	var el: float = deg_to_rad(3.0 + 31.0 * sin(PI * clampf(f, 0.0, 1.0)))
+	var el: float = deg_to_rad(18.0 + 24.0 * sin(PI * clampf(f, 0.0, 1.0)))     # jamais rasant : les ombres restent à l'échelle des arbres
 	return Vector3(sin(az) * cos(el), sin(el), cos(az) * cos(el))
 
 
@@ -119,7 +119,7 @@ func apply() -> void:
 	var fogc: Color = _mix(i, 9, t).lerp(grey * k, over * 0.8)
 	env.fog_light_color = fogc
 	env.fog_density = lerpf(0.00026, 0.0030, over)
-	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.95, 0.80, noon * (1.0 - over))
+	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.92, 0.75, noon * (1.0 - over))
 	night = 1.0 - smoothstep(6.4, 7.9, hour) if hour < 12.0 else smoothstep(16.5, 18.0, hour)
 	night = maxf(night, over * 0.25)
 	if absf(hour - _sky_hour) > 0.02 or absf(fall + veil - _sky_fall) > 0.02:

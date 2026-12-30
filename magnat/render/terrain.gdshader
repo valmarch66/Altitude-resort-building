@@ -61,7 +61,7 @@ void fragment() {
 		float tr = (fin.a - 0.502) * smoothstep(0.50, 0.62, a) * (1.0 - steep) * close;
 		n = normalize(n - vec3(sl.x, 0.0, sl.y) * mix(1.0, 0.45, steep) * snow * (1.0 - rock));
 		float cav = big.b * 0.45 + mid.b * 0.35 + fin.b * 0.20;
-		vec3 sn = mix(vec3(0.47, 0.56, 0.72), vec3(0.79, 0.79, 0.80), smoothstep(0.20, 0.60, cav + 0.05 * r0 + tr * 0.9));
+		vec3 sn = mix(vec3(0.50, 0.58, 0.72), vec3(0.745, 0.748, 0.765), smoothstep(0.14, 0.62, cav + 0.05 * r0 + tr * 0.9));
 		sn *= 0.95 + 0.07 * a + tr * 0.35;
 		// Paillettes : des points ronds et rares, seulement quand ils couvrent plus qu'un point d'écran.
 		gl = step(0.995, hsh(floor(p * 26.0) + floor(VIEW.xy * 14.0))) * smoothstep(0.42, 0.18, length(fract(p * 26.0) - 0.5)) * snow * (1.0 - rock) * (1.0 - smoothstep(14.0, 34.0, dist));
