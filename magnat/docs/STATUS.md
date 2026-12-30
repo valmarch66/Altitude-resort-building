@@ -19,8 +19,11 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
   (`tools/blender/gondole.py`), assemblage `tools/make_hero.py`. `web/shell.html` n'anime que `transform` et `opacity` :
   l'image bouge même pendant que le moteur démarre. `gondole.webp` doit garder son `.import` en `keep`.
 - Télécabines du village refaites (`E.cabine`), éclairées la nuit.
-- 21 suites vertes, PARCOURS OK (étape 11 comprise). iPhone simulé : plus long trou d'affichage au chargement 0,1 s.
-- Reste : 30 portraits à refaire en un style unique (choix de l'outil en attente chez Valentin) ; fluidité sur un vrai iPhone.
+- 21 suites vertes, PARCOURS OK (étape 11 comprise). iPhone simulé : trous d'affichage de 0,1 s au chargement, un seul d'environ 1 s ; à mesurer sur un vrai iPhone.
+- Portraits (30) et salle des ventes refaits en cartoon, façon film d'animation (demande de Valentin, 20 h 41) : générés par IA avec Z-Image-Turbo,
+  recette dans `tools/portraits/ia/` (`python z.py texte`, `python z.py 512 8 tous`, `python installer.py`). Un personnage = une entrée de `liste.py`.
+  Images en `.webp`, importées avec perte (`compress/mode=1`). Les anciens dessins (`tools/portraits/gens.js`) ne servent plus.
+- Reste : fluidité sur un vrai iPhone.
 - Suite : étape 12 (aventure : histoire, missions, équilibrage).
 
 ## Étape 10, vie de la station (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin

@@ -20,7 +20,7 @@ const POSTS: Array[Dictionary] = [
 	{"id": "travaux", "name": "Conducteur de travaux", "short": "Travaux", "does": "Évite retards et mauvaises surprises, et surveille l'entretien."},
 ]
 
-## Candidats (personnages inventés, portraits assets/people/<id>.png, initiales si l'image manque). Effets, à pleine efficacité :
+## Candidats (personnages inventés, portraits assets/people/<id>.webp, initiales si l'image manque). Effets, à pleine efficacité :
 ## build, reno : prix des chantiers neufs et des rénovations ; speed : durée ; tax : impôt ; points : points de taux ; fee : frais de
 ## renégociation ; energy : charges des biens et énergie des entreprises ; lifts : entretien des remontées ; risk : dérapages évités ;
 ## upkeep : contrats d'entretien (charges des biens) ; wear : usure des biens ; damage : facture des sinistres.

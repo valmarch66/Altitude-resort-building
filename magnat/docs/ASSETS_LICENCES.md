@@ -15,9 +15,9 @@ Blender (module Python `bpy`) sert à fabriquer les fichiers ; il n'est pas emba
 
 - `assets/hero/*.webp` (accueil) : images rendues dans Blender à partir des modèles du jeu (`tools/blender/accueil.py`), création propre, aucun asset externe.
 - `web/titre.woff2` : sous-ensemble de la police Caladea Bold déjà utilisée par le jeu (même licence).
-- `assets/auction/*.webp` (salle des ventes) et portraits des six concurrents et de la commissaire-priseuse : créations propres (`tools/blender/salle.py`, `portraits.py`), aucun asset externe.
-- `assets/people/*.png` (candidats majordomes, personnages inventés) et `assets/street/skieur*`, `surf*` : créations propres (`tools/blender/portraits.py`, `skieurs.py`), aucun asset externe.
-- Neuf portraits de l'étape 10 (habitants, clients, champions ; personnages inventés, `tools/portraits/`) et `assets/street/vide.png` : créations propres, aucun asset externe.
+- `assets/people/*.webp` (30 visages : candidats, concurrents, habitants, champions, commissaire-priseuse) et `assets/auction/*.webp` (salle des ventes) : images **générées par IA** sur notre machine avec Z-Image-Turbo (Tongyi-MAI, licence Apache 2.0 lue dans la fiche du modèle ; usage commercial permis, attribution non exigée pour les images), descriptions et réglages dans `tools/portraits/ia/`. Personnages inventés, aucune personne réelle ni personnage existant demandé. Coût : 0 €. Le modèle n'est pas embarqué dans le jeu. À déclarer comme contenu généré par IA si un magasin le demande.
+- `assets/street/skieur*`, `surf*` : créations propres (`skieurs.py`), aucun asset externe.
+- `assets/street/vide.png` : création propre, aucun asset externe.
 - `assets/street/pub_{sherpa,palais,belvedere,palace}`, `cabine*`, `assets/hero/*`, `assets/firms/{sherpa,palais,belvedere,palace}.webp`, textures de piste : créations propres (Blender, scripts du dépôt), aucun asset externe. « Sherpa » est une enseigne existante : autorisation ou autre nom avant sortie.
 - `assets/street/pub_{scierie,menuiserie,btp,hydro,fromagerie,brasserie,cars,blanchisserie}*` (`tools/blender/entreprises.py`) et `assets/firms/*.webp` (vues prises dans le jeu) : créations propres, aucun asset externe.
 - `assets/street/pub_casino*` (`tools/blender/casino.py`) et `assets/firms/casino.webp` (vue prise dans le jeu) : créations propres, aucun asset externe.

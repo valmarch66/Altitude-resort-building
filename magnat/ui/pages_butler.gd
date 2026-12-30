@@ -26,7 +26,7 @@ static func todo_text(g: Game) -> String:
 
 
 static func portrait(id: String, side: float) -> Control:
-	var path: String = "res://assets/people/%s.png" % id
+	var path: String = "res://assets/people/%s.webp" % id
 	if not ResourceLoader.exists(path):
 		return PagesTeam.initials(id, side)
 	var t: TextureRect = TextureRect.new()
