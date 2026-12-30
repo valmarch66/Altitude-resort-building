@@ -21,7 +21,9 @@ varying float extra;
 varying flat float tone;          // nuance propre à chaque arbre
 varying vec3 wpos;
 varying vec3 wnrm;
-const float TILE[12] = float[12](2.6, 1.7, 1.3, 2.1, 2.2, 2.4, 3.2, 2.5, 2.4, 1.25, 1.0, 2.6);
+const float TILE[14] = float[14](2.6, 1.7, 1.3, 2.1, 2.2, 2.4, 3.2, 2.5, 2.4, 1.25, 1.0, 2.6, 2.6, 2.4);
+// Au-delà de la planche : 12 = brique, 13 = zinc à joints debout ; leur dessin est calculé, le grain vient du crépi et de l'ardoise.
+const float SHEET[14] = float[14](0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 0.0, 10.0);
 
 void vertex() {
 	inst = vec2(0.0);
@@ -124,8 +126,8 @@ void fragment() {
 		// Entretien : les façades fatiguées grisent et ternissent.
 		float g = dot(tint, vec3(0.3, 0.6, 0.1));
 		tint = mix(tint, vec3(g) * vec3(1.0, 0.98, 0.95), inst.x * 0.7) * (1.0 - inst.x * 0.35);
-		vec3 t = texture(mat_a, vec3(uv, layer)).rgb;
-		vec3 nr = texture(mat_n, vec3(uv, layer)).rgb;
+		vec3 t = texture(mat_a, vec3(uv, SHEET[ly])).rgb;
+		vec3 nr = texture(mat_n, vec3(uv, SHEET[ly])).rgb;
 		// Usure : variation lente de teinte, bas des murs plus sombre et givré.
 		float big = vnoise(wpos.xz * 0.35 + wpos.y * 0.5);
 		vec3 c = tint * t * 4.2 * (0.88 + 0.24 * big);
@@ -145,14 +147,29 @@ void fragment() {
 			// Pierre : tons ocre et gris mêlés, joints enneigés.
 			float r3 = vnoise(UV * 1.35);
 			c *= mix(vec3(1.10, 0.98, 0.84), vec3(0.88, 0.95, 1.04), r3);
+		} else if (ly == 12) {
+			// Brique : rangs décalés, chaque brique a sa cuisson, joints clairs qui s'effacent avec la distance.
+			vec2 bq = UV / vec2(0.46, 0.155);
+			bq.x += 0.5 * mod(floor(bq.y), 2.0);
+			vec2 bf = abs(fract(bq) - 0.5);
+			float far = smoothstep(0.35, 1.1, max(fwidth(bq.x), fwidth(bq.y)));
+			float joint = max(smoothstep(0.43, 0.48, bf.x), smoothstep(0.36, 0.45, bf.y)) * (1.0 - far);
+			c *= mix(0.80 + 0.42 * hsh(floor(bq)), 1.0, far);
+			c = mix(c, vec3(0.42, 0.39, 0.35), joint * 0.62 + far * 0.12);
+		} else if (ly == 13) {
+			// Zinc : bacs de cinquante centimètres, joint debout éclairé d'un côté.
+			float st = fract(UV.x / 0.52);
+			float sharp = 1.0 - smoothstep(0.2, 0.6, fwidth(UV.x / 0.52));
+			c *= 0.92 + 0.12 * hsh(vec2(floor(UV.x / 0.52), 3.0));
+			c *= 1.0 + sharp * (0.35 * smoothstep(0.90, 0.95, st) - 0.40 * smoothstep(0.96, 0.99, st));
 		} else if (ly == 9 && extra > 0.9) {
 			// Garde-corps lointain : les vides entre balustres sont peints.
 			float bl = abs(fract(UV.x / 0.19) - 0.5) * 2.0;
 			float gap = smoothstep(0.52, 0.72, bl + 0.18 * sin(UV.y * 9.0)) * step(0.10, UV.y) * step(UV.y, 0.84);
 			c *= 1.0 - 0.80 * gap;
 		}
-		if (ly != 10) { NORMAL = bump(n, VERTEX, uv, nr.rg, ly == 0 ? 0.7 : 1.15); }
-		ROUGHNESS = ly == 10 ? 0.62 : clamp(nr.b * 0.9 + 0.12, 0.35, 1.0);
+		if (ly != 10 && ly != 13) { NORMAL = bump(n, VERTEX, uv, nr.rg, ly == 0 ? 0.7 : 1.15); }
+		ROUGHNESS = ly == 13 ? 0.42 : ly == 10 ? 0.62 : clamp(nr.b * 0.9 + 0.12, 0.35, 1.0);
 		// Neige posée sur ce qui regarde le ciel et n'est pas abrité.
 		float s = smoothstep(0.62, 0.86, wn.y + (vnoise(wpos.xz * 5.0) - 0.5) * 0.25) * smoothstep(0.52, 0.80, COLOR.a);
 		s = max(s, smoothstep(0.55, 0.0, wpos.y) * 0.45 * smoothstep(0.35, 0.65, vnoise(wpos.xz * 3.0 + wpos.y * 4.0)) * float(ly == 3));

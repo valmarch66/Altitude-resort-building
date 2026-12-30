@@ -47,6 +47,9 @@ static func build(ski: SkiView) -> void:
 			continue
 		var model: String = String(s[0])
 		var data: Color = CivicLook.data(model.substr(4), 60) if model.begins_with("pub_") else Color(float(4 + id.length() % 7), 0.95, 0.35, 0.0)
+		if VillageLook.local(model) != model:
+			model = VillageLook.local(model)
+			data.r = float(VillageLook.row(id.length()))
 		view.houses.put("sf_" + id, model, Transform3D(Basis.from_scale(Vector3.ONE * float(s[3])), o), data, 14.0)
 		ski.front_keys.append("sf_" + id)
 		_racks(k, ski, at + Vector2(0.0, 9.5))

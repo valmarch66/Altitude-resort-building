@@ -391,13 +391,29 @@ var _good: int = 0
 var _ups: int = 0
 
 
+## Couleurs du mois (0 = janvier) : automne roux de septembre à novembre, printemps tendre d'avril à juin.
+const AUTUMN: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.10, 0.55, 1.0, 0.8, 0.0]
+const SPRING: Array[float] = [0.0, 0.0, 0.0, 0.4, 1.0, 0.45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var month: int = -1
+
+
+func set_month(m: int) -> void:
+	if m == month:
+		return
+	month = m
+	Forest.month(m)
+	terrain_mat.set_shader_parameter("autumn", AUTUMN[m])
+	terrain_mat.set_shader_parameter("spring", SPRING[m])
+
+
+## 0 : neige partout ; vers 0,55 (mai et octobre) : village vert ou roux sous des versants blancs ; 1 : alpage, neige aux sommets.
 func set_summer(v: float) -> void:
 	summer = clampf(v, 0.0, 1.0)
 	building_mat.set_shader_parameter("summer", summer)
-	road_mat.set_shader_parameter("summer", smoothstep(0.6, 1.0, summer))
-	cycle.cover = 0.75 * (1.0 - smoothstep(0.6, 1.0, summer))
+	road_mat.set_shader_parameter("summer", smoothstep(0.30, 0.55, summer))
+	cycle.cover = 0.75 * (1.0 - smoothstep(0.25, 0.55, summer))
 	refresh_light()
-	terrain_mat.set_shader_parameter("snowline", lerpf(-9999.0, 260.0, summer))
+	terrain_mat.set_shader_parameter("snowline", lerpf(-420.0, 95.0, summer / 0.55) if summer < 0.55 and summer > 0.0 else (-9999.0 if summer <= 0.0 else lerpf(95.0, 260.0, (summer - 0.55) / 0.45)))
 	if _water != null:
 		(_water.material_override as ShaderMaterial).set_shader_parameter("summer", summer)
 	if _walkers != null:
@@ -908,6 +924,10 @@ func _face_road(p: Vector2, paths: Array[PackedVector2Array]) -> float:
 # Forêt
 # =============================================================================================
 
+## Forêts par territoire : densité ajoutée, altitude de la lisière. Aulneval est presque toute boisée, Hautecime au-dessus des arbres.
+const WOODS: Array[Vector2] = [Vector2(0.0, 470.0), Vector2(-0.10, 430.0), Vector2(-0.03, 470.0), Vector2(-0.15, 330.0), Vector2(0.20, 470.0), Vector2(-0.12, 165.0)]
+
+
 func _build_forest() -> void:
 	var rng: SimRng = SimRng.new(4242)
 	var xf: Array[Transform3D] = []
@@ -915,6 +935,8 @@ func _build_forest() -> void:
 	for r: Array in ROADS:
 		road_paths.append(_densify(catmull(r, 12.0) if r.size() > 2 else PackedVector2Array([r[0], r[1]]), 12.0))
 	var spacing: float = 15.0
+	var place: int = clampi(game.place, 0, WOODS.size() - 1) if game.city != null else 0
+	var wood: int = place * 40
 	var z: float = -1250.0
 	while z < 1000.0:
 		var x: float = -1250.0
@@ -922,7 +944,7 @@ func _build_forest() -> void:
 			var px: float = x + rng.range_float(-6.0, 6.0)
 			var pz: float = z + rng.range_float(-6.0, 6.0)
 			x += spacing
-			var dens: float = 0.5 + Terrain.noise(px, pz, 140.0, 21) * 0.6 + Terrain.noise(px, pz, 45.0, 22) * 0.25
+			var dens: float = 0.5 + Terrain.noise(px, pz, 140.0, 21 + wood) * 0.6 + Terrain.noise(px, pz, 45.0, 22 + wood) * 0.25 + WOODS[place].x
 			var in_village: bool = px > -350.0 and px < 345.0 and pz > -222.0 and pz < 290.0
 			if in_village:
 				var bois: bool = px > 90.0 and pz > 105.0
@@ -937,7 +959,7 @@ func _build_forest() -> void:
 			if dens < 0.42:
 				continue
 			var h: float = Terrain.height(px, pz)
-			if h > 470.0 + Terrain.noise(px, pz, 80.0, 23) * 60.0:
+			if h > WOODS[place].y + Terrain.noise(px, pz, 80.0, 23) * 60.0:
 				continue
 			var n: Vector3 = Terrain.normal(px, pz)
 			if n.y < 0.64:
@@ -1111,6 +1133,8 @@ func _step_cars(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	smooth = true
+	if game != null:
+		set_month(game.month_index())
 	if not _jobs.is_empty():
 		_next_job()
 	_step_light(delta)

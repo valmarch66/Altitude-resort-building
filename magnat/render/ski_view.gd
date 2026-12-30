@@ -253,7 +253,7 @@ func refresh() -> void:
 
 func set_summer(v: float) -> void:
 	summer = v
-	piste_mat.set_shader_parameter("summer", v)
+	piste_mat.set_shader_parameter("summer", smoothstep(0.15, 0.55, v))
 	_props_mi.visible = v < 0.5
 	for model: String in _kit:
 		if model.begins_with("skieur") or model.begins_with("surf") or model.contains("_plein"):

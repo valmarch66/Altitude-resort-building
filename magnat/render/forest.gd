@@ -21,6 +21,8 @@ static func material() -> ShaderMaterial:
 		_mat.shader = load("res://render/street/fir.gdshader") as Shader
 		_mat.set_shader_parameter("sheet", sheet)
 		_mat.set_shader_parameter("bare", load("res://assets/street/sapins_ete.webp"))
+		_mat.set_shader_parameter("larch", load("res://assets/street/melezes.webp"))
+		_mat.set_shader_parameter("larch_bare", load("res://assets/street/melezes_nus.webp"))
 		_shade = ShaderMaterial.new()
 		_shade.shader = load("res://render/street/fir_shadow.gdshader") as Shader
 		_shade.set_shader_parameter("sheet", sheet)
@@ -31,6 +33,18 @@ static func season(cover: float, sun: Vector3, strength: float) -> void:
 	material().set_shader_parameter("cover", cover)
 	_shade.set_shader_parameter("sun", sun)
 	_shade.set_shader_parameter("strength", strength)
+
+
+## Mélèzes selon le mois : nus l'hiver, vert tendre en mai, or en octobre, à demi dépouillés en novembre.
+const LEAF: Array[float] = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.72, 0.0]
+const LEAF_TINT: Array[String] = ["8a6a3a", "8a6a3a", "8a6a3a", "8a6a3a", "94a84c", "7d9444", "71873e", "75863a", "a3933a", "cf9a2c", "b9772a", "8a6a3a"]
+## Part de mélèzes par territoire.
+const LARCHES: Array[float] = [0.16, 0.34, 0.26, 0.08, 0.20, 0.46]
+
+
+static func month(m: int) -> void:
+	material().set_shader_parameter("leaf", LEAF[m])
+	_mat.set_shader_parameter("larch_col", Color(LEAF_TINT[m]))
 
 
 ## Carte de l'arbre : un trapèze qui suit la silhouette (moins de pixels vides à calculer), x et y en mètres pour un arbre de 10 m.
@@ -60,7 +74,7 @@ func _init() -> void:
 		material()
 		_mesh = _card(0.26, _mat, AABB(Vector3(-4.0, -1.0, -4.0), Vector3(8.0, 13.0, 8.0)))
 		_flat = _card(0.26, _shade, AABB(Vector3(-20.0, -6.0, -20.0), Vector3(40.0, 12.0, 40.0)))
-	firs = _holder(_mesh, false)
+	firs = _holder(_mesh, true)
 	shades = _holder(_flat, true)
 	shades.visibility_range_end = SHADOW_FAR + 120.0
 
@@ -90,5 +104,8 @@ func plant(xf: Array) -> void:
 		var spot: Vector3i = Vector3i(roundi(t.origin.x * 4.0), roundi(t.origin.z * 4.0), City.place)
 		if not _normals.has(spot):
 			_normals[spot] = Terrain.normal(t.origin.x, t.origin.z)
+		# Les mélèzes poussent par taches, au milieu des épicéas.
+		var patch: float = Terrain.noise(t.origin.x, t.origin.z, 95.0, 61) * 0.36 + float(SimRng.hash2(spot.x, spot.y, 77) % 1000) / 1000.0
+		firs.multimesh.set_instance_custom_data(i, Color(1.0 if patch < LARCHES[clampi(City.place, 0, 5)] else 0.0, 0.0, 0.0, 0.0))
 		var n: Vector3 = _normals[spot]
 		shades.multimesh.set_instance_custom_data(i, Color(-n.x / n.y, -n.z / n.y, fposmod(t.origin.x * 0.37, 1.0), 0.0))

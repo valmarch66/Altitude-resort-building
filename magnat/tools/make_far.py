@@ -65,18 +65,21 @@ def write(path, v, P, t):
 
 
 tot = 0
-v0, t0 = read(D + "pylone_tete.pkm")          # répété des dizaines de fois : une version légère, affichée partout
-c0 = 8.
-while True:
-    r0 = reduce(v0, t0, c0)
-    if len(r0[1]) <= 330:
-        break
-    c0 *= 1.08
-write(D + "pylone_tete_l.pkm", v0, r0[0], r0[1])
-print("pylone_tete", len(t0), "->", len(r0[1]))
+if open(D + "pylone_tete.pkm", "rb").read(4) == b"PKM1":
+  v0, t0 = read(D + "pylone_tete.pkm")          # répété des dizaines de fois : une version légère, affichée partout
+  c0 = 8.
+  while True:
+      r0 = reduce(v0, t0, c0)
+      if len(r0[1]) <= 330:
+          break
+      c0 *= 1.08
+  write(D + "pylone_tete_l.pkm", v0, r0[0], r0[1])
+  print("pylone_tete", len(t0), "->", len(r0[1]))
 for f in sorted(q for q in glob.glob(D + "*_l.pkm") if "pylone" not in q):
     m = os.path.basename(f)[:-6]
     goal = 130 if m.startswith(("skieur", "surf", "passant")) else 170 if m.startswith(("siege", "cabine")) else 260 if m in ("break", "citadine", "suv", "fourgon", "bus", "train_tete", "train_voiture") else 620
+    if open(f, "rb").read(4) == b"PKM2":        # modèle déjà converti : sa version lointaine existe déjà
+        continue
     v, tri = read(f)
     if len(tri) <= goal:
         goal = len(tri)

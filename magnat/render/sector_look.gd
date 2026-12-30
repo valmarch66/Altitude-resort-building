@@ -74,6 +74,9 @@ static func build(view: StationView, k: MeshKit, c: City, keys: Array[String], f
 			var t: Transform3D = base * Transform3D(Basis(Vector3.UP, deg_to_rad(float(m[3]))).scaled(Vector3.ONE * float(m[4])), Vector3(float(m[1]), 0.0, float(m[2])))
 			t.origin.y = Terrain.height(t.origin.x, t.origin.z) + 0.06
 			var data: Color = CivicLook.data(name.substr(4), 40 + i) if name.begins_with("pub_") else Color(float((i * 3 + keys.size()) % 6), 0.9, 0.0, 0.0)
+			if VillageLook.local(name) != name:
+				name = VillageLook.local(name)
+				data.r = float(VillageLook.row(i + keys.size()))
 			view.houses.put(key, name, t, data, 14.0)
 			keys.append(key)
 		match opt:

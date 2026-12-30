@@ -11,6 +11,7 @@ import engins as E
 import entreprises as F
 import publics as P
 import skieurs as S
+import villages as L
 from kit import Mesh, bake, write
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/street")
@@ -31,6 +32,7 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "chalet_luxe": lambda: B.chalet(13, 13.2, 13.5, luxe=True), "ferme": lambda: B.chalet(17, 13.0, 14.5, farm=True),
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
+BLD.update(L.VILLAGES)
 PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS, **C.CASINO}.items()}
 
 
@@ -65,6 +67,7 @@ GEN.update(S.MODELS)
 
 
 def main(names):
+    names = [n for a in names for n in ([k + e for k in L.VILLAGES for e in ("", "_l")] if a == "villages" else [a])]
     built = {k: f() for k, f in GEN.items() if not names or k in names or (k.startswith("pub_") and "publics" in names) or ("rue" in names and k in ("chalet", "immeuble", "commerce"))}
     todo = [k for k in built if not names or k in names or (k.startswith("pub_") and "publics" in names)]
     for k in todo:
@@ -75,6 +78,8 @@ def main(names):
             rad = np.hypot(Q[:, 0], Q[:, 2]) / np.maximum(.30 * (h - Q[:, 1]) + .15, .1)
             ao = np.clip(.30 + .75 * rad, .25, 1) * (.75 + .25 * Q[:, 1] / h)
         write(f"{OUT}/{k}.pkm", built[k], ao)
+        if hasattr(built[k], "top"):
+            print("cheminées", k, [tuple(round(float(q), 1) for q in c) for c in built[k].top])
     if not names or "rue" in names:
         r = D.rue()
         n = len(r.p)

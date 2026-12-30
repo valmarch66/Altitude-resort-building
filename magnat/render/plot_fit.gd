@@ -8,6 +8,13 @@ const GAP: float = 0.45            ## entre le bord du trottoir et le muret
 const YARD: float = 0.35           ## entre deux parcelles sans rue
 const LANE: float = 3.3            ## place de stationnement à côté de la maison
 const NARROWER: Dictionary = {"residence": "immeuble", "hotel": "immeuble", "chalet_luxe": "chalet", "ferme": "chalet", "immeuble3": "immeuble"}
+## Modèle plus étroit de la même famille, ou "".
+static func narrower(model: String) -> String:
+	if VillageLook.MODELS.has(model):
+		return model.get_slice("_", 0) + "_immeuble" if model.ends_with("_hotel") or model.ends_with("_immeuble3") else ""
+	return String(NARROWER.get(model, ""))
+
+
 const KEEP: float = 0.80           ## sous cette échelle, on préfère un modèle plus étroit
 
 class Fit:
@@ -128,8 +135,8 @@ static func of(c: City, b: Building) -> Fit:
 	else:
 		options.append([base, _parts_box(base)])
 		var alt: String = String(base[0][0])
-		while base.size() == 1 and NARROWER.has(alt):
-			alt = String(NARROWER[alt])
+		while base.size() == 1 and narrower(alt) != "":
+			alt = narrower(alt)
 			var s: Vector3 = KitLook.scale_for(b, alt)
 			var one: Array[Array] = [[alt, Transform3D(Basis.from_scale(s), Vector3.ZERO)]]
 			options.append([one, _parts_box(one)])

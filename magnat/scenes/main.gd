@@ -767,6 +767,18 @@ func capture_setup(opts: Dictionary) -> void:
 				_rebuild_view()
 				rig.focus_on(Vector3(float(opts.get("cx", "32")), 0.0, float(opts.get("cz", "-72"))), float(opts.get("dist", "245")), 0.0)
 				rig.yaw_deg = float(opts.get("yaw", "-28"))
+			if opts.has("month"):
+				for mg: int in 370:
+					if game.month_index() == int(opts["month"]):
+						break
+					game.step_day()
+				for mh: int in 10:
+					game.step_day()
+				hud.close_modal()
+				hud.clear_toasts()
+				_summer = SUMMER_BY_MONTH[game.month_index()]
+				view.set_summer(_summer)
+				view.refresh()
 			if opts.has("sectors"):
 				game.cash += 9000000
 				game.city.tier = 2

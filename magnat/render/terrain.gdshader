@@ -6,6 +6,8 @@ uniform sampler2D snow_tex : hint_default_white, repeat_enable, filter_linear_mi
 uniform sampler2D rock_tex : hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform float graze = 1.0;          // relief adouci quand le soleil rase, pour garder des ombres douces
 uniform float snowline = -9999.0;
+uniform float autumn = 0.0;         // herbe rousse et brûlée
+uniform float spring = 0.0;         // herbe tendre, plaques de neige tardives, fleurs
 varying vec3 wpos;
 varying vec3 wn;
 void vertex() {
@@ -28,7 +30,7 @@ void fragment() {
 	float steep = smoothstep(0.06, 0.26, 1.0 - wn.y);
 	float a = fbm(p / 60.0);
 	vec3 n = normalize(wn);
-	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (a - 0.5) * 60.0);
+	float snow = smoothstep(snowline - 25.0, snowline + 25.0, wpos.y + (a - 0.5) * 60.0 + (vnoise(p / 17.0) - 0.5) * 46.0 * max(spring, autumn * 0.6));
 	float r0 = 0.5;
 	float rock = 0.0;
 	vec3 rk = vec3(0.3);
@@ -66,7 +68,9 @@ void fragment() {
 	}
 	if (snow < 0.99) {
 		// Prairie : grandes nappes, touffes et brins de près, fleurs éparses.
-		vec3 grass = mix(vec3(0.23, 0.30, 0.095), vec3(0.36, 0.38, 0.15), vnoise(p / 27.0) * 0.7 + 0.3 * vnoise(p / 7.0)) * (0.88 + 0.26 * a);
+		vec3 grass = mix(vec3(0.23, 0.275, 0.105), vec3(0.36, 0.36, 0.165), vnoise(p / 27.0) * 0.7 + 0.3 * vnoise(p / 7.0)) * (0.88 + 0.26 * a);
+		grass = mix(grass, vec3(dot(grass, vec3(0.6, 0.5, 0.2))) * vec3(1.62, 1.08, 0.46), autumn * (0.62 + 0.38 * vnoise(p / 19.0 + 3.0)));
+		grass = mix(grass, grass * vec3(1.04, 1.10, 0.86), spring);
 		if (dist < 190.0) {
 			float nearby = 1.0 - smoothstep(60.0, 190.0, dist);
 			float fine = 1.0 - smoothstep(18.0, 75.0, dist);
@@ -75,7 +79,7 @@ void fragment() {
 			grass *= mix(1.0, 0.72 + 0.56 * tufts, nearby) * mix(1.0, 0.70 + 0.60 * blades, fine);
 			vec2 fc = floor(p * 2.6);
 			float fh = hsh(fc);
-			float fl = step(0.955, fh) * smoothstep(0.55, 0.75, vnoise(p / 8.0 + 11.0)) * (1.0 - smoothstep(0.10, 0.17, length(fract(p * 2.6) - vec2(0.3 + 0.4 * hsh(fc + 7.0), 0.5))));
+			float fl = step(mix(0.955, 0.90, spring) + autumn * 0.05, fh) * smoothstep(0.55, 0.75, vnoise(p / 8.0 + 11.0)) * (1.0 - smoothstep(0.10, 0.17, length(fract(p * 2.6) - vec2(0.3 + 0.4 * hsh(fc + 7.0), 0.5))));
 			grass = mix(grass, fh > 0.98 ? vec3(0.80, 0.68, 0.16) : vec3(0.80, 0.80, 0.76), fl * nearby);
 		}
 		c = mix(grass, c, snow);

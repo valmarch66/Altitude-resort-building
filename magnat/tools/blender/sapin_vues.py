@@ -1,7 +1,8 @@
 """Épicéa enneigé très détaillé, rendu sous 8 angles et 3 hauteurs de vue vers une planche unique (assets/street/sapins.webp).
 Le jeu n'affiche ensuite que deux triangles par arbre (render/street/fir.gdshader), choisis selon la position de la caméra.
 Canaux : R lumière et creux, G part de neige, B teinte des aiguilles, A découpe.
-Usage : /home/user/tools/bl/bin/python sapin_vues.py <dossier de travail> [apercu] [ete]"""
+Usage : /home/user/tools/bl/bin/python sapin_vues.py <dossier de travail> [apercu] [ete] [meleze]"""
+# meleze : silhouette claire et étagée ; avec « ete », ses aiguilles (vertes ou dorées dans le jeu), sinon ses branches nues enneigées.
 import math
 import os
 import sys
@@ -11,6 +12,7 @@ import numpy as np
 OUT = sys.argv[1]
 QUICK = "apercu" in sys.argv
 BARE = "ete" in sys.argv           # sans neige
+LARCH = "meleze" in sys.argv
 W, H = 256, 384                  # une vue
 AZ, EL = 8, [10., 34., 60.]
 TOP = 10.0                       # hauteur de l'arbre (m)
@@ -29,6 +31,11 @@ snow = []                        # coussins de neige : (centre, axe, travers, de
 
 def needles(a, b, up, n, ln, t):
     """Manchon d'aiguilles autour d'un rameau a-b."""
+    if LARCH:
+        wood.append((a, b))
+        if not BARE:
+            return
+        n, ln = int(n * .62), ln * .95
     ax = (b - a) / max(np.linalg.norm(b - a), 1e-6)
     side = np.cross(ax, up)
     side /= max(np.linalg.norm(side), 1e-6)
@@ -43,6 +50,9 @@ def needles(a, b, up, n, ln, t):
         w = w / max(np.linalg.norm(w), 1e-6) * .011
         tri.append((p - w, p + w, q))
         tone.append(t + rng.uniform(-.12, .12))
+
+
+wood = []
 
 
 def branch(z, yaw, ln, droop, age):
@@ -91,17 +101,25 @@ def branch(z, yaw, ln, droop, age):
                     snow.append((c + side * sd * wd * rng.uniform(.8, 1.25) - up * rng.uniform(.05, .12) + ax * .3, (ax / np.linalg.norm(ax) + side * sd * .7), side, wd * .55 + .05, wd * .38 + .03, rng.uniform(.04, .07)))
 
 
-z = .85
+z = .85 if not LARCH else 1.5
 while z < TOP - .35:
     f = (z - .85) / (TOP - .85)
-    ln = 2.25 * (1. - f) ** .86 + .10
-    per = max(5, int(round(11 - 5 * f)))
+    ln = (2.25 * (1. - f) ** .86 + .10) if not LARCH else 1.75 * (1. - f) ** .70 * rng.uniform(.75, 1.15) + .10
+    per = max(5, int(round(11 - 5 * f))) if not LARCH else max(4, int(round(7 - 3 * f)))
     y0 = rng.random() * 6.28
     for k in range(per):
-        branch(z + rng.uniform(-.10, .10), y0 + 6.283 * k / per + rng.uniform(-.18, .18), ln * rng.uniform(.80, 1.12), .44 - .34 * f + rng.uniform(-.05, .05), f)
-    z += .46 - .20 * f
+        branch(z + rng.uniform(-.10, .10), y0 + 6.283 * k / per + rng.uniform(-.18, .18), ln * rng.uniform(.80, 1.12), (.44 - .34 * f) * (.45 if LARCH else 1.) + rng.uniform(-.05, .05), f)
+    z += .46 - .20 * f if not LARCH else .52 - .20 * f
 needles(np.array([0., 0., TOP - .9]), np.array([0., 0., TOP]), np.array([1., 0., 0.]), 150, .14, .7)
 snow.append((np.array([0., 0., TOP - .02]), np.array([1., 0., .1]), np.array([0., 1., 0.]), .07, .07, .10))
+if LARCH and not BARE:      # rameaux nus : fines lames sombres ; la neige n'en couvre qu'une partie
+    for a, b in wood:
+        ax = b - a
+        for w in (np.cross(ax, [0., 0., 1.]), np.cross(ax, [1., .3, 0.])):
+            w = w / max(np.linalg.norm(w), 1e-6) * (.010 + .012 * np.linalg.norm(ax))
+            tri += [(a - w, a + w, b + w * .6), (a - w, b + w * .6, b - w * .6)]
+            tone += [.3, .3]
+    snow = [(c, a, s_, hl, w * .55, t * .8) for c, a, s_, hl, w, t in snow if rng.random() < .75]
 print("aiguilles", len(tri), "neige", len(snow))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -259,6 +277,6 @@ for r, el in enumerate(els):
         al = np.maximum(ident[..., 3], 1e-4)
         cell = np.stack([np.clip(light[..., 0], 0, 1), np.clip(ident[..., 1], 0, 1), np.clip(ident[..., 2] + ident[..., 0] * .02, 0, 1), ident[..., 3]], -1)
         sheet[r * H:(r + 1) * H, c * W:(c + 1) * W] = cell
-np.save(OUT + ("/planche_ete.npy" if BARE else "/planche.npy"), sheet)
+np.save(OUT + "/planche" + ("_meleze" if LARCH else "") + ("_ete" if BARE else "") + ".npy", sheet)
 print("planche", sheet.shape, "alpha moyen", sheet[..., 3].mean(), "lumière", sheet[..., 0][sheet[..., 3] > .9].mean())
 print('Ensuite : python3 tools/make_firs.py', OUT)

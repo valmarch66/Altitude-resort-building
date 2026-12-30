@@ -14,7 +14,7 @@ const MODELS: Dictionary = {
 	"hotel": [20.6, 14.4, 4, [Vector3(-6.2, 17.6, -1.3), Vector3(5.8, 17.6, -1.3)]],
 }
 const PAVILION_W: float = 8.6      ## largeur du corps central des grands programmes
-const ROWS: int = 53               ## façades, peintures, tenues, puis équipements publics (CivicLook)
+const ROWS: int = 73               ## façades, peintures, tenues, équipements publics (CivicLook), puis villages (VillageLook)
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["a31a1e", "1f3d5c", "e2e1dc", "8f959b", "15161a", "5c6166", "2f4a3c", "c2c6cb", "ecebe7"]
 
@@ -50,6 +50,8 @@ static func palette_texture() -> ImageTexture:
 		var pal: Dictionary = StreetView.palette(int(row / 4.0), row % 4) if row < PAINT_ROW else {}
 		if row >= PAINT_ROW and row - PAINT_ROW < PAINTS.size():
 			pal = {"paint": [KitMesh.L_PLAIN, KitMesh.K_PAINT, Color(PAINTS[row - PAINT_ROW])]}
+		elif row >= VillageLook.FIRST_ROW:
+			pal = VillageLook.palette(row - VillageLook.FIRST_ROW)
 		elif row >= CivicLook.FIRST_ROW:
 			pal = CivicLook.palette(row - CivicLook.FIRST_ROW)
 		elif row >= OUTFIT_ROW:
@@ -94,6 +96,10 @@ static func tree_material() -> ShaderMaterial:
 
 ## Modèle du kit pour ce bâtiment, ou "" s'il garde son maillage d'origine (garages, parkings, chantiers...).
 static func model_for(b: Building) -> String:
+	return VillageLook.local(_model_for(b))
+
+
+static func _model_for(b: Building) -> String:
 	match b.kind:
 		"chalet":
 			return "chalet" if b.w < 15.0 or b.floors < 2 or b.style_seed % 3 != 0 else "chalet_luxe"
@@ -112,9 +118,11 @@ static func model_for(b: Building) -> String:
 
 ## Étirement du modèle vers l'emprise réelle, tenu dans des bornes où les fenêtres gardent de bonnes proportions.
 static func scale_for(b: Building, model: String) -> Vector3:
-	var m: Array = MODELS[model]
-	if model in ["chalet", "chalet_luxe", "ferme"]:
+	var m: Array = VillageLook.dims(model)
+	if VillageLook.is_house(model):
 		var s: float = 0.96 + 0.10 * float(b.style_seed % 7) / 6.0
+		if VillageLook.MODELS.has(model) and (b.kind == "ferme" or _model_for(b) == "chalet_luxe"):
+			s *= 1.2
 		return Vector3(s, s, s)
 	var fl: float = float(int(m[2]))
 	return Vector3(clampf(b.w / float(m[0]), 0.86, 1.16), clampf((float(b.floors) + 1.2) / (fl + 1.2), 0.85, 1.32), clampf(b.d / float(m[1]), 0.86, 1.16))
@@ -125,6 +133,8 @@ static func row_for(b: Building, standing: float) -> int:
 	var st: int = 0 if standing < 2.6 else (1 if standing < 4.0 else 2)
 	if b.kind == "ferme":
 		st = 0
+	if VillageLook.family() != "":
+		return VillageLook.row(b.facade + b.style_seed)
 	return st * 4 + (b.facade + b.style_seed) % 4
 
 
@@ -146,7 +156,7 @@ static func parts(b: Building) -> Array[Array]:
 		if side > 0 and m == "hotel":
 			m = "residence"                     # une seule tourelle et une seule enseigne
 		var s: Vector3 = scale_for(wing, m)
-		out.append([m, Transform3D(Basis.from_scale(s), Vector3(float(side) * (PAVILION_W * 0.5 - 0.15 + float(MODELS[m][0]) * s.x * 0.5), 0.0, 0.0))])
+		out.append([m, Transform3D(Basis.from_scale(s), Vector3(float(side) * (PAVILION_W * 0.5 - 0.15 + float(VillageLook.dims(m)[0]) * s.x * 0.5), 0.0, 0.0))])
 	out.append(["pub_pavillon", Transform3D(Basis.from_scale(Vector3(1.0, clampf((float(b.floors) + 1.2) / 5.2, 0.62, 1.24), clampf(b.d / 13.6, 0.9, 1.1))), Vector3.ZERO)])
 	return out
 
@@ -156,7 +166,7 @@ static func smoke_points(pieces: Array[Array]) -> PackedVector3Array:
 	var out: PackedVector3Array = PackedVector3Array()
 	for part: Array in pieces:
 		var m: String = String(part[0])
-		if MODELS.has(m):
-			for c: Vector3 in (MODELS[m][3] as Array):
+		if MODELS.has(m) or VillageLook.MODELS.has(m):
+			for c: Vector3 in (VillageLook.dims(m)[3] as Array):
 				out.append((part[1] as Transform3D) * c + Vector3(0.0, 0.4, 0.0))
 	return out

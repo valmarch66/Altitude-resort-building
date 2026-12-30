@@ -92,7 +92,7 @@ func rebuild(c: City) -> void:
 	if done > 0.4:
 		_station(k, ctr)
 		var y: float = Terrain.height(ctr.x, ctr.y - 6.0)
-		_house.put("gare", "boutique", Transform3D(Basis(Vector3.UP, PI).scaled(Vector3(1.12, 1.05, 0.86)), Vector3(ctr.x, y + 0.2, ctr.y - 6.4)), Color(6.0, 0.05, 0.31, 0.0), 12.0)
+		_house.put("gare", VillageLook.local("boutique"), Transform3D(Basis(Vector3.UP, PI).scaled(Vector3(1.12, 1.05, 0.86)), Vector3(ctr.x, y + 0.2, ctr.y - 6.4)), Color(6.0 if VillageLook.family() == "" else float(VillageLook.row(0)), 0.05, 0.31, 0.0), 12.0)
 	_static.mesh = k.commit()
 	_booms.multimesh.instance_count = _boom_at.size()
 	_step_booms(10.0)
