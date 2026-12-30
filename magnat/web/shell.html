@@ -217,7 +217,7 @@ const engine = new Engine(GODOT_CONFIG);
   window.altitudeDownload = (r) => setGauge(0.8 * r, STEPS[Math.min(3, Math.floor(r * 4))]);
   engine.startGame({
     onProgress: (current, total) => { if (current > 0 && total > 0 && !window.altitudeDownloadActive) setGauge(0.8 * current / total, STEPS[0]); },
-  }).then(() => { setGauge(0.92, 'On vous remet les clés'); setTimeout(() => setGauge(1, 'Bienvenue chez vous'), 1200); setTimeout(hide, 12000); },
+  }).then(() => { setGauge(0.92, 'On vous remet les clés'); setTimeout(() => setGauge(1, 'Bienvenue chez vous'), 1200); setTimeout(hide, 40000); },
     (err) => showNote('Le jeu ne peut pas démarrer : ' + (err && err.message ? err.message : String(err))));
 }());
 </script>

@@ -29,11 +29,20 @@ func _ready() -> void:
 	PagesSettings.apply_zoom(get_tree().root, PagesSettings.zoom())
 	City.relief = Terrain.height  # la ville du Hameau lit le relief (la simulation ne dépend pas du rendu)
 	game = Game.new()
-	var data: Dictionary = SaveStore.load_data()
-	var loaded: bool = not data.is_empty() and game.from_dict(data)
-	_saved_at = float(data.get("saved_at", 0.0)) if loaded else 0.0
-	if not loaded:
+	# On prépare tout de suite la partie qui sera jouée (le Hameau, repris ou neuf) : le village n'est construit qu'une fois,
+	# derrière l'écran de chargement, au lieu d'une seconde fois au moment de toucher « Continuer ».
+	var loaded: bool = false
+	if has_meta("capture_opts"):
 		game.new_game()
+	else:
+		var data: Dictionary = SaveStore.load_data(true)
+		_ready_fresh = data.is_empty() or not game.from_dict(data) or game.city == null
+		if _ready_fresh:
+			game = Game.new()
+			game.new_hameau()
+		_ready_hameau = true
+		_saved_at = 0.0 if _ready_fresh else float(data.get("saved_at", 0.0))
+		loaded = not SaveStore.load_data(false).is_empty()
 	view = StationView.new()
 	add_child(view)
 	view.setup(game)
@@ -295,6 +304,31 @@ func _village_center() -> Vector3:
 # Écran titre et accueil
 # =============================================================================================
 
+var _ready_hameau: bool = false    ## la partie du Hameau est déjà en place derrière l'accueil
+var _ready_fresh: bool = false     ## ... et c'est une partie neuve
+
+
+## Derrière l'écran de chargement : on dessine une fois tout le village et l'interface, vus de loin puis de près.
+func _warm_up() -> void:
+	view.visible = true
+	hud.visible = true
+	title.visible = false
+	rig.yaw_deg = HOME_YAW
+	rig.focus_on(_home(), 620.0, 0.0)
+	view.warm(true)
+	for k: int in 2:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	view.warm(false)
+	for d: float in [420.0, _home_distance(), 60.0]:
+		rig.focus_on(_home(), d, 0.0)
+		for k2: int in 7:
+			await get_tree().process_frame
+	view.visible = false
+	hud.visible = false
+	title.visible = true
+
+
 func _show_title(has_save: bool) -> void:
 	hud.visible = false
 	view.visible = false   # la carte 3D attend derrière le tableau : rien à dessiner pour rien
@@ -352,6 +386,8 @@ func _show_title(has_save: bool) -> void:
 	create_tween().tween_property(v, "modulate:a", 1.0, 0.7).set_delay(0.25)
 	rig.focus_on(Vector3(-10.0, 0.0, 30.0), 330.0, 0.0)
 	if OS.has_feature("web"):
+		await _warm_up()
+		rig.focus_on(Vector3(-10.0, 0.0, 30.0), 330.0, 0.0)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		JavaScriptBridge.eval("window.ppHandoff&&window.ppHandoff()", true)
@@ -383,9 +419,10 @@ func _leave_title(on_done: Callable) -> void:
 
 ## Boutons de l'écran titre : le Hameau (recommandé) et Val Sorbier, chacun avec sa sauvegarde.
 func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
-	var hd: Dictionary = SaveStore.load_data(true)
-	var hg: Game = Game.new()
-	var has_hameau: bool = not hd.is_empty() and hg.from_dict(hd) and hg.city != null
+	var hg: Game = game
+	var has_hameau: bool = _ready_hameau and not _ready_fresh
+	var sorbier: Game = Game.new()
+	has_save = has_save and sorbier.from_dict(SaveStore.load_data(false))
 	if has_hameau:
 		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.group_worth())], "Accent", _launch.bind(true, false)))
 	var nh: Button = Kit.button("Nouvelle partie : le Hameau", "Primary" if has_hameau else "Accent")
@@ -396,7 +433,7 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 			return
 		_launch(true, true))
 	v.add_child(nh)
-	v.add_child(_glass(("Val Sorbier · continuer · %s" % game.date_label()) if has_save else "Val Sorbier, station établie", 16, _launch.bind(false, false)))
+	v.add_child(_glass(("Val Sorbier · continuer · %s" % sorbier.date_label()) if has_save else "Val Sorbier, station établie", 16, _launch.bind(false, false)))
 	var row: HBoxContainer = Kit.hbox(8)
 	row.add_child(_glass("Rue témoin", 14, func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn")))
 	if has_save:
@@ -428,6 +465,12 @@ func _glass(text: String, font_size: int, cb: Callable) -> Button:
 ## Lance une partie : le Hameau (nouveau ou repris) ou Val Sorbier. Les sauvegardes restent séparées.
 func _launch(hameau: bool, fresh: bool) -> void:
 	var was_city: bool = game.city != null
+	if hameau and _ready_hameau and fresh == _ready_fresh:
+		# Déjà prête : rien à recharger ni à reconstruire.
+		_ready_hameau = false
+		_start_game(fresh)
+		return
+	_ready_hameau = false
 	if hameau:
 		var g2: Game = Game.new()
 		var data: Dictionary = {} if fresh else SaveStore.load_data(true)

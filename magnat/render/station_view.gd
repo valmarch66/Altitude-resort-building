@@ -146,6 +146,8 @@ func setup(g: Game) -> void:
 	_ring.visible = false
 	add_child(_ring)
 	refresh()
+	# Chaque vue reçoit les réglages de l'appareil dès sa construction, avant la première image.
+	set_quality_mode(PagesSettings.quality() if quality_mode == "" else quality_mode)
 
 
 func ground(x: float, z: float) -> float:
@@ -307,16 +309,18 @@ var _slow: int = 0
 
 func set_quality(q: int) -> void:
 	quality = clampi(q, 0, 2)
-	houses.near_triangles = [34000, 85000, 240000][quality]
-	houses.near_dist = [55.0, 85.0, 150.0][quality]
-	houses.far_dist = [110.0, 150.0, 230.0][quality]
-	parked.far_dist = [45.0, 70.0, 120.0][quality]
+	houses.near_triangles = [70000, 150000, 240000][quality]
+	houses.near_dist = [75.0, 120.0, 150.0][quality]
+	# Les modèles « _x » sont faits pour les ombres et l'horizon : vus de plus près, volets et fenêtres s'y déforment.
+	houses.far_dist = [420.0, 650.0, 900.0][quality]
+	parked.far_dist = [110.0, 170.0, 240.0][quality]
+	traffic.far_dist = parked.far_dist
 	shafts.multimesh.visible_instance_count = -1 if quality == 2 else 0
 	var vp: Viewport = get_viewport()
 	vp.msaa_3d = [Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
-	if OS.has_feature("web"):
-		RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048][quality], true)
+	if OS.has_feature("web") or as_phone:
+		RenderingServer.directional_shadow_atlas_set_size([1536, 2048, 2048][quality], true)
 	_apply_scale()
 	houses.touch()
 
@@ -326,44 +330,91 @@ var _fine: float = 1.0      ## réglage fin de la netteté, ajusté en continu s
 
 
 ## Netteté de la scène 3D : un nombre de points à calculer, pas une fraction de l'écran (un iPhone en affiche trois millions).
-## L'interface, elle, reste toujours à la définition de l'écran.
+## Jamais sous 62 % de l'écran : en dessous, l'image devient pixelisée et le gain de vitesse ne le vaut pas.
 func _apply_scale() -> void:
 	var vp: Viewport = get_viewport()
 	var px: float = maxf(1.0, float(vp.get_visible_rect().size.x * vp.get_visible_rect().size.y))
 	if vp is Window:
 		px = maxf(1.0, float((vp as Window).size.x) * float((vp as Window).size.y))
-	var want: float = [620000.0, 1050000.0, 3400000.0][quality] * _fine
-	vp.scaling_3d_scale = clampf(sqrt(want / px), 0.35, 1.0) * _scale0
+	var want: float = [1500000.0, 2200000.0, 3400000.0][quality] * _fine
+	vp.scaling_3d_scale = clampf(sqrt(want / px), 0.62, 1.0) * _scale0
+
+
+static var as_phone: bool = false    ## captures aux réglages d'un téléphone (tools/capture.gd)
 
 
 static func on_phone() -> bool:
-	return OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
+	return as_phone or OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
+
+
+## La vue affichée. Au lancement et en voyage, la nouvelle vue arrive avant que l'ancienne ne parte : seule la dernière
+## rend son réglage d'origine à la fenêtre, sinon le téléphone repassait en pleine définition.
+static var _live: StationView
+static var _scale_home: float = -1.0
 
 
 func _enter_tree() -> void:
-	_scale0 = get_viewport().scaling_3d_scale
+	if _live == null or not is_instance_valid(_live):
+		_scale_home = get_viewport().scaling_3d_scale
+	_scale0 = _scale_home
+	_live = self
 
 
 func _exit_tree() -> void:
-	get_viewport().scaling_3d_scale = _scale0
+	if _live == self:
+		get_viewport().scaling_3d_scale = _scale0
+		_live = null
 
 
 static var quality_mode: String = ""
+static var _learnt: int = -1      ## palier trouvé pour cet appareil, gardé d'une ouverture à l'autre
+
+
+## Paliers du mode automatique : niveau de détail, part de netteté.
+const STEPS: Array[Array] = [[2, 1.0], [1, 1.0], [1, 0.8], [0, 1.0], [0, 0.82]]
+var _step: int = 0
+var _tries: int = 0
 
 
 ## « auto » : équilibrée sur téléphone, complète sur ordinateur, puis ajustée à la vitesse ; sinon le choix du joueur est tenu.
 func set_quality_mode(m: String) -> void:
 	quality_mode = m
 	_fine = 1.0
-	set_quality((1 if on_phone() else 2) if m == "auto" else int(m))
+	if m != "auto":
+		set_quality(int(m))
+		return
+	if _learnt < 0:
+		var cf: ConfigFile = ConfigFile.new()
+		_learnt = 1 if on_phone() else 0
+		if OS.has_feature("web") and OS.get_environment("MAGNAT_SAVE") != "off" and cf.load(Sound.SETTINGS) == OK:
+			_learnt = clampi(int(cf.get_value("view", "step", _learnt)), _learnt, STEPS.size() - 1)
+	_go_step(_learnt)
 
 
-## Vitesse mesurée toutes les deux secondes (les images de plus de 120 ms, calculs ponctuels, ne comptent pas) :
-## la netteté baisse d'abord par petits pas, puis le niveau de détail. Elle remonte lentement si tout va bien.
+func _go_step(k: int) -> void:
+	_step = clampi(k, 0, STEPS.size() - 1)
+	_fine = float(STEPS[_step][1])
+	set_quality(int(STEPS[_step][0]))
+
+
+func _keep_step() -> void:
+	_learnt = _step
+	if OS.get_environment("MAGNAT_SAVE") == "off":
+		return
+	var cf: ConfigFile = ConfigFile.new()
+	cf.load(Sound.SETTINGS)
+	cf.set_value("view", "step", _step)
+	cf.save(Sound.SETTINGS)
+
+
+## Vitesse mesurée toutes les deux secondes. Les huit premières secondes ne comptent pas (chargement), ni les images de plus
+## de 120 ms. iOS bride lui-même l'affichage à 30 images par seconde (économie d'énergie, page intégrée avant le premier
+## toucher) : 30 images régulières ne sont donc PAS une lenteur, et ne coûtent plus de netteté.
 func _watch_speed(delta: float) -> void:
-	if quality_mode == "":
-		set_quality_mode(PagesSettings.quality())
-	if not OS.has_feature("web") or quality_mode != "auto":
+	if not OS.has_feature("web") or quality_mode != "auto" or not is_visible_in_tree():
+		return
+	_age += delta
+	if _age < 8.0:
 		return
 	if delta < 0.12:
 		_frames += 1
@@ -373,29 +424,54 @@ func _watch_speed(delta: float) -> void:
 	var fps: float = float(_frames) / _span
 	_frames = 0
 	_span = 0.0
-	if fps < 50.0:
+	if fps < 27.0:
 		_slow += 1
 		_good = 0
-		if _slow >= 2 and _fine > 0.62:
-			_slow = 0
-			_fine = maxf(0.62, _fine * (0.82 if fps > 36.0 else 0.70))
-			_apply_scale()
-		elif _slow >= 3 and quality > 0:
-			_slow = 0
-			_fine = 1.0
-			set_quality(quality - 1)
 	else:
 		_slow = 0
 		_good += 1
-		if _good >= 10 and _fine < 1.0 and _ups < 3:
-			_good = 0
-			_ups += 1
-			_fine = minf(1.0, _fine * 1.12)
-			_apply_scale()
+	if _slow >= 3 and _step < STEPS.size() - 1:
+		_slow = 0
+		_go_step(_step + 1)
+		_keep_step()
+	elif _good >= 15 and _step > (1 if on_phone() else 0) and _tries < 1 and fps > 50.0:
+		_good = 0
+		_tries += 1
+		_go_step(_step - 1)
+		_keep_step()
 
 
 var _good: int = 0
-var _ups: int = 0
+var _age: float = 0.0
+
+
+## Prépare les matières derrière l'écran de chargement : tout ce qui existe est dessiné une fois, visible ou non.
+## Sans cela, le téléphone les prépare une par une pendant la descente vers le village, et l'image s'arrête à chaque fois.
+func warm(on: bool) -> void:
+	if on:
+		_warmed.clear()
+		var todo: Array[Node] = [self]
+		while not todo.is_empty():
+			var n: Node = todo.pop_back()
+			todo.append_array(n.get_children())
+			var v: Node3D = n as Node3D
+			if v == null or v == self:
+				continue
+			var g: GeometryInstance3D = v as GeometryInstance3D
+			_warmed.append([v, v.visible, g.extra_cull_margin if g != null else 0.0])
+			v.visible = true
+			if g != null:
+				g.extra_cull_margin = 9000.0
+		return
+	for e: Array in _warmed:
+		if is_instance_valid(e[0]):
+			(e[0] as Node3D).visible = bool(e[1])
+			if e[0] is GeometryInstance3D:
+				(e[0] as GeometryInstance3D).extra_cull_margin = float(e[2])
+	_warmed.clear()
+
+
+var _warmed: Array[Array] = []
 
 
 ## Couleurs du mois (0 = janvier) : automne roux de septembre à novembre, printemps tendre d'avril à juin.
@@ -1164,7 +1240,7 @@ func _process(delta: float) -> void:
 	traffic.update(cam, delta, true)
 	if _walkers != null and cam != null:
 		var high: float = cam.global_position.y - Terrain.height(cam.global_position.x, cam.global_position.z)
-		VillageLife.walkers_detail(_walkers, "_x" if high > 62.0 else ("" if high < 26.0 and quality == 2 else "_l"), summer)
+		VillageLife.walkers_detail(_walkers, "_x" if high > 95.0 else ("" if high < 26.0 and quality == 2 else "_l"), summer)
 		_walkers.visible = high < 420.0
 	if _ghost != null and _ghost.visible:
 		var a: float = 0.68 + 0.14 * sin(Time.get_ticks_msec() * 0.006)

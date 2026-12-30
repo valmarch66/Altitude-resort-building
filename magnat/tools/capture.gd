@@ -47,6 +47,14 @@ func _initialize() -> void:
 		rig.yaw_deg = float(opts["yaw"])
 	if opts.has("hour"):
 		(main.get("view") as StationView).set_hour(float(opts["hour"]))
+	# Réglages d'un téléphone : --q=0..2 (niveau de détail), --fine= (netteté), avec les ombres de la version web.
+	if opts.has("q"):
+		var pv: StationView = main.get("view")
+		StationView.quality_mode = str(opts["q"])
+		StationView.as_phone = true
+		pv.set("_fine", float(opts.get("fine", "1")))
+		pv.set_quality(int(opts["q"]))
+		pv.call("_apply_scale")
 	if opts.has("town"):
 		_town(main)
 	# Quelques secondes de circulation avant l'image.
@@ -68,6 +76,7 @@ func _initialize() -> void:
 	print("draw calls %d  primitives %d  objets %d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
+	print("netteté 3D %.2f  ombres %.0f m" % [root.scaling_3d_scale, (main.get("view") as StationView).sun.directional_shadow_max_distance])
 	print("pitch %.1f view %.1f dist %.0f fov %.1f" % [rig.pitch_deg, rig.view_pitch_deg, rig.distance, rig.vertical_fov()])
 	print("capture ", out, " -> ", error_string(img.save_png(out)), " ", img.get_size())
 	quit()
