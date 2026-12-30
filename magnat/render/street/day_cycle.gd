@@ -106,7 +106,11 @@ func apply() -> void:
 	env.ambient_light_color = amb.lerp(soft, maxf(over * 0.6, noon * 0.50))
 	env.ambient_light_energy = _num(i, 4, t) * lerpf(0.80, 1.02, noon) * lerpf(1.0, 1.55 / lerpf(1.0, 1.24, noon), over)
 	# Sans neige au sol, les ombres perdraient tout : le ciel et l'herbe les débouchent.
-	env.ambient_light_energy *= lerpf(1.42, 1.0, clampf(cover * 1.4, 0.0, 1.0)) if day else 1.0
+	env.ambient_light_energy *= lerpf(2.5, 1.0, clampf(cover * 1.4, 0.0, 1.0)) if day else 1.0
+	if day:
+		var bare: float = 1.0 - clampf(cover * 1.4, 0.0, 1.0)
+		sun.light_color = sun.light_color.lerp(Color(1.0, 0.95, 0.88), 0.45 * bare)
+		sun.light_energy *= lerpf(1.0, 0.88, bare)
 	var hor: Color = _mix(i, 6, t)
 	var top: Color = _mix(i, 5, t)
 	var k: float = clampf(hor.get_luminance() * 1.1, 0.0, 1.0)

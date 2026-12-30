@@ -39,7 +39,7 @@ vec2 near_uv(vec2 p) { return (p + vec2(320.0, 224.0)) / 640.0; }
 // Pied des murs : le ciel est caché, l'ombre est froide.
 vec3 near_ao(vec2 p) {
 	float o = texture(near_occ, near_uv(p)).r;
-	return mix(vec3(1.0), vec3(0.42, 0.49, 0.62), smoothstep(0.02, 0.55, o));
+	return mix(vec3(1.0), vec3(0.52, 0.58, 0.69), smoothstep(0.02, 0.55, o));
 }
 vec3 lamp_on(vec2 p) {
 	if (near_night < 0.02) { return vec3(0.0); }
