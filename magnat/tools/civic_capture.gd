@@ -36,6 +36,9 @@ func _initialize() -> void:
 	var shot: String = String(opts.get("shot", "civic"))
 	game.cash += 3000000
 	c.tier = maxi(c.tier, 1)
+	if shot == "each=casino":
+		game.cash += 3000000
+		game.casino.file = 0
 	# Réseau : une avenue et des rues autour du centre.
 	c.build_road(game, Vector2i(9, 13), Vector2i(19, 13), City.ROAD_AVENUE)
 	c.build_road(game, Vector2i(13, 10), Vector2i(13, 18))
@@ -95,6 +98,9 @@ func _initialize() -> void:
 		rig.yaw_deg = float(opts["yaw"])
 	if opts.has("nohud"):
 		hud.visible = false
+	if opts.has("hour"):
+		StationView.light_mode = "fixed"
+		view.set_hour(float(opts["hour"]))
 	if shot == "build":
 		bm.set_active(true)
 		bm.set_tool("build")

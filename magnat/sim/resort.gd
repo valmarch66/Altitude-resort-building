@@ -247,10 +247,12 @@ static func month_result(d: SkiDomain, city: City, month: int, price: int = -1) 
 	# Direction, pisteurs, assurance : la structure grandit avec la station.
 	staff += int(3400.0 * pow(float(d.level - 1), 1.35) * (1.0 if winter else 0.35))
 	up = int(float(up) * d.power)
+	var saved: int = int(float(up) * d.saver)
+	up -= saved
 	var promo: int = int(of["cost"]) if winter else 0
 	var costs: int = staff + groom + up + promo
 	return {"riders": int(riders), "demand": int(want), "capacity": int(cap), "passes": passes, "extras": extras, "revenue": passes + extras,
-		"staff": staff, "groom": groom, "upkeep": up, "promo": promo, "day": int(day_trips(d, month, pr)["come"]), "costs": costs, "net": passes + extras - costs}
+		"staff": staff, "groom": groom, "upkeep": up, "promo": promo, "saved": saved, "day": int(day_trips(d, month, pr)["come"]), "costs": costs, "net": passes + extras - costs}
 
 
 ## Résultat d'une année entière au prix donné, à clientèle constante.
@@ -351,6 +353,7 @@ static func close_month(g: Game, city: City, d: SkiDomain) -> void:
 	d.history.append(net)
 	if d.history.size() > 24:
 		d.history.pop_front()
+	g.team.book_lifts(g, int(r["saved"]))
 	g.cash += net
 	g.acc["resort"] = int(g.acc.get("resort", 0)) + net
 	if net >= 50000:

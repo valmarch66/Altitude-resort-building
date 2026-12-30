@@ -29,6 +29,8 @@ var lots: Array[Lot] = []
 var rival_cash: Array[int] = []
 var rivals: Rivals = Rivals.new()          ## concurrents (sim/rivals.gd)
 var firms: Firms = Firms.new()             ## entreprises, structure et trésorerie du groupe (sim/firms.gd)
+var team: Team = Team.new()                ## architecte, fiscaliste, courtier... (sim/team.gd), clé optionnelle « team »
+var casino: Casino = Casino.new()          ## casino du village (sim/casino.gd), clé optionnelle « casino »
 var butler: Dictionary = Butler.fresh()   ## majordome : consignes et journal (sim/butler.gd)
 var flags: Dictionary = {}
 var objective: int = 0
@@ -77,6 +79,8 @@ func new_game(seed_value: int = 20261211) -> void:
 	butler = Butler.fresh()
 	rivals = Rivals.new()
 	firms = Firms.new()
+	team = Team.new()
+	casino = Casino.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = Catalog.START_CASH
@@ -113,6 +117,8 @@ func new_village(p: int, seed_value: int, purse: int) -> void:
 	butler = Butler.fresh()
 	rivals = Rivals.new()
 	firms = Firms.new()
+	team = Team.new()
+	casino = Casino.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = purse
@@ -442,7 +448,7 @@ func est_month_rent(l: Lot, mode: String = "", price: int = -1) -> int:
 	return int(gross * (1.0 - mode_fee(m)))
 
 
-func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) -> float:
+func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float, bare: bool = false) -> float:
 	var b: Building = building_of(l)
 	var dist: Dictionary = Catalog.district(b.district)
 	var demand: float = season_demand(mi) * boost * (0.7 + station_attract() / 200.0)
@@ -457,7 +463,7 @@ func _occupancy(l: Lot, mode: String, week_price: int, mi: int, boost: float) ->
 	var p: float = float(week_price) / fair
 	var pf: float = clampf(1.0 - 1.5 * (p - 1.0), 0.0, 1.35)
 	var occ: float = demand * appeal * pf * (1.1 if mode == "luxe" else 1.0)
-	return clampf(occ * (1.0 + Butler.fill(self, l)), 0.0, 0.97)
+	return clampf(occ * (1.0 + (0.0 if bare else Butler.fill(self, l))), 0.0, 0.97)
 
 
 ## Demande touristique du mois : l'été compte davantage au bord d'un lac ou sur un balcon ensoleillé.
@@ -485,6 +491,7 @@ func net_worth() -> int:
 		w += int(city.pending(self)["paid"])   # chantiers : comptés au prix de revient, moins le prêt à venir
 		w += city.land_value(self) - city.credit_debt()
 		w += firms.value(self) - firms.loan_debt() + firms.deposit + rivals.deals_value() + Sectors.worth(city)
+		w += casino.worth(self) - casino.loan_left()
 	return w + markets.value()
 
 
@@ -520,12 +527,14 @@ func monthly_income() -> int:
 		inc += int(float(maxi(0, Resort.year_net(city.domain, city))) / 12.0 * 0.7)   # le domaine skiable rassure la banque
 		for f: Dictionary in firms.mine():
 			inc += int(float(maxi(0, firms.year_net(self, f))) / 12.0 * float(f["share"]) * 0.5)
+		if casino.is_open(self):
+			inc += int(float(maxi(0, int(casino.year(self)["net"]))) / 12.0 * 0.5)
 	return inc
 
 
 func monthly_debt() -> int:
 	var s: int = city.credit_monthly() if city != null else 0
-	s += firms.loan_monthly()
+	s += firms.loan_monthly() + casino.monthly
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_monthly
@@ -546,7 +555,7 @@ func borrow_room() -> int:
 ## Capital restant dû, prêts des chantiers en cours compris.
 func total_debt() -> int:
 	var s: int = int(city.pending(self)["debt"]) + city.credit_debt() if city != null else 0
-	s += firms.loan_debt()
+	s += firms.loan_debt() + casino.loan_left()
 	for l: Lot in lots:
 		if l.owner == 0:
 			s += l.loan_left
@@ -588,7 +597,12 @@ func can_renegotiate(l: Lot) -> bool:
 
 
 func renegotiate_fee(l: Lot) -> int:
-	return int(round(float(l.loan_left) * 0.01 / 100.0)) * 100 + 1500
+	return int(round(_bank_fee(l) * (1.0 - team.effect(self, "courtier", "fee")) / 100.0)) * 100
+
+
+## Frais de renégociation demandés par la banque, sans courtier.
+func _bank_fee(l: Lot) -> float:
+	return float(int(round(float(l.loan_left) * 0.01 / 100.0)) * 100 + 1500)
 
 
 ## Nouveau taux du moment sur 20 ans, contre 1 % du capital restant + frais de dossier.
@@ -600,6 +614,7 @@ func renegotiate(l: Lot) -> String:
 		return "Il faut %s de trésorerie pour les frais." % Catalog.money(fee)
 	cash -= fee
 	acc["purchases"] = int(acc["purchases"]) + fee
+	team.book("courtier", int(_bank_fee(l)) - fee)
 	var old: float = l.loan_rate
 	l.loan_rate = loan_rate(20)
 	l.loan_monthly = Catalog.monthly_payment(l.loan_left, l.loan_rate, 20)
@@ -760,15 +775,15 @@ func works_for(l: Lot) -> Array[Dictionary]:
 	return out
 
 
-func works_cost(l: Lot, w: Dictionary, artisan: int) -> int:
+func works_cost(l: Lot, w: Dictionary, artisan: int, with_team: bool = true) -> int:
 	var base: float = float(l.surface) * float(w["cost"]) + float(w.get("flat", 0))
 	if l.kind == "hotel":
 		base *= 0.6
-	return int(round(base * float(Catalog.ARTISANS[artisan]["cost"]) * firms.works_factor(self) / 100.0)) * 100
+	return int(round(base * float(Catalog.ARTISANS[artisan]["cost"]) * firms.works_factor(self) * (team.reno_factor(self) if with_team else 1.0) / 100.0)) * 100
 
 
 func works_days(w: Dictionary, artisan: int) -> int:
-	return maxi(5, int(round(float(w["days"]) * float(Catalog.ARTISANS[artisan]["time"]))))
+	return maxi(5, int(round(float(w["days"]) * float(Catalog.ARTISANS[artisan]["time"]) * team.speed(self))))
 
 
 func start_works(l: Lot, wid: String, artisan: int) -> String:
@@ -789,9 +804,19 @@ func start_works(l: Lot, wid: String, artisan: int) -> String:
 	l.work_artisan = artisan
 	l.work_cost = cost
 	l.work_days_total = works_days(w, artisan)
-	if rng.next_float() < float(Catalog.ARTISANS[artisan]["risk"]):
-		l.work_days_total = int(float(l.work_days_total) * rng.range_float(1.25, 1.6))
-		l.work_cost = int(float(l.work_cost) * rng.range_float(1.12, 1.3))
+	l.work_paid = upfront
+	team.order_reno(cost)
+	team.book("architecte", works_cost(l, w, artisan, false) - cost)
+	var risk: float = float(Catalog.ARTISANS[artisan]["risk"])
+	var roll: float = rng.next_float()
+	if roll < risk:
+		var late: float = rng.range_float(1.25, 1.6)
+		var over: float = rng.range_float(1.12, 1.3)
+		if roll < risk * (1.0 - team.effect(self, "travaux", "risk")):
+			l.work_days_total = int(float(l.work_days_total) * late)
+			l.work_cost = int(float(l.work_cost) * over)
+		else:
+			team.book("travaux", int(float(cost) * (over - 1.0)))   # dérapage évité par le conducteur de travaux
 	l.work_days_left = l.work_days_total
 	l.tenant = false
 	l.selling = false
@@ -805,7 +830,9 @@ func start_works(l: Lot, wid: String, artisan: int) -> String:
 
 func _finish_works(l: Lot) -> void:
 	var w: Dictionary = Catalog.work(l.work_id)
-	var rest: int = l.work_cost - int(float(works_cost(l, w, l.work_artisan)) * 0.4)
+	# L'acompte vraiment versé (0 : partie d'avant cette donnée, recalculé), même si une remise a changé pendant les travaux.
+	var paid: int = l.work_paid if l.work_paid > 0 else int(float(works_cost(l, w, l.work_artisan)) * 0.4)
+	var rest: int = l.work_cost - paid
 	cash -= rest
 	acc["works"] = int(acc["works"]) + rest
 	var c: int = int(w["cond"])
@@ -831,7 +858,7 @@ func _finish_works(l: Lot) -> void:
 		flags["converted"] = true
 	l.invested += l.work_cost
 	var extra: String = ""
-	if l.work_cost > works_cost(l, w, l.work_artisan):
+	if float(l.work_cost) > float(paid) / 0.4 * 1.02 + 5.0:
 		extra = " Mauvaise surprise sur le chantier : facture plus lourde que prévu."
 	if twin != null:
 		push_news("Division terminée : %s et %s, %s. Estimation totale %s.%s" % [l.title(), twin.title(), building_of(l).name,
@@ -841,6 +868,7 @@ func _finish_works(l: Lot) -> void:
 			Catalog.money(value_of(l)), extra], "good")
 	l.work_id = ""
 	l.work_days_left = 0
+	l.work_paid = 0
 	flags["works_done"] = true
 
 
@@ -976,22 +1004,25 @@ func sale_breakdown(l: Lot, price: int) -> Dictionary:
 	var gain: int = price - agency - cost_basis
 	if firms.structure >= 1:
 		# Société : pas d'abattement pour durée, et les amortissements déduits reviennent dans le gain imposable.
-		var due: int = int(float(maxi(0, gain + int(firms.amort.get(str(l.id), 0)))) * Firms.FIRM_TAX)
+		var raw: int = int(float(maxi(0, gain + int(firms.amort.get(str(l.id), 0)))) * Firms.FIRM_TAX)
+		var due: int = team.after_tax(self, raw, false)
 		var pen: int = int(float(l.loan_left) * 0.02)
 		return {"price": price, "agency": agency, "gain": gain, "tax": due, "loan": l.loan_left, "penalty": pen,
-			"net": price - agency - due - l.loan_left - pen, "abate": 0.0}
+			"net": price - agency - due - l.loan_left - pen, "abate": 0.0, "team_cut": raw - due}
 	var years_held: float = float(day - l.buy_day) / 360.0
 	var abate: float = clampf(years_held * Catalog.GAIN_ABATE_PER_YEAR, 0.0, 1.0)
-	var tax: int = int(float(maxi(0, gain)) * Catalog.GAIN_TAX * (1.0 - abate))
+	var gross_tax: int = int(float(maxi(0, gain)) * Catalog.GAIN_TAX * (1.0 - abate))
+	var tax: int = team.after_tax(self, gross_tax, false)
 	var penalty: int = int(float(l.loan_left) * 0.02)
 	var net: int = price - agency - tax - l.loan_left - penalty
-	return {"price": price, "agency": agency, "gain": gain, "tax": tax, "loan": l.loan_left, "penalty": penalty, "net": net, "abate": abate}
+	return {"price": price, "agency": agency, "gain": gain, "tax": tax, "loan": l.loan_left, "penalty": penalty, "net": net, "abate": abate, "team_cut": gross_tax - tax}
 
 
 func _complete_sale(l: Lot, price: int, express: bool) -> void:
 	var s: Dictionary = sale_breakdown(l, price)
 	cash += int(s["net"])
 	acc["sales"] = int(acc["sales"]) + int(s["net"])
+	team.book("fiscaliste", int(s["team_cut"]))
 	stats["sold"] = int(stats["sold"]) + 1
 	stats["gains"] = int(stats["gains"]) + int(s["gain"])
 	if int(s["gain"]) > 0:
@@ -1038,9 +1069,11 @@ static func program_standing(p: Dictionary, standing: int) -> int:
 
 
 ## Coût restant à la charge du promoteur (aide de la mairie déduite).
-func program_cost(p: Dictionary, standing: int) -> int:
+func program_cost(p: Dictionary, standing: int, with_team: bool = true) -> int:
 	var st: int = program_standing(p, standing)
 	var c: float = float(p["sdp"]) * float(Catalog.BUILD_COST[st]) * 1.08 * float(p.get("cost_mult", 1.0)) * (1.0 - float(p.get("subsidy", 0.0)))
+	if with_team:
+		c *= 1.0 - team.effect(self, "architecte", "build")
 	return int(round(c / 1000.0)) * 1000
 
 
@@ -1131,8 +1164,10 @@ func _step_program(b: Building) -> void:
 		if rng.next_float() < permit_chance(b, p):
 			b.phase = "build"
 			b.kind = "site"
-			b.days_total = int(p["days"])
+			b.days_total = maxi(1, int(round(float(int(p["days"])) * team.speed(self))))
 			b.days_left = b.days_total
+			team.order_build(b.cost_total)
+			team.book("architecte", program_cost(p, b.prog_standing, false) - b.cost_total)
 			mairie = clampf(mairie + float(p["mairie"]) * 0.5, 0.0, 100.0)
 			flags["permit"] = true
 			push_news("Permis accordé pour le %s ! Les grues arrivent. Vente sur plan ouverte." % b.name, "good")
@@ -1275,8 +1310,10 @@ func step_day() -> void:
 	if law_days > 0:
 		law_days -= 1
 	Butler.step_day(self)
+	team.step_day(self)
 	firms.step_day(self)
 	if city != null:
+		casino.step_day(self)
 		city.step_day(self)
 		Sectors.step_day(self)
 		_check_guide()
@@ -1299,9 +1336,11 @@ func _step_market() -> void:
 
 func _step_rentals() -> void:
 	var mi: int = month_index()
+	var wear: float = 1.0 - team.effect(self, "travaux", "wear")
 	for l: Lot in lots:
 		if l.owner != 0 or l.rent_mode == "" or l.rent_mode == "exploit" or l.in_works():
 			continue
+		var held: bool = Butler.handles(self, l)
 		var income: float = 0.0
 		var cost: float = 0.0
 		if l.rent_mode == "annee":
@@ -1316,8 +1355,10 @@ func _step_rentals() -> void:
 			else:
 				income = float(l.rent_price) / 30.0
 				cost = income * _manager_fee(l)
+				if held:
+					team.book_rental(self, 0, int(cost))
 				l.month_nights += 1.0
-				l.condition = maxf(0.0, l.condition - 0.012)
+				l.condition = maxf(0.0, l.condition - 0.012 * wear)
 				if rng.next_float() < 0.0018:
 					l.tenant = false
 					push_news("Votre locataire quitte %s (%s). Le bien est à relouer." % [l.title(), building_of(l).name], "info")
@@ -1329,8 +1370,11 @@ func _step_rentals() -> void:
 				fee += 0.06
 			fee += _manager_fee(l) - firms.linen_cut(self)
 			cost = income * fee
+			if held:
+				var alone: float = _occupancy(l, l.rent_mode, l.rent_price, mi, demand_boost, true)
+				team.book_rental(self, int(income * (1.0 - alone / maxf(0.001, occ))), int(income * _manager_fee(l)))
 			l.month_nights += occ
-			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ))
+			l.condition = maxf(0.0, l.condition - (0.015 + 0.04 * occ) * wear)
 		var p2: float = float(l.rent_price) / maxf(1.0, float(fair_week(l, l.rent_mode) if l.rent_mode != "annee" else fair_month(l)))
 		l.rating = clampf(2.4 + float(l.standing) * 0.38 + (l.condition - 60.0) / 40.0 - maxf(0.0, p2 - 1.0) * 2.5 + (0.3 if l.has_spa else 0.0), 1.0, 5.0)
 		l.month_income += int(income)
@@ -1468,6 +1512,11 @@ func _reset_acc() -> void:
 		acc["pop0"] = city.pop  # habitants en début de mois (bilan du Hameau)
 
 
+## Charges mensuelles d'un bien (copropriété, chauffage, assurance).
+static func lot_charges(l: Lot) -> int:
+	return int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else (0.3 if l.kind == "venue" else 1.0)))
+
+
 func _close_month() -> void:
 	var start_cash: int = cash
 	var charges: int = 0
@@ -1478,7 +1527,7 @@ func _close_month() -> void:
 			l.month_income = 0
 			l.month_nights = 0.0
 			continue
-		charges += int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else (0.3 if l.kind == "venue" else 1.0)))
+		charges += lot_charges(l)
 		if l.loan_left > 0:
 			var it: int = int(float(l.loan_left) * l.loan_rate / 1200.0)
 			var pr: int = mini(l.loan_left, l.loan_monthly - it)
@@ -1489,12 +1538,16 @@ func _close_month() -> void:
 				l.loan_monthly = 0
 				flags["loan_paid"] = true
 				push_news("Prêt remboursé : %s, %s, vous appartient sans dette." % [l.title(), building_of(l).name], "good")
+	charges = team.after_charges(self, charges, true)
+	interest -= team.loan_rebate(self, true)
 	var taxable: int = int(acc["rent"]) - int(acc["rent_costs"]) + int(acc.get("ventures", 0)) - charges - interest
 	var livret_it: int = 0 if branch else markets.close_month(self)
 	if city != null:
 		Sectors.close_month(self)
 	var tax: int = firms.property_tax(self, taxable, int(acc["works"]))
 	firms.close_month(self)
+	if city != null:
+		casino.close_month(self)
 	rivals.close_month(self)
 	var overdraft: int = 0
 	if cash < 0:
@@ -1502,6 +1555,11 @@ func _close_month() -> void:
 	var wage: int = Butler.month_wage(self)
 	cash -= wage
 	acc["rent_costs"] = int(acc["rent_costs"]) + wage
+	if wage > 0:
+		team.book_rental(self, 0, wage)
+	var pays: int = team.pay(self)
+	cash -= pays
+	acc["team"] = int(acc.get("team", 0)) + pays
 	cash += salary() - charges - interest - principal - tax - overdraft
 	if cash < Catalog.OVERDRAFT_LIMIT:
 		overdraft_months += 1
@@ -1513,6 +1571,7 @@ func _close_month() -> void:
 		overdraft_months = 0
 	firms.balance_cash(self)
 	var events: Array[String] = _monthly_events()
+	var team_saved: int = team.close_month(self)
 	var worth: int = net_worth()
 	var prev: int = worth_history[worth_history.size() - 1] if not worth_history.is_empty() else worth
 	worth_history.append(worth)
@@ -1526,6 +1585,7 @@ func _close_month() -> void:
 		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
 		"cash_delta": cash - start_cash, "ventures": int(acc.get("ventures", 0)), "invest": int(acc.get("invest", 0)),
 		"livret": livret_it, "markets": markets.value(),
+		"team": int(acc.get("team", 0)), "team_saved": team_saved, "casino": int(acc.get("casino", 0)),
 	}
 	if city != null:
 		# Bilan du Hameau en clair : habitants gagnés, budget de la commune, biens loués, chantiers en cours.
@@ -1637,6 +1697,9 @@ func _monthly_events() -> Array[String]:
 				return out
 			var victim: Lot = mine[rng.range_int(0, mine.size() - 1)]
 			var cost: int = rng.range_int(3, 14) * 1000
+			var spared: int = int(float(cost) * team.effect(self, "travaux", "damage"))
+			team.book("travaux", spared)
+			cost -= spared
 			cash -= cost
 			victim.condition = maxf(0.0, victim.condition - 12.0)
 			text = "Dégât des eaux : %s, %s. Réparations %s, état dégradé." % [victim.title(), building_of(victim).name, Catalog.money(cost)]
@@ -2010,11 +2073,12 @@ func to_dict() -> Dictionary:
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
 		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
 		"lots": ls, "buildings": bs, "price_factor": price_factor, "butler": butler.duplicate(true),
-		"firms": firms.to_dict(), "rivals": rivals.to_dict(),
+		"firms": firms.to_dict(), "rivals": rivals.to_dict(), "team": team.to_dict(),
 	}
 	if city != null:
 		out["city"] = city.to_dict()
 		(out["city"] as Dictionary)["ski"] = city.domain.to_dict()   # clé optionnelle (cycle C)
+		out["casino"] = casino.to_dict()
 		out["guide"] = guide   # clé optionnelle (cycle D)
 		out["place"] = place   # clés optionnelles (phase 6)
 		if region != null:
@@ -2048,6 +2112,8 @@ func from_dict(d: Dictionary) -> bool:
 	day = int(d.get("day", 0))
 	cash = int(d.get("cash", Catalog.START_CASH))
 	butler = Butler.load_state(d.get("butler", {}) as Dictionary)
+	team = Team.from_dict(d.get("team", {}) as Dictionary)
+	casino = Casino.new()
 	rate = float(d.get("rate", Catalog.START_RATE))
 	attract = float(d.get("attract", 62.0))
 	mairie = float(d.get("mairie", 50.0))
@@ -2114,6 +2180,8 @@ func from_dict(d: Dictionary) -> bool:
 		city.domain.apply(city)
 		WorldGen.hameau_upgrade(self)
 		firms = Firms.from_dict(d.get("firms", {}) as Dictionary, city)
+		casino = Casino.from_dict(d.get("casino", {}) as Dictionary, city)
+		team.refresh(self)
 		firms.refresh(self)
 		city.compute(self)
 		_load_guide(d)

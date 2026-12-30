@@ -445,6 +445,8 @@ static func start_raise(g: Game, b: Building) -> String:
 	var cost: int = raise_cost(g, b)
 	g.cash -= cost
 	g.acc["works"] = int(g.acc["works"]) + cost
+	g.team.order_build(cost)
+	g.team.book("architecte", int(float(cost) * g.city.team_rebate / maxf(0.1, 1.0 - g.city.team_rebate)))
 	g.city.raises[str(b.id)] = {"left": 45, "days": 45, "cost": cost}
 	g.city.version += 1
 	g.push_news("Surélévation lancée : %s gagne un étage dans %s." % [b.name, Catalog.days(45)], "info")

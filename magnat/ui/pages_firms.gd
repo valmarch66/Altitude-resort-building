@@ -100,6 +100,9 @@ static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> 
 		body.add_child(Kit.section("Tenues par d'autres"))
 		for f4: Dictionary in others:
 			body.add_child(_row(hud, g, f4))
+	if g.city != null:
+		body.add_child(Kit.section("Loisirs"))
+		body.add_child(PagesCasino.card(hud, g))
 	var free: Array[Dictionary] = []
 	for it: Dictionary in Firms.ITEMS:
 		if o.find(String(it["id"])).is_empty():

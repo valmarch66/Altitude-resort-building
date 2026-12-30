@@ -48,6 +48,7 @@ var version: int = 0           ## change à chaque modification visible
 var pass_price: int = 24       ## forfait journée (€), fixé par le joueur (voir Resort)
 var power: float = 1.0         ## entretien, baissé par votre centrale (Firms.refresh, non sauvegardé)
 var reach: float = 1.0         ## neige du territoire et forfait commun du groupe (Region.refresh, non sauvegardé)
+var saver: float = 0.0         ## part d'entretien économisée par votre équipe (Team.refresh, non sauvegardé)
 var coach: float = 1.0         ## skieurs amenés par vos autocars
 var works: Dictionary = {}     ## équipements du domaine : identifiant -> jours de travaux restants (0 : ouvert)
 var level: int = 1             ## niveau de la station, de 1 à 10 (SkiPlan)

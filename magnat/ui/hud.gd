@@ -960,6 +960,8 @@ func show_report(r: Dictionary, detail: bool = false) -> void:
 	v.add_child(Kit.kv("Mensualités (intérêts + capital)", Catalog.neg(int(r["interest"]) + int(r["principal"]))))
 	if int(r["tax"]) > 0:
 		v.add_child(Kit.kv("Impôt sur les loyers et commerces", Catalog.neg(int(r["tax"]))))
+	if int(r.get("team", 0)) > 0:
+		v.add_child(Kit.kv("Votre équipe", Catalog.neg(int(r["team"]))))
 	if int(r["works"]) > 0:
 		v.add_child(Kit.kv("Travaux", Catalog.neg(int(r["works"]))))
 	if int(r["build"]) > 0:
@@ -995,6 +997,8 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 			" · l'hiver rapporte bien plus" if net_rent < 0 and not ((game.month_index() + 11) % 12 in [11, 0, 1, 2]) else ""]) if nr > 0 else "Aucun bien loué : louez pour encaisser", net_rent],
 		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
 		["Vos entreprises", "%d entreprise%s, impôts et prêts payés" % [int(r.get("firms_n", 0)), "s" if int(r.get("firms_n", 0)) > 1 else ""], int(r.get("firms", 0))],
+		["Votre casino", "Résultat, impôts et prêt payés", int(r.get("casino", 0))],
+		["Votre équipe", "%s économisés ce mois" % Catalog.money(int(r.get("team_saved", 0))), -int(r.get("team", 0))],
 		["Vos copromotions", "Mises et retours avec vos partenaires", int(r.get("partners", 0))],
 		["Vos secteurs", "Forêt, versant, lac et alpage", int(r.get("sectors", 0))],
 		["Votre groupe", "Liaisons, services communs, fonds remontés", int(r.get("group", 0))],
@@ -1004,7 +1008,7 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 	for row: Array in rows:
 		if String(row[0]) == "Vos entreprises" and int(r.get("firms_n", 0)) == 0 and int(row[2]) == 0:
 			continue
-		if String(row[0]) in ["Vos copromotions", "Vos secteurs", "Votre groupe"] and int(row[2]) == 0:
+		if String(row[0]) in ["Votre casino", "Votre équipe", "Vos copromotions", "Vos secteurs", "Votre groupe"] and int(row[2]) == 0:
 			continue
 		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
 			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))

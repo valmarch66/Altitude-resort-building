@@ -307,7 +307,7 @@ func _draw() -> void:
 # =============================================================================================
 
 const CARDS: Array[Array] = [
-	["buy", "Achetez et louez", "Achetez un studio à crédit et louez-le : les loyers remboursent le prêt. Un majordome peut tenir toutes vos locations à jour."],
+	["buy", "Achetez et louez", "Achetez un studio à crédit et louez-le : les loyers remboursent le prêt. Un gestionnaire, à engager dans « Mon équipe », peut les suivre pour vous."],
 	["build", "Bâtissez la ville", "Achetez des terrains tôt : une école, un parc ou une gare à côté, et ils prennent de la valeur. Bâtissez dessus, ou revendez."],
 	["ski", "La station est à vous", "Une remontée, une piste : tout le reste est à construire. Vous fixez le prix du forfait et la caisse vous revient chaque mois."],
 ]

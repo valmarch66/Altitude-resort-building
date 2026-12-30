@@ -346,6 +346,8 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _domaine(bm)
 	await _nouveautes()
 	await _entreprises()
+	await _equipe()
+	await _casino()
 
 
 func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
@@ -686,6 +688,64 @@ func _entreprises() -> void:
 	hud.close_modal()
 	hud.close_sheet()
 	await _frames(90)   # la caméra finit de se recentrer
+
+
+## Mon équipe : depuis le patrimoine, un poste libre, deux candidats, un bouton Engager, puis le départ.
+func _equipe() -> void:
+	game.cash = maxi(game.cash, 1000000)
+	hud.open_page("wealth", -1, {})
+	await _press_meta("post", "fiscaliste")
+	_check(hud._sheet_title.text == "Fiscaliste", "poste libre : les candidats")
+	await _press_meta("candidate", "denis")
+	await _press_meta("hire", "denis")
+	_check(String(game.team.holder(game, "fiscaliste").get("id", "")) == "denis", "fiscaliste engagé")
+	hud._stack.clear()
+	hud.open_page("mine", -1, {})
+	await _press_meta("team", "all")
+	_check(hud._sheet_title.text == "Mon équipe", "équipe ouverte depuis Mes biens")
+	await _press_meta("open_post", "fiscaliste")
+	await _press("Se séparer de Denis")
+	await _press("Confirmer le départ")
+	_check(game.team.holder(game, "fiscaliste").is_empty(), "poste libéré")
+	hud.close_sheet()
+
+
+## Casino : autorisation, emplacement, chantier, ouverture au toucher de la parcelle, clientèle, agrandissement.
+func _casino() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	var tier: int = game.city.tier
+	var level: int = game.city.domain.level
+	game.cash += 12000000
+	game.city.tier = Casino.NEED_TIER
+	game.city.domain.level = Casino.NEED_LEVEL
+	game.mairie = 70.0
+	hud.open_page("firms", -1, {})
+	await _press_meta("casino", "open")
+	await _press_meta("casino", "ask")
+	_check(game.casino.file == Casino.FILE_DAYS, "dossier du casino déposé")
+	game.casino.file = 0
+	hud.rerender()
+	await _press_meta("casino", "place")
+	await _frames(20)
+	_check(bm.active and bm.item_pick == Casino.ID and bm.sel_parcel >= 0, "emplacement du casino conseillé")
+	await _press("Construire ·")
+	_check(game.casino.exists(), "casino en chantier (%s)" % bm.message)
+	if not game.casino.exists():
+		return
+	bm.set_active(false)
+	game.city.civic_at(game.casino.p)["left"] = 0
+	game.firms.refresh(game)
+	hud.open_page("casino", -1, {})
+	await _press("Soirées")
+	_check(game.casino.policy == "soirees", "clientèle choisie")
+	await _press_meta("casino", "extend")
+	_check(game.casino.ext.has("salle"), "agrandissement du casino lancé")
+	hud.close_sheet()
+	game.city.demolish(game, game.casino.p, -1)      # la suite du parcours repart du même village
+	game.city.tier = tier
+	game.city.domain.level = level
+	game.city.compute(game)
+	await _frames(90)
 
 
 func _vente() -> void:

@@ -160,6 +160,7 @@ static func year_gain(d: SkiDomain, city: City) -> int:
 	var fair: int = Resort.fair_price(d)
 	var t: SkiDomain = SkiDomain.from_dict(d.to_dict())
 	t.power = d.power
+	t.saver = d.saver
 	t.reach = d.reach
 	t.coach = d.coach
 	_lay(t, d.level + 1, 0)
