@@ -216,3 +216,24 @@ func test_saves() -> void:
 	var o2: Game = Game.new()
 	check(o2.from_dict(d0) and o2.place == 0 and o2.region != null and o2.region.away.is_empty() and o2.cash == o.cash, "ancienne partie reprise à Arcelles")
 	City.place = 0
+
+
+## Ce que le décor lit de la région : empreinte des liaisons, arrêt d'autocar relié au centre, temps qu'il fait reproductible.
+func test_link_scenery() -> void:
+	var g: Game = _rich([1, 2])
+	var k0: String = LinksView.state_key(g)
+	g.region.build_link(g, 0, 1, "bus")
+	var k1: String = LinksView.state_key(g)
+	check(k0 != k1, "une nouvelle ligne redessine le décor")
+	for d: int in 21:
+		g.step_day()
+	check(LinksView.state_key(g) != k1, "l'ouverture aussi")
+	var end: Vector2i = LinksView._road_end(g.city)
+	check(end.x >= 0 and not g.city.node_edges(end).is_empty(), "l'arrêt est sur une rue")
+	var wet: int = 0
+	for d2: int in 120:
+		check(Weather.snow_on(d2, 0, 1.0) == 0.0 and Weather.rain_on(d2, 0, 0.0) == 0.0, "ni neige l'été ni pluie l'hiver")
+		wet += 1 if Weather.rain_on(d2, 0, 1.0) > 0.0 else 0
+	check(wet > 3 and wet < 60, "de la pluie, pas tout l'été : %d jours" % wet)
+	check(Weather.mist_on(4, 0, 0.55, 14.0) == 0.0, "la brume est levée l'après-midi")
+	City.place = 0

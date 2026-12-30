@@ -45,7 +45,7 @@ func _ready() -> void:
 	rig.pitch_near_deg = 13.0
 	rig.pitch_far_deg = 36.0
 	rig.bounds_min = Vector3(-640.0, -100.0, -1000.0)
-	rig.bounds_max = Vector3(640.0, 700.0, 380.0)
+	rig.bounds_max = Vector3(640.0, 700.0, 520.0)
 	add_child(rig)
 	rig.set_height_sampler(Terrain.height)
 	rig.obstacle_sampler = func(x: float, z: float) -> float: return view.roof_at(x, z) if view != null and game != null else -INF
@@ -94,6 +94,7 @@ func _ready() -> void:
 	hud.film_asked.connect(_play_film)
 	hud.travel_asked.connect(_travel)
 	hud.time_jumped.connect(func() -> void: view.refresh())
+	hud.link_seen.connect(_see_link)
 	hud.site_seen.connect(func(i: int) -> void:
 		var s: Vector2 = Sectors.at(game.place, String(Sectors.LIST[i]["id"]))
 		var yaw: float = deg_to_rad(rig.yaw_deg)
@@ -656,6 +657,13 @@ func _capture_hameau(days: int) -> void:
 
 
 ## Groupe de démonstration pour les captures : n villages de plus, quelques mois, lignes et services.
+## Survol d'une liaison du village : la caméra tourne vers le viaduc, le téléphérique ou l'arrêt d'autocar.
+func _see_link(kind: String) -> void:
+	var v: Array = LinksView.view_of(game.place, kind)
+	rig.orbit(wrapf(float(v[2]) - rig.yaw_deg, -180.0, 180.0), 0.0)
+	rig.focus_on(v[0] as Vector3, float(v[1]), 1.2)
+
+
 func _capture_group(n: int) -> void:
 	var keep: int = game.cash
 	game.cash = 90000000
@@ -767,6 +775,13 @@ func capture_setup(opts: Dictionary) -> void:
 				_rebuild_view()
 				rig.focus_on(Vector3(float(opts.get("cx", "32")), 0.0, float(opts.get("cz", "-72"))), float(opts.get("dist", "245")), 0.0)
 				rig.yaw_deg = float(opts.get("yaw", "-28"))
+			if opts.has("link"):
+				if game.region.links.is_empty():
+					_capture_group(5)
+				view.refresh()
+				_see_link(String(opts["link"]))
+				rig.focus_on(LinksView.view_of(game.place, String(opts["link"]))[0] as Vector3, float(LinksView.view_of(game.place, String(opts["link"]))[1]), 0.0)
+				view.links.step(float(opts.get("t", "18")))
 			if opts.has("month"):
 				for mg: int in 370:
 					if game.month_index() == int(opts["month"]):

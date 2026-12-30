@@ -20,7 +20,7 @@ void fragment() {
 	vec3 k = COLOR.rgb;
 	vec3 c = lin(k);
 	vec3 wn = normalize(wnrm);
-	float melt = smoothstep(0.6, 1.0, summer);
+	float melt = smoothstep(0.30, 0.55, summer);
 	float dist = length(VERTEX);
 	float lum = dot(k, vec3(0.299, 0.587, 0.114));
 	float sat = max(k.r, max(k.g, k.b)) - min(k.r, min(k.g, k.b));

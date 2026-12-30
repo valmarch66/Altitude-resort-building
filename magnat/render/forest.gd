@@ -31,6 +31,7 @@ static func material() -> ShaderMaterial:
 
 static func season(cover: float, sun: Vector3, strength: float) -> void:
 	material().set_shader_parameter("cover", cover)
+	_mat.set_shader_parameter("back", 0.03 + strength * 0.75)
 	_shade.set_shader_parameter("sun", sun)
 	_shade.set_shader_parameter("strength", strength)
 

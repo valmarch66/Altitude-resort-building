@@ -39,6 +39,8 @@ func _initialize() -> void:
 		(main.get("view") as StationView).set_summer(1.0)
 	if opts.has("snow"):
 		Weather.forced = float(opts["snow"])
+	if opts.has("mist"):
+		Weather.forced_mist = float(opts["mist"])
 	if opts.has("nohud"):
 		(main.get("hud") as Hud).visible = false
 	if opts.has("yaw"):

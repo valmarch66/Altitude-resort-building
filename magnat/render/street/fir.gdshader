@@ -7,6 +7,7 @@ uniform sampler2D sheet : hint_default_white, filter_linear_mipmap, repeat_disab
 uniform sampler2D bare : hint_default_white, filter_linear_mipmap, repeat_disable;   // même arbre sans neige
 uniform sampler2D larch : hint_default_white, filter_linear_mipmap, repeat_disable;       // mélèze en aiguilles
 uniform sampler2D larch_bare : hint_default_white, filter_linear_mipmap, repeat_disable;  // mélèze nu, l'hiver
+uniform float back = 0.2;
 uniform float leaf = 0.0;                                       // part des mélèzes qui portent leurs aiguilles
 uniform vec3 larch_col : source_color = vec3(0.30, 0.38, 0.14);  // vert tendre, vert, or selon le mois
 uniform float cover = 0.8;
@@ -76,4 +77,5 @@ void fragment() {
 	vec3 n = normalize(n_side + n_face * 0.8 + vec3(0.0, mix(0.35, 0.95, s), 0.0));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = 1.0;
+	EMISSION = g * shade * (1.0 - s) * back;     // aiguilles à contre-jour : la lumière traverse
 }

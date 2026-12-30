@@ -24,6 +24,7 @@ const SET: float = 17.6
 var hour: float = 16.4
 var cover: float = 0.7
 var fall: float = 0.0
+var veil: float = 0.34              ## nuages d'un jour sec
 var sun: DirectionalLight3D
 var env: Environment
 var sky_mat: ShaderMaterial
@@ -115,16 +116,16 @@ func apply() -> void:
 	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.95, 0.83, noon * (1.0 - over))
 	night = 1.0 - smoothstep(6.4, 7.9, hour) if hour < 12.0 else smoothstep(16.5, 18.0, hour)
 	night = maxf(night, over * 0.25)
-	if absf(hour - _sky_hour) > 0.02 or absf(fall - _sky_fall) > 0.02:
+	if absf(hour - _sky_hour) > 0.02 or absf(fall + veil - _sky_fall) > 0.02:
 		_sky_hour = hour
-		_sky_fall = fall
+		_sky_fall = fall + veil
 		sky_mat.set_shader_parameter("top_col", _v(top))
 		sky_mat.set_shader_parameter("hor_col", _v(hor))
 		sky_mat.set_shader_parameter("glow_col", _v(_mix(i, 7, t)))
 		sky_mat.set_shader_parameter("glow_k", _num(i, 8, t) * (1.0 - over))
 		sky_mat.set_shader_parameter("sun_dir", sun_dir(hour))
 		sky_mat.set_shader_parameter("stars", clampf((night - 0.6) * 2.5, 0.0, 1.0) * (1.0 - over))
-		sky_mat.set_shader_parameter("clouds", lerpf(0.34, 0.95, over))
+		sky_mat.set_shader_parameter("clouds", lerpf(veil, 0.95, over))
 		sky_mat.set_shader_parameter("drift", hour * 0.05)
 
 

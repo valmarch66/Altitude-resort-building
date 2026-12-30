@@ -212,8 +212,9 @@ func _step_light(delta: float) -> void:
 	if weather == null:
 		weather = Weather.new()
 		add_child(weather)
-	if game != null and weather.step(delta, game.day, City.place, summer, get_viewport().get_camera_3d(), quality):
+	if game != null and weather.step(delta, game.day, City.place, summer, get_viewport().get_camera_3d(), quality, cycle.hour):
 		cycle.fall = weather.fall
+		cycle.veil = weather.veil
 		if light_mode != "auto":
 			refresh_light()
 	if light_mode != "auto":
@@ -231,6 +232,11 @@ func refresh_light() -> void:
 	cycle.apply()
 	# Vallée vue de loin : l'air est plus présent que dans une rue.
 	env.fog_density *= lerpf(1.25, 0.62, clampf(cycle.fall * 1.2, 0.0, 1.0))   # la neige voile les sommets, pas le village
+	var mist: float = weather.mist if weather != null else 0.0
+	env.fog_height = lerpf(-60.0, -9.0, mist)
+	env.fog_height_density = 0.042 * mist
+	if mist > 0.0:
+		env.fog_light_color = env.fog_light_color.lerp(Color(0.86, 0.90, 0.97) * (1.0 - cycle.night * 0.8), mist * 0.6)
 	env.tonemap_exposure *= lerpf(0.80, 1.12, summer)
 	var n: float = cycle.night
 	var rooms: float = cycle.lit_rooms()
@@ -246,6 +252,7 @@ func refresh_light() -> void:
 	building_mat.set_shader_parameter("lit", rooms)
 	road_mat.set_shader_parameter("night", n)
 	road_mat.set_shader_parameter("cover", cycle.cover)
+	road_mat.set_shader_parameter("rainy", clampf(cycle.fall * 1.5, 0.0, 1.0) * smoothstep(0.35, 0.5, summer))
 	if _smoke != null:
 		_tint_smoke()
 	shafts.set_light(cycle, lerpf(0.85, 0.22, summer))
@@ -415,7 +422,7 @@ func set_summer(v: float) -> void:
 	refresh_light()
 	terrain_mat.set_shader_parameter("snowline", lerpf(-420.0, 95.0, summer / 0.55) if summer < 0.55 and summer > 0.0 else (-9999.0 if summer <= 0.0 else lerpf(95.0, 260.0, (summer - 0.55) / 0.45)))
 	if _water != null:
-		(_water.material_override as ShaderMaterial).set_shader_parameter("summer", summer)
+		(_water.material_override as ShaderMaterial).set_shader_parameter("summer", smoothstep(0.05, 0.50, summer))
 	if _walkers != null:
 		VillageLife.walkers_season(_walkers, summer)
 		if street_props != null:
@@ -1053,7 +1060,7 @@ func _build_ski(dom: SkiDomain, skiers: int) -> void:
 func _clear_forest_for_ski() -> void:
 	for i: int in _forest.size():
 		var arr: Array = _forest_xf[i]
-		var keep: Array = arr.filter(func(t: Transform3D) -> bool: return not ski.near_corridor(Vector2(t.origin.x, t.origin.z), 7.0))
+		var keep: Array = arr.filter(func(t: Transform3D) -> bool: return not ski.near_corridor(Vector2(t.origin.x, t.origin.z), 7.0) and (links == null or not links.blocks_tree(Vector2(t.origin.x, t.origin.z))))
 		if keep.size() < arr.size():
 			_forest_xf[i] = keep
 			_forest[i].plant(keep)
@@ -1101,6 +1108,16 @@ func _reset_traffic() -> void:
 				b.goals = goals
 				b.goal = j * int(float(goals.size()) / 2.0)
 				net.spawn(b)
+	if c != null and links != null and links.coaches > 0 and links.bus_stop.x >= 0:
+		for co: int in mini(links.coaches, 3):
+			var coach: Traffic.Car = Traffic.Car.new()
+			coach.half = 3.8
+			coach.top = 9.0
+			coach.model = -1
+			coach.paint = 3 + co
+			coach.goals = [Traffic.key(links.bus_stop), Traffic.key(City.node_at(City.CENTER.x, City.CENTER.y))]
+			coach.goal = co % 2
+			net.spawn(coach)
 	var rng: SimRng = SimRng.new(515)
 	for i: int in count:
 		var car: Traffic.Car = Traffic.Car.new()
@@ -1735,9 +1752,29 @@ func _refresh_city() -> void:
 		_later(&"arbres", _rebuild_grid_trees)
 		if overlay_on:
 			_rebuild_overlay()
+	var lk: String = LinksView.state_key(game)
+	if lk != _links_key:
+		_links_key = lk
+		_later(&"liaisons", _rebuild_links)
 	if first or not smooth:
 		while not _jobs.is_empty():
 			_next_job()
+
+
+var links: LinksView
+var _links_key: String = ""
+
+
+func _rebuild_links() -> void:
+	if links == null:
+		links = LinksView.new()
+		add_child(links)
+		links.setup(kit_mat, building_mat)
+	var had: int = links.coaches
+	links.rebuild(game)
+	_clear_forest_for_ski()
+	if had != links.coaches:
+		_later(&"trafic", _reset_traffic)
 
 
 var smooth: bool = false        ## vrai pendant la partie : reconstructions étalées

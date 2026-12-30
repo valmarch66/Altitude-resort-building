@@ -7,6 +7,17 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 9, des villages uniques (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+
+- **Architecture** : cinq familles de cinq bâtiments (`tools/blender/villages.py`, `render/village_look.gd`) : Soléane, Valmire, Forgeval, Aulneval, Hautecime. Arcelles garde les siens. Mêmes gabarits et mêmes règles de jeu, seul le décor change.
+- **Forêts** : mélèzes (`fir.gdshader`, `forest.gd`), densité et lisière propres à chaque territoire (`StationView.WOODS`).
+- **Saisons** : `StationView.set_month` (automne roux, printemps tendre) ; en mai et en octobre le village est en herbe sous des versants blancs.
+- **Météo** (`render/weather.gd`) : pluie et chaussée mouillée à la belle saison, mer de nuages certains matins, ciel plus ou moins voilé. Décor seulement, tiré de la date.
+- **Liaisons en 3D** (`render/links_view.gd`) : viaduc et train régional au sud, téléphérique à l'ouest, arrêt et autocars au bout de la grand-rue, chantiers visibles. Bouton « Voir sur la carte » dans la fiche d'une liaison.
+- Captures : `--go=N --month=0..11 --link=train|cable|bus --mist=1 --snow=1`.
+- Piège : `make_far.py` avant `pack_models.gd` après toute reconstruction de modèles.
+- Reste : avis de Valentin, fluidité sur son iPhone ; étapes 10 à 13 non commencées.
+
 ## Étape 8, confort et beauté (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 
 Premier essai sur un vrai iPhone : pas fluide. Ce qui a changé (la fluidité réelle reste à mesurer par Valentin) :

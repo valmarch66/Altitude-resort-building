@@ -5,6 +5,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2DArray mat_a : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2DArray mat_n : hint_default_transparent, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float cover = 0.7;
+uniform float rainy = 0.0;         // chaussée mouillée par la pluie
 uniform float summer = 0.0;       // talus enherbés à la place des congères
 uniform float world = 0.0;        // 1 = rues du Hameau : UV.x = distance à l'axe, UV.y = genre du tronçon
 uniform float night = 0.0;
@@ -193,6 +194,8 @@ void fragment() {
 	c = mix(c, c * vec3(0.90, 0.96, 1.08), s * clamp(0.6 - h * 7.0, 0.0, 0.6));
 	// Paillettes de neige, de près seulement.
 	float gl = step(0.988, hsh(floor(g * 46.0) + floor(VIEW.xy * 16.0))) * s * (1.0 - smoothstep(10.0, 38.0, dist));
+	c *= 1.0 - 0.42 * rainy * (1.0 - s);
+	rough = mix(rough, 0.16 + 0.35 * n2, rainy * (1.0 - s));
 	ROUGHNESS = clamp(rough - gl * 0.6, 0.05, 1.0);
 	SPECULAR = max(spec, 0.3 + gl * 0.7);
 	float ao = COLOR.a;

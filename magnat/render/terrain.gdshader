@@ -69,7 +69,7 @@ void fragment() {
 	if (snow < 0.99) {
 		// Prairie : grandes nappes, touffes et brins de près, fleurs éparses.
 		vec3 grass = mix(vec3(0.23, 0.275, 0.105), vec3(0.36, 0.36, 0.165), vnoise(p / 27.0) * 0.7 + 0.3 * vnoise(p / 7.0)) * (0.88 + 0.26 * a);
-		grass = mix(grass, vec3(dot(grass, vec3(0.6, 0.5, 0.2))) * vec3(1.62, 1.08, 0.46), autumn * (0.62 + 0.38 * vnoise(p / 19.0 + 3.0)));
+		grass = mix(grass, vec3(dot(grass, vec3(0.6, 0.5, 0.2))) * vec3(1.36, 1.10, 0.60), autumn * (0.62 + 0.38 * vnoise(p / 19.0 + 3.0)));
 		grass = mix(grass, grass * vec3(1.04, 1.10, 0.86), spring);
 		if (dist < 190.0) {
 			float nearby = 1.0 - smoothstep(60.0, 190.0, dist);

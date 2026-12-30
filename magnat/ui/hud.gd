@@ -8,6 +8,7 @@ signal speed_changed(speed: int)
 signal focus_building(id: int)
 signal film_asked
 signal travel_asked(to: int)                    ## partir pour un autre village du groupe
+signal link_seen(kind: String)                 ## montrer une liaison du village sur la carte 3D
 signal site_seen(sector: int)                   ## montrer un secteur sur la carte 3D
 signal time_jumped                             ## jours passés d'un coup (vente aux enchères)
 signal site_asked(item: String, parcel: int)   ## ouvrir Construire sur une parcelle, entreprise déjà choisie

@@ -188,6 +188,14 @@ static func route(hud: Hud, g: Game, r: Array, from: int, done: Callable) -> Pan
 	c.add_child(v)
 	v.add_child(Kit.label("%s – %s" % [Region.pname(from), Region.pname(other)], "H2"))
 	var l: Dictionary = g.region.link(a, b)
+	if not l.is_empty() and (a == g.place or b == g.place):
+		var see: Button = Kit.button("Voir sur la carte", "Ghost", func() -> void:
+			if hud.map != null:
+				hud.map.leave()
+			hud.close_modal()
+			hud.link_seen.emit(String(l["kind"])))
+		see.custom_minimum_size.y = 42.0
+		v.add_child(see)
 	if not l.is_empty():
 		var nm: String = String((Region.LINKS[String(l["kind"])] as Dictionary)["name"])
 		if int(l["left"]) > 0:
