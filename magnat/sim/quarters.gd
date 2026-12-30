@@ -265,7 +265,8 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary) -> Quarters:
 	var o: Quarters = Quarters.new()
 	for q: String in IDS:
-		o.note[q] = clampf(float((d.get("note", {}) as Dictionary).get(q, 0.0)), 0.0, 5.0)
+		if (d.get("note", {}) as Dictionary).has(q):
+			o.note[q] = clampf(float((d.get("note", {}) as Dictionary).get(q, 0.0)), 0.0, 5.0)
 		var src: Dictionary = (d.get("works", {}) as Dictionary).get(q, {}) as Dictionary
 		var w: Dictionary = {}
 		for k: Variant in src:

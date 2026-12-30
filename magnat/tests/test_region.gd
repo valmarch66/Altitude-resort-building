@@ -202,6 +202,9 @@ func test_saves() -> void:
 		(x["city"] as Dictionary).erase("people")
 		for k: Variant in ((x["region"] as Dictionary)["away"] as Dictionary):
 			(((x["region"] as Dictionary)["away"] as Dictionary)[k]["city"] as Dictionary).erase("people")
+	var j1: Dictionary = JSON.parse_string(JSON.stringify(d1)) as Dictionary
+	for k2: Variant in d2:
+		check(JSON.stringify(j1.get(k2)) == JSON.stringify(d2[k2]), "sauvegarde stable : %s" % k2)
 	check(JSON.stringify(JSON.parse_string(JSON.stringify(d1))) == JSON.stringify(d2), "sauvegarde stable")
 	var z: String = SaveStore._pack(t)
 	check(SaveStore._unpack(z) == t and SaveStore._unpack("{}") == "{}", "compression sans perte")

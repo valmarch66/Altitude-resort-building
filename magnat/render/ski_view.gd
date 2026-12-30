@@ -690,6 +690,8 @@ func _fill_carriers(delta: float) -> void:
 			var full: bool = car != "cabine" and d > 6.0 and d < up_len - 5.0 and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
 			var far2: float = eye.distance_squared_to(r[0])
 			var low: String = "" if near and far2 < 2500.0 else ("_l" if far2 < 4900.0 else "_x")
+			if car == "cabine":     # peu nombreuses et bien visibles : les dorures et la neige du toit se gardent plus loin
+				low = "" if far2 < 6400.0 else ("_l" if far2 < 48400.0 else "_x")
 			var model: String = (car + ("_plein" if full else "") if car != "cabine" else "cabine") + low
 			if not lists.has(model):
 				lists[model] = [[] as Array[Transform3D], PackedFloat32Array()]

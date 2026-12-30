@@ -379,6 +379,7 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _equipe()
 	await _casino()
 	await _life()
+	await _empire()
 
 
 func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
@@ -778,6 +779,53 @@ func _life() -> void:
 	view.refresh()
 	await _frames(20)
 	_check(view.party.shown == "", "décor de la fête démonté")
+
+
+## Étape 11 : quartier favorisé et embelli, vente de terrains, alliance, monument posé sur le terrain.
+func _empire() -> void:
+	var bm: BuildMode = main.get("build_mode")
+	var tier: int = game.city.tier
+	var level: int = game.city.domain.level
+	hud.close_modal()
+	hud.close_sheet()
+	game.cash += 40000000
+	game.city.tier = 3
+	game.city.domain.level = maxi(6, level)
+	hud.open_page("station", -1, {})
+	await _press_meta("quarters", "open")
+	await _press_meta("quarter", "centre")
+	await _press_meta("quarters", "focus")
+	_check(game.quarters.focus == "centre", "vieille ville favorisée")
+	await _press_meta("quarter_work", String(Quarters.options("centre")[0]["id"]))
+	_check(not (game.quarters.works.get("centre", {}) as Dictionary).is_empty(), "embellissement lancé")
+	hud.close_sheet()
+	if game.empire.sale.is_empty():
+		_check(game.empire.announce(game), "vente de terrains annoncée")
+	hud.open_page("station", -1, {})
+	await _press_meta("empire", "open")
+	await _press_meta("land_sale", "bid")
+	_check(bool(game.empire.sale["live"]) or int(game.empire.sale["lead"]) == 0, "enchère de terrain portée")
+	for k: int in 12:
+		if int(game.empire.sale["lead"]) != 0:
+			await _press_meta("land_sale", "bid")
+	var lots: Array = (game.empire.sale["ps"] as Array).duplicate()
+	await _press_meta("land_sale", "sign")
+	_check(game.city.owner[int(lots[0])] == City.PLAYER, "terrains adjugés au joueur")
+	await _press("Alliances")
+	game.rivals.mood[0] = maxi(game.rivals.mood[0], 80)
+	hud.rerender()
+	await _press_meta("pact", "%s_paix" % String(Rivals.who(0)["id"]))
+	_check(game.empire.at_peace(0), "pacte de non-agression signé")
+	await _press("Prestige")
+	await _press_meta("prestige", "belvedere")
+	await _frames(20)
+	_check(bm.active and bm.item_pick == "belvedere" and bm.sel_parcel >= 0, "emplacement de la tour conseillé")
+	await _press("Construire ·")
+	await _frames(20)
+	_check(game.prestige.exists("belvedere"), "chantier de la tour lancé")
+	bm.set_active(false)
+	game.city.tier = tier
+	game.city.domain.level = level
 
 
 ## Casino : autorisation, emplacement, chantier, ouverture au toucher de la parcelle, clientèle, agrandissement.

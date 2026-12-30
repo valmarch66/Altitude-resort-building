@@ -415,32 +415,43 @@ def perche(seed=14):
 
 
 def cabine(seed=8):
-    """Cabine 8 places aux flancs bombés, vitrée à mi-hauteur, origine à la pince."""
+    """Télécabine de luxe, sœur de celle de l'accueil (gondole.py) : laque carmin, filets dorés, montants fins, grandes vitres,
+    toit enneigé et skis au râtelier. Origine à la pince."""
     m = Mesh(seed)
-    m.box(V(-.12, -.12, -.35), V(.12, .14, .35), "metal", .03)
-    m.tube([V(0, 0, 0), V(.42, -.45, 0), V(.42, -1.0, 0), V(0, -1.45, 0), V(0, -1.75, 0)], .06, "chrome", 6 if LITE else 10)
-    rings = [(-4.05, .78), (-3.98, .90), (-3.55, 1.0), (-3.02, 1.04), (-2.98, 1.04), (-2.10, .97), (-2.04, .955), (-1.88, .84), (-1.76, .55), (-1.72, .02)]
-    n = 16 if LITE else 32
+    m.box(V(-.12, -.10, -.40), V(.12, .06, .40), "metal", .03)
+    m.box(V(-.08, .04, -.22), V(.08, .16, .22), "paint", .03)
+    m.tube([V(0, -.08, 0), V(0, -.22, .05), V(0, -.55, .38), V(0, -.95, .42), V(0, -1.35, .16), V(0, -1.62, 0), V(0, -1.86, 0)], .055, "metal", 6 if LITE else 10)
+    base = -4.14
+    prof = [(0., .56), (.04, .74), (.14, .86), (.34, .935), (.62, .975), (.80, .99), (.84, 1.012), (.86, .985), (2.02, .925), (2.04, .955), (2.09, .92), (2.24, .84), (2.34, .72), (2.42, .52)]
+    n = 16 if LITE else 40
+
+    def ring(r, y):
+        def g(a):
+            ca, sa = math.cos(a), math.sin(a)
+            p = 3.6
+            return V(1.12 * r * abs(ca) ** (2 / p) * np.sign(ca), base + y, 1.26 * r * abs(sa) ** (2 / p) * np.sign(sa))
+        return g
 
     def f(i, j):
-        y, r = rings[i]
-        a = math.tau * j / n
-        ca, sa = math.cos(a), math.sin(a)
-        p = 3.2
-        return V(1.0 * r * abs(ca) ** (2 / p) * np.sign(ca), y, 1.22 * r * abs(sa) ** (2 / p) * np.sign(sa))
+        return ring(prof[i][1], prof[i][0])(math.tau * j / n)
 
     def slot(i, j):
-        if i == 4:
-            return "tyre" if (j % (n // 8)) == 0 and not LITE else "carglass"
-        return ("tyre", "paint", "paint", "tyre", "", "tyre", "paint", "paint", "paint")[i]
-    m.surface(f, len(rings) - 1, n, slot, flip=False)
+        if i == 7:                                      # grandes vitres : montants aux angles et aux milieux
+            return "fabric_a" if j % (n // 8) == 0 else "glass"
+        return "letters" if i in (5, 6, 8) else ("tyre" if i == 0 else "fabric_a")
+    m.surface(f, len(prof) - 1, n, slot, flip=False)
+    cap = [(2.22, .87), (2.30, .86), (2.42, .74), (2.50, .52), (2.54, .02)]
+    m.surface(lambda i, j: ring(cap[i][1], cap[i][0] + (0 if LITE else .02 * math.sin(j * .9) * (i < 2)))(math.tau * j / n), len(cap) - 1, n, "snow", flip=False)
     for s in (-1, 1):
-        m.box(V(s * 1.035, -3.72, -.05), V(s * 1.06, -3.16, .05), "chrome")
-        for z in (-.45, .45):
-            m.box(V(s * 1.02, -3.75, z - .22), V(s * 1.13, -3.20, z + .22), "metal", .02)
-            if not LITE:
-                m.beam(V(s * 1.10, -3.60, z - .08), V(s * 1.10, -2.35, z - .08), .07, .03, "fabric_a")
-                m.beam(V(s * 1.10, -3.60, z + .06), V(s * 1.10, -2.42, z + .06), .07, .03, "fabric_b")
+        m.box(V(s * 1.08, base + .40, -.62), V(s * 1.22, base + .47, -.10), "metal", .01)
+        m.box(V(s * 1.10, base + 1.02, -.62), V(s * 1.20, base + 1.06, -.10), "letters")
+        if not LITE:
+            for k, c in enumerate(("fabric_b", "chrome", "letters")):
+                z = -.54 + k * .18
+                m.beam(V(s * 1.16, base + .46, z), V(s * 1.13, base + 2.02, z), .10, .03, c)
+        m.box(V(s * 1.115, base + .24, .155), V(s * 1.125, base + 2.0, .175), "tyre")
+        m.box(V(-.42, base + .30, s * 1.20), V(-.20, base + .345, s * 1.245), "headlight")
+        m.box(V(.20, base + .30, s * 1.20), V(.42, base + .345, s * 1.245), "headlight")
     return m
 
 

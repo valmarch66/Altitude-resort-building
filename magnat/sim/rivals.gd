@@ -140,7 +140,7 @@ func _struggle(g: Game, i: int) -> void:
 func _grab_land(g: Game, i: int) -> void:
 	var c: City = g.city
 	var r: Dictionary = who(i)
-	if lands_of(i).size() >= (2 if String(r["taste"]) == "land" else 1) or lands.size() >= 2 + level * 2:
+	if lands_of(i).size() >= (2 if String(r["taste"]) == "land" else 1) or lands.size() + (g.empire.sale["ps"] as Array if not g.empire.sale.is_empty() else []).size() >= 2 + level * 2:
 		return
 	var mine: Array[Vector2] = []
 	for q: int in City.parcel_count():

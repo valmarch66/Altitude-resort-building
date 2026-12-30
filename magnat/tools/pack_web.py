@@ -44,11 +44,17 @@ SHIM = """<script>
     const decode = (txtUrl) => nativeFetch(txtUrl, init).then((r) => {
       if (!r.ok) throw new Error('chargement impossible : ' + txtUrl + ' (' + r.status + ')');
       return readText(r, txtUrl.replace(/^.*\\//, '').replace(/\\?.*$/, ''));
-    }).then((b64) => {
+    }).then(async (b64) => {
       if (window.altitudeDownload && Object.keys(SIZES).every((k) => (got[k] || 0) >= SIZES[k])) report('Préparation des cabines');
-      const bin = atob(b64.trim());
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      // Décodage par tranches (multiples de 4 caractères) : la page garde la main entre deux.
+      b64 = b64.trim();
+      const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+      const bytes = new Uint8Array(b64.length / 4 * 3 - pad);
+      for (let at = 0, o = 0; at < b64.length; at += 1 << 20) {
+        const bin = atob(b64.slice(at, at + (1 << 20)));
+        for (let i = 0; i < bin.length; i++) bytes[o++] = bin.charCodeAt(i);
+        await new Promise((ok) => setTimeout(ok, 0));
+      }
       return bytes;
     });
     if (/index\\.wasm(\\?|$)/.test(url)) {
@@ -74,7 +80,10 @@ def hero(text: str) -> str:
     here = pathlib.Path(__file__).resolve().parent.parent
     b64 = lambda p: base64.b64encode(p.read_bytes()).decode()
     info = json.loads((here / "assets/hero/hero.json").read_text())
-    for mode, d in info.items():
+    g = info["gondole"]
+    g["img"] = "data:image/webp;base64," + b64(here / "assets/hero/gondole.webp")
+    for mode in ("portrait", "paysage"):
+        d = info[mode]
         for part in ("fond", "village"):
             d[part] = "data:image/webp;base64," + b64(here / f"assets/hero/{mode}_{part}.webp")
     return text.replace("%%HERO%%", json.dumps(info, separators=(",", ":"))).replace("%%TITLE_FONT%%", b64(here / "web/titre.woff2"))

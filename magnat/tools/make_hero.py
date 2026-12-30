@@ -26,7 +26,7 @@ def blur(a, r):
     return a
 
 
-info = {}
+info = json.loads((OUT / "hero.json").read_text()) if (OUT / "hero.json").exists() else {}
 for mode in ("portrait", "paysage"):
     for part in ("fond", "village"):
         f = SRC / f"{mode}_{part}.png"
@@ -51,4 +51,13 @@ for mode in ("portrait", "paysage"):
         d = json.loads(j.read_text())
         # f : focale rapportée à la hauteur de l'image, pour la taille des cabines et des panaches.
         info[mode] = {"w": d["w"], "h": d["h"], "f": d["f"], "cable": d["cable"][::4], "cheminees": [c for c in d["cheminees"] if -.05 < c[0] < 1.05 and .2 < c[1] < 1]}
+    j = SRC / f"{mode}_fond.json"          # fond recalculé seul : la ligne de télécabine suit son relief
+    if j.exists():
+        info[mode]["cable"] = json.loads(j.read_text())["cable"][::4]
+if (SRC / "gondole.png").exists():
+    im = Image.open(SRC / "gondole.png").convert("RGBA")
+    im.save(OUT / "gondole.webp", quality=88, method=6)
+    g = json.loads((SRC / "gondole.json").read_text())
+    info["gondole"] = {"w": im.width, "h": im.height, "pince": g["pince"]}
+    print("gondole", im.size, (OUT / "gondole.webp").stat().st_size // 1024, "ko")
 (OUT / "hero.json").write_text(json.dumps(info, separators=(",", ":")))

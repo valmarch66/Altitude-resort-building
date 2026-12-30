@@ -77,6 +77,22 @@ def massif(x, z, seed=3, n=10):
     return v
 
 
+RELIEF = np.load(os.path.join(HERE, "relief.npz"))["h"] / 16.          # carte produite par relief.py
+RL = 3400.                                # côté de la carte érodée, posée derrière les versants
+
+
+def eroded(x, z):
+    """Massif érodé (tools/blender/relief.py), lu en bicubique : le grand sommet tombe un peu à droite de l'axe."""
+    n = RELIEF.shape[0]
+    u = np.clip((x - 120) / RL + .5, 0, 1) * (n - 1)
+    v = np.clip(1 - (-z - 560) / RL, 0, 1) * (n - 1)
+    i, j = np.clip(np.floor(u).astype(int), 1, n - 3), np.clip(np.floor(v).astype(int), 1, n - 3)
+    a, b = u - i, v - j
+    w = lambda t: ((-t + 2 * t * t - t ** 3) / 2, (2 - 5 * t * t + 3 * t ** 3) / 2, (t + 4 * t * t - 3 * t ** 3) / 2, (-t * t + t ** 3) / 2)
+    A, B_ = w(a), w(b)
+    return sum(B_[q] * sum(A[p] * RELIEF[j + q - 1, i + p - 1] for p in range(4)) for q in range(4))
+
+
 sm = lambda a, b, t: (lambda q: q * q * (3 - 2 * q))(np.clip((t - a) / (b - a), 0, 1))
 bump = lambda x, z, cx, cz, rx, rz: np.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2))
 
@@ -88,11 +104,9 @@ def height(x, z):
     slope = 95 * sm(120, 700, d) + 70 * sm(500, 1000, d)
     side = 95 * sm(110, 620, np.abs(x + 30) - .05 * d) * sm(60, 420, d)
     wall = sm(620, 1250, d)
-    m = massif(x / 780 + 3.7, z / 780 + 1.3)
-    cone = lambda cx, cz, r: np.clip(1 - np.hypot((x - cx) / r, (z - cz) / (r * 1.15)), 0, 1) ** 1.25
-    peaks = 640 * cone(150, -1750, 620) + 330 * cone(-430, -1650, 520) + 250 * cone(720, -1600, 520) \
-        + 330 * cone(-1150, -1900, 640) + 400 * cone(1350, -1950, 640)
-    rel = wall * (peaks * (.60 + .62 * m) + 200 * m)
+    e = eroded(x, z)
+    top = np.maximum(e - 210, 0) / 750
+    rel = sm(640, 1500, d) * 760 * top ** 1.25 + sm(150, 500, e) * sm(900, 1500, d) * ((massif(x / 210, z / 210, 5, 6) - .45) * 95 + (fbm(x / 22, z / 22, 31, 4) - .5) * 14)
     rough = (fbm(x / 60, z / 60, 11) - .5) * 26 * sm(140, 420, d) * (1 - .4 * wall)
     return village + slope + side + rel + rough
 
@@ -133,7 +147,7 @@ def hazed(t, shader, k=1.0):
     cam = N(t, "ShaderNodeCameraData")
     geo = N(t, "ShaderNodeNewGeometry")
     z = N(t, "ShaderNodeSeparateXYZ", ins={0: geo.outputs["Position"]}).outputs[2]
-    far = N(t, "ShaderNodeMapRange", ins={0: cam.outputs["View Distance"], 1: 120., 2: 2600., 3: 0., 4: .62 * k}).outputs[0]
+    far = N(t, "ShaderNodeMapRange", ins={0: cam.outputs["View Distance"], 1: 120., 2: 3800., 3: 0., 4: .60 * k}).outputs[0]
     low = N(t, "ShaderNodeMapRange", ins={0: z, 1: 60., 2: 330., 3: 1., 4: .38}).outputs[0]
     f = N(t, "ShaderNodeMath", operation="MULTIPLY", ins={0: far, 1: low}).outputs[0]
     col = N(t, "ShaderNodeMix", data_type="RGBA")
@@ -265,13 +279,21 @@ def raw(name):
         return RAW[name]
     f = open(f"{ASSETS}/{name}.pkm", "rb").read()
     nv, ni, _ = struct.unpack("<III", f[4:16])
-    b = zlib.decompress(f[16:])
-    P = np.frombuffer(b, "<i2", nv * 3).reshape(-1, 3) / 256.
-    n = np.frombuffer(b, "i1", nv * 3, nv * 6).reshape(-1, 3) / 127.
-    U = np.frombuffer(b, "<i2", nv * 2, nv * 9).reshape(-1, 2) / 256.
-    s = np.frombuffer(b, "u1", nv, nv * 13)
-    x = np.frombuffer(b, "u1", nv, nv * 15) / 255.
-    i = np.frombuffer(b, "<u4", ni, nv * 16).reshape(-1, 3)[:, ::-1]
+    if f[:4] == b"PKM2":                    # gros modèles recompressés par tools/pack_models.gd
+        import zstandard
+        b = zstandard.ZstdDecompressor().decompress(f[16:], max_output_size=struct.unpack("<I", f[12:16])[0])
+        q = lambda n_, off: np.frombuffer(b, "<f4", nv * n_, nv * off).reshape(-1, n_)
+        P, n, U = q(3, 0), q(3, 12), q(2, 24)
+        s, x = np.frombuffer(b, "u1", nv, nv * 56), np.frombuffer(b, "u1", nv, nv * 58) / 255.
+        i = np.frombuffer(b, "<u4", ni, nv * 59).reshape(-1, 3)[:, ::-1]
+    else:
+        b = zlib.decompress(f[16:])
+        P = np.frombuffer(b, "<i2", nv * 3).reshape(-1, 3) / 256.
+        n = np.frombuffer(b, "i1", nv * 3, nv * 6).reshape(-1, 3) / 127.
+        U = np.frombuffer(b, "<i2", nv * 2, nv * 9).reshape(-1, 2) / 256.
+        s = np.frombuffer(b, "u1", nv, nv * 13)
+        x = np.frombuffer(b, "u1", nv, nv * 15) / 255.
+        i = np.frombuffer(b, "<u4", ni, nv * 16).reshape(-1, 3)[:, ::-1]
     me = bpy.data.meshes.new(name)
     me.from_pydata(np.stack([P[:, 0], -P[:, 2], P[:, 1]], 1).tolist(), [], i.tolist())
     uv = me.uv_layers.new(name="UVMap")
@@ -383,7 +405,7 @@ nz = N(t, "ShaderNodeSeparateXYZ", ins={0: geo.outputs["True Normal"]}).outputs[
 n1 = N(t, "ShaderNodeTexNoise", ins={0: pos, "Scale": .035, "Detail": 9., "Roughness": .62}).outputs[0]
 st = N(t, "ShaderNodeTexNoise", ins={0: N(t, "ShaderNodeMapping", ins={0: pos, "Scale": (.02, .02, .16)}).outputs[0], "Scale": 1., "Detail": 8., "Distortion": .6}).outputs[0]
 s = N(t, "ShaderNodeMath", operation="MULTIPLY_ADD", ins={0: N(t, "ShaderNodeMath", operation="SUBTRACT", ins={0: n1, 1: .5}).outputs[0], 1: .75, 2: nz}).outputs[0]
-s = N(t, "ShaderNodeMapRange", interpolation_type="SMOOTHSTEP", ins={0: s, 1: .47, 2: .62}).outputs[0]
+s = N(t, "ShaderNodeMapRange", interpolation_type="SMOOTHSTEP", ins={0: s, 1: .40, 2: .56}).outputs[0]
 rock = N(t, "ShaderNodeValToRGB", ins={0: st})
 rock.color_ramp.elements[0].color, rock.color_ramp.elements[0].position = (.035, .034, .045, 1), .34
 rock.color_ramp.elements[1].color, rock.color_ramp.elements[1].position = (.24, .20, .19, 1), .70
@@ -414,7 +436,7 @@ def carve(X, Z, H):
 near_x = np.linspace(-150, 150, 900) if wide else np.linspace(-95, 95, 760)
 FGZ = -150.
 sheet("proche", near_x, np.linspace(112, FGZ, 1000), FG, sn, carve)
-far_z = -(np.linspace(0, 1, 1150) ** 1.35 * 2700 + 120)
+far_z = -(np.linspace(0, 1, 1250) ** 1.3 * 3500 + 120)
 sheet("montagnes", np.concatenate([np.linspace(-2300, -700, 200)[:-1], np.linspace(-700, 800, 1100), np.linspace(800, 2300, 200)[1:]]), far_z, BG, mt)
 
 # Pistes damées, éclairées par des projecteurs : rubans posés sur le versant.
@@ -464,7 +486,7 @@ for x, z, e in lights:
 
 # Forêts des versants.
 n = 0
-while n < 8200:
+while n < int(os.environ.get("SAPINS", 8200)):
     d = 135 + 640 * rng.random() ** 1.2
     x = (rng.random() * 2 - 1) * (150 + .75 * d)
     if min(abs(x - piste_x(d, 0)) - np.interp(d, (128, 700), (12, 26)), abs(x - piste_x(d, 1)) - np.interp(d, (150, 640), (11, 21))) < 0:
@@ -589,7 +611,7 @@ fill.light_linking.receiver_collection = walls
 # Dernier soleil : il ne touche plus que les crêtes. Une lueur bleue remplit la vallée.
 sun = bpy.data.objects.new("soleil", bpy.data.lights.new("soleil", "SUN"))
 sun.data.energy, sun.data.color, sun.data.angle = 9., (1., .42, .19), .012
-sun.rotation_euler = (-Vector(B(-.86, .185, .50))).to_track_quat("-Z", "Y").to_euler()
+sun.rotation_euler = (-Vector(B(-.78, .33, .64))).to_track_quat("-Z", "Y").to_euler()
 sc.collection.objects.link(sun)
 only = bpy.data.collections.new("cretes")
 for ob in BG.objects:

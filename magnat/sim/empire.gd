@@ -343,8 +343,9 @@ func announce(g: Game) -> bool:
 	var v: int = lots_value(g, ps)
 	var start: int = int(float(v) * 0.62 / 1000.0) * 1000
 	var caps: Dictionary = {}
+	var room: bool = g.rivals.lands.size() + ps.size() <= 2 + g.rivals.level * 2   # les concurrents laissent de la place
 	for i: int in Rivals.total(g):
-		if not g.rivals.active(g, i) or g.rivals.trouble[i] > 0 or at_peace(i):
+		if not room or not g.rivals.active(g, i) or g.rivals.trouble[i] > 0 or at_peace(i):
 			continue
 		var taste: String = String(Rivals.who(i)["taste"])
 		var k: float = g.rng.range_float(0.66, 0.92) + (0.10 if taste == "land" else 0.0) + [-0.05, 0.0, 0.06][g.rivals.level] + (0.05 if g.rivals.mood[i] < 30 else 0.0)

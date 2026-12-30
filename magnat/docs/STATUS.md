@@ -7,6 +7,22 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 11 : empire, quartiers, enseignes, accueil (30 déc. 2026, soir)
+- Piste, ombres, sapins et lumière d'hiver refaits (commit 870c044).
+- Quartiers (`sim/quarters.gd`, `ui/pages_quarters.gd`) : cote de 0 à 5 selon services, parcs, commerces, transports et vie ;
+  +3 % sur le terrain par étoile ; un quartier favorisé ; six embellissements. Station puis « Développer un quartier ».
+- Empire (`sim/empire.gd`, `sim/prestige.gd`, `ui/pages_empire.gd`) : tour panoramique, palais des festivals et grand palace en
+  trois tranches ; ventes de terrains de la commune ; alliances ; fusions d'entreprises et de groupes. Station puis « Votre empire ».
+- Supermarché Sherpa (`Firms.MARKET`, un seul endroit pour changer le nom : marque existante, droit à obtenir ou nom à remplacer
+  avant toute sortie). Enseignes sur les commerces, hôtels et services (`render/signs.gd`, noms dans `sim/shop_names.gd`).
+- Accueil : montagne érodée (`tools/blender/relief.py` puis `accueil.py`, `relief.npz` conservé), grande télécabine
+  (`tools/blender/gondole.py`), assemblage `tools/make_hero.py`. `web/shell.html` n'anime que `transform` et `opacity` :
+  l'image bouge même pendant que le moteur démarre. `gondole.webp` doit garder son `.import` en `keep`.
+- Télécabines du village refaites (`E.cabine`), éclairées la nuit.
+- 21 suites vertes, PARCOURS OK (étape 11 comprise). iPhone simulé : plus long trou d'affichage au chargement 0,1 s.
+- Reste : 30 portraits à refaire en un style unique (choix de l'outil en attente chez Valentin) ; fluidité sur un vrai iPhone.
+- Suite : étape 12 (aventure : histoire, missions, équilibrage).
+
 ## Étape 10, vie de la station (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 
 - **Moteur** (`sim/life.gd`, clé de sauvegarde facultative) : agenda de fêtes, soirées et compétitions, budgets, imprévus à trancher, avis des habitants et des clients, champion local à soutenir. Suite de tests « life ».
