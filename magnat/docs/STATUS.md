@@ -7,6 +7,18 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Ventes aux enchères et portraits refaits (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+- Participer : `ui/pages_auction.gd`. Carte en tête du Marché et pastille « Enchères dans N jours » sur la carte (`Hud._sale_btn`, masquée pendant le parcours guidé),
+  puis trois étapes (Je découvre, Mon maximum, J'enchéris). « Participer » inscrit d'office. « Aller au jour de la vente » (`Hud.go_to_sale`) fait passer les jours
+  normalement ; un bilan mensuel tombé entre-temps s'affiche en sortant de la salle. Page « Ventes aux enchères » (`auctions`) : mode d'emploi, ventes passées.
+- Salle (`ui/auction_hall.gd`) : meneur et prix en bandeau, mon maximum et la valeur sur la règle, enchérir, laisser passer, me retirer, « Enchérir pour moi »
+  (s'arrête au maximum et rend la main), « Autres gestes » (frapper fort, intimider).
+- Conseil de maximum : valeur vérifiée après visite, 5 % sous l'estimation sinon. `tools/balance_auction_tip.gd`. Règles des concurrents inchangées.
+- Sauvegarde : clés facultatives `auction.max` et `auction_log` (douze dernières ventes).
+- Portraits (21) et salle dessinés par programme, personnages inventés : `tools/portraits/` (`node rendu.js <dossier>`, puis `python3 finir.py <dossier> assets`).
+  Un personnage = une entrée de `gens.js`. Les anciens scripts Blender `portraits.py` et `salle.py` ne servent plus.
+- Fluidité et lisibilité sur un vrai iPhone : NON VÉRIFIÉES.
+
 ## Phase 7, première livraison (30 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
 - Ski : `sim/ski_plan.gd`, station en dix niveaux proposés par le jeu (pistes et remontées fixées à chaque niveau ; le tracé libre n'est plus demandé au joueur).
   Le versant est élargi (environ 1 300 m), les skieurs sont dessinés au même plan que la neige, la file d'attente est devant le départ, côté village.

@@ -44,6 +44,7 @@ var stats: Dictionary = {"bought": 0, "sold": 0, "gains": 0, "works": 0, "progra
 ## end_day, caps (plafonds secrets des rivaux), log (dernières enchères), down, years (financement du joueur).
 var auction: Dictionary = {}
 var next_auction_day: int = 24
+var auction_log: Array[Dictionary] = []   ## ventes passées, la plus récente d'abord (sim/auctions.gd)
 ## Placements financiers (livret, obligations, bourse).
 var markets: Markets = Markets.new()
 ## Apport des établissements du joueur à l'attractivité et aux prix par quartier (recalculés, non sauvegardés).
@@ -2008,7 +2009,7 @@ func to_dict() -> Dictionary:
 		"rival_cash": rival_cash.duplicate(), "flags": flags.duplicate(), "objective": objective, "news": news.duplicate(true),
 		"worth_history": worth_history.duplicate(), "price_history": price_history.duplicate(true), "acc": acc.duplicate(),
 		"last_report": last_report.duplicate(true), "events_done": events_done.duplicate(), "stats": stats.duplicate(),
-		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "markets": markets.to_dict(),
+		"auction": auction.duplicate(true), "next_auction_day": next_auction_day, "auction_log": auction_log.duplicate(true), "markets": markets.to_dict(),
 		"lots": ls, "buildings": bs, "price_factor": price_factor, "butler": butler.duplicate(true),
 		"firms": firms.to_dict(), "rivals": rivals.to_dict(),
 	}
@@ -2100,6 +2101,10 @@ func from_dict(d: Dictionary) -> bool:
 			seats.append(int(v4))
 		auction["ins"] = seats
 	next_auction_day = int(d.get("next_auction_day", day + 24))
+	auction_log.clear()
+	for past: Variant in (d.get("auction_log", []) as Array):
+		if past is Dictionary:
+			auction_log.append(past as Dictionary)
 	lots.clear()
 	for ld: Variant in (d["lots"] as Array):
 		lots.append(Lot.from_dict(ld as Dictionary))

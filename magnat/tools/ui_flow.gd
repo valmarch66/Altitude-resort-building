@@ -72,20 +72,50 @@ func _initialize() -> void:
 			break
 	game.cash += 400000
 	hud.open_page("market", -1)
-	await _frames(2)
-	hud.open_page("auction", -1, {})
-	await _press("Visiter le bien")
+	await _press("Participer")
+	_check(bool(game.auction["attend"]), "inscrit d'office en touchant Participer")
+	await _press("Visiter d'abord")
 	_check(bool(game.auction["visited"]), "bien visité avant la vente")
-	await _press("S'inscrire à la vente")
-	await _press("Entrer dans la salle")
+	await _press("Étape 2")
+	await _press("Suivre le conseil")
+	await _press("Étape 3")
+	_check(int(game.auction["max"]) == Auctions.suggest(game), "maximum conseillé retenu")
+	await _press("Aller au jour de la vente")
+	_check(game.auction_days_left() == 0, "jours passés d'un coup")
 	_check(hud.hall != null and hud.has_modal(), "salle ouverte, temps arrêté")
 	game.auction["caps"] = {"1": 0}
 	game.auction["ins"] = [1]
+	await _press("Autres gestes")
+	_check(_find("Frapper fort") != null and _find("Intimider") != null, "gestes avancés toujours là")
 	await _press("Enchérir à")
 	await _frames(150)
 	_check(Auctions.won(game), "lot adjugé au joueur")
 	await _press("Payer et signer")
 	_check(game.auction.is_empty() and hud.hall == null, "lot payé, salle quittée")
+	hud.close_modal()
+	hud.close_sheet()
+	hud.open_page("market", -1)
+	await _press("Ventes aux enchères")
+	_check(not game.auction_log.is_empty() and int(game.auction_log[0]["who"]) == 0, "vente passée au registre")
+	# Seconde vente : le jeu enchérit seul, le joueur perd et ne doit rien.
+	for l9: Lot in game.lots:
+		if l9.owner < 0 and not l9.listed and l9.kind == "studio":
+			game.start_auction(l9)
+			break
+	hud.open_sale()
+	await _press("Étape 2")
+	await _press("Étape 3")
+	await _press("Aller au jour de la vente")
+	game.auction["caps"] = {"1": 90000000}
+	game.auction["ins"] = [1]
+	hud.hall._refresh()
+	await _press("Enchérir pour moi")
+	await _frames(1500)
+	_check(Auctions.stage(game) == "vente" and not Auctions.can_auto(game) and int(game.auction["leader"]) == 2, "enchères automatiques arrêtées au maximum")
+	await _press("Me retirer")
+	await _frames(150)
+	await _press("Quitter la salle")
+	_check(game.auction.is_empty() and hud.hall == null, "vente perdue, salle quittée")
 	hud.close_modal()
 	# Terrain et programme.
 	game.cash += 6000000

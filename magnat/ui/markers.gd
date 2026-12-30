@@ -53,7 +53,7 @@ func _status(b: Building) -> Dictionary:
 			min_ask = l.ask if min_ask == 0 else mini(min_ask, l.ask)
 	var al: Lot = game.auction_lot()
 	if al != null and al.building == b.id:
-		return {"kind": "auction", "text": "Enchères · " + Kit.short_money(int(game.auction["bid"]))}
+		return {"kind": "auction", "text": ("Enchères J-%d · " % game.auction_days_left() if Auctions.stage(game) == "annonce" and game.auction_days_left() > 0 else "Enchères · ") + Kit.short_money(int(game.auction["bid"]))}
 	if game.city != null and game.city.raises.has(str(b.id)):
 		return {"kind": "works", "text": "Surélévation"}
 	if works > 0:
@@ -114,7 +114,7 @@ func _draw() -> void:
 		var st0: Dictionary = it[2]
 		var txt0: String = b0.name if bool(it[4]) else String(st0.get("text", b0.name))
 		var k0: String = String(st0.get("kind", "sel"))
-		var w0: float = font.get_string_size(txt0, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 + (14.0 if k0 in ["mine", "works", "site"] else 0.0)
+		var w0: float = font.get_string_size(txt0, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 + (14.0 if k0 in ["mine", "works", "site", "auction"] else 0.0)
 		var p0: Vector2 = it[3]
 		var r0: Rect2 = Rect2(p0 - Vector2(w0 * 0.5, 29.0), Vector2(w0, 22.0))
 		var mode: int = 0
@@ -177,7 +177,7 @@ func _draw() -> void:
 			_ids.append(b2.id)
 			continue
 		var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var icon_w: float = 14.0 if kind in ["mine", "works", "site"] else 0.0
+		var icon_w: float = 14.0 if kind in ["mine", "works", "site", "auction"] else 0.0
 		var h: float = 22.0
 		var r: Rect2 = pl[2]
 		if mode2 == 1:
@@ -193,6 +193,10 @@ func _draw() -> void:
 				draw_arc(c + Vector2(-1.5, 0), 3.2, 0.0, TAU, 12, fg, 1.6, true)
 				draw_line(c + Vector2(1.7, 0), c + Vector2(6.5, 0), fg, 1.6, true)
 				draw_line(c + Vector2(5.0, 0), c + Vector2(5.0, 2.6), fg, 1.6, true)
+			elif kind == "auction":
+				draw_line(c + Vector2(-4.0, -1.0), c + Vector2(1.0, -6.0), Color("F2C46B"), 4.4, true)
+				draw_line(c + Vector2(-1.0, -3.0), c + Vector2(5.0, 3.5), Color("F2C46B"), 1.8, true)
+				draw_line(c + Vector2(-5.0, 6.0), c + Vector2(2.0, 6.0), Color("F2C46B"), 2.0, true)
 			else:
 				draw_line(c + Vector2(-3, 6), c + Vector2(-3, -6), fg, 1.6, true)
 				draw_line(c + Vector2(-5, -5), c + Vector2(6, -5), fg, 1.6, true)

@@ -48,6 +48,34 @@ func test_player_wins_then_pays() -> void:
 	check(g.auction.is_empty() and g.cash < cash, "vente close et payée")
 
 
+func test_maximum_and_log() -> void:
+	var g: Game = _game()
+	_sale(g)
+	g.cash = 900000
+	var tip: int = Auctions.suggest(g)
+	check(tip >= int(g.auction["start"]) and tip < Auctions.worth_guess(g), "conseil entre la mise à prix et la valeur")
+	Auctions.set_max(g, tip)
+	check(bool(g.auction["attend"]) and Auctions.my_max(g) == tip, "fixer son maximum inscrit d'office")
+	g.auction["ins"] = [0]
+	g.auction["caps"] = {"0": 90000000}
+	Auctions.enter(g)
+	var n: int = 0
+	while Auctions.can_auto(g) and n < 200:
+		Auctions.act(g, "bid")
+		n += 1
+	check(n > 0 and n < 200 and Auctions.stage(g) == "vente", "l'enchère automatique s'arrête seule")
+	check(int(g.auction["leader"]) == 1, "sans dépasser le maximum")
+	for e: Variant in (g.auction["log"] as Array):
+		check(int((e as Dictionary)["who"]) != 0 or int((e as Dictionary)["amount"]) <= tip, "aucune enchère au-delà")
+	Auctions.act(g, "leave")
+	check(g.auction_log.size() == 1 and int(g.auction_log[0]["who"]) == 1, "vente au registre")
+	var g2: Game = Game.new()
+	check(g2.from_dict(JSON.parse_string(JSON.stringify(g.to_dict())) as Dictionary) and g2.auction_log.size() == 1, "registre relu")
+	var old: Dictionary = g.to_dict()
+	old.erase("auction_log")
+	check(Game.new().from_dict(JSON.parse_string(JSON.stringify(old)) as Dictionary), "partie sans registre relue")
+
+
 func test_time_is_suspended() -> void:
 	var g: Game = _game()
 	_sale(g)

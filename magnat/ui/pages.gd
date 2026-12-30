@@ -29,7 +29,9 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 		"lot":
 			return _lot(id, state, body)
 		"auction":
-			return _auction(state, body)
+			return PagesAuction.sale(hud, game, state, body)
+		"auctions":
+			return PagesAuction.page(hud, game, body)
 		"offer":
 			return _offer(id, state, body)
 		"rent":
@@ -265,12 +267,12 @@ func _market(state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var tab: String = String(state.get("tab", "lots"))
 	var lots: Array[Lot] = game.listings()
 	var plots: Array[Building] = game.plot_listings()
+	# La vente en cours passe avant tout le reste ; sinon une simple ligne mène à la page des ventes.
+	body.add_child(_auction_card() if not game.auction.is_empty() else PagesAuction.link(hud, game))
 	body.add_child(_seg([["lots", "Biens (%d)" % lots.size()], ["plots", "Terrains (%d)" % plots.size()]], tab,
 		func(k: Variant) -> void:
 			state["tab"] = k
 			hud.rerender()))
-	if not game.auction.is_empty():
-		body.add_child(_auction_card())
 	if tab == "lots":
 		body.add_child(_note("Prix au m² : Front de neige %s · Centre %s · Adret %s · Granges %s" % [
 			Kit.short_money(game.district_price("front")), Kit.short_money(game.district_price("centre")),
@@ -1506,96 +1508,9 @@ func _program(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 # Ventes aux enchères
 # =============================================================================================
 
-func _auction_card() -> Button:
-	var l: Lot = game.auction_lot()
-	var row: Button = Button.new()
-	row.theme_type_variation = "Row"
-	row.focus_mode = Control.FOCUS_NONE
-	var s: StyleBoxFlat = Kit.flat(Kit.INK, 12, Kit.BRASS, 2, 12.0)
-	row.add_theme_stylebox_override("normal", s)
-	row.add_theme_stylebox_override("hover", s)
-	row.add_theme_stylebox_override("pressed", s)
-	var v: VBoxContainer = Kit.vbox(4)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var h: HBoxContainer = Kit.hbox(8)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tl: Label = Kit.label("VENTE AUX ENCHÈRES · J-%d" % game.auction_days_left(), "Brass")
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(tl)
-	if Auctions.won(game):
-		h.add_child(Kit.chip("À payer", Kit.RED))
-	elif bool(game.auction.get("attend", false)):
-		h.add_child(Kit.chip("Inscrit", Kit.GREEN))
-	v.add_child(h)
-	var h2: HBoxContainer = Kit.hbox(8)
-	h2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var nm: Label = Kit.label("%s · %s" % [l.title(), game.building_of(l).name], "Light")
-	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nm.clip_text = true
-	h2.add_child(nm)
-	h2.add_child(Kit.label(Kit.short_money(int(game.auction["bid"])), "LightValue"))
-	v.add_child(h2)
-	row.custom_minimum_size = Vector2(0, 76)
-	row.add_child(v)
-	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
-	row.pressed.connect(func() -> void: hud.open_page("auction", -1, {}))
-	return row
-
-
-func _auction(_state: Dictionary, body: VBoxContainer) -> Dictionary:
-	if game.auction.is_empty():
-		body.add_child(_note("La vente est close. Le résultat est dans le journal de la station."))
-		return {"title": "Enchères", "sub": "Vente terminée", "live": true}
-	Auctions._migrate(game)
-	var a: Dictionary = game.auction
-	var l: Lot = game.auction_lot()
-	var b: Building = game.building_of(l)
-	var out: Dictionary = {"title": "Vente aux enchères", "sub": "%s, %s" % [l.title(), b.name], "live": true, "building": b.id}
-	body.add_child(PagesFirms.framed("res://assets/auction/salle%s.webp" % ("_adjuge" if Auctions.stage(game) == "adjuge" else ""), 178.0))
-	if Auctions.stage(game) != "annonce":
-		body.add_child(Kit.label("La salle vous attend." if Auctions.stage(game) == "vente" else ("Le lot est à vous, il reste à payer." if Auctions.won(game) else "La vente est terminée."), "H2", true))
-		body.add_child(Kit.button("Choisir le financement" if Auctions.won(game) else "Revenir dans la salle", "Accent", hud.open_hall))
-		return out
-	var left: int = game.auction_days_left()
-	var seen: bool = bool(a["visited"])
-	var c: PanelContainer = Kit.card()
-	var v: VBoxContainer = Kit.vbox(6)
-	c.add_child(v)
-	v.add_child(Kit.kv("Mise à prix", Catalog.money(int(a["start"])), Kit.INK, true))
-	v.add_child(Kit.kv("Valeur vérifiée" if seen else "Estimation", Catalog.money(game.value_of(l)) if seen else "%s à %s" % [Kit.short_money(int(a["low"])), Kit.short_money(int(a["high"]))]))
-	v.add_child(Kit.kv("Date", Auctions.day_label(game, left)))
-	v.add_child(Kit.kv("Adresse", "%s · %s" % [Catalog.district(b.district)["name"], l.kind_name()]))
-	var rent: int = game.est_month_rent(l)
-	if rent > 0:
-		v.add_child(Kit.kv("Loyer possible", "%s / mois" % Catalog.money(rent)))
-	v.add_child(Kit.kv("Vos moyens vont jusqu'à", Catalog.money(Auctions.limit(game)) if Auctions.limit(game) > 0 else "trop peu pour cette vente", Kit.SLATE if Auctions.limit(game) > 0 else Kit.RED))
-	body.add_child(c)
-	if seen:
-		var s: Array = Auctions.secret(String(a["secret"]))
-		body.add_child(_note(String(s[1]), Kit.RED if String(s[2]) == "bad" else Kit.GREEN))
-		var names: Array[String] = []
-		for i: Variant in (a["ins"] as Array):
-			names.append(String(Catalog.RIVALS[int(i)]["name"]))
-		body.add_child(_note("Aperçus pendant la visite : %s." % ", ".join(PackedStringArray(names)) if not names.is_empty() else "Personne d'autre à la visite."))
-	else:
-		body.add_child(_note("Une annonce peut cacher un défaut, ou une bonne surprise. La visite dit la vérité, et qui d'autre s'y intéresse."))
-		body.add_child(Kit.button("Visiter le bien · %s" % Catalog.money(Auctions.VISIT_COST), "", func() -> void:
-			_err(Auctions.visit(game))
-			hud.rerender()))
-	if bool(a["attend"]):
-		var inscribed: PanelContainer = Kit.chip("Vous êtes inscrit, on vous préviendra", Kit.GREEN)
-		inscribed.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		body.add_child(inscribed)
-		body.add_child(Kit.button("Entrer dans la salle maintenant", "Accent", hud.open_hall))
-		body.add_child(Kit.button("Annuler l'inscription", "Ghost", func() -> void:
-			Auctions.attend(game, false)
-			hud.rerender()))
-	else:
-		body.add_child(Kit.button("S'inscrire à la vente", "Accent", func() -> void:
-			Auctions.attend(game, true)
-			hud.rerender()))
-		body.add_child(_note("Sans inscription, la vente se fera sans vous."))
-	return out
+## Voir ui/pages_auction.gd.
+func _auction_card() -> Control:
+	return PagesAuction.card(hud, game)
 
 
 func _toggle(text: String, on: bool, cb: Callable) -> Button:

@@ -1,4 +1,5 @@
-"""Salle des ventes : boiseries, estrade, commissaire-priseur, public de dos. Création propre, Cycles.
+"""ANCIEN style, remplacé par tools/portraits (illustrations). Gardé pour mémoire.
+Salle des ventes : boiseries, estrade, commissaire-priseur, public de dos. Création propre, Cycles.
 <python avec bpy> tools/blender/salle.py <sortie.png> [largeur] [échantillons] [marteau 0|1]"""
 import math
 import os

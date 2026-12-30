@@ -9,6 +9,7 @@ signal focus_building(id: int)
 signal film_asked
 signal travel_asked(to: int)                    ## partir pour un autre village du groupe
 signal site_seen(sector: int)                   ## montrer un secteur sur la carte 3D
+signal time_jumped                             ## jours passés d'un coup (vente aux enchères)
 signal site_asked(item: String, parcel: int)   ## ouvrir Construire sur une parcelle, entreprise déjà choisie
 
 const TABS: Array[Array] = [["market", "Marché", "market"], ["mine", "Mes biens", "keys"], ["bank", "Banque", "bank"],
@@ -56,6 +57,9 @@ var compass: Compass
 var map: RegionMap        ## carte de la région ouverte (le temps est alors arrêté)
 var _map_btn: Button
 var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
+var _sale_btn: Button        ## pastille « vente aux enchères » sur la carte
+var _hold_report: bool = false
+var _held_report: Dictionary = {}   ## bilan arrivé pendant un saut au jour de la vente, montré en sortant de la salle
 var _compass_floor: float = -1.0
 var _sheet_pad: Control
 var _pop_btn: Button   ## Hameau : habitants et humeur, ouvre la fiche Habitants
@@ -115,7 +119,7 @@ func _layout() -> void:
 	_objective.position = Vector2(10.0, _top.position.y + _top.size.y + 6.0)
 	_obj_hint.custom_minimum_size.x = size.x - 46.0 - ((_obj_go.get_combined_minimum_size().x + 8.0) if _obj_go.visible else 0.0)
 	_objective.size = Vector2(size.x - 20.0, 0.0)
-	_toasts.position = Vector2(14.0, _objective.position.y + _objective.size.y + 6.0)
+	_place_sale()
 	_toasts.size = Vector2(size.x - 28.0, 0.0)
 	var tab_h: float = 62.0 + safe_bottom
 	_tabbar.position = Vector2(10.0, size.y - tab_h - 2.0)
@@ -137,6 +141,7 @@ func place_compass(floor_y: float) -> void:
 	_compass_floor = floor_y
 	_layer_btn.visible = floor_y < 0.0
 	_map_btn.visible = floor_y < 0.0 and game.region != null
+	_sync_sale()
 	compass.position = Vector2(size.x - 12.0 - compass.size.x, (floor_y if floor_y >= 0.0 else (_map_btn if game.region != null else _layer_btn).position.y - 10.0) - compass.size.y)
 
 
@@ -285,6 +290,28 @@ func _build_layer_btn() -> void:
 	_map_btn.add_theme_font_size_override("font_size", 14)
 	add_child(_map_btn)
 	move_child(_map_btn, markers.get_index() + 1)
+	_sale_btn = Button.new()
+	_sale_btn.focus_mode = Control.FOCUS_NONE
+	_sale_btn.theme_type_variation = "Ghost"
+	_sale_btn.visible = false
+	var sale_box: StyleBoxFlat = Kit.flat(Color("7A1E25"), 22, Color("F2C46B"), 2, 10.0)
+	sale_box.content_margin_left = 38.0
+	sale_box.content_margin_right = 14.0
+	sale_box.shadow_color = Color(0.02, 0.05, 0.10, 0.3)
+	sale_box.shadow_size = 8
+	for sst: String in ["normal", "hover", "pressed"]:
+		_sale_btn.add_theme_stylebox_override(sst, sale_box)
+	for sfc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_sale_btn.add_theme_color_override(sfc, Color.WHITE)
+	_sale_btn.add_theme_font_size_override("font_size", 14)
+	var gavel: Icon = Icon.make("gavel", Color("F2C46B"), 20.0)
+	gavel.position = Vector2(12, 12)
+	gavel.size = Vector2(20, 20)
+	_sale_btn.add_child(gavel)
+	_sale_btn.pressed.connect(open_sale)
+	_objective.resized.connect(_place_sale)
+	add_child(_sale_btn)
+	move_child(_sale_btn, markers.get_index() + 1)
 	compass = Compass.new()
 	add_child(compass)
 	move_child(compass, markers.get_index() + 1)
@@ -416,11 +443,39 @@ func set_speed(s: int) -> void:
 	speed_changed.emit(s)
 
 
+## La pastille des enchères se pose sous l'objectif ; les bandeaux commencent dessous.
+func _place_sale() -> void:
+	var y: float = _objective.position.y + _objective.size.y
+	_sale_btn.position = Vector2(12.0, y + 8.0)
+	_toasts.position = Vector2(14.0, y + (60.0 if _sale_btn.visible else 6.0))
+
+
+## Pastille de la vente en cours : visible tant qu'il y a une vente, sauf pendant le parcours guidé et en construction.
+func _sync_sale() -> void:
+	var st: String = Auctions.stage(game)
+	var was: bool = _sale_btn.visible
+	_sale_btn.visible = _compass_floor < 0.0 and (st in ["annonce", "vente"] or Auctions.won(game)) and not (guide != null and guide.in_tutorial())
+	if was != _sale_btn.visible:
+		_layout.call_deferred()
+	if not _sale_btn.visible:
+		return
+	var left: int = game.auction_days_left()
+	if Auctions.won(game):
+		_sale_btn.text = "Enchères : lot à payer"
+	elif st == "vente":
+		_sale_btn.text = "Enchères : on vous attend"
+	else:
+		_sale_btn.text = "Enchères " + Auctions.day_label(game, left)
+	_sale_btn.reset_size()
+	_sale_btn.size.y = 44.0
+
+
 func refresh_bar() -> void:
 	_cash.text = Catalog.money(game.cash)
 	_cash.add_theme_color_override("font_color", Color("FF8F7E") if game.cash < 0 else Color.WHITE)
 	_worth.text = Catalog.money(game.group_worth())
 	_map_btn.visible = game.region != null and _layer_btn.visible
+	_sync_sale()
 	_date.text = game.date_label()
 	_season.text = "· " + game.season_label()
 	_rank.text = game.rank_name().to_upper()
@@ -882,6 +937,9 @@ func _scroll_touched() -> bool:
 func _on_month(report: Dictionary) -> void:
 	if sound != null and int(report.get("rent", 0)) > 0:
 		sound.play("coins")
+	if _hold_report:
+		_held_report = report
+		return
 	show_report(report)
 
 
@@ -1070,8 +1128,39 @@ func open_hall() -> void:
 	close_sheet()
 	clear_toasts()
 	hall = AuctionHall.new(self)
-	hall.closed.connect(func() -> void: hall = null)
+	hall.closed.connect(func() -> void:
+		hall = null
+		refresh_bar()
+		if not _held_report.is_empty():
+			var late: Dictionary = _held_report
+			_held_report = {}
+			show_report.call_deferred(late))
 	add_child(hall)
+
+
+## Ouvre la vente en cours là où le joueur en est (ou la page des ventes s'il n'y en a pas).
+func open_sale() -> void:
+	if has_modal():
+		return
+	if Auctions.won(game) or Auctions.stage(game) == "vente":
+		open_hall()
+		return
+	_stack.clear()
+	open_page("auction" if Auctions.stage(game) == "annonce" else "auctions", -1, {})
+	set_sheet_expanded(true)
+
+
+## Passe directement au jour de la vente : les jours s'écoulent normalement (loyers, chantiers), le bilan attend la sortie.
+func go_to_sale() -> void:
+	Auctions.attend(game, true)
+	_hold_report = true
+	for i: int in Auctions.ANNOUNCE_DAYS + 2:
+		if Auctions.stage(game) != "annonce" or game.auction_days_left() <= 0:
+			break
+		game.step_day()
+	_hold_report = false
+	time_jumped.emit()
+	open_hall()
 
 
 ## Le jour de la vente, si le joueur s'est inscrit.

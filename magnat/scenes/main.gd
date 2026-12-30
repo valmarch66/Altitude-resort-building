@@ -93,6 +93,7 @@ func _ready() -> void:
 		rig.focus_on(Vector3(at.x, 0.0, at.y) + Vector3(sin(yaw), 0.0, cos(yaw)) * (46.0 if wide else 34.0), 116.0 if wide else 84.0, 0.7))
 	hud.film_asked.connect(_play_film)
 	hud.travel_asked.connect(_travel)
+	hud.time_jumped.connect(func() -> void: view.refresh())
 	hud.site_seen.connect(func(i: int) -> void:
 		var s: Vector2 = Sectors.at(game.place, String(Sectors.LIST[i]["id"]))
 		var yaw: float = deg_to_rad(rig.yaw_deg)
@@ -227,6 +228,10 @@ func _on_tap(pos: Vector2) -> void:
 				hud.open_page("firm", gq, {})
 				return
 			build_mode.open_parcel(gq)
+		return
+	# Étiquette « Enchères » : la vente d'abord, pas la fiche de l'immeuble.
+	if game.auction_lot() != null and game.auction_lot().building == id:
+		hud.open_sale()
 		return
 	open_building(id)
 
@@ -714,10 +719,17 @@ func capture_setup(opts: Dictionary) -> void:
 					if al.owner < 0 and not al.listed and al.kind in ["t3", "chalet", "duplex", "t2"]:
 						Auctions.open(game, al)
 						break
-				if String(opts["sale"]) == "visit":
+				if opts.has("empty"):
+					game.auction = {}
+					game.auction_log = [{"day": game.day - 40, "name": "T2, Les Mélèzes", "price": 188000, "value": 214000, "who": 0, "in": true},
+						{"day": game.day - 96, "name": "Chalet, Le Refuge", "price": 402000, "value": 418000, "who": 2, "in": true}]
+				elif String(opts["sale"]) == "visit":
 					Auctions.visit(game)
 					Auctions.attend(game, true)
 				elif String(opts["sale"]) != "open":
+					if opts.has("zoom"):
+						PagesSettings.apply_zoom(get_tree().root, float(opts["zoom"]))
+						await get_tree().process_frame
 					hud.open_hall()
 					if String(opts["sale"]) == "call":
 						hud.hall._leave()
@@ -728,6 +740,10 @@ func capture_setup(opts: Dictionary) -> void:
 						return
 					for an: int in int(opts.get("turns", "2")):
 						Auctions.act(game, "bid")
+					if opts.has("more"):
+						hud.hall._more = true
+					if String(opts["sale"]) == "lost":
+						Auctions.act(game, "leave")
 					if String(opts["sale"]) == "won":
 						game.auction["ins"] = []
 						Auctions.act(game, "bid")
@@ -757,6 +773,9 @@ func capture_setup(opts: Dictionary) -> void:
 				view.refresh()
 			if opts.has("seen"):
 				hud.site_seen.emit(int(opts["seen"]))
+			if opts.has("free"):
+				game.guide = Game.GUIDE_STEPS
+				hud.refresh_bar()
 			if String(opts["sub"]) == "none":
 				hud.close_sheet()
 				hud.clear_toasts()
@@ -770,7 +789,7 @@ func capture_setup(opts: Dictionary) -> void:
 			var target: int = int(opts.get("id", "-1"))
 			if opts.has("firm"):
 				target = int(game.firms.find(String(opts["firm"]))["p"])
-			hud.open_page(String(opts["sub"]), target, {"asset": String(opts.get("asset", "fonciere")), "tab": String(opts.get("tab", "bourse")), "fam": String(opts.get("fam", "Indices")), "who": "jeanne"})
+			hud.open_page(String(opts["sub"]), target, {"asset": String(opts.get("asset", "fonciere")), "tab": String(opts.get("tab", "bourse")), "fam": String(opts.get("fam", "Indices")), "who": "jeanne", "step": int(opts.get("step", "1"))})
 			hud.set_sheet_expanded(true)
 			return
 		if p == "hameau_civic":

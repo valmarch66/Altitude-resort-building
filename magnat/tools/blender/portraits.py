@@ -1,4 +1,5 @@
-"""Portraits des candidats majordomes : bustes stylisés modelés ici (personnages inventés) et calculés par Cycles.
+"""ANCIEN style, remplacé par tools/portraits (illustrations). Gardé pour mémoire.
+Portraits des candidats majordomes : bustes stylisés modelés ici (personnages inventés) et calculés par Cycles.
 <python avec bpy> tools/blender/portraits.py <nom|tous> <dossier> [taille] [échantillons]"""
 import math
 import os

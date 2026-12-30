@@ -41,6 +41,22 @@ func _draw() -> void:
 	var c: Color = color
 	var w: float = 2.0
 	match icon:
+		"gavel":
+			# Marteau du commissaire-priseur et son socle.
+			draw_set_transform(o + Vector2(10.5, 9.0) * s / 24.0, -0.7, Vector2(s / 24.0, s / 24.0))
+			draw_rect(Rect2(-6.0, -4.0, 12.0, 8.0), c, true)
+			draw_line(Vector2(0, 4), Vector2(0, 16), c, 2.8, true)
+			draw_set_transform(o, 0.0, Vector2(s / 24.0, s / 24.0))
+			draw_line(Vector2(2, 21), Vector2(12, 21), c, w + 0.6, true)
+		"eye":
+			draw_arc(Vector2(12, 19), 12.0, PI * 1.21, PI * 1.79, 20, c, w, true)
+			draw_arc(Vector2(12, 5), 12.0, PI * 0.21, PI * 0.79, 20, c, w, true)
+			draw_circle(Vector2(12, 12), 3.4, c)
+		"limit":
+			# Curseur et butée : le maximum que l'on se fixe.
+			draw_line(Vector2(2, 14), Vector2(22, 14), c, w, true)
+			draw_circle(Vector2(14, 14), 4.2, c)
+			draw_line(Vector2(19.5, 6), Vector2(19.5, 20), c, w + 0.4, true)
 		"market":
 			# Étiquette de prix.
 			var pts: PackedVector2Array = PackedVector2Array([Vector2(3, 11), Vector2(11, 3), Vector2(20, 3), Vector2(21, 4), Vector2(21, 13), Vector2(13, 21), Vector2(3, 11)])

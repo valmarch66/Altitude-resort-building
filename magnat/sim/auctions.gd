@@ -9,6 +9,7 @@ const ANNOUNCE_DAYS: int = 8
 const PAY_DAYS: int = 12
 const VISIT_COST: int = 600
 const FORFEIT: float = 0.05
+const LOG_MAX: int = 12       ## ventes passées gardées
 ## Ce que la visite révèle : [identifiant, texte, effet].
 const SECRETS: Array[Array] = [
 	["toit", "Toiture à reprendre et humidité : l'état réel est bien en dessous de l'annonce.", "bad"],
@@ -120,11 +121,50 @@ static func attend(g: Game, on: bool) -> void:
 		g.changed.emit()
 
 
+## Valeur de référence pour le joueur : la vraie après une visite, sinon le milieu de l'estimation.
+static func worth_guess(g: Game) -> int:
+	if g.auction.is_empty():
+		return 0
+	if bool(g.auction["visited"]):
+		return g.value_of(lot(g))
+	return (int(g.auction["low"]) + int(g.auction["high"])) / 2
+
+
+## Prix maximum conseillé : la valeur vérifiée après visite, 5 % sous l'estimation sinon, jamais au-delà des moyens. 0 : hors de portée.
+## Mesuré par tools/balance_auction_tip.gd : en Normal, 63 ventes gagnées sur 80 avec visite (jamais trop payé), 35 sans.
+static func suggest(g: Game) -> int:
+	var most: int = limit(g)
+	if most <= 0:
+		return 0
+	var want: int = int(round(float(worth_guess(g)) * (1.0 if bool(g.auction["visited"]) else 0.95) / 1000.0)) * 1000
+	return mini(most, maxi(int(g.auction["start"]), want))
+
+
+## Maximum choisi par le joueur, ou le conseil s'il n'a rien fixé.
+static func my_max(g: Game) -> int:
+	return int(g.auction["max"]) if g.auction.has("max") else suggest(g)
+
+
+## Fixe le maximum et inscrit d'office le joueur.
+static func set_max(g: Game, amount: int) -> void:
+	if g.auction.is_empty():
+		return
+	g.auction["max"] = maxi(int(g.auction["start"]), amount)
+	attend(g, true)
+
+
+## « Enchérir pour moi » peut-il encore monter d'un cran sans dépasser le maximum ?
+static func can_auto(g: Game) -> bool:
+	return stage(g) == "vente" and int(g.auction["leader"]) != 0 and next_bid(g) <= my_max(g) and can_pay(g, next_bid(g)) >= 0.0
+
+
 ## Le joueur rejoint la salle : la séance commence.
 static func enter(g: Game) -> void:
 	if stage(g) != "annonce":
 		return
 	g.auction["attend"] = true
+	if not g.auction.has("max"):
+		g.auction["max"] = suggest(g)
 	g.auction["stage"] = "vente"
 	g.auction["opened"] = g.day
 	g.auction["say"] = {"m": "Mise à prix : %s. Qui commence ?" % Catalog.money(int(g.auction["start"]))}
@@ -276,6 +316,9 @@ static func _hammer(g: Game) -> void:
 	a["stage"] = "adjuge"
 	a["value"] = g.value_of(l)
 	a["end_day"] = g.day + PAY_DAYS
+	g.auction_log.push_front({"day": g.day, "name": "%s, %s" % [l.title(), g.building_of(l).name], "price": price, "value": int(a["value"]), "who": who, "in": bool(a["attend"])})
+	if g.auction_log.size() > LOG_MAX:
+		g.auction_log.resize(LOG_MAX)
 	if who < 0:
 		(a["say"] as Dictionary)["m"] = "Pas d'acquéreur, le lot est retiré."
 		g.push_news("Enchères sans preneur : %s retourne chez son propriétaire." % l.title(), "info")
@@ -334,6 +377,8 @@ static func step_day(g: Game) -> void:
 	match stage(g):
 		"annonce":
 			if g.day < int(g.auction["end_day"]):
+				if g.day == int(g.auction["end_day"]) - 2 and not bool(g.auction["attend"]):
+					g.push_news("Vente aux enchères dans deux jours : %s. Page Marché pour participer." % lot(g).title(), "deal")
 				return
 			if bool(g.auction["attend"]):
 				# On vous attend : la vente ne commence pas sans vous, sauf si vous ne venez jamais.
