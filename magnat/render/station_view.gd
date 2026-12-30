@@ -242,13 +242,15 @@ func refresh_light() -> void:
 	env.tonemap_exposure *= lerpf(0.80, 1.12, summer)
 	var n: float = cycle.night
 	var rooms: float = cycle.lit_rooms()
+	RenderingServer.global_shader_parameter_set("near_night", n)
+	RenderingServer.global_shader_parameter_set("bounce", cycle.bounce())
 	kit_mat.set_shader_parameter("night", n)
 	kit_mat.set_shader_parameter("lit", rooms)
 	kit_mat.set_shader_parameter("cover", cycle.cover)
 	tree_mat.set_shader_parameter("cover", cycle.cover)
 	var sd: Vector3 = DayCycle.sun_dir(cycle.hour)
 	if terrain_mat != null:
-		terrain_mat.set_shader_parameter("graze", clampf(maxf(sd.y, 0.25 if n > 0.5 else 0.0) * 2.2, 0.48, 1.0))
+		terrain_mat.set_shader_parameter("graze", clampf(maxf(sd.y, 0.25 if n > 0.5 else 0.0) * 3.0, 0.54, 1.10))
 	Forest.season(cycle.cover, sd, 0.50 * clampf(sd.y * 6.0, 0.0, 1.0) * (1.0 - n) * (1.0 - clampf(cycle.fall * 1.2, 0.0, 1.0) * 0.8))
 	building_mat.set_shader_parameter("night", n)
 	building_mat.set_shader_parameter("lit", rooms)
@@ -1235,6 +1237,10 @@ func _process(delta: float) -> void:
 	_fit_shadows()
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	houses.update(cam, delta)
+	# Ombres et halos au pied des bâtiments : refaits quand le village a changé.
+	if _jobs.is_empty() and houses.version != _near_key:
+		_near_key = houses.version
+		NearLight.bake(houses, _posts)
 	parked.update(cam, delta)
 	_step_cars(delta)
 	traffic.update(cam, delta, true)
@@ -1727,7 +1733,10 @@ func _flat_material(alpha: bool) -> StandardMaterial3D:
 	return m
 
 
-## Lampadaires de fonte du kit, un seul appel de dessin.
+var _posts: Array[Transform3D] = []
+var _near_key: int = -1
+
+
 func _set_lamps(posts: Array[Transform3D]) -> void:
 	if _lamps == null:
 		_lamps = MultiMeshInstance3D.new()
@@ -1740,6 +1749,8 @@ func _set_lamps(posts: Array[Transform3D]) -> void:
 		_lamps.material_override = kit_mat
 		add_child(_lamps)
 	var mm: MultiMesh = _lamps.multimesh
+	_posts = posts
+	_near_key = -1
 	mm.instance_count = posts.size()
 	for i: int in posts.size():
 		mm.set_instance_transform(i, posts[i])

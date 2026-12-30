@@ -14,6 +14,7 @@ uniform vec2 origin = vec2(0.0);
 varying vec3 wpos;
 varying vec3 wnrm;
 varying vec2 tp;                  // mètres au sol, pour les photos et le bruit
+varying float axis_;              // rues du Hameau : 1 = tronçon selon x, 0 = selon z
 varying float zone;               // 0 tronçon, 1 carrefour (chaussée), 2 carrefour (trottoir)
 void vertex() {
 	wpos = VERTEX;
@@ -23,6 +24,7 @@ void vertex() {
 	if (world > 0.5) {
 		float kind = UV.y;
 		tp = wpos.xz;
+		axis_ = abs(kind - 4.5) < 0.1 ? 0.0 : 1.0;
 		zone = abs(kind - 4.25) < 0.1 ? 1.0 : (abs(kind - 4.75) < 0.1 ? 2.0 : 0.0);
 		UV.y = abs(kind - 4.5) < 0.1 ? wpos.z : wpos.x;
 	} else {
@@ -188,6 +190,18 @@ void fragment() {
 		s = 1.0 - summer;
 		c = mix(c, mix(vec3(0.19, 0.25, 0.085), vec3(0.32, 0.34, 0.14), n1) * (0.75 + 0.5 * n2), summer);
 	}
+	if (world > 0.5 && zone < 0.5 && d > 5.78 && summer < 0.6) {
+		// Bourrelet de déneigement : pente lissée sur son profil au lieu des facettes, et raccord doux avec le champ de neige.
+		float e_ = d - 5.85;
+		float slope = 1.5 * smoothstep(0.70, 0.10, e_) - 0.80 * smoothstep(0.60, 1.10, e_) * smoothstep(2.05, 1.35, e_);
+		slope += (n2 - 0.5) * 0.7 * smoothstep(2.0, 1.4, e_);
+		vec3 lat = (axis_ > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(-1.0, 0.0, 0.0)) * sign(p.x);
+		vec3 along = axis_ > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+		vec3 sm = normalize(vec3(0.0, 1.0, 0.0) - lat * slope - along * (vnoise(g * 0.8 + 9.0) - 0.5) * 0.7 * smoothstep(2.0, 1.2, e_));
+		n = normalize(mix(n, (VIEW_MATRIX * vec4(sm, 0.0)).xyz, 0.90));
+		h *= smoothstep(2.1, 1.3, e_);
+		nk *= smoothstep(2.2, 1.2, e_);
+	}
 	n = relief(n, VERTEX, h * (1.0 - smoothstep(35.0, 90.0, dist)));
 	NORMAL = bump(n, VERTEX, g, nt, nk);
 	// Lumière diffusée dans la neige : les creux restent bleutés.
@@ -200,9 +214,12 @@ void fragment() {
 	SPECULAR = max(spec, 0.3 + gl * 0.7);
 	float ao = COLOR.a;
 	ALBEDO = c * mix(1.0, ao, 0.5) * clouds_on(g);
+	if (world > 0.5) { ALBEDO *= near_ao(wpos.xz); }
 	AO = mix(1.0, ao, 0.9);
 	AO_LIGHT_AFFECT = 0.2;
-	if (night > 0.02) {
+	if (world > 0.5) {
+		EMISSION = ALBEDO * lamp_on(wpos.xz);
+	} else if (night > 0.02) {
 		// Flaque de lumière au pied des lampadaires (aucune lampe réelle : coût nul).
 		vec2 lp = zone < 0.5 ? vec2((fract((p.y - origin.x) / cell) - 0.5) * cell, d - 4.6) : vec2(11.0, 0.0);
 		EMISSION = ALBEDO * vec3(1.0, 0.62, 0.30) * night * 1.5 * exp(-dot(lp, lp) / 26.0);

@@ -26,6 +26,22 @@ noise_tex={
 "type": "sampler2D",
 "value": "res://assets/street/noise.png"
 }
+near_occ={
+"type": "sampler2D",
+"value": "res://assets/street/vide.png"
+}
+near_lamp={
+"type": "sampler2D",
+"value": "res://assets/street/vide.png"
+}
+near_night={
+"type": "float",
+"value": 0.0
+}
+bounce={
+"type": "color",
+"value": Color(0, 0, 0, 1)
+}
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

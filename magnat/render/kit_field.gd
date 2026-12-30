@@ -18,6 +18,7 @@ var mat: Material
 var items: Dictionary = {}         ## clé libre -> Item
 var _mm: Dictionary = {}           ## "modèle|niveau" -> MultiMeshInstance3D
 var _key: int = 0
+var version: int = 0               ## change avec les objets, pas avec la vue
 var _last_cam: Transform3D = Transform3D.IDENTITY
 var _wait: float = 0.0
 static var _mesh: Dictionary = {}
@@ -42,11 +43,13 @@ func put(id: Variant, model: String, xf: Transform3D, data: Color, radius: float
 	it.data = data
 	it.radius = radius
 	_key += 1
+	version += 1
 
 
 func remove(id: Variant) -> void:
 	if items.erase(id):
 		_key += 1
+		version += 1
 
 
 ## Redemande un tri à la prochaine image.

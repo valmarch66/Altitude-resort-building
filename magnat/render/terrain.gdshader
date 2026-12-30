@@ -63,7 +63,8 @@ void fragment() {
 		float cav = big.b * 0.45 + mid.b * 0.35 + fin.b * 0.20;
 		vec3 sn = mix(vec3(0.47, 0.56, 0.72), vec3(0.79, 0.79, 0.80), smoothstep(0.20, 0.60, cav + 0.05 * r0 + tr * 0.9));
 		sn *= 0.95 + 0.07 * a + tr * 0.35;
-		gl = step(0.991, hsh(floor(p * 26.0) + floor(VIEW.xy * 14.0))) * snow * (1.0 - rock) * (1.0 - smoothstep(18.0, 60.0, dist));
+		// Paillettes : des points ronds et rares, seulement quand ils couvrent plus qu'un point d'écran.
+		gl = step(0.995, hsh(floor(p * 26.0) + floor(VIEW.xy * 14.0))) * smoothstep(0.42, 0.18, length(fract(p * 26.0) - 0.5)) * snow * (1.0 - rock) * (1.0 - smoothstep(14.0, 34.0, dist));
 		c = sn + gl * 0.45;
 	}
 	if (snow < 0.99) {
@@ -87,7 +88,8 @@ void fragment() {
 	c = mix(c, rk, rock);
 	c *= mix(1.0, COLOR.r, 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ALBEDO = c * clouds_on(p);
+	ALBEDO = c * clouds_on(p) * near_ao(p);
+	EMISSION = ALBEDO * lamp_on(p);
 	ROUGHNESS = 0.86 - gl * 0.5;
 	SPECULAR = 0.3;
 }

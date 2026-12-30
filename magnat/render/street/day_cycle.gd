@@ -5,18 +5,18 @@ extends Node3D
 
 ## heure, soleil (couleur, énergie), ambiance (couleur, énergie), zénith, horizon, lueur (couleur, force), brume, exposition
 const KEYS: Array[Array] = [
-	[0.0, "9db4e6", 0.20, "4a64a4", 0.42, "14244c", "2c4680", "24345c", 0.0, "1c2c50", 1.15],
-	[5.6, "9db4e6", 0.19, "4c66a2", 0.42, "182a56", "36528c", "4a4a70", 0.1, "24365c", 1.15],
+	[0.0, "b6c4e4", 0.36, "56698f", 0.34, "101b38", "2a3c62", "24345c", 0.0, "1c2c50", 1.15],
+	[5.6, "b6c4e4", 0.32, "586b94", 0.36, "16264c", "3a5080", "4a4a70", 0.1, "24365c", 1.15],
 	[6.9, "ffb08a", 0.02, "7684be", 0.52, "34508c", "e0a898", "ff8a5c", 0.7, "7f82a6", 1.10],
-	[7.7, "ffb27a", 0.60, "8898d0", 0.58, "5a86c4", "f8cfae", "ffa267", 0.9, "bcb8cc", 1.04],
-	[9.2, "ffdcb4", 0.98, "8aa8e2", 0.60, "4c88d2", "d6e4f0", "ffe2b8", 0.45, "bccde4", 1.0],
+	[7.7, "ffbd80", 1.05, "8898d0", 0.58, "5a86c4", "f8cfae", "ffa267", 0.9, "bcb8cc", 1.04],
+	[9.2, "ffdfb4", 1.22, "8aa8e2", 0.60, "4c88d2", "d6e4f0", "ffe2b8", 0.45, "bccde4", 1.0],
 	[12.5, "fff1de", 1.12, "8fb2ec", 0.62, "3f80d0", "c8def2", "fff2da", 0.30, "bcd2ea", 0.98],
-	[15.0, "ffe0b2", 1.08, "8caae4", 0.60, "4c84ca", "d8e4ee", "ffdcaa", 0.50, "c4d2e2", 1.0],
-	[16.4, "ffb870", 1.05, "8c9ed8", 0.60, "6088c4", "fbd6aa", "ffa050", 0.9, "b9bfd8", 1.04],
-	[17.2, "ff8a50", 0.55, "7e8cc6", 0.58, "4a76b8", "f2c0a0", "ff7038", 1.0, "9a98bc", 1.08],
+	[15.0, "ffdca6", 1.30, "8caae4", 0.60, "4c84ca", "d8e4ee", "ffdcaa", 0.50, "c4d2e2", 1.0],
+	[16.4, "ffc06a", 1.85, "7f94d6", 0.52, "6088c4", "fbd6aa", "ffa050", 0.9, "b9bfd8", 1.04],
+	[17.2, "ff9a4c", 1.25, "7486cc", 0.52, "4a76b8", "f2c0a0", "ff7038", 1.0, "9a98bc", 1.08],
 	[17.9, "d58aa0", 0.03, "6478b4", 0.54, "2c5090", "9094c0", "e8604c", 0.5, "626a96", 1.12],
-	[19.0, "9db4e6", 0.16, "5068a6", 0.46, "1a2c5c", "48609c", "5a4668", 0.12, "2e4068", 1.15],
-	[24.0, "9db4e6", 0.20, "4a64a4", 0.42, "14244c", "2c4680", "24345c", 0.0, "1c2c50", 1.15],
+	[19.0, "b0bfe4", 0.26, "5a6c9a", 0.40, "182850", "465a8c", "5a4668", 0.12, "2e4068", 1.15],
+	[24.0, "b6c4e4", 0.36, "56698f", 0.34, "101b38", "2a3c62", "24345c", 0.0, "1c2c50", 1.15],
 ]
 const RISE: float = 7.1
 const SET: float = 17.6
@@ -53,7 +53,7 @@ func _init() -> void:
 	env.fog_aerial_perspective = 0.35
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.04
-	env.adjustment_contrast = 1.07
+	env.adjustment_contrast = 1.10
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -96,15 +96,17 @@ func apply() -> void:
 	var over: float = clampf(fall * 1.2, 0.0, 1.0)              # ciel couvert quand il neige
 	sun.look_at_from_position(Vector3.ZERO, -dir, Vector3.UP)
 	sun.light_color = _mix(i, 1, t)
-	sun.light_energy = _num(i, 2, t) * 0.62 * lerpf(1.0, 0.22, over)
+	sun.light_energy = _num(i, 2, t) * 0.80 * lerpf(1.0, 0.22, over)
 	sun.shadow_opacity = lerpf(0.92, 0.45, over)
 	var grey: Color = Color(0.62, 0.67, 0.75)
 	var amb: Color = _mix(i, 3, t)
 	# Le jour, la neige et les façades renvoient de la lumière dans les ombres : elles restent froides, mais ni noires ni bleu vif.
-	var noon: float = clampf(dir.y * 3.2, 0.0, 1.0) if day else 0.0
+	var noon: float = clampf((dir.y - 0.20) * 3.6, 0.0, 1.0) if day else 0.0
 	var soft: Color = Color(amb.get_luminance(), amb.get_luminance(), amb.get_luminance() * 1.08)
-	env.ambient_light_color = amb.lerp(soft, maxf(over * 0.6, noon * 0.70))
-	env.ambient_light_energy = _num(i, 4, t) * lerpf(0.86, 1.36, noon) * lerpf(1.0, 1.55 / lerpf(1.0, 1.45, noon), over)
+	env.ambient_light_color = amb.lerp(soft, maxf(over * 0.6, noon * 0.50))
+	env.ambient_light_energy = _num(i, 4, t) * lerpf(0.80, 1.02, noon) * lerpf(1.0, 1.55 / lerpf(1.0, 1.24, noon), over)
+	# Sans neige au sol, les ombres perdraient tout : le ciel et l'herbe les débouchent.
+	env.ambient_light_energy *= lerpf(1.42, 1.0, clampf(cover * 1.4, 0.0, 1.0)) if day else 1.0
 	var hor: Color = _mix(i, 6, t)
 	var top: Color = _mix(i, 5, t)
 	var k: float = clampf(hor.get_luminance() * 1.1, 0.0, 1.0)
@@ -113,7 +115,7 @@ func apply() -> void:
 	var fogc: Color = _mix(i, 9, t).lerp(grey * k, over * 0.8)
 	env.fog_light_color = fogc
 	env.fog_density = lerpf(0.00026, 0.0030, over)
-	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.95, 0.83, noon * (1.0 - over))
+	env.tonemap_exposure = _num(i, 10, t) * lerpf(0.95, 0.80, noon * (1.0 - over))
 	night = 1.0 - smoothstep(6.4, 7.9, hour) if hour < 12.0 else smoothstep(16.5, 18.0, hour)
 	night = maxf(night, over * 0.25)
 	if absf(hour - _sky_hour) > 0.02 or absf(fall + veil - _sky_fall) > 0.02:
@@ -127,6 +129,12 @@ func apply() -> void:
 		sky_mat.set_shader_parameter("stars", clampf((night - 0.6) * 2.5, 0.0, 1.0) * (1.0 - over))
 		sky_mat.set_shader_parameter("clouds", lerpf(veil, 0.95, over))
 		sky_mat.set_shader_parameter("drift", hour * 0.05)
+
+
+## Lumière renvoyée par la neige (ou l'herbe) au soleil vers les façades et le dessous des toits.
+func bounce() -> Color:
+	var k: float = sun.light_energy * lerpf(0.10, 0.30, clampf(cover * 1.4, 0.0, 1.0)) * (1.0 - night)
+	return Color(sun.light_color.r * k, sun.light_color.g * k, sun.light_color.b * k).linear_to_srgb()
 
 
 ## Part des pièces allumées : maximum en soirée, quelques lève-tôt à l'aube, presque rien de jour.

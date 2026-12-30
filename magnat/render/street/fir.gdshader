@@ -47,8 +47,8 @@ void vertex() {
 }
 void fragment() {
 	vec2 q = clamp(cuv, vec2(0.004), vec2(0.996));
-	vec2 dx = dFdx(cuv) / vec2(8.0, 3.0);
-	vec2 dy = dFdy(cuv) / vec2(8.0, 3.0);
+	vec2 dx = dFdx(cuv) / vec2(8.0, 3.0) * 1.35;
+	vec2 dy = dFdy(cuv) / vec2(8.0, 3.0) * 1.35;
 	vec4 t;
 	if (look.w > 1.5) {
 		t = textureGrad(larch_bare, (q + cells.xy) / vec2(8.0, 3.0), dx, dy);

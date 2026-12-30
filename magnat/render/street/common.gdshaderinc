@@ -28,3 +28,21 @@ vec3 bump(vec3 n, vec3 vpos, vec2 uv, vec2 t, float k) {
 	t = (t * 2.0 - 1.0) * k;
 	return normalize(tt * m * t.x - bb * m * t.y + n);
 }
+
+// Lumière de proximité du village (render/near_light.gd).
+global uniform sampler2D near_occ : hint_default_black, filter_linear, repeat_disable;
+global uniform sampler2D near_lamp : hint_default_black, filter_linear, repeat_disable;
+global uniform float near_night;
+global uniform vec4 bounce : source_color;      // lumière renvoyée par la neige au soleil
+const vec3 WARM = vec3(1.0, 0.60, 0.27);
+vec2 near_uv(vec2 p) { return (p + vec2(320.0, 224.0)) / 640.0; }
+// Pied des murs : le ciel est caché, l'ombre est froide.
+vec3 near_ao(vec2 p) {
+	float o = texture(near_occ, near_uv(p)).r;
+	return mix(vec3(1.0), vec3(0.42, 0.49, 0.62), smoothstep(0.02, 0.55, o));
+}
+vec3 lamp_on(vec2 p) {
+	if (near_night < 0.02) { return vec3(0.0); }
+	float l = texture(near_lamp, near_uv(p)).r;
+	return WARM * l * l * 2.4 * near_night;
+}

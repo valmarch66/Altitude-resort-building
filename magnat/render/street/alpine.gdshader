@@ -21,6 +21,7 @@ varying float extra;
 varying flat float tone;          // nuance propre à chaque arbre
 varying vec3 wpos;
 varying vec3 wnrm;
+varying float above;              // hauteur au-dessus du pied de l'objet
 const float TILE[14] = float[14](2.6, 1.7, 1.3, 2.1, 2.2, 2.4, 3.2, 2.5, 2.4, 1.25, 1.0, 2.6, 2.6, 2.4);
 // Au-delà de la planche : 12 = brique, 13 = zinc à joints debout ; leur dessin est calculé, le grain vient du crépi et de l'ardoise.
 const float SHEET[14] = float[14](0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 0.0, 10.0);
@@ -59,6 +60,7 @@ void vertex() {
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * (ray / rl * min(rl * 0.5, 0.42 + rl * 0.0046));
 	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	above = wpos.y - MODEL_MATRIX[3].y;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
@@ -275,5 +277,10 @@ void fragment() {
 	if (kind > 4.5 && kind < 5.5) { occ = mix(1.0, ao, 0.45); }
 	AO = occ;
 	ALBEDO *= mix(1.0, occ, 0.25) * clouds_on(wpos.xz);
+	if (use_pal > 0.5 && tree < 0.5) {
+		// Pied des murs plus sombre, neige du sol qui éclaire les façades et le dessous des toits, lampes de la rue le soir.
+		ALBEDO *= mix(vec3(0.66, 0.70, 0.78), vec3(1.0), smoothstep(-0.2, 2.6, above));
+		EMISSION += ALBEDO * (bounce.rgb * (0.55 - 0.45 * wn.y) * occ + lamp_on(wpos.xz + wn.xz * 2.5) * exp(-max(above, 0.0) * 0.30) * (0.8 + 1.4 * walk));
+	}
 	AO_LIGHT_AFFECT = 0.25;
 }
