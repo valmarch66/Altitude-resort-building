@@ -1673,7 +1673,7 @@ func _update_demand(g: Game) -> void:
 		civ_attract += float(item(id).get("attract", 0.0))
 	if rail_open():
 		civ_attract += 8.0
-	civ_attract += g.casino.charm(g) + g.firms.attract(g) + Sectors.charm(self) + float(Region.PLACES[g.place]["charm"])
+	civ_attract += g.life.charm() + g.casino.charm(g) + g.firms.attract(g) + Sectors.charm(self) + float(Region.PLACES[g.place]["charm"])
 	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(mini(shops, 16)) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
 	g.attract = clampf(g.attract + domain.attract_bonus() * 0.15, 0.0, 100.0)   # domaine skiable du joueur
 	_apply_services(g)

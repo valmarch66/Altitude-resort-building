@@ -257,7 +257,7 @@ func _wants(c: City, g: Game) -> void:
 	ski_cap = (150.0 + 90.0 * float(c.tier) + 25.0 * places) * fa * (1.0 + 0.5 * dt)
 	if c.has_method("ski_capacity"):
 		ski_cap += float(c.call("ski_capacity")) * fa
-	ski_cap *= float(Region.PLACES[g.place]["tour"]) * (1.0 + g.group_tour)
+	ski_cap *= float(Region.PLACES[g.place]["tour"]) * (1.0 + g.group_tour + g.life.tour(g))
 	for who: String in ["permanents", "familles", "jeunes"]:
 		want[who] = float(want[who]) * float(Region.PLACES[g.place]["res"])
 	want["secondaires"] = ((0.06 + 0.05 * float(c.tier)) * ski_cap + 10.0 * float(c.tier)) * fa
@@ -331,7 +331,7 @@ func _needs(c: City, g: Game) -> void:
 	var tr: float = 0.35 + 0.2 * minf(2.0, float(c.lines.size())) + (0.15 if c.has_civic("gare") else 0.0) + (0.2 if c.rail_open() else 0.0)
 	cover["transports"] = clampf(tr, 0.0, 1.0)
 	var lo: float = 0.25 + 0.12 * float(c._places()) + 0.07 * float(venues)
-	lo += (0.15 if c.has_civic("parc") else 0.0) + (0.15 if c.has_civic("fetes") else 0.0)
+	lo += (0.15 if c.has_civic("parc") else 0.0) + (0.15 if c.has_civic("fetes") else 0.0) + g.life.fun
 	cover["loisirs"] = clampf(lo, 0.0, 1.0)
 	var sk: float = 0.55 + 0.1 * float(c.tier)
 	if c.has_method("ski_quality"):
