@@ -298,6 +298,8 @@ static func smoke(chimneys: PackedVector3Array) -> MultiMeshInstance3D:
 const WALKER_SHADER: String = """
 shader_type spatial;
 render_mode cull_back, diffuse_burley, skip_vertex_transform;
+#include "res://render/street/common.gdshaderinc"
+varying vec2 gxz;
 // Tenues : 11 lignes de 4 teintes (manteau, pantalon, bonnet et écharpe, sac), puis les teintes fixes (peau, chaussures).
 uniform vec3 pal[44];
 uniform float night = 0.0;
@@ -344,6 +346,7 @@ void vertex() {
 	}
 	q *= size;
 	vec3 p = start + seg * s + r * q.x + f * q.z + vec3(0.0, q.y, 0.0);
+	gxz = p.xz;
 	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
 	NORMAL = normalize((VIEW_MATRIX * vec4(r * NORMAL.x + f * NORMAL.z + vec3(0.0, NORMAL.y, 0.0), 0.0)).xyz);
 	int role = int(UV.y + 0.5);
@@ -354,7 +357,7 @@ void fragment() {
 	ALBEDO = min(base * 1.35 + 0.022, vec3(0.86)) * mix(0.68, 1.0, ao);
 	// Liseré de contre-jour : la silhouette se détache de la neige comme du bitume.
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.55, 0.62, 0.75) * rim * 0.16 * (1.0 - night);
+	EMISSION = vec3(0.55, 0.62, 0.75) * rim * 0.16 * (1.0 - night) + (ALBEDO * 1.5 + 0.02 + 0.10 * rim) * lamp_on(gxz);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
 }

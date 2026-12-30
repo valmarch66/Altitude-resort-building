@@ -54,6 +54,8 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesTeam.page(hud, game, state, body)
 		"team_post":
 			return PagesTeam.post_page(hud, game, id, state, body)
+		"life":
+			return PagesLife.page(hud, game, state, body)
 		"casino":
 			return PagesCasino.page(hud, game, state, body)
 		"settings":
@@ -659,6 +661,7 @@ func _works(body: VBoxContainer) -> Dictionary:
 func _station(body: VBoxContainer) -> Dictionary:
 	if game.city != null:
 		body.add_child(PagesResort.entry(hud, game))
+		body.add_child(PagesLife.entry(hud, game))
 		if game.region != null:
 			body.add_child(PagesGroup.entry(hud, game))
 		body.add_child(PagesRivals.entry(hud, game))

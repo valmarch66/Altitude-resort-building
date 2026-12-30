@@ -1240,7 +1240,10 @@ func _process(delta: float) -> void:
 	# Ombres et halos au pied des bâtiments : refaits quand le village a changé.
 	if _jobs.is_empty() and houses.version != _near_key:
 		_near_key = houses.version
-		NearLight.bake(houses, _posts)
+		var lights: Array[Transform3D] = _posts.duplicate()
+		if party != null:
+			lights.append_array(party.posts)
+		NearLight.bake(houses, lights)
 	parked.update(cam, delta)
 	_step_cars(delta)
 	traffic.update(cam, delta, true)
@@ -1248,6 +1251,8 @@ func _process(delta: float) -> void:
 		var high: float = cam.global_position.y - Terrain.height(cam.global_position.x, cam.global_position.z)
 		VillageLife.walkers_detail(_walkers, "_x" if high > 95.0 else ("" if high < 26.0 and quality == 2 else "_l"), summer)
 		_walkers.visible = high < 420.0
+	if party != null and cam != null:
+		party.step(cycle.night, cam.global_position.y - Terrain.height(cam.global_position.x, cam.global_position.z), summer)
 	if _ghost != null and _ghost.visible:
 		var a: float = 0.68 + 0.14 * sin(Time.get_ticks_msec() * 0.006)
 		var gm: StandardMaterial3D = _ghost.material_override as StandardMaterial3D
@@ -1839,6 +1844,10 @@ func _refresh_city() -> void:
 		_later(&"arbres", _rebuild_grid_trees)
 		if overlay_on:
 			_rebuild_overlay()
+	var vk: String = LifeView.state_key(game)
+	if vk != _life_key:
+		_life_key = vk
+		_later(&"fete", _rebuild_party)
 	var lk: String = LinksView.state_key(game)
 	if lk != _links_key:
 		_links_key = lk
@@ -1846,6 +1855,35 @@ func _refresh_city() -> void:
 	if first or not smooth:
 		while not _jobs.is_empty():
 			_next_job()
+
+
+var party: LifeView          ## fête ou course en cours (render/life_view.gd)
+var _life_key: String = ""
+
+
+func _rebuild_party() -> void:
+	if party == null:
+		party = LifeView.new()
+		add_child(party)
+	party.rebuild(game, building_mat, ski.runs() if ski != null else [] as Array[Dictionary], _taken)
+	_near_key = -1
+
+
+## Vrai si un bâtiment ou un sapin occupe déjà cette parcelle.
+func _taken(q: Vector2) -> bool:
+	for b: Building in game.buildings:
+		if b.kind != "gone" and Vector2(b.x, b.z).distance_to(q) < 21.0:
+			return true
+	for t: Transform3D in _grid_trees:
+		if Vector2(t.origin.x, t.origin.z).distance_to(q) < 11.0:
+			return true
+	return false
+
+
+## Fait venir le soir (réglage « Au fil du jour » seulement) pour admirer une fête.
+func go_evening() -> void:
+	_hour_now = 18.4
+	set_hour(18.4)
 
 
 var links: LinksView

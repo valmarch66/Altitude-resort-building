@@ -105,5 +105,7 @@ void fragment() {
 		ALBEDO = c;
 		ROUGHNESS = rough;
 		SPECULAR = spec;
+		// Lampes de la rue et des fêtes sur les façades basses et les étals.
+		EMISSION = c * lamp_on(wpos.xz + wn.xz * 1.5) * 0.55;
 	}
 }

@@ -121,6 +121,7 @@ void fragment() {
 	float alpha = (1.0 - smoothstep(0.96, 1.10, e)) * COLOR.a * mix(1.0, 0.55, melt);
 	float gl = step(0.990, hsh(floor(g * 18.0) + floor(VIEW.xy * 16.0))) * (1.0 - melt) * (1.0 - smoothstep(30.0, 110.0, v_dist));
 	ALBEDO = col * clouds_on(g);
+	EMISSION = ALBEDO * lamp_on(wpos.xz);
 	ALPHA = alpha;
 	ROUGHNESS = mix(0.66, 0.9, melt) - gl * 0.45;
 	SPECULAR = mix(0.32, 0.2, melt) + gl * 0.6;

@@ -44,5 +44,5 @@ vec3 near_ao(vec2 p) {
 vec3 lamp_on(vec2 p) {
 	if (near_night < 0.02) { return vec3(0.0); }
 	float l = texture(near_lamp, near_uv(p)).r;
-	return WARM * l * l * 2.4 * near_night;
+	return WARM * (1.0 - exp(-l * l * 2.6)) * 1.15 * near_night;
 }

@@ -9,6 +9,7 @@ signal focus_building(id: int)
 signal film_asked
 signal travel_asked(to: int)                    ## partir pour un autre village du groupe
 signal link_seen(kind: String)                 ## montrer une liaison du village sur la carte 3D
+signal party_seen                              ## montrer la fête en cours sur la carte 3D
 signal site_seen(sector: int)                   ## montrer un secteur sur la carte 3D
 signal time_jumped                             ## jours passés d'un coup (vente aux enchères)
 signal site_asked(item: String, parcel: int)   ## ouvrir Construire sur une parcelle, entreprise déjà choisie
@@ -59,6 +60,7 @@ var map: RegionMap        ## carte de la région ouverte (le temps est alors arr
 var _map_btn: Button
 var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
 var _sale_btn: Button        ## pastille « vente aux enchères » sur la carte
+var _life_btn: Button        ## pastille « fête en cours » ou « imprévu »
 var _hold_report: bool = false
 var _held_report: Dictionary = {}   ## bilan arrivé pendant un saut au jour de la vente, montré en sortant de la salle
 var _compass_floor: float = -1.0
@@ -145,6 +147,7 @@ func place_compass(floor_y: float) -> void:
 	_layer_btn.visible = floor_y < 0.0
 	_map_btn.visible = floor_y < 0.0 and game.region != null
 	_sync_sale()
+	_sync_life()
 	compass.position = Vector2(size.x - 12.0 - compass.size.x, (floor_y if floor_y >= 0.0 else (_map_btn if game.region != null else _layer_btn).position.y - 10.0) - compass.size.y)
 
 
@@ -315,6 +318,27 @@ func _build_layer_btn() -> void:
 	gavel.size = Vector2(20, 20)
 	_sale_btn.add_child(gavel)
 	_sale_btn.pressed.connect(open_sale)
+	_life_btn = Button.new()
+	_life_btn.focus_mode = Control.FOCUS_NONE
+	_life_btn.theme_type_variation = "Ghost"
+	_life_btn.visible = false
+	var life_box: StyleBoxFlat = Kit.flat(Color("1F3A63"), 22, Color("F2C46B"), 2, 10.0)
+	life_box.content_margin_left = 16.0
+	life_box.content_margin_right = 16.0
+	for lst: String in ["normal", "hover", "pressed"]:
+		_life_btn.add_theme_stylebox_override(lst, life_box)
+	for lfc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_life_btn.add_theme_color_override(lfc, Color.WHITE)
+	_life_btn.add_theme_font_size_override("font_size", 14)
+	_life_btn.set_meta("life", "chip")
+	_life_btn.pressed.connect(func() -> void:
+		_stack.clear()
+		if game.life.pending(game).is_empty():
+			show_party()
+		else:
+			open_page("life", -1, {}))
+	add_child(_life_btn)
+	move_child(_life_btn, markers.get_index() + 1)
 	_objective.resized.connect(_place_sale)
 	add_child(_sale_btn)
 	move_child(_sale_btn, markers.get_index() + 1)
@@ -477,7 +501,27 @@ func set_speed(s: int) -> void:
 func _place_sale() -> void:
 	var y: float = _objective.position.y + _objective.size.y
 	_sale_btn.position = Vector2(12.0, y + 8.0)
-	_toasts.position = Vector2(14.0, y + (60.0 if _sale_btn.visible else 6.0))
+	_life_btn.position = Vector2(12.0, y + (60.0 if _sale_btn.visible else 8.0))
+	_toasts.position = Vector2(14.0, y + 6.0 + (54.0 if _sale_btn.visible else 0.0) + (54.0 if _life_btn.visible else 0.0))
+
+
+## Voir la fête ou la course en cours : la fiche se ferme et la caméra s'y rend.
+func show_party() -> void:
+	close_sheet()
+	party_seen.emit()
+
+
+func _sync_life() -> void:
+	var was: bool = _life_btn.visible
+	var e: Dictionary = game.life.running(game) if game.city != null else {}
+	_life_btn.visible = _compass_floor < 0.0 and not e.is_empty() and not (guide != null and guide.in_tutorial())
+	if was != _life_btn.visible:
+		_layout.call_deferred()
+	if not _life_btn.visible:
+		return
+	_life_btn.text = "Imprévu : à vous de décider" if not game.life.pending(game).is_empty() else String(Life.event(String(e["id"]))["name"]) + " : voir"
+	_life_btn.reset_size()
+	_life_btn.size.y = 44.0
 
 
 ## Pastille de la vente en cours : visible tant qu'il y a une vente, sauf pendant le parcours guidé et en construction.
@@ -506,6 +550,7 @@ func refresh_bar() -> void:
 	_worth.text = Catalog.money(game.group_worth())
 	_map_btn.visible = game.region != null and _layer_btn.visible
 	_sync_sale()
+	_sync_life()
 	_date.text = game.date_label()
 	_season.text = "· " + game.season_label()
 	_rank.text = game.rank_name().to_upper()

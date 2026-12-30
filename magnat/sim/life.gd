@@ -351,7 +351,7 @@ func _review(g: Game) -> void:
 	var hi: float = -1.0
 	var lo: float = 2.0
 	for n: Variant in (Population.profile(who)["needs"] as Dictionary):
-		var c: float = pp.need_cover(who, String(n)) + float((h / 11 + String(n).length() * 31) % 20) / 100.0
+		var c: float = pp.need_cover(who, String(n)) + float((h / 11 + String(n).length() * 31) % 45) / 100.0
 		if c > hi:
 			hi = c
 			good = String(n)

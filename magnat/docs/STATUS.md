@@ -7,6 +7,22 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 10, vie de la station (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+
+- **Moteur** (`sim/life.gd`, clé de sauvegarde facultative) : agenda de fêtes, soirées et compétitions, budgets, imprévus à trancher, avis des habitants et des clients, champion local à soutenir. Suite de tests « life ».
+- **Écran** (`ui/pages_life.gd`, page `life`) : Station, puis « Vie du village » ; onglets agenda, avis, champion. Pastille sur la carte pendant une fête.
+- **Décor 3D** (`render/life_view.gd`) : marché de Noël, concert, cinéma en plein air, alpage, terroir, courses, flambeaux, feu d'artifice. Lecture seule de la simulation.
+- Captures : `--party=<id> --see --tab=<onglet> --hour=`. Piège : tout effet transparent posé sur les pistes a besoin de `render_priority` et de `fog_disabled`.
+- Portraits (9) dessinés par programme.
+
+## Netteté, lag et lumière sur iPhone (30 déc. 2026) : À CONFIRMER sur le vrai iPhone de Valentin
+
+- Causes corrigées : village construit deux fois au lancement ; réglages du téléphone perdus à chaque nouvelle vue ; les 30 images/s d'iOS prises pour de la lenteur, ce qui baissait la netteté ; modèles `_x` montrés trop près.
+- Budgets par qualité, préchauffage derrière l'écran de chargement, vitesse mesurée seulement après 8 s (`render/station_view.gd`, `scenes/main.gd`).
+- Lumière : ombres de contact et halos des lampes (`render/near_light.gd`, `render/street/common.gdshaderinc`), teintes du jour (`day_cycle.gd`).
+- Vérifié sur iPhone simulé seulement ; la fluidité réelle n'est pas mesurable ici.
+- Reste : étapes 11 à 13 non commencées.
+
 ## Étape 9, des villages uniques (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 
 - **Architecture** : cinq familles de cinq bâtiments (`tools/blender/villages.py`, `render/village_look.gd`) : Soléane, Valmire, Forgeval, Aulneval, Hautecime. Arcelles garde les siens. Mêmes gabarits et mêmes règles de jeu, seul le décor change.
@@ -16,7 +32,7 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - **Liaisons en 3D** (`render/links_view.gd`) : viaduc et train régional au sud, téléphérique à l'ouest, arrêt et autocars au bout de la grand-rue, chantiers visibles. Bouton « Voir sur la carte » dans la fiche d'une liaison.
 - Captures : `--go=N --month=0..11 --link=train|cable|bus --mist=1 --snow=1`.
 - Piège : `make_far.py` avant `pack_models.gd` après toute reconstruction de modèles.
-- Reste : avis de Valentin, fluidité sur son iPhone ; étapes 10 à 13 non commencées.
+- Reste : avis de Valentin, fluidité sur son iPhone .
 
 ## Étape 8, confort et beauté (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 

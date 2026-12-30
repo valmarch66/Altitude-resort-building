@@ -104,6 +104,7 @@ func _ready() -> void:
 	hud.travel_asked.connect(_travel)
 	hud.time_jumped.connect(func() -> void: view.refresh())
 	hud.link_seen.connect(_see_link)
+	hud.party_seen.connect(_see_party)
 	hud.site_seen.connect(func(i: int) -> void:
 		var s: Vector2 = Sectors.at(game.place, String(Sectors.LIST[i]["id"]))
 		var yaw: float = deg_to_rad(rig.yaw_deg)
@@ -709,6 +710,18 @@ func _capture_hameau(days: int) -> void:
 
 ## Groupe de démonstration pour les captures : n villages de plus, quelques mois, lignes et services.
 ## Survol d'une liaison du village : la caméra tourne vers le viaduc, le téléphérique ou l'arrêt d'autocar.
+## Voir la fête ou la course en cours, à la bonne heure.
+func _see_party() -> void:
+	if view.party == null or view.party.shown == "":
+		view.refresh()
+	if view.party == null or view.party.shown == "":
+		return
+	if view.party.shown in LifeView.NIGHTLY and StationView.light_mode == "auto":
+		view.go_evening()
+	var race: bool = view.party.shown.begins_with("r_") or view.party.shown == "flambeaux"
+	rig.focus_on(view.party.spot, 80.0 if race else (150.0 if view.party.shown in LifeView.FIRE else 44.0), 0.0 if has_meta("capture_opts") else 1.2)
+
+
 func _see_link(kind: String) -> void:
 	var v: Array = LinksView.view_of(game.place, kind)
 	rig.orbit(wrapf(float(v[2]) - rig.yaw_deg, -180.0, 180.0), 0.0)
@@ -771,6 +784,8 @@ func capture_setup(opts: Dictionary) -> void:
 				_demo_team(String(opts["team"]))
 			if opts.has("casino"):
 				_demo_casino(String(opts["casino"]))
+			if opts.has("party"):
+				_demo_party(String(opts["party"]))
 			if opts.has("rivals"):
 				for rd: int in int(opts["rivals"]):
 					game.step_day()
@@ -826,6 +841,8 @@ func capture_setup(opts: Dictionary) -> void:
 				_rebuild_view()
 				rig.focus_on(Vector3(float(opts.get("cx", "32")), 0.0, float(opts.get("cz", "-72"))), float(opts.get("dist", "245")), 0.0)
 				rig.yaw_deg = float(opts.get("yaw", "-28"))
+			if opts.has("see"):
+				hud.show_party()
 			if opts.has("link"):
 				if game.region.links.is_empty():
 					_capture_group(5)
@@ -882,6 +899,8 @@ func capture_setup(opts: Dictionary) -> void:
 			_capture_hameau(0)
 			if opts.has("casino"):
 				_demo_casino(String(opts["casino"]))
+			if opts.has("party"):
+				_demo_party(String(opts["party"]))
 			build_mode.set_active(true)
 			build_mode.set_tool("build")
 			var cp: int = game.guide_parcel("mairie")
@@ -1146,6 +1165,24 @@ func _demo_team(who: String) -> void:
 		game.step_day()
 	hud.close_modal()
 	hud.clear_toasts()
+
+
+## Capture : fête ou course en cours, avec avis, demande et champion.
+func _demo_party(id: String) -> void:
+	game.cash += 3000000
+	game.city.domain.level = maxi(6, game.city.domain.level)
+	for d: int in 140:
+		game.step_day()
+	game.life.support(game, "lea")
+	game.life.champion["last"] = [["Coupe du village", 2, 0], ["Course de janvier", 11, 0]]
+	game.life.champion["podiums"] = 1
+	if id != "none":
+		game.day += (((Life.event(id)["months"] as Array)[0] as int) - game.month_index() + 12) % 12 * 30
+		game.life.plan = [{"id": id, "budget": 2, "start": game.day, "paid": 20000, "extra": 0, "trouble": "foule", "answer": 0 if not has_meta("trouble") else -1}]
+	_snap_season()
+	hud.close_modal()
+	hud.clear_toasts()
+	view.refresh()
 
 
 ## Capture : casino « ask » (conditions), « ok » (autorisé), « build » (chantier), « open » (en service), « full » (agrandi).

@@ -378,6 +378,7 @@ func _infrastructures(bm: BuildMode) -> void:
 	await _entreprises()
 	await _equipe()
 	await _casino()
+	await _life()
 
 
 func _find_meta(key: String, val: Variant, n: Node = null) -> Button:
@@ -738,6 +739,45 @@ func _equipe() -> void:
 	await _press("Confirmer le départ")
 	_check(game.team.holder(game, "fiscaliste").is_empty(), "poste libéré")
 	hud.close_sheet()
+
+
+## Vie du village : organiser une fête, répondre à l'imprévu, la voir sur place, soutenir un champion.
+func _life() -> void:
+	hud.close_modal()
+	hud.close_sheet()
+	var level: int = game.city.domain.level
+	var keep: Dictionary = game.life.to_dict()
+	game.cash += 500000
+	game.city.domain.level = maxi(2, level)
+	hud.open_page("station", -1, {})
+	await _press_meta("life", "open")
+	await _press_meta("life", "ev_bal")
+	await _press("Grandiose")
+	await _press_meta("life", "go")
+	_check(game.life.planned("bal").size() > 0, "bal du village annoncé")
+	if game.life.plan.is_empty():
+		return
+	var e: Dictionary = game.life.planned("bal")
+	_check(int(e["budget"]) == 2, "budget grandiose retenu")
+	e["start"] = game.day
+	e["trouble"] = "foule"
+	hud.rerender()
+	await _press_meta("life", "answer0")
+	_check(int(e["answer"]) == 0 and int(e["extra"]) > 0, "imprévu réglé")
+	hud.refresh_bar()
+	await _press_meta("life", "see")
+	await _frames(100)
+	var view: StationView = main.get("view")
+	_check(view.party != null and view.party.shown == "bal", "bal visible dans le village")
+	hud.open_page("life", -1, {"tab": "champion"})
+	await _press_meta("life", "support_noe")
+	_check(String(game.life.champion.get("id", "")) == "noe", "champion soutenu")
+	hud.close_sheet()
+	game.life = Life.from_dict(keep)
+	game.city.domain.level = level
+	view.refresh()
+	await _frames(20)
+	_check(view.party.shown == "", "décor de la fête démonté")
 
 
 ## Casino : autorisation, emplacement, chantier, ouverture au toucher de la parcelle, clientèle, agrandissement.

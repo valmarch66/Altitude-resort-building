@@ -67,7 +67,7 @@ func _initialize() -> void:
 	# Images d'attente non dessinées (plus rapide sans carte graphique). Demande --fixed-fps 60 ; à retirer si le jeu gagne des particules GPU.
 	var frames: int = int(opts.get("frames", "30"))
 	for i: int in frames:
-		RenderingServer.render_loop_enabled = i < 2 or i >= frames - 6
+		RenderingServer.render_loop_enabled = i < 2 or i >= frames - 6 or opts.has("live")
 		await process_frame
 		if opts.has("scroll") and i == 10:
 			((main.get("hud") as Hud).get("_scroll") as ScrollContainer).scroll_vertical = int(opts["scroll"])
