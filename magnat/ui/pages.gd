@@ -58,6 +58,10 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return PagesLife.page(hud, game, state, body)
 		"casino":
 			return PagesCasino.page(hud, game, state, body)
+		"quarters":
+			return PagesQuarters.page(hud, game, state, body)
+		"empire":
+			return PagesEmpire.page(hud, game, state, body)
 		"settings":
 			return PagesSettings.page(hud, game, state, body)
 		"journal":
@@ -661,6 +665,8 @@ func _works(body: VBoxContainer) -> Dictionary:
 func _station(body: VBoxContainer) -> Dictionary:
 	if game.city != null:
 		body.add_child(PagesResort.entry(hud, game))
+		body.add_child(PagesQuarters.entry(hud, game))
+		body.add_child(PagesEmpire.entry(hud, game))
 		body.add_child(PagesLife.entry(hud, game))
 		if game.region != null:
 			body.add_child(PagesGroup.entry(hud, game))
@@ -831,6 +837,8 @@ func _lot(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	# En-tête illustré : type de bien, estimation en grand, standing.
 	body.add_child(Kit.hero(Icon.kind_vignette(l.kind), "Estimation", Catalog.money(value),
 		"%s le m² · %s" % [Catalog.money(int(float(value) / float(maxi(1, l.surface)))), Catalog.STANDING_NAMES[l.standing]]))
+	if ShopNames.has_shop(l):
+		body.add_child(Kit.kv("Enseigne", ShopNames.name_of(l), Kit.INK, true))
 	# Action principale en tête de fiche (cycle D) : acheter un bien en vente, louer un bien libre.
 	if l.owner != 0 and l.listed:
 		_quick_buy(l, state, body)

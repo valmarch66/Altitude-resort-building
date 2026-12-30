@@ -69,6 +69,8 @@ var _road_paths: Array[PackedVector2Array] = []
 var _city_roads: MeshInstance3D
 var _city_feats: MeshInstance3D
 var _overlay: MeshInstance3D
+var signs: Signs                               ## enseignes du village (render/signs.gd)
+var _civic_signs: Array[Array] = []
 var _ghost: MeshInstance3D
 var _preview: MeshInstance3D
 var _road_ver: int = -1
@@ -1334,6 +1336,7 @@ func refresh() -> void:
 		_rebuild_chunks()
 	if _life_dirty:
 		_rebuild_life()
+	_refresh_signs()
 	_place_ring()
 
 
@@ -1962,6 +1965,7 @@ func _rebuild_feats() -> void:
 		houses.remove(old)
 	_civic_keys.clear()
 	_civic_firs.clear()
+	_civic_signs.clear()
 	var k: MeshKit = MeshKit.new()
 	var c: City = game.city
 	for p: int in City.parcel_count():
@@ -1997,7 +2001,28 @@ func _civic_at(p: int, rot_deg: float, id: String) -> Transform3D:
 
 
 func _put_civic(id: String, p: int, rot_deg: float) -> void:
-	_civic_keys.append_array(CivicLook.put(houses, _civic_firs, id, p, _civic_at(p, rot_deg, id)))
+	var at: Transform3D = _civic_at(p, rot_deg, id)
+	_civic_keys.append_array(CivicLook.put(houses, _civic_firs, id, p, at))
+	Signs.civic(id, at, _civic_signs)
+
+
+## Noms sur les façades : refaits seulement quand l'un d'eux change (voir Signs.show_all).
+func _refresh_signs() -> void:
+	if game.city == null:
+		return
+	if signs == null:
+		signs = Signs.new()
+		add_child(signs)
+	var out: Array[Array] = _civic_signs.duplicate()
+	for b: Building in game.buildings:
+		if b.lots.is_empty() or b.kind == "gone":
+			continue
+		var f: PlotFit.Fit = _fit(b)
+		if f == null or f.parts.is_empty() or Promo.is_wide(b):
+			continue
+		var t: Transform3D = f.parts[0][1] as Transform3D
+		Signs.building(game, b, Transform3D(Basis(Vector3.UP, deg_to_rad(f.rot)), Vector3(f.at.x, _pad_at(f), f.at.y)) * Transform3D(Basis.IDENTITY, t.origin), String(f.parts[0][0]), t.basis.get_scale(), out)
+	signs.show_all(out)
 
 
 ## Calque des parcelles (mode Construire) : couleur de zone, parcelles à vous cerclées de laiton.

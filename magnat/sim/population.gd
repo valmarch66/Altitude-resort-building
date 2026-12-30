@@ -257,7 +257,7 @@ func _wants(c: City, g: Game) -> void:
 	ski_cap = (150.0 + 90.0 * float(c.tier) + 25.0 * places) * fa * (1.0 + 0.5 * dt)
 	if c.has_method("ski_capacity"):
 		ski_cap += float(c.call("ski_capacity")) * fa
-	ski_cap *= float(Region.PLACES[g.place]["tour"]) * (1.0 + g.group_tour + g.life.tour(g))
+	ski_cap *= float(Region.PLACES[g.place]["tour"]) * (1.0 + g.group_tour + g.life.tour(g) + g.empire.tour())
 	for who: String in ["permanents", "familles", "jeunes"]:
 		want[who] = float(want[who]) * float(Region.PLACES[g.place]["res"])
 	want["secondaires"] = ((0.06 + 0.05 * float(c.tier)) * ski_cap + 10.0 * float(c.tier)) * fa

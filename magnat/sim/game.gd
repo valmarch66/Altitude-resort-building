@@ -32,6 +32,9 @@ var firms: Firms = Firms.new()             ## entreprises, structure et trésore
 var team: Team = Team.new()                ## architecte, fiscaliste, courtier... (sim/team.gd), clé optionnelle « team »
 var casino: Casino = Casino.new()          ## casino du village (sim/casino.gd), clé optionnelle « casino »
 var life: Life = Life.new()                ## fêtes, courses, avis et demandes (sim/life.gd), clé optionnelle « life »
+var quarters: Quarters = Quarters.new()    ## cote et embellissement des quartiers (sim/quarters.gd), clé optionnelle « quarters »
+var prestige: Prestige = Prestige.new()    ## monuments (sim/prestige.gd), clé optionnelle « prestige »
+var empire: Empire = Empire.new()          ## alliances, fusions, ventes de terrains (sim/empire.gd), clé optionnelle « empire »
 var butler: Dictionary = Butler.fresh()   ## majordome : consignes et journal (sim/butler.gd)
 var flags: Dictionary = {}
 var objective: int = 0
@@ -84,6 +87,9 @@ func new_game(seed_value: int = 20261211) -> void:
 	team = Team.new()
 	casino = Casino.new()
 	life = Life.new()
+	quarters = Quarters.new()
+	prestige = Prestige.new()
+	empire = Empire.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = Catalog.START_CASH
@@ -123,6 +129,9 @@ func new_village(p: int, seed_value: int, purse: int) -> void:
 	team = Team.new()
 	casino = Casino.new()
 	life = Life.new()
+	quarters = Quarters.new()
+	prestige = Prestige.new()
+	empire = Empire.new()
 	rng = SimRng.new(seed_value)
 	day = 0
 	cash = purse
@@ -496,6 +505,7 @@ func net_worth() -> int:
 		w += city.land_value(self) - city.credit_debt()
 		w += firms.value(self) - firms.loan_debt() + firms.deposit + rivals.deals_value() + Sectors.worth(city)
 		w += casino.worth(self) - casino.loan_left()
+		w += prestige.worth(self) - empire.minor_debt()
 	return w + markets.value()
 
 
@@ -1318,8 +1328,11 @@ func step_day() -> void:
 	firms.step_day(self)
 	if city != null:
 		casino.step_day(self)
+		prestige.step_day(self)
 		city.step_day(self)
 		life.step_day(self)
+		quarters.step_day(self)
+		empire.step_day(self)
 		Sectors.step_day(self)
 		_check_guide()
 	if region != null:
@@ -1554,6 +1567,9 @@ func _close_month() -> void:
 	if city != null:
 		casino.close_month(self)
 		life.close_month(self)
+		quarters.close_month(self)
+		prestige.close_month(self)
+		empire.close_month(self)
 	rivals.close_month(self)
 	var overdraft: int = 0
 	if cash < 0:
@@ -1591,7 +1607,7 @@ func _close_month() -> void:
 		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
 		"cash_delta": cash - start_cash, "ventures": int(acc.get("ventures", 0)), "invest": int(acc.get("invest", 0)),
 		"livret": livret_it, "markets": markets.value(),
-		"team": int(acc.get("team", 0)), "team_saved": team_saved, "casino": int(acc.get("casino", 0)), "life": int(acc.get("life", 0)),
+		"team": int(acc.get("team", 0)), "team_saved": team_saved, "casino": int(acc.get("casino", 0)), "life": int(acc.get("life", 0)), "prestige": int(acc.get("prestige", 0)),
 	}
 	if city != null:
 		# Bilan du Hameau en clair : habitants gagnés, budget de la commune, biens loués, chantiers en cours.
@@ -2086,6 +2102,9 @@ func to_dict() -> Dictionary:
 		(out["city"] as Dictionary)["ski"] = city.domain.to_dict()   # clé optionnelle (cycle C)
 		out["casino"] = casino.to_dict()
 		out["life"] = life.to_dict()
+		out["quarters"] = quarters.to_dict()
+		out["prestige"] = prestige.to_dict()
+		out["empire"] = empire.to_dict()
 		out["guide"] = guide   # clé optionnelle (cycle D)
 		out["place"] = place   # clés optionnelles (phase 6)
 		if region != null:
@@ -2122,6 +2141,9 @@ func from_dict(d: Dictionary) -> bool:
 	team = Team.from_dict(d.get("team", {}) as Dictionary)
 	casino = Casino.new()
 	life = Life.new()
+	quarters = Quarters.new()
+	prestige = Prestige.new()
+	empire = Empire.new()
 	rate = float(d.get("rate", Catalog.START_RATE))
 	attract = float(d.get("attract", 62.0))
 	mairie = float(d.get("mairie", 50.0))
@@ -2194,6 +2216,10 @@ func from_dict(d: Dictionary) -> bool:
 		firms = Firms.from_dict(d.get("firms", {}) as Dictionary, city)
 		casino = Casino.from_dict(d.get("casino", {}) as Dictionary, city)
 		life = Life.from_dict(d.get("life", {}) as Dictionary)
+		quarters = Quarters.from_dict(d.get("quarters", {}) as Dictionary)
+		prestige = Prestige.from_dict(d.get("prestige", {}) as Dictionary, city)
+		empire = Empire.from_dict(d.get("empire", {}) as Dictionary, day)
+		empire.refresh(self)
 		team.refresh(self)
 		firms.refresh(self)
 		city.compute(self)

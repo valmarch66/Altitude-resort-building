@@ -187,6 +187,12 @@ static func rival(hud: Hud, g: Game, i: int, state: Dictionary, body: VBoxContai
 	if o.gone[i]:
 		body.add_child(_note("Ce groupe est à vous : ses biens et ses entreprises sont dans « Mes biens »."))
 		return out
+	if not g.empire.at_peace(i):
+		var pacte: Button = Kit.button("Proposer une alliance", "", func() -> void: hud.open_page("empire", -1, {"tab": "allies"}))
+		pacte.set_meta("empire", "from_rival")
+		body.add_child(pacte)
+	else:
+		body.add_child(_note("Allié : pacte de non-agression en cours.", Kit.GREEN))
 	body.add_child(Kit.stats_row([["Biens", str(g.rival_count(i))], ["Chantiers", str(o.sites_of(g, i))], ["Vaut ici", Kit.short_money(o.assets(g, i))]]))
 	var sid: String = Markets.rival_id(i)
 	body.add_child(Kit.section("Son action en bourse"))

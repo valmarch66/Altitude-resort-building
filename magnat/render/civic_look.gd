@@ -4,7 +4,8 @@ extends RefCounted
 
 const FIRST_ROW: int = 32          ## première ligne de la planche des teintes (KitLook.palette_texture)
 const IDS: Array[String] = ["mairie", "ecole", "poste", "medical", "pompiers", "dechets", "gare", "tourisme", "parc", "fetes", "eglise", "place",
-	"scierie", "menuiserie", "btp", "hydro", "fromagerie", "brasserie", "cars", "blanchisserie", "casino"]
+	"scierie", "menuiserie", "btp", "hydro", "fromagerie", "brasserie", "cars", "blanchisserie", "casino",
+	"sherpa", "palais", "belvedere", "palace"]
 
 ## Teintes par équipement : emplacement -> couleur (la matière reste celle de l'emplacement). Le reste vient de COMMON.
 const COMMON: Dictionary = {"beam": "6f5340", "rail": "9a7752", "siding": "a58258", "frame": "f1e8d8", "stone": "aaa196", "plaster": "efe4cf",
@@ -31,6 +32,10 @@ const TINTS: Dictionary = {
 	"cars": {"plaster": "e6e2d8", "siding": "8f9aa2", "door": "1f4e7a", "coat": "1f4e7a", "letters": "f3d27c", "shutter": "1f4e7a", "ground": "a9a49c"},
 	"casino": {"plaster": "fbe9c4", "ground": "f1e6d0", "stone": "b9ae9f", "beam": "d8cbb4", "rail": "cdbfa6", "frame": "fbf6ec", "roof": "8b8a86", "chrome": "d9ad55", "door": "5a2329", "fabric_a": "9e2430", "letters": "e8bd62", "metal": "5b6a63", "foliage": "4f7a52"},
 	"blanchisserie": {"plaster": "f1eee6", "siding": "b9d0d6", "door": "3b7d8c", "shutter": "3b7d8c", "coat": "8fc0cc", "fabric_a": "bcdbe2", "fabric_b": "f8f7f2", "letters": "3b7d8c"},
+	"sherpa": {"siding": "a87b4b", "stone": "b3a797", "fabric_a": "a3222b", "fabric_b": "f3ede0", "door": "6b7f3e", "letters": "e9a53a", "ground": "a9a39a", "beam": "6d4d35", "board": "7d1f26", "trousers": "4f7d3c"},
+	"palais": {"plaster": "f1e6d2", "stone": "b6ab9a", "fabric_a": "a01f2b", "coat": "28435f", "letters": "dba945", "beam": "8a6038", "chrome": "e2b45a", "roof": "5f6a72"},
+	"belvedere": {"stone": "c0b5a4", "siding": "b48655", "beam": "74553a", "chrome": "c98a55", "coat": "24516b", "door": "5b3f2b", "board": "24333f", "metal": "6b5a4a"},
+	"palace": {"plaster": "f6e3bd", "ground": "f3ead8", "stone": "bdb1a0", "frame": "fbf6ec", "roof": "5b646b", "chrome": "dcae55", "door": "3e2430", "fabric_a": "8f1f2c", "letters": "e6bb62", "beam": "d9cdb6", "metal": "4f5a55", "rail": "cdbfa6"},
 }
 ## Sapins du parvis : x, z, hauteur (1 = 9 m). Véhicules garés : modèle, x, z, angle, ligne de peinture (-1 : celle de l'équipement).
 const FIRS: Dictionary = {
@@ -55,6 +60,10 @@ const FIRS: Dictionary = {
 	"cars": [Vector3(-10.6, -8.6, 0.5)],
 	"casino": [Vector3(-10.3, -8.6, 0.6), Vector3(10.2, -8.4, 0.62), Vector3(-8.6, 3.3, 0.24), Vector3(-6.9, 3.5, 0.20), Vector3(3.2, 3.4, 0.20), Vector3(9.8, 3.0, 0.30)],
 	"blanchisserie": [Vector3(-8.4, -6.4, 0.5)],
+	"sherpa": [Vector3(-10.2, -9.0, 0.55), Vector3(10.4, 8.4, 0.32)],
+	"palais": [Vector3(-10.4, -9.2, 0.7), Vector3(10.4, -9.2, 0.66), Vector3(-10.4, 9.0, 0.34), Vector3(10.4, 9.0, 0.34)],
+	"belvedere": [Vector3(-8.4, -8.0, 0.85), Vector3(8.2, -8.2, 0.95), Vector3(-8.8, -3.4, 0.6), Vector3(8.8, -2.6, 0.5)],
+	"palace": [Vector3(-10.8, -9.0, 0.7), Vector3(10.8, -9.0, 0.7), Vector3(-7.6, 9.0, 0.24), Vector3(7.6, 9.0, 0.24)],
 }
 const CARS: Dictionary = {
 	"poste": [["fourgon", 5.6, 2.2, 0.0, -1]],
@@ -66,6 +75,8 @@ const CARS: Dictionary = {
 	"brasserie": [["fourgon", 4.4, 5.0, 0.0, 18]],
 	"fromagerie": [["fourgon", 7.6, 0.6, 0.0, 14]],
 	"blanchisserie": [["fourgon", 1.8, 5.0, 0.0, 14]],
+	"sherpa": [["fourgon", 9.4, -0.8, 180.0, -1], ["citadine", -8.65, 7.3, 0.0, 13], ["break", -3.25, 7.3, 180.0, 17], ["suv", -0.55, 7.3, 0.0, 15]],
+	"palace": [["break", -5.6, 5.9, 90.0, 16], ["suv", 5.8, 5.9, 90.0, 16]],
 }
 
 static func has(id: String) -> bool:

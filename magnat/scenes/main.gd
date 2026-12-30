@@ -242,6 +242,11 @@ func _on_tap(pos: Vector2) -> void:
 				hud._stack.clear()
 				hud.open_page("casino", -1, {})
 				return
+			for mk: Variant in game.prestige.built:
+				if gq >= 0 and int((game.prestige.built[mk] as Dictionary)["p"]) == gq:
+					hud._stack.clear()
+					hud.open_page("empire", -1, {"tab": "prestige"})
+					return
 			build_mode.open_parcel(gq)
 		return
 	# Étiquette « Enchères » : la vente d'abord, pas la fiche de l'immeuble.
@@ -784,6 +789,8 @@ func capture_setup(opts: Dictionary) -> void:
 				_demo_team(String(opts["team"]))
 			if opts.has("casino"):
 				_demo_casino(String(opts["casino"]))
+			if opts.has("empire"):
+				_demo_empire(String(opts["empire"]))
 			if opts.has("party"):
 				_demo_party(String(opts["party"]))
 			if opts.has("rivals"):
@@ -843,6 +850,10 @@ func capture_setup(opts: Dictionary) -> void:
 				rig.yaw_deg = float(opts.get("yaw", "-28"))
 			if opts.has("see"):
 				hud.show_party()
+			if has_meta("civic_seen"):
+				var cv: Array = get_meta("civic_seen") as Array
+				rig.yaw_deg = float(cv[1]) + float(opts.get("turn", "28"))
+				rig.focus_on(Vector3((cv[0] as Vector2).x, 0.0, (cv[0] as Vector2).y), float(opts.get("dist", "60")), 0.0)
 			if opts.has("link"):
 				if game.region.links.is_empty():
 					_capture_group(5)
@@ -899,6 +910,8 @@ func capture_setup(opts: Dictionary) -> void:
 			_capture_hameau(0)
 			if opts.has("casino"):
 				_demo_casino(String(opts["casino"]))
+			if opts.has("empire"):
+				_demo_empire(String(opts["empire"]))
 			if opts.has("party"):
 				_demo_party(String(opts["party"]))
 			build_mode.set_active(true)
@@ -1202,3 +1215,41 @@ func _demo_casino(stage: String) -> void:
 				game.casino.ext[String(e["id"])] = 0
 	hud.close_modal()
 	hud.clear_toasts()
+
+
+## Capture : équipements posés et ouverts tout de suite (« sherpa,palace,mairie »), ventes et alliances prêtes à montrer. « tout » : la liste entière.
+func _demo_empire(what: String) -> void:
+	game.cash += 40000000
+	game.city.tier = 3
+	game.city.domain.level = maxi(6, game.city.domain.level)
+	var ids: PackedStringArray = "mairie,sherpa,palace,palais,belvedere,ecole,poste".split(",") if what == "tout" else what.split(",")
+	for id: String in ids:
+		if City.item(id)["id"] != id or game.city.has_civic(id, false):
+			continue
+		var p: int = Prestige.spot(game)
+		if p < 0:
+			continue
+		if id in ["sherpa"]:
+			game.firms.list.append(Firms._fresh(id, p, 1.0))
+		elif Prestige.is_one(id):
+			game.prestige.create(game, id, p)
+			(game.prestige.built[id] as Dictionary)["paid"] = 3
+		game.city.feature[p] = City.F_CIVIC
+		game.city.civic[str(p)] = {"id": id, "left": 0, "days": 1, "rot": game.city.facing(p)}
+		game.city.version += 1
+	for q: String in Quarters.IDS:
+		game.quarters.note[q] = {"centre": 3.6, "front": 2.7, "adret": 2.1, "granges": 1.2, "bois": 0.6}[q]
+	game.quarters.works["centre"] = {"rues": 0, "patrimoine": 26}
+	game.quarters.focus = "centre"
+	game.rivals.mood[0] = 81
+	game.empire.sign_pact(game, 0, "paix")
+	game.rivals.mood[3] = 66
+	game.empire.sign_pact(game, 3, "paix")
+	game.empire.announce(game)
+	hud.close_modal()
+	hud.clear_toasts()
+	view.refresh()
+	if ids.size() == 1 and what != "tout" and what != "none":
+		for k: Variant in game.city.civic:
+			if String((game.city.civic[k] as Dictionary)["id"]) == what:
+				set_meta("civic_seen", [City.center(int(String(k))), float((game.city.civic[k] as Dictionary)["rot"])])

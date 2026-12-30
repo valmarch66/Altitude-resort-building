@@ -627,6 +627,10 @@ func _show_ghost() -> void:
 		var yc: int = int(game.casino.year(game)["net"])
 		_say("Casino · %s%s · %s · bénéfice estimé %s%s par an. À l'écart des logements, il gênera moins." % [Kit.short_money(int(it["cost"])),
 			", dont prêt %s" % Kit.short_money(int(plan3["loan"])) if int(plan3["loan"]) > 0 else "", Catalog.days(int(it["days"])), "+" if yc >= 0 else "", Kit.short_money(yc)])
+	elif it.has("prestige"):
+		var up: int = game.city.gain_if_open(game, item_pick, sel_parcel)
+		_say("%s · %s en trois tranches · %s · +%s par an.%s" % [String(it["name"]), Kit.short_money(int(it["cost"])), Catalog.days(int(it["days"])), Kit.short_money(Prestige.year(game, item_pick)),
+			" Vos biens et terrains autour prendront +%s." % Kit.short_money(up) if up >= 500 else ""])
 	elif String(it["kind"]) == "civic":
 		var f: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
 		var gain: int = game.city.gain_if_open(game, item_pick, sel_parcel)
@@ -779,7 +783,7 @@ func _rebuild_ctx() -> void:
 			if civ:
 				var ic: int = int(it2["cost"])
 				var lent: Dictionary = game.city.funding(game, item_pick, ic, true)
-				if (it2.has("firm") or it2.has("casino")) and int(lent["loan"]) <= 0:
+				if (it2.has("firm") or it2.has("casino") or it2.has("prestige")) and int(lent["loan"]) <= 0:
 					civic_credit = false
 				else:
 					_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), lent, _show_ghost))

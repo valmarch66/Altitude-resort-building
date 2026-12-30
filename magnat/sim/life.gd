@@ -221,6 +221,8 @@ func crowd(g: Game, id: String, budget: int) -> int:
 	var e: Dictionary = event(id)
 	var base: float = 75.0 + float(g.city.pop) * 0.6 + float(maxi(g.city.tourists, int(g.city.people.ski_cap * 0.35))) * 0.7 + 25.0 * float(g.city.domain.level)
 	base *= float(e["crowd"]) * float(BUDGETS[budget]["crowd"]) * (0.90 + 0.10 * note / 3.4 + fame * 0.004)
+	if g.prestige.is_open(g, "palais"):
+		base *= Prestige.PARTY_CROWD
 	return int(base * (1.0 + 0.06 * float(mini(5, int(editions.get(id, 0))))))
 
 

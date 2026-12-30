@@ -165,7 +165,7 @@ static func _row(hud: Hud, g: Game, f: Dictionary) -> Button:
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tv.add_child(t)
 	var open: bool = Firms.is_open(g, f)
-	var sub: String = "%s · %d emplois" % [Firms.LEVEL_NAME[int(f["level"])], Firms.jobs_of(f)]
+	var sub: String = "%s · %d emplois" % [Firms.size_name(f), Firms.jobs_of(f)]
 	if not open:
 		sub = "Ouverture dans %s" % Catalog.days(int(g.city.civic_at(int(f["p"]))["left"]))
 	elif float(f["share"]) <= 0.0:
@@ -258,7 +258,7 @@ static func firm(hud: Hud, g: Game, p: int, state: Dictionary, body: VBoxContain
 	var share: float = float(f["share"])
 	var open: bool = Firms.is_open(g, f)
 	var out: Dictionary = {"title": Firms.label(f), "live": true,
-		"sub": Firms.holder(f) if share <= 0.0 else "%s · %s à vous" % [Firms.LEVEL_NAME[int(f["level"])], Catalog.pct(share)]}
+		"sub": Firms.holder(f) if share <= 0.0 else "%s · %s à vous" % [Firms.size_name(f), Catalog.pct(share)]}
 	body.add_child(picture(id, 168.0))
 	if not open:
 		var left: int = int(g.city.civic_at(p)["left"])
@@ -356,7 +356,7 @@ static func _grow(hud: Hud, g: Game, f: Dictionary, state: Dictionary, body: VBo
 	var big: Dictionary = Firms.bigger(f)
 	big["paid"] = int(f["paid"]) + cost
 	var more: int = o.year_net(g, big) - o.year_net(g, f)
-	v.add_child(Kit.kv("Passer en %s" % Firms.LEVEL_NAME[int(f["level"]) + 1].to_lower(), Kit.short_money(cost), Kit.INK, true))
+	v.add_child(Kit.kv("Passer en %s" % Firms.size_of(String(f["id"]), int(f["level"]) + 1).to_lower(), Kit.short_money(cost), Kit.INK, true))
 	v.add_child(Kit.kv("Effet sur le bénéfice annuel", _signed(more), _tone(more)))
 	if more < 0:
 		v.add_child(_note("Trop tôt : vous paieriez des salaires sans assez de clients.", Kit.BRASS_DARK))

@@ -47,7 +47,15 @@ const ITEMS: Array[Dictionary] = [
 		"season": [1.3, 1.4, 1.25, 0.8, 0.55, 0.75, 1.1, 1.15, 0.7, 0.55, 0.75, 1.4], "founder": "Vittoz",
 		"blurb": "Draps, serviettes et tournées du matin.", "effect": "Les frais de vos locations à la semaine baissent de 3 points.",
 		"client": "Les hôtels et les meublés de tourisme"},
+	{"id": "sherpa", "name": MARKET, "short": MARKET, "kind": "civic", "firm": true, "cat": "commerce", "cost": 540000, "days": 50, "tier": 0,
+		"peak": 128000, "mat": 0.66, "energy": 0.035, "heads": 7, "fixed": 4200, "drive": [0.22, 0.42, 0.42, 0.0], "nuis": [0.0, 0.0], "family": false,
+		"radius": 120.0, "value": 0.05, "res": 0.10, "com": 0.03, "tour": 0.03, "sizes": ["Supérette", "Supermarché", "Grand marché"],
+		"season": [1.2, 1.3, 1.15, 0.9, 0.75, 0.8, 1.05, 1.1, 0.8, 0.75, 0.85, 1.3], "founder": "Bonnevie",
+		"blurb": "Le supermarché du village : produits frais, pain chaud et raclette.", "effect": "Tout le quartier fait ses courses à pied : +5 % de valeur autour, des familles en plus.",
+		"client": "Les habitants toute l'année, les vacanciers du samedi"},
 ]
+## Nom de l'enseigne du supermarché, à un seul endroit. À la demande de Valentin ; marque existante : accord ou autre nom avant toute sortie.
+const MARKET: String = "Sherpa"
 const LEVEL_CAP: Array[float] = [0.0, 1.0, 1.9, 3.0]        ## capacité par taille
 const LEVEL_COST: Array[float] = [0.0, 1.0, 1.65, 2.35]     ## personnel et frais fixes par taille
 const LEVEL_NAME: Array[String] = ["", "Atelier", "Entreprise", "Manufacture"]
@@ -133,6 +141,16 @@ static func label(f: Dictionary) -> String:
 	return String(item(String(f["id"]))["name"])
 
 
+## Taille en clair : « Atelier », « Entreprise »..., ou les mots du métier.
+static func size_name(f: Dictionary) -> String:
+	return size_of(String(f["id"]), int(f["level"]))
+
+
+static func size_of(id: String, lv: int) -> String:
+	var own: Array = item(id).get("sizes", []) as Array
+	return LEVEL_NAME[lv] if own.is_empty() or lv < 1 else String(own[lv - 1])
+
+
 # ---- Marché et compte d'exploitation ------------------------------------------------------------
 
 func conj() -> float:
@@ -179,6 +197,8 @@ func month(g: Game, f: Dictionary, mi: int) -> Dictionary:
 	var full: float = float(it["peak"]) * vol
 	var sales: float = full * float(PRICES[pr][1])
 	var mat: float = full * float(it["mat"]) * (1.06 if pr == 2 else 1.0)
+	if id == "sherpa" and runs(g, "fromagerie"):
+		mat *= 0.97
 	if id in ["menuiserie", "btp"] and runs(g, "scierie"):
 		mat *= 0.85
 	var energy: float = full * float(it["energy"]) * (0.4 if runs(g, "hydro") else 1.0)
@@ -186,6 +206,9 @@ func month(g: Game, f: Dictionary, mi: int) -> Dictionary:
 	energy -= saved
 	var wages: float = float(it["heads"]) * LEVEL_COST[lv] * float(WAGE) * (0.55 + 0.45 * minf(1.0, vol / LEVEL_CAP[lv]))
 	var fixed: float = float(it["fixed"]) * LEVEL_COST[lv] * (0.85 if g.city.zone[int(f["p"])] == City.Z_ART else 1.0) + float(f.get("lease", 0))
+	if g.empire.united(g, id):
+		fixed *= 1.0 - Empire.SAVE_FIXED
+		wages *= 1.0 - Empire.SAVE_WAGES
 	var costs: float = mat + energy + wages + fixed
 	return {"demand": want, "cap": LEVEL_CAP[lv], "volume": vol, "sales": int(sales), "mat": int(mat), "energy": int(energy), "wages": int(wages),
 		"fixed": int(fixed), "costs": int(costs), "e_saved": int(saved), "ebitda": int(sales) - int(costs)}
@@ -480,7 +503,7 @@ func refresh(g: Game) -> void:
 	for f: Dictionary in list:
 		if is_open(g, f):
 			j += float(jobs_of(f))
-	c.firm_jobs = j + float(g.casino.jobs(g))
+	c.firm_jobs = j + float(g.casino.jobs(g)) + g.prestige.jobs(g)
 	c.night_noise = g.casino.noise(g)
 
 
@@ -643,7 +666,7 @@ func step_day(g: Game) -> void:
 			f["grow"] = int(f["grow"]) - 1
 			if int(f["grow"]) == 0:
 				f["level"] = mini(3, int(f["level"]) + 1)
-				g.push_news("%s passe au rang de %s : capacité de production relevée." % [label(f), LEVEL_NAME[int(f["level"])].to_lower()], "good")
+				g.push_news("%s passe au rang de %s : capacité de production relevée." % [label(f), size_name(f).to_lower()], "good")
 				refresh(g)
 
 
@@ -782,7 +805,7 @@ func _step_npc(g: Game) -> void:
 		return
 	var pick: Array[String] = []
 	for it: Dictionary in ITEMS:
-		if find(String(it["id"])).is_empty() and g.city.tier >= int(it["tier"]):
+		if find(String(it["id"])).is_empty() and g.city.tier >= int(it["tier"]) and bool(it.get("family", true)):
 			pick.append(String(it["id"]))
 	if pick.size() <= 2:
 		return      # il reste toujours des métiers libres pour le joueur

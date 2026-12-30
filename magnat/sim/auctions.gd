@@ -71,7 +71,7 @@ static func _seat(g: Game, l: Lot, v: int) -> void:
 	var lv: int = g.rivals.level
 	var list: Array[Array] = []
 	for i: int in Rivals.total(g):
-		if not g.rivals.active(g, i) or g.rivals.trouble[i] > 0 or l.owner == i + 1 or g.markets.stake(i) >= Markets.BLOCK:
+		if not g.rivals.active(g, i) or g.rivals.trouble[i] > 0 or l.owner == i + 1 or g.empire.at_peace(i) or g.markets.stake(i) >= Markets.BLOCK:
 			continue
 		var like: bool = likes(i, l)
 		var k: float = g.rng.range_float(0.70, 0.94) + (0.08 if like else -0.03) + [-0.07, 0.0, 0.05][lv]

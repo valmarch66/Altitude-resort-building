@@ -6,7 +6,7 @@ extends RefCounted
 const FAMILY: Array[String] = ["", "sol", "val", "forge", "bois", "cime"]
 const KINDS: Dictionary = {"chalet": "chalet", "chalet_luxe": "chalet", "ferme": "chalet", "boutique": "boutique", "commerce": "boutique", "immeuble3": "immeuble3",
 	"immeuble": "immeuble", "residence": "hotel", "hotel": "hotel"}
-const FIRST_ROW: int = 53          ## quatre lignes de teintes par famille, à la suite de CivicLook
+const FIRST_ROW: int = 57          ## quatre lignes de teintes par famille, à la suite de CivicLook
 const FACES: int = 4
 const L_BRICK: int = 12            ## matières dessinées par le shader : brique, zinc à joints debout
 const L_ZINC: int = 13

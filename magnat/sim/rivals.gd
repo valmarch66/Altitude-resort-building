@@ -152,9 +152,16 @@ func _grab_land(g: Game, i: int) -> void:
 	for p: int in City.parcel_count():
 		if c.owner[p] != City.COMMUNE or not c.buildable[p] or not c.is_empty(p) or not c.road_access(p):
 			continue
+		if g.empire.on_sale(p):
+			continue
 		free += 1
 		var s: float = float(c.parcel_price(g, p)) * g.rng.range_float(0.75, 1.2)
-		if level == 2 or mood[i] < 30:
+		if g.empire.at_peace(i):
+			for m0: Vector2 in mine:
+				if m0.distance_to(City.center(p)) < 60.0:
+					s *= 0.2
+					break
+		elif level == 2 or mood[i] < 30:
 			for m: Vector2 in mine:
 				if m.distance_to(City.center(p)) < 60.0:
 					s *= 1.3
@@ -399,9 +406,18 @@ func takeover(g: Game, i: int) -> String:
 	if err != "":
 		return err
 	var price: int = takeover_price(g, i)
-	var total_v: float = float(maxi(1, assets(g, i)))
 	g.cash -= price
 	g.acc["purchases"] = int(g.acc["purchases"]) + price
+	absorb(g, i, price)
+	g.flags["takeover"] = true
+	g.push_news("Vous rachetez %s pour %s : ses biens, ses terrains et ses entreprises sont à vous." % [String(who(i)["name"]), Catalog.money(price)], "goal")
+	g.changed.emit()
+	return ""
+
+
+## Tout ce que possède le concurrent passe au joueur, pour un prix total réparti sur chaque bien (rachat ou fusion).
+func absorb(g: Game, i: int, price: int) -> void:
+	var total_v: float = float(maxi(1, assets(g, i)))
 	g.markets.swap(Markets.rival_id(i), float(assets(g, i)) * (0.86 if trouble[i] > 0 else 1.35) * 0.85)
 	for l: Lot in g.lots:
 		if l.owner == i + 1:
@@ -435,10 +451,6 @@ func takeover(g: Game, i: int) -> String:
 	g.city.version += 1
 	g.firms.refresh(g)
 	Ventures.refresh_effects(g)
-	g.flags["takeover"] = true
-	g.push_news("Vous rachetez %s pour %s : ses biens, ses terrains et ses entreprises sont à vous." % [String(who(i)["name"]), Catalog.money(price)], "goal")
-	g.changed.emit()
-	return ""
 
 
 # ---- Sauvegarde (clé optionnelle « rivals ») --------------------------------------------------------

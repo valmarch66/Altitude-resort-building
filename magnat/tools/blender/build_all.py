@@ -9,6 +9,7 @@ import casino as C
 import decor as D
 import engins as E
 import entreprises as F
+import prestige as R
 import publics as P
 import skieurs as S
 import villages as L
@@ -33,7 +34,7 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
 BLD.update(L.VILLAGES)
-PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS, **C.CASINO}.items()}
+PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS, **C.CASINO, **R.GRANDS}.items()}
 
 
 GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},

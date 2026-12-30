@@ -200,7 +200,9 @@ var credits: Array[Dictionary] = []  ## emprunts d'infrastructure du joueur : {n
 var land_paid: Dictionary = {}       ## prix payé pour vos terrains : parcelle (texte) -> €
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
+var reserved: Array[int] = []      ## parcelles mises aux enchères par la commune (Empire, non sauvegardé ici)
 var build_rebate: float = 0.0      ## remise de vos entreprises sur vos chantiers (Firms.refresh, non sauvegardé)
+var pact_rebate: float = 0.0         ## achats groupés avec un concurrent allié (Empire.refresh, non sauvegardé)
 var team_rebate: float = 0.0        ## remise de votre architecte (Team.refresh, non sauvegardé)
 var team_speed: float = 1.0         ## délai des chantiers avec votre équipe
 var night_noise: float = 0.0        ## tapage du casino (Firms.refresh, non sauvegardé)
@@ -448,13 +450,15 @@ static func item(id: String) -> Dictionary:
 		return Firms.item(id)
 	if id == Casino.ID:
 		return Casino.ITEM
+	if Prestige.is_one(id):
+		return Prestige.item(id)
 	return ITEMS[0]
 
 
 ## Tout le catalogue d'une catégorie (logements, commerces, services publics, transports, loisirs).
 static func items_in(cat: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for it: Dictionary in ITEMS + CIVIC + Firms.ITEMS + [Casino.ITEM]:
+	for it: Dictionary in ITEMS + CIVIC + Firms.ITEMS + [Casino.ITEM] + Prestige.ITEMS:
 		if String(it["cat"]) == cat:
 			out.append(it)
 	return out
@@ -517,7 +521,7 @@ func parcel_price(g: Game, p: int) -> int:
 	for q: int in _neighbors(p):
 		if feature[q] == F_PLACE:
 			v *= 1.08
-	v *= uplift(g, p)
+	v *= uplift(g, p) * g.quarters.lift(district_at(c))
 	v *= g.price_factor / 0.45 * float(Region.PLACES[g.place]["land"])
 	return int(round(v / 500.0)) * 500
 
@@ -543,6 +547,8 @@ func can_buy(p: int) -> String:
 		return "Terrain réservé par un concurrent. Station, puis Concurrence, pour le lui racheter."
 	if owner[p] != COMMUNE or not is_empty(p):
 		return "Cette parcelle n'est pas à vendre."
+	if reserved.has(p):
+		return "La commune la met aux enchères. Station, puis Empire, pour participer."
 	if not buildable[p]:
 		return "Terrain trop pentu : la commune ne le vend pas."
 	return ""
@@ -798,6 +804,7 @@ func demolish(g: Game, p: int, edge: int) -> String:
 			return "Cette entreprise n'est pas entièrement à vous."
 		g.firms.removed(g, p)
 		g.casino.removed(g, p)
+		g.prestige.removed(g, p)
 		civic.erase(str(p))
 		feature[p] = F_NONE
 		_update_demand(g)
@@ -881,9 +888,9 @@ func pending(g: Game) -> Dictionary:
 func priced(it: Dictionary, with_team: bool = true) -> int:
 	var team_cut: float = team_rebate if with_team else 0.0
 	var cost: int = int(it["cost"])
-	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0 and team_cut <= 0.0 and group_rebate <= 0.0 and sectors.is_empty() and site_mult == 1.0):
+	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0 and team_cut <= 0.0 and group_rebate <= 0.0 and sectors.is_empty() and site_mult == 1.0 and pact_rebate <= 0.0):
 		return cost
-	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) * (1.0 - team_cut) * (1.0 - group_rebate) * (1.0 - Sectors.rebate(self)) * site_mult / 5000.0)) * 5000
+	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) * (1.0 - team_cut) * (1.0 - group_rebate) * (1.0 - pact_rebate) * (1.0 - Sectors.rebate(self)) * site_mult / 5000.0)) * 5000
 
 
 ## Fiche d'un projet, réglages compris (voir Promo) : c'est elle qui donne coût, durée et financement.
@@ -925,6 +932,10 @@ func can_build(g: Game, id: String, p: int, spec: Dictionary = {}) -> String:
 		var ce: String = g.casino.build_error(g)
 		if ce != "":
 			return ce
+	elif it.has("prestige"):
+		var pe: String = g.prestige.build_error(g, id)
+		if pe != "":
+			return pe
 	elif kind == "civic" and bool(it["unique"]) and has_civic(id, false):
 		return "La ville a déjà cet équipement : un seul suffit."
 	var permit: String = permit_error(id)
@@ -965,7 +976,7 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 		var plan: Dictionary = funding(g, id, int(it["cost"]), bool(spec.get("credit", false)))
 		if it.has("firm"):
 			Firms._pay(g, int(plan["down"]))
-		elif not it.has("casino"):
+		elif not it.has("casino") and not it.has("prestige"):
 			_pay_public(g, String(it["name"]), plan)
 		feature[p] = F_CIVIC
 		civic[str(p)] = {"id": id, "left": int(it["days"]), "days": int(it["days"]), "rot": rot}
@@ -974,6 +985,8 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 			g.firms.create(g, id, p, plan)
 		elif it.has("casino"):
 			g.casino.create(g, p, plan)
+		elif it.has("prestige"):
+			g.prestige.create(g, id, p)
 		else:
 			g.flags["city_civic"] = true
 		g.push_news(("Votre établissement se construit" if it.has("casino") else "Votre entreprise se construit" if it.has("firm") else "Chantier public lancé") + " : %s, ouverture dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
@@ -1301,6 +1314,8 @@ func funding(g: Game, id: String, cost: int, credit: bool) -> Dictionary:
 		return g.firms.funding(g, id, cost, credit)
 	if id == Casino.ID:
 		return g.casino.funding(g, cost, credit)
+	if Prestige.is_one(id):
+		return g.prestige.funding(g, id)
 	var region: int = int(float(cost) * float(REGION_SHARE.get(id, 0.0)) / 1000.0) * 1000
 	var commune: int = mini(int(float(cost) * COMMUNE_SHARE / 1000.0) * 1000, maxi(0, int(treasury / 1000.0) * 1000))
 	var you: int = cost - region - commune
@@ -1364,7 +1379,7 @@ func _apply_services(g: Game) -> void:
 		if p < 0:
 			continue
 		# Un bien bâti suit son adresse, mais moins fort que le terrain nu.
-		var f: float = (1.0 + service_bonus(p)) * (1.0 + 0.4 * domain.value_bonus(center(p))) * (1.0 + 0.35 * live_bonus(g, p))
+		var f: float = (1.0 + service_bonus(p)) * (1.0 + 0.4 * domain.value_bonus(center(p))) * (1.0 + 0.35 * live_bonus(g, p)) * (1.0 + 0.6 * (g.quarters.lift(district_at(center(p))) - 1.0))
 		var key: String = str(b.id)
 		var old: float = float(applied.get(key, 1.0))
 		if absf(f - old) < 0.0005:
@@ -1726,9 +1741,10 @@ func _grow(g: Game) -> void:
 		var best: int = -1
 		var best_v: float = -1.0
 		for p: int in parcel_count():
-			if zone[p] != z or owner[p] != COMMUNE or not is_empty(p) or not buildable[p] or not road_access(p):
+			if zone[p] != z or owner[p] != COMMUNE or not is_empty(p) or not buildable[p] or not road_access(p) or g.empire.on_sale(p):
 				continue
 			var v: float = float(parcel_price(g, p)) * g.rng.range_float(0.8, 1.2)
+			v *= g.quarters.pull(p)
 			if z == Z_COM and on_avenue(p):
 				v *= 1.25   # les commerces cherchent le passage des avenues
 			if v > best_v:

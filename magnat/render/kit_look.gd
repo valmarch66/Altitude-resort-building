@@ -14,7 +14,7 @@ const MODELS: Dictionary = {
 	"hotel": [20.6, 14.4, 4, [Vector3(-6.2, 17.6, -1.3), Vector3(5.8, 17.6, -1.3)]],
 }
 const PAVILION_W: float = 8.6      ## largeur du corps central des grands programmes
-const ROWS: int = 73               ## façades, peintures, tenues, équipements publics (CivicLook), puis villages (VillageLook)
+const ROWS: int = 77               ## façades, peintures, tenues, équipements publics (CivicLook), puis villages (VillageLook)
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["a31a1e", "1f3d5c", "e2e1dc", "8f959b", "15161a", "5c6166", "2f4a3c", "c2c6cb", "ecebe7"]
 

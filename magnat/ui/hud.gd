@@ -1130,6 +1130,7 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 		["Votre domaine", "%d skieurs par jour" % int(r.get("resort_riders", 0)) if int(r.get("resort_riders", 0)) > 0 else "Pistes au repos", int(r.get("resort", 0))],
 		["Vos entreprises", "%d entreprise%s, impôts et prêts payés" % [int(r.get("firms_n", 0)), "s" if int(r.get("firms_n", 0)) > 1 else ""], int(r.get("firms", 0))],
 		["Votre casino", "Résultat, impôts et prêt payés", int(r.get("casino", 0))],
+		["Vos monuments", "Tour, palais et palace, impôt payé", int(r.get("prestige", 0))],
 		["Vie du village", "Fêtes, courses et champion", int(r.get("life", 0))],
 		["Votre équipe", "%s économisés ce mois" % Catalog.money(int(r.get("team_saved", 0))), -int(r.get("team", 0))],
 		["Vos copromotions", "Mises et retours avec vos partenaires", int(r.get("partners", 0))],
@@ -1141,7 +1142,7 @@ func _report_hameau(v: VBoxContainer, r: Dictionary) -> void:
 	for row: Array in rows:
 		if String(row[0]) == "Vos entreprises" and int(r.get("firms_n", 0)) == 0 and int(row[2]) == 0:
 			continue
-		if String(row[0]) in ["Vie du village", "Votre casino", "Votre équipe", "Vos copromotions", "Vos secteurs", "Votre groupe"] and int(row[2]) == 0:
+		if String(row[0]) in ["Vie du village", "Vos monuments", "Votre casino", "Votre équipe", "Vos copromotions", "Vos secteurs", "Votre groupe"] and int(row[2]) == 0:
 			continue
 		v.add_child(_report_line(String(row[0]), String(row[1]), Catalog.money(int(row[2])) if int(row[2]) <= 0 else "+" + Catalog.money(int(row[2])),
 			Kit.GREEN if int(row[2]) > 0 else (Kit.RED if int(row[2]) < 0 else Kit.SLATE_SOFT)))
