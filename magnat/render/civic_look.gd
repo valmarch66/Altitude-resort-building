@@ -4,7 +4,7 @@ extends RefCounted
 
 const FIRST_ROW: int = 32          ## première ligne de la planche des teintes (KitLook.palette_texture)
 const IDS: Array[String] = ["mairie", "ecole", "poste", "medical", "pompiers", "dechets", "gare", "tourisme", "parc", "fetes", "eglise", "place",
-	"scierie", "menuiserie", "btp", "hydro", "fromagerie", "brasserie", "cars", "blanchisserie"]
+	"scierie", "menuiserie", "btp", "hydro", "fromagerie", "brasserie", "cars", "blanchisserie", "casino"]
 
 ## Teintes par équipement : emplacement -> couleur (la matière reste celle de l'emplacement). Le reste vient de COMMON.
 const COMMON: Dictionary = {"beam": "6f5340", "rail": "9a7752", "siding": "a58258", "frame": "f1e8d8", "stone": "aaa196", "plaster": "efe4cf",
@@ -29,6 +29,7 @@ const TINTS: Dictionary = {
 	"fromagerie": {"siding": "a9804f", "shutter": "9c2f28", "door": "8a3a26", "fabric_a": "c03a30", "chrome": "d08a55", "coat": "b8622e", "letters": "f0c04e", "beam": "6b4a33"},
 	"brasserie": {"plaster": "e3b56c", "siding": "8b6642", "chrome": "d08a55", "coat": "b8622e", "door": "2e4a3a", "shutter": "2e4a3a", "letters": "f2cf7a", "fabric_a": "2e4a3a"},
 	"cars": {"plaster": "e6e2d8", "siding": "8f9aa2", "door": "1f4e7a", "coat": "1f4e7a", "letters": "f3d27c", "shutter": "1f4e7a", "ground": "a9a49c"},
+	"casino": {"plaster": "fbe9c4", "ground": "f1e6d0", "stone": "b9ae9f", "beam": "d8cbb4", "rail": "cdbfa6", "frame": "fbf6ec", "roof": "8b8a86", "chrome": "d9ad55", "door": "5a2329", "fabric_a": "9e2430", "letters": "e8bd62", "metal": "5b6a63", "foliage": "4f7a52"},
 	"blanchisserie": {"plaster": "f1eee6", "siding": "b9d0d6", "door": "3b7d8c", "shutter": "3b7d8c", "coat": "8fc0cc", "fabric_a": "bcdbe2", "fabric_b": "f8f7f2", "letters": "3b7d8c"},
 }
 ## Sapins du parvis : x, z, hauteur (1 = 9 m). Véhicules garés : modèle, x, z, angle, ligne de peinture (-1 : celle de l'équipement).
@@ -52,6 +53,7 @@ const FIRS: Dictionary = {
 	"fromagerie": [Vector3(-8.6, -6.4, 0.6), Vector3(8.6, -6.8, 0.66)],
 	"brasserie": [Vector3(-10.0, -7.6, 0.55), Vector3(10.0, 0.4, 0.4)],
 	"cars": [Vector3(-10.6, -8.6, 0.5)],
+	"casino": [Vector3(-10.3, -8.6, 0.6), Vector3(10.2, -8.4, 0.62), Vector3(-8.6, 3.3, 0.24), Vector3(-6.9, 3.5, 0.20), Vector3(3.2, 3.4, 0.20), Vector3(9.8, 3.0, 0.30)],
 	"blanchisserie": [Vector3(-8.4, -6.4, 0.5)],
 }
 const CARS: Dictionary = {

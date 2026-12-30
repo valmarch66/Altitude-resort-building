@@ -182,11 +182,13 @@ func month(g: Game, f: Dictionary, mi: int) -> Dictionary:
 	if id in ["menuiserie", "btp"] and runs(g, "scierie"):
 		mat *= 0.85
 	var energy: float = full * float(it["energy"]) * (0.4 if runs(g, "hydro") else 1.0)
+	var saved: float = energy * g.team.energy_cut(g)
+	energy -= saved
 	var wages: float = float(it["heads"]) * LEVEL_COST[lv] * float(WAGE) * (0.55 + 0.45 * minf(1.0, vol / LEVEL_CAP[lv]))
 	var fixed: float = float(it["fixed"]) * LEVEL_COST[lv] * (0.85 if g.city.zone[int(f["p"])] == City.Z_ART else 1.0) + float(f.get("lease", 0))
 	var costs: float = mat + energy + wages + fixed
 	return {"demand": want, "cap": LEVEL_CAP[lv], "volume": vol, "sales": int(sales), "mat": int(mat), "energy": int(energy), "wages": int(wages),
-		"fixed": int(fixed), "costs": int(costs), "ebitda": int(sales) - int(costs)}
+		"fixed": int(fixed), "costs": int(costs), "e_saved": int(saved), "ebitda": int(sales) - int(costs)}
 
 
 func year_ebitda(g: Game, f: Dictionary) -> int:
@@ -478,7 +480,8 @@ func refresh(g: Game) -> void:
 	for f: Dictionary in list:
 		if is_open(g, f):
 			j += float(jobs_of(f))
-	c.firm_jobs = j
+	c.firm_jobs = j + float(g.casino.jobs(g))
+	c.night_noise = g.casino.noise(g)
 
 
 func works_factor(g: Game) -> float:
@@ -556,11 +559,11 @@ func month_amort(g: Game, book: bool) -> int:
 ## Impôt du mois sur les loyers et commerces. En société : taux réduit, amortissements, travaux et déficits déduits.
 func property_tax(g: Game, taxable: int, works: int, book: bool = true) -> int:
 	if structure < 1:
-		return maxi(0, int(float(taxable) * Catalog.RENT_TAX))
+		return g.team.after_tax(g, maxi(0, int(float(taxable) * Catalog.RENT_TAX)), book)
 	var base: int = taxable - month_amort(g, book) - works - deficit
 	if book:
 		deficit = maxi(0, -base)
-	return maxi(0, int(float(base) * FIRM_TAX))
+	return g.team.after_tax(g, maxi(0, int(float(base) * FIRM_TAX)), book)
 
 
 func dividend_tax() -> float:
@@ -674,7 +677,8 @@ func _close_firm(g: Game, f: Dictionary, mi: int) -> int:
 	var ln: Array[int] = _step_loan(f, "loan")
 	var base: int = int(r["ebitda"]) - ln[0] - int(float(int(f["paid"])) / 180.0) - int(f["carry"])
 	f["carry"] = maxi(0, -base)
-	var tax: int = maxi(0, int(float(base) * FIRM_TAX))
+	var tax: int = g.team.after_tax(g, maxi(0, int(float(base) * FIRM_TAX)), true, float(f["share"]))
+	g.team.book("energie", int(float(int(r["e_saved"])) * float(f["share"])))
 	var net: int = int(r["ebitda"]) - ln[0] - tax
 	f["cash"] = int(f["cash"]) + int(r["ebitda"]) - ln[1] - tax
 	var share: float = float(f["share"])

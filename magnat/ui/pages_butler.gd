@@ -26,8 +26,11 @@ static func todo_text(g: Game) -> String:
 
 
 static func portrait(id: String, side: float) -> Control:
+	var path: String = "res://assets/people/%s.png" % id
+	if not ResourceLoader.exists(path):
+		return PagesTeam.initials(id, side)
 	var t: TextureRect = TextureRect.new()
-	t.texture = load("res://assets/people/%s.png" % id) as Texture2D
+	t.texture = load(path) as Texture2D
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -126,7 +129,7 @@ static func card(hud: Hud, g: Game) -> PanelContainer:
 		var t2: VBoxContainer = Kit.vbox(4)
 		t2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(t2)
-		t2.add_child(Kit.label("Choisissez votre majordome", "H2"))
+		t2.add_child(Kit.label("Choisissez votre gestionnaire", "H2"))
 		t2.add_child(_note("Il loue vos biens libres, met les loyers à jour, entretient et renégocie vos prêts."))
 		if todo != "":
 			t2.add_child(_note("À faire en ce moment : %s." % todo, Kit.BRASS_DARK))
@@ -149,7 +152,8 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 			body.add_child(Kit.button("Garder %s" % String(Butler.current(g)["name"]), "", func() -> void:
 				state.erase("pick")
 				hud.rerender()))
-		return {"title": "Choisir un majordome", "sub": "Six candidats", "live": true}
+		return {"title": "Gestionnaire de location", "sub": "Six candidats", "live": true}
+	body.add_child(PagesTeam.account(g, Team.RENTAL))
 	body.add_child(_person(hud, g, Butler.current(g), true, state))
 	var acts: HBoxContainer = Kit.hbox(8)
 	var change: Button = Kit.button("Changer de personne", "", func() -> void:
@@ -214,7 +218,7 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 			jv.add_child(Kit.label(String(e["text"]), "Small", true))
 			jv.add_child(_note("aujourd'hui" if ago <= 0 else "il y a %d jour%s" % [ago, "s" if ago > 1 else ""]))
 		body.add_child(jc)
-	return {"title": "Majordome", "sub": "%d bien%s confié%s" % [_count(g), "s" if _count(g) > 1 else "", "s" if _count(g) > 1 else ""] if on else "Pas encore en service", "live": true}
+	return {"title": "Gestionnaire de location", "sub": "%d bien%s confié%s" % [_count(g), "s" if _count(g) > 1 else "", "s" if _count(g) > 1 else ""] if on else "Pas encore en service", "live": true}
 
 
 static func _count(g: Game) -> int:

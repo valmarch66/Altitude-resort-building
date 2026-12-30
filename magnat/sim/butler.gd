@@ -88,14 +88,18 @@ static func fill(g: Game, l: Lot) -> float:
 ## Ce que la personne coûterait ou rapporterait par mois sur le parc actuel, estimation.
 static func forecast(g: Game, p: Dictionary) -> Dictionary:
 	var rent: int = 0
+	var lease: int = 0
 	for l: Lot in g.lots:
 		if l.owner == 0 and not l.selling and not l.butler_off and l.rent_mode != "exploit" and l.venture == "" and l.rent_mode != "":
-			rent += g.est_month_rent(l)
+			if l.rent_mode == "annee":
+				lease += g.est_month_rent(l)      # bail à l'année : rien à remplir en plus
+			else:
+				rent += g.est_month_rent(l)
 	var now: float = float(current(g)["fill"]) + minf(LEARN_MAX, LEARN * float(years(g))) if bool(g.butler.get("on", false)) else 0.0
 	var base: float = float(rent) / (1.0 + now)
 	var gain: int = int(base * float(p["fill"]))
-	var cut: int = int(base * (1.0 + float(p["fill"])) * float(p["fee"]))
-	return {"rent": int(base), "gain": gain, "cut": cut, "net": gain - cut - int(p["wage"])}
+	var cut: int = int((base * (1.0 + float(p["fill"])) + float(lease)) * float(p["fee"]))
+	return {"rent": int(base) + lease, "gain": gain, "cut": cut, "net": gain - cut - int(p["wage"])}
 
 
 static func hire(g: Game, on: bool, who: String = "ines") -> void:
@@ -213,6 +217,7 @@ static func _care(g: Game) -> void:
 		if g.start_works(l, wid, 1) == "":
 			g.cash += off
 			g.acc["works"] = int(g.acc["works"]) - off
+			g.team.book_rental(g, off, 0)
 			_note(g, "%s : %s, %s." % ["Isolation" if wid == "energy" else "Rafraîchissement", _name(g, l), Catalog.money(cost)])
 
 
@@ -229,6 +234,7 @@ static func _loans(g: Game) -> void:
 		if g.renegotiate(l) == "":
 			g.cash += off
 			g.acc["purchases"] = int(g.acc["purchases"]) - off
+			g.team.book_rental(g, off, 0)
 			_note(g, "Prêt renégocié : %s, environ %s d'intérêts en moins par an." % [_name(g, l), Catalog.money(int(gain))])
 
 

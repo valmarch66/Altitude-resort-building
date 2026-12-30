@@ -8,7 +8,7 @@ const FIELDS: Array[String] = ["id", "building", "kind", "label", "surface", "st
 	"invested", "loan_left", "loan_rate", "loan_monthly", "rent_mode", "rent_price", "tenant", "rating", "work_id",
 	"work_days_left", "work_days_total", "work_cost", "work_artisan", "has_spa", "is_new", "month_income", "month_nights",
 	"presold", "presale_price", "review", "review_by", "extended", "agency", "social", "venture", "v_gamme", "v_staff", "v_level",
-	"v_profit", "v_revenue", "butler_off"]
+	"v_profit", "v_revenue", "butler_off", "work_paid"]
 
 var id: int = 0
 var building: int = 0
@@ -54,6 +54,7 @@ var work_days_left: int = 0
 var work_days_total: int = 0
 var work_cost: int = 0
 var work_artisan: int = 1
+var work_paid: int = 0        ## acompte déjà versé pour le chantier en cours
 var has_spa: bool = false
 var is_new: bool = false
 var month_income: int = 0

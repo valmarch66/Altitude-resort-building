@@ -491,6 +491,8 @@ func _demolish_label() -> String:
 	if game.city.feature[sel_parcel] == City.F_CIVIC and not game.firms.at(sel_parcel).is_empty():
 		var fd: Dictionary = game.firms.at(sel_parcel)
 		return "%s : l'entreprise disparaît et son prêt est à solder. La vendre rapporte bien plus." % Firms.label(fd) if float(fd["share"]) >= 0.99 else ""
+	if sel_parcel == game.casino.p:
+		return "Casino : il disparaît avec son autorisation%s." % (", et son prêt est à solder" if game.casino.loan > 0 else "")
 	if game.city.feature[sel_parcel] == City.F_CIVIC:
 		return "%s sélectionnée : ses effets disparaîtront." % String(City.item(String(game.city.civic_at(sel_parcel)["id"]))["name"])
 	if game.city.bld[sel_parcel] >= 0:
@@ -631,6 +633,11 @@ func _show_ghost() -> void:
 			", dont prêt %s" % Kit.short_money(int(plan2["loan"])) if int(plan2["loan"]) > 0 else "", Catalog.days(int(it["days"])), "+" if y >= 0 else "", Kit.short_money(y),
 			" Bruit et camions : préférez une zone d'artisanat à l'écart." if loud > 0.0 else "",
 			"" if game.city.owner[sel_parcel] == City.PLAYER else " Terrain loué à la commune."])
+	elif it.has("casino"):
+		var plan3: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
+		var yc: int = int(game.casino.year(game)["net"])
+		_say("Casino · %s%s · %s · bénéfice estimé %s%s par an. À l'écart des logements, il gênera moins." % [Kit.short_money(int(it["cost"])),
+			", dont prêt %s" % Kit.short_money(int(plan3["loan"])) if int(plan3["loan"]) > 0 else "", Catalog.days(int(it["days"])), "+" if yc >= 0 else "", Kit.short_money(yc)])
 	elif String(it["kind"]) == "civic":
 		var f: Dictionary = game.city.funding(game, item_pick, int(it["cost"]), civic_credit)
 		var gain: int = game.city.gain_if_open(game, item_pick, sel_parcel)
@@ -783,7 +790,7 @@ func _rebuild_ctx() -> void:
 			if civ:
 				var ic: int = int(it2["cost"])
 				var lent: Dictionary = game.city.funding(game, item_pick, ic, true)
-				if it2.has("firm") and int(lent["loan"]) <= 0:
+				if (it2.has("firm") or it2.has("casino")) and int(lent["loan"]) <= 0:
 					civic_credit = false
 				else:
 					_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), lent, _show_ghost))
@@ -1285,6 +1292,14 @@ class ToolGlyph extends Control:
 					var y0: float = 0.2 + 0.22 * (1.0 - absf(t2 * 2.0 - 1.0))
 					draw_colored_polygon(PackedVector2Array([P.call(x0 - 0.07, y0), P.call(x0 + 0.07, y0), P.call(x0, y0 + 0.2)]), c)
 				draw_rect(Rect2(P.call(0.2, 0.66), Vector2(0.6, 0.26) * s), c, false, w)
+			"item_casino":          # dôme, lanternon et façade
+				draw_arc(P.call(0.5, 0.42), s * 0.22, PI, TAU, 18, c, w, true)
+				draw_line(P.call(0.5, 0.2), P.call(0.5, 0.05), c, w, true)
+				draw_rect(Rect2(P.call(0.08, 0.42), Vector2(0.84, 0.5) * s), c, false, w)
+				for xk: float in [0.26, 0.5, 0.74]:
+					draw_arc(P.call(xk, 0.68), s * 0.08, PI, TAU, 10, c, w * 0.8, true)
+					draw_line(P.call(xk - 0.08, 0.68), P.call(xk - 0.08, 0.92), c, w * 0.8, true)
+					draw_line(P.call(xk + 0.08, 0.68), P.call(xk + 0.08, 0.92), c, w * 0.8, true)
 			"item_place":
 				draw_arc(P.call(0.5, 0.62), s * 0.3, PI, TAU, 16, c, w, true)
 				draw_line(P.call(0.2, 0.62), P.call(0.8, 0.62), c, w, true)

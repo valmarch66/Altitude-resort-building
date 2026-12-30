@@ -101,7 +101,7 @@ func _ready() -> void:
 	guide = Guide.new()
 	hud.add_child(guide)
 	guide.setup(game, hud, build_mode, rig)
-	hud.site_asked.connect(func(item: String, p: int) -> void: guide._open_build("entreprise", item, p))
+	hud.site_asked.connect(func(item: String, p: int) -> void: guide._open_build(String(City.item(item)["cat"]), item, p))
 	game.month_closed.connect(func(_r: Dictionary) -> void: SaveStore.write(game))
 	get_viewport().size_changed.connect(_on_resize)
 	_on_resize()
@@ -226,6 +226,10 @@ func _on_tap(pos: Vector2) -> void:
 			if not game.firms.at(gq).is_empty():
 				hud._stack.clear()
 				hud.open_page("firm", gq, {})
+				return
+			if gq >= 0 and gq == game.casino.p:
+				hud._stack.clear()
+				hud.open_page("casino", -1, {})
 				return
 			build_mode.open_parcel(gq)
 		return
@@ -704,6 +708,10 @@ func capture_setup(opts: Dictionary) -> void:
 				hud.clear_toasts()
 			if opts.has("firms"):
 				_demo_firms(String(opts["firms"]))
+			if opts.has("team"):
+				_demo_team(String(opts["team"]))
+			if opts.has("casino"):
+				_demo_casino(String(opts["casino"]))
 			if opts.has("rivals"):
 				for rd: int in int(opts["rivals"]):
 					game.step_day()
@@ -794,6 +802,8 @@ func capture_setup(opts: Dictionary) -> void:
 			return
 		if p == "hameau_civic":
 			_capture_hameau(0)
+			if opts.has("casino"):
+				_demo_casino(String(opts["casino"]))
 			build_mode.set_active(true)
 			build_mode.set_tool("build")
 			var cp: int = game.guide_parcel("mairie")
@@ -1043,3 +1053,37 @@ func _demo_firms(list: String) -> void:
 	hud.close_modal()
 	hud.clear_toasts()
 	view.refresh()
+
+
+## Capture : équipe embauchée (« alix,clara ») puis deux mois de comptes.
+func _demo_team(who: String) -> void:
+	game.cash += 900000
+	for id: String in who.split(",", false):
+		game.team.hire(game, id)
+	for l: Lot in game.my_lots():
+		if not l.in_works():
+			game.start_works(l, "refresh", 1)
+			break
+	for d: int in 75:
+		game.step_day()
+	hud.close_modal()
+	hud.clear_toasts()
+
+
+## Capture : casino « ask » (conditions), « ok » (autorisé), « build » (chantier), « open » (en service), « full » (agrandi).
+func _demo_casino(stage: String) -> void:
+	game.cash += 30000000
+	game.city.domain.level = 5
+	if stage == "ask":
+		return
+	game.city.tier = 2
+	game.casino.file = 0
+	if stage != "ok":
+		game.city.start_build(game, Casino.ID, game.casino.spot(game), 0.0, {})
+		for d: int in (40 if stage == "build" else 185):
+			game.step_day()
+		if stage == "full":
+			for e: Dictionary in Casino.EXTS:
+				game.casino.ext[String(e["id"])] = 0
+	hud.close_modal()
+	hud.clear_toasts()

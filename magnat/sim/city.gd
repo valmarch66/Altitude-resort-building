@@ -201,6 +201,9 @@ var land_paid: Dictionary = {}       ## prix payé pour vos terrains : parcelle 
 var budget: Dictionary = {}      ## dernier bilan mensuel de la commune (voir month_budget)
 var line_version: int = 0
 var build_rebate: float = 0.0      ## remise de vos entreprises sur vos chantiers (Firms.refresh, non sauvegardé)
+var team_rebate: float = 0.0        ## remise de votre architecte (Team.refresh, non sauvegardé)
+var team_speed: float = 1.0         ## délai des chantiers avec votre équipe
+var night_noise: float = 0.0        ## tapage du casino (Firms.refresh, non sauvegardé)
 var group_rebate: float = 0.0       ## remise de la centrale d'achats du groupe (Region.refresh, non sauvegardé)
 var site_mult: float = float(Region.PLACES[place]["build"])   ## prix des chantiers sur ce territoire
 var sectors: Dictionary = {}        ## secteurs hors grille (sim/sectors.gd), clé optionnelle
@@ -443,13 +446,15 @@ static func item(id: String) -> Dictionary:
 			return it2
 	if Firms.is_firm(id):
 		return Firms.item(id)
+	if id == Casino.ID:
+		return Casino.ITEM
 	return ITEMS[0]
 
 
 ## Tout le catalogue d'une catégorie (logements, commerces, services publics, transports, loisirs).
 static func items_in(cat: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for it: Dictionary in ITEMS + CIVIC + Firms.ITEMS:
+	for it: Dictionary in ITEMS + CIVIC + Firms.ITEMS + [Casino.ITEM]:
 		if String(it["cat"]) == cat:
 			out.append(it)
 	return out
@@ -792,6 +797,7 @@ func demolish(g: Game, p: int, edge: int) -> String:
 		if it.has("firm") and float(g.firms.at(p).get("share", 0.0)) < 0.99:
 			return "Cette entreprise n'est pas entièrement à vous."
 		g.firms.removed(g, p)
+		g.casino.removed(g, p)
 		civic.erase(str(p))
 		feature[p] = F_NONE
 		_update_demand(g)
@@ -872,20 +878,23 @@ func pending(g: Game) -> Dictionary:
 
 
 ## Coût du jour : les entreprises augmentent leurs prix quand la ville grandit (services publics et places exceptés).
-func priced(it: Dictionary) -> int:
+func priced(it: Dictionary, with_team: bool = true) -> int:
+	var team_cut: float = team_rebate if with_team else 0.0
 	var cost: int = int(it["cost"])
-	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0 and group_rebate <= 0.0 and sectors.is_empty() and site_mult == 1.0):
+	if String(it["kind"]) in ["civic", "place"] or (cost_index <= 1.0 and build_rebate <= 0.0 and team_cut <= 0.0 and group_rebate <= 0.0 and sectors.is_empty() and site_mult == 1.0):
 		return cost
-	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) * (1.0 - group_rebate) * (1.0 - Sectors.rebate(self)) * site_mult / 5000.0)) * 5000
+	return int(round(float(cost) * maxf(1.0, cost_index) * (1.0 - build_rebate) * (1.0 - team_cut) * (1.0 - group_rebate) * (1.0 - Sectors.rebate(self)) * site_mult / 5000.0)) * 5000
 
 
 ## Fiche d'un projet, réglages compris (voir Promo) : c'est elle qui donne coût, durée et financement.
 func project(id: String, spec: Dictionary) -> Dictionary:
 	var sp: Dictionary = Promo.clean(self, id, spec)
 	var it: Dictionary = Promo.item_for(id, sp)
+	var bare: int = priced(it, false)
 	it["cost"] = priced(it)
-	if build_speed < 1.0 and not String(it["kind"]) in ["civic", "place"]:
-		it["days"] = maxi(1, int(round(float(int(it["days"])) * build_speed)))
+	it["team_saved"] = bare - int(it["cost"])
+	if build_speed * team_speed < 1.0 and not String(it["kind"]) in ["civic", "place"]:
+		it["days"] = maxi(1, int(round(float(int(it["days"])) * build_speed * team_speed)))
 	it["spec"] = sp
 	return it
 
@@ -912,6 +921,10 @@ func can_build(g: Game, id: String, p: int, spec: Dictionary = {}) -> String:
 		var fe: String = g.firms.create_error(g, id)
 		if fe != "":
 			return fe
+	elif it.has("casino"):
+		var ce: String = g.casino.build_error(g)
+		if ce != "":
+			return ce
 	elif kind == "civic" and bool(it["unique"]) and has_civic(id, false):
 		return "La ville a déjà cet équipement : un seul suffit."
 	var permit: String = permit_error(id)
@@ -952,21 +965,25 @@ func start_build(g: Game, id: String, p: int, rot: float, spec: Dictionary = {})
 		var plan: Dictionary = funding(g, id, int(it["cost"]), bool(spec.get("credit", false)))
 		if it.has("firm"):
 			Firms._pay(g, int(plan["down"]))
-		else:
+		elif not it.has("casino"):
 			_pay_public(g, String(it["name"]), plan)
 		feature[p] = F_CIVIC
 		civic[str(p)] = {"id": id, "left": int(it["days"]), "days": int(it["days"]), "rot": rot}
 		version += 1
 		if it.has("firm"):
 			g.firms.create(g, id, p, plan)
+		elif it.has("casino"):
+			g.casino.create(g, p, plan)
 		else:
 			g.flags["city_civic"] = true
-		g.push_news(("Votre entreprise se construit" if it.has("firm") else "Chantier public lancé") + " : %s, ouverture dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
+		g.push_news(("Votre établissement se construit" if it.has("casino") else "Votre entreprise se construit" if it.has("firm") else "Chantier public lancé") + " : %s, ouverture dans %s." % [String(it["name"]).to_lower(), Catalog.days(int(it["days"]))], "info")
 		g.changed.emit()
 		return ""
 	var down: int = int(finance(g, it)["down"])
 	g.cash -= down
 	g.acc["build"] = int(g.acc["build"]) + down
+	g.team.order_build(int(it["cost"]))
+	g.team.book("architecte", int(it["team_saved"]))
 	if String(it["kind"]) == "place":
 		feature[p] = F_PLACE
 		version += 1
@@ -1194,6 +1211,8 @@ func service_bonus(p: int) -> float:
 			var nu: Array = Firms.item(String(e["id"]))["nuis"] as Array   # bruit et poids lourds, moitié moins en zone d'artisanat
 			if center(int(String(k))).distance_to(c) < float(nu[0]):
 				v -= float(nu[1]) * (0.5 if zone[int(String(k))] == Z_ART else 1.0)
+		elif night_noise > 0.0 and String(e["id"]) == Casino.ID and int(String(k)) != p and center(int(String(k))).distance_to(c) < Casino.NOISE_M:
+			v -= night_noise                          # soirées du casino
 	return clampf(v, -0.1, SERVICE_CAP)
 
 
@@ -1280,6 +1299,8 @@ func gain_if_open(g: Game, id: String, p: int) -> int:
 func funding(g: Game, id: String, cost: int, credit: bool) -> Dictionary:
 	if Firms.is_firm(id):
 		return g.firms.funding(g, id, cost, credit)
+	if id == Casino.ID:
+		return g.casino.funding(g, cost, credit)
 	var region: int = int(float(cost) * float(REGION_SHARE.get(id, 0.0)) / 1000.0) * 1000
 	var commune: int = mini(int(float(cost) * COMMUNE_SHARE / 1000.0) * 1000, maxi(0, int(treasury / 1000.0) * 1000))
 	var you: int = cost - region - commune
@@ -1652,7 +1673,7 @@ func _update_demand(g: Game) -> void:
 		civ_attract += float(item(id).get("attract", 0.0))
 	if rail_open():
 		civ_attract += 8.0
-	civ_attract += g.firms.attract(g) + Sectors.charm(self) + float(Region.PLACES[g.place]["charm"])
+	civ_attract += g.casino.charm(g) + g.firms.attract(g) + Sectors.charm(self) + float(Region.PLACES[g.place]["charm"])
 	g.attract = clampf(lerpf(g.attract, 34.0 + float(_places()) * 3.0 + float(mini(shops, 16)) * 1.5 + float(tier) * 6.0 + civ_attract, 0.15), 0.0, 100.0)
 	g.attract = clampf(g.attract + domain.attract_bonus() * 0.15, 0.0, 100.0)   # domaine skiable du joueur
 	_apply_services(g)

@@ -19,6 +19,16 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
   Un personnage = une entrée de `gens.js`. Les anciens scripts Blender `portraits.py` et `salle.py` ne servent plus.
 - Fluidité et lisibilité sur un vrai iPhone : NON VÉRIFIÉES.
 
+## « Mon équipe » et casino (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+- Équipe (`sim/team.gd`, `ui/pages_team.gd`, clé facultative « team ») : gestionnaire de location (l'ancien majordome, `sim/butler.gd`, inchangé), architecte, fiscaliste,
+  courtier, ingénieure énergie, conducteur de travaux. Bandeau des six postes en tête de « Mon patrimoine » et dans « Mes biens ».
+  Chaque économie est comptée quand la dépense est payée (`Team.book`) ; l'estimation avant embauche (`Team.forecast`) part du patrimoine et des travaux des douze derniers mois.
+  Efficacité de moitié à l'arrivée, pleine après trois mois. Portraits `assets/people/<id>.png`, initiales si l'image manque.
+- `Lot.work_paid` garde l'acompte d'un chantier : une remise qui change pendant les travaux ne fausse plus le solde.
+- Casino (`sim/casino.gd`, `ui/pages_casino.gd`, clé facultative « casino ») : autorisation (rang Commune, station niveau 4, relation 55), 3,2 M€, trois agrandissements,
+  trois clientèles, prélèvement public de 20 à 70 % par tranche. Un seul par village, aucun jeu de mise pour le joueur. Bâtiment : `tools/blender/casino.py`.
+- Équilibrage : `tools/balance_team.gd` (`-- --station`, `-- --hire`). Casino : environ 11 à 18 % par an dans une station pleine, à perte dans un petit village.
+
 ## Phase 7, première livraison (30 déc. 2026, nuit) : EN ATTENTE DE VALIDATION de Valentin
 - Ski : `sim/ski_plan.gd`, station en dix niveaux proposés par le jeu (pistes et remontées fixées à chaque niveau ; le tracé libre n'est plus demandé au joueur).
   Le versant est élargi (environ 1 300 m), les skieurs sont dessinés au même plan que la neige, la file d'attente est devant le départ, côté village.

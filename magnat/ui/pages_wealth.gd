@@ -32,8 +32,8 @@ static func assets(g: Game) -> Dictionary:
 			d["terrain"] = int(d["terrain"]) + g.plot_value(b) + b.cost_paid
 	if g.city != null:
 		d["terrain"] = int(d["terrain"]) + int(g.city.pending(g)["paid"]) + g.city.land_value(g) + Sectors.worth(g.city)
-		d["debt"] = int(d["debt"]) + g.city.credit_debt() + g.firms.loan_debt()
-		d["firms"] = g.firms.value(g)
+		d["debt"] = int(d["debt"]) + g.city.credit_debt() + g.firms.loan_debt() + g.casino.loan_left()
+		d["firms"] = g.firms.value(g) + g.casino.worth(g)
 		d["placement"] = int(d["placement"]) + g.firms.deposit + g.rivals.deals_value()
 	return d
 
@@ -46,7 +46,7 @@ static func month_flow(g: Game) -> Array[Array]:
 	var charges: int = 0
 	var interest: int = 0
 	for l: Lot in g.my_lots():
-		charges += int(float(l.surface) * float(Catalog.CHARGES_M2_YEAR) / 12.0 * (0.5 if l.kind == "hotel" else (0.3 if l.kind == "venue" else 1.0)))
+		charges += Game.lot_charges(l)
 		interest += int(float(l.loan_left) * l.loan_rate / 1200.0)
 		if l.rent_mode == "exploit":
 			shops += g.est_month_rent(l)
@@ -75,8 +75,16 @@ static func month_flow(g: Game) -> Array[Array]:
 	var inv: int = int(float(g.markets.yearly_income(g)) / 12.0 * (1.0 - Catalog.FLAT_TAX))
 	if inv > 0:
 		out.append(["Placements", inv])
+	if g.casino.is_open(g):
+		out.append(["Casino", int(float(int(g.casino.year(g)["net"])) / 12.0) + int(float(g.casino.loan) * g.casino.rate / 1200.0)])
+	charges = g.team.after_charges(g, charges, false)
+	var rebate: int = g.team.loan_rebate(g, false)
+	interest -= rebate
 	out.append(["Charges des biens", -charges])
-	out.append(["Majordome et agences", -(fees + Butler.month_wage(g))])
+	out.append(["Votre équipe", -g.team.wages(g)])
+	if rebate > 0:
+		out.append(["Intérêts rendus par votre courtier", rebate])
+	out.append(["Gestion des locations", -(fees + Butler.month_wage(g))])
 	out.append(["Mensualités des prêts", -g.monthly_debt()])
 	out.append(["Impôt sur les loyers", -g.firms.property_tax(g, rent + shops - fees - Butler.month_wage(g) - charges - interest, 0, false)])
 	return out
@@ -124,6 +132,7 @@ static func todo(g: Game) -> Array[Array]:
 
 
 static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> Dictionary:
+	body.add_child(PagesTeam.faces(hud, g))
 	var d: Dictionary = assets(g)
 	var net: int = g.net_worth()
 	var hist: Array[int] = g.worth_history
