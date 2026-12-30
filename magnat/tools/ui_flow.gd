@@ -841,7 +841,7 @@ func _region() -> void:
 	game.city.tier = maxi(1, game.city.tier)
 	game.cash = 30000000
 	hud.set_speed(0)
-	await _press("Région")
+	await _press("Carte de la région")
 	_check(hud.map != null and hud.has_modal(), "carte ouverte, temps arrêté")
 	await _press("Soléane")
 	await _press("600 k€")

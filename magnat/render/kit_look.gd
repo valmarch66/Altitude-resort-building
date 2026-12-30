@@ -73,6 +73,7 @@ static func instanced_material() -> ShaderMaterial:
 	m.shader = load("res://render/street/alpine.gdshader") as Shader
 	m.set_shader_parameter("mat_a", albedo())
 	m.set_shader_parameter("mat_n", normals())
+	m.set_shader_parameter("snow_tex", load("res://assets/street/neige.webp") as Texture2D)
 	m.set_shader_parameter("pal", palette_texture())
 	m.set_shader_parameter("use_pal", 1.0)
 	return m
@@ -87,6 +88,7 @@ static func tree_material() -> ShaderMaterial:
 	m.set_shader_parameter("tree", 1.0)
 	m.set_shader_parameter("mat_a", albedo())
 	m.set_shader_parameter("mat_n", normals())
+	m.set_shader_parameter("snow_tex", load("res://assets/street/neige.webp") as Texture2D)
 	return m
 
 

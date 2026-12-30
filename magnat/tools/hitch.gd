@@ -27,6 +27,7 @@ func _run() -> void:
 	hud.close_sheet()
 	RenderingServer.render_loop_enabled = false   # demande --fixed-fps 60 ; à retirer si le jeu gagne des particules GPU
 	hud.set_speed(int(opts.get("speed", "1")))
+	(main.get("view") as StationView).trace = true
 	var all: PackedFloat32Array = PackedFloat32Array()
 	var last: int = Time.get_ticks_usec()
 	var bad: Dictionary = {}

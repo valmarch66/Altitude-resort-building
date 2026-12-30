@@ -54,7 +54,7 @@ void fragment() {
 		vec4 mid = texture(snow_tex, p / 47.0);
 		vec4 fin = texture(snow_tex, p / 24.0);
 		vec2 bg = big.rg * 2.0 - 1.0;
-		vec2 sl = vec2(bg.x * 0.80 + bg.y * 0.60, bg.y * 0.80 - bg.x * 0.60) * 0.60 + (mid.rg * 2.0 - 1.0) * 0.40 + (fin.rg * 2.0 - 1.0) * 0.30 * close;
+		vec2 sl = vec2(bg.x * 0.80 + bg.y * 0.60, bg.y * 0.80 - bg.x * 0.60) * mix(0.60, 0.34, smoothstep(160.0, 420.0, dist)) + (mid.rg * 2.0 - 1.0) * 0.40 + (fin.rg * 2.0 - 1.0) * 0.30 * close;
 		sl *= graze / (1.0 + length(sl) * 0.8);
 		float tr = (fin.a - 0.502) * smoothstep(0.50, 0.62, a) * (1.0 - steep) * close;
 		n = normalize(n - vec3(sl.x, 0.0, sl.y) * mix(1.0, 0.45, steep) * snow * (1.0 - rock));

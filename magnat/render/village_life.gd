@@ -586,7 +586,7 @@ static func meadow_candidates() -> Array[Array]:
 		var c: Vector2 = City.center(p)
 		var h: float = float(SimRng.hash2(p, 1, 3131) % 10000) / 10000.0
 		var h2: float = float(SimRng.hash2(p, 2, 3131) % 10000) / 10000.0
-		if h < 0.13:
+		if h < 0.05:
 			var o: Vector2 = Vector2(h2 - 0.5, float(SimRng.hash2(p, 3, 3131) % 1000) / 1000.0 - 0.5) * 9.0
 			var at: Vector2 = c + o
 			var rot: float = (0.0 if h2 < 0.5 else PI * 0.5) + (h2 - 0.5) * 0.3

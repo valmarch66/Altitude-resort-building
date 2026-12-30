@@ -58,7 +58,11 @@ static func raw(id: String) -> Dictionary:
 	if _raw.has(id):
 		return _raw[id] as Dictionary
 	var f: FileAccess = FileAccess.open(DIR + id + ".pkm", FileAccess.READ)
-	if f == null or f.get_buffer(4).get_string_from_ascii() != "PKM1":
+	var magic: String = f.get_buffer(4).get_string_from_ascii() if f != null else ""
+	if magic == "PKM2":
+		_raw[id] = _raw2(f)
+		return _raw[id] as Dictionary
+	if magic != "PKM1":
 		push_error("Modèle illisible : " + id)
 		return {}
 	var nv: int = f.get_32()
@@ -81,6 +85,28 @@ static func raw(id: String) -> Dictionary:
 	var d: Dictionary = {"p": p, "n": n, "u": u, "s": b.slice(o, o + nv), "a": b.slice(o + nv, o + nv * 2),
 		"x": b.slice(o + nv * 2, o + nv * 3), "i": b.slice(o + nv * 3, o + nv * 3 + ni * 4).to_int32_array()}
 	_raw[id] = d
+	return d
+
+
+## Format « PKM2 » (tools/pack_models.gd) pour les gros modèles : tout est déjà en nombres flottants, donc lu d'un bloc.
+## Un hôtel de 88 000 sommets s'ouvre ainsi sans arrêter l'image, là où la boucle ci-dessus prenait 50 ms.
+static func _raw2(f: FileAccess) -> Dictionary:
+	var nv: int = f.get_32()
+	var ni: int = f.get_32()
+	var size: int = f.get_32()
+	var b: PackedByteArray = f.get_buffer(f.get_length() - f.get_position()).decompress(size, FileAccess.COMPRESSION_ZSTD)
+	var d: Dictionary = {}
+	var o: int = 0
+	for e: Array in [["p", 12], ["n", 12], ["u", 8], ["u2", 8], ["c", 16], ["s", 1], ["a", 1], ["x", 1], ["i", 4]]:
+		var n: int = (ni if String(e[0]) == "i" else nv) * int(e[1])
+		var part: PackedByteArray = b.slice(o, o + n)
+		o += n
+		match String(e[0]):
+			"p", "n": d[e[0]] = part.to_vector3_array()
+			"u", "u2": d[e[0]] = part.to_vector2_array()
+			"c": d["c"] = part.to_color_array()
+			"i": d["i"] = part.to_int32_array()
+			_: d[e[0]] = part
 	return d
 
 
@@ -121,6 +147,8 @@ static func build_slots(id: String) -> ArrayMesh:
 	var d: Dictionary = raw(id)
 	if d.is_empty():
 		return ArrayMesh.new()
+	if d.has("c"):
+		return _mesh(d["p"], d["n"], d["u"], d["u2"], d["c"], d["i"])
 	var s: PackedByteArray = d["s"]
 	var ao: PackedByteArray = d["a"]
 	var x: PackedByteArray = d["x"]
@@ -183,3 +211,9 @@ static func split_z(src: ArrayMesh, step: float) -> Array[ArrayMesh]:
 			ni.append(int(map[v]))
 		out.append(_mesh(np, nn, nu, nu2, nc, ni))
 	return out
+
+
+## Libère les données brutes d'un gros modèle une fois son maillage créé (plusieurs mégaoctets chacun).
+static func forget(id: String) -> void:
+	if _raw.has(id) and (_raw[id] as Dictionary).has("c"):
+		_raw.erase(id)

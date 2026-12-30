@@ -86,6 +86,19 @@ func _draw() -> void:
 		"mountain":
 			draw_colored_polygon(PackedVector2Array([Vector2(1, 21), Vector2(9, 7), Vector2(13, 13), Vector2(16, 9), Vector2(23, 21)]), c)
 			draw_colored_polygon(PackedVector2Array([Vector2(9, 7), Vector2(11.4, 11), Vector2(9.5, 10), Vector2(7.6, 11.2)]), Color(1, 1, 1, 0.85))
+		"layers":
+			for i: int in 3:
+				var y: float = 16.0 - 4.5 * float(i)
+				var top: PackedVector2Array = PackedVector2Array([Vector2(2.5, y), Vector2(12, y - 5.0), Vector2(21.5, y), Vector2(12, y + 5.0)])
+				if i == 2:
+					draw_colored_polygon(top, c)
+				else:
+					draw_polyline(PackedVector2Array([top[0], top[3], top[2]]), c, w, true)
+		"map":
+			draw_polyline(PackedVector2Array([Vector2(3, 6), Vector2(9, 4), Vector2(15, 6.5), Vector2(21, 4.5), Vector2(21, 18), Vector2(15, 20), Vector2(9, 17.5),
+				Vector2(3, 19.5), Vector2(3, 6)]), c, w, true)
+			draw_line(Vector2(9, 4), Vector2(9, 17.5), c, w * 0.8, true)
+			draw_line(Vector2(15, 6.5), Vector2(15, 20), c, w * 0.8, true)
 		"play":
 			draw_colored_polygon(PackedVector2Array([Vector2(8, 5), Vector2(19, 12), Vector2(8, 19)]), c)
 		"fast":

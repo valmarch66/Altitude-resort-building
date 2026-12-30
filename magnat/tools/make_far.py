@@ -11,6 +11,7 @@ D = "assets/street/"
 
 def read(p):
     b = open(p, "rb").read()
+    assert b[:4] == b"PKM1", p + " : déjà converti, relancer Blender d'abord"
     nv, ni, _ = struct.unpack("<III", b[4:16])
     r = zlib.decompress(b[16:])
     o = 0

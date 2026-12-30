@@ -111,6 +111,8 @@ func _layout() -> void:
 	var tight: bool = size.x < 372.0
 	_cash.add_theme_font_size_override("font_size", 18 if tight else 21)
 	_worth.add_theme_font_size_override("font_size", 15 if tight else 17)
+	if game.city != null and tight == _pop_label.text.contains("%"):
+		refresh_bar.call_deferred()
 	(_cash.get_parent().get_parent() as HBoxContainer).add_theme_constant_override("separation", 6 if tight else 10)
 	for sb: Button in _speed_btns:
 		sb.custom_minimum_size = Vector2(38.0 if tight else 44.0, 44.0)
@@ -136,7 +138,7 @@ func _layout() -> void:
 		_sheet.position = Vector2(0.0, size.y - sh_h)
 
 
-## Boussole au-dessus du bouton des calques, ou au-dessus du bandeau Construire (`floor_y`).
+## Boussole au-dessus des boutons ronds, ou au-dessus du bandeau Construire (`floor_y`).
 func place_compass(floor_y: float) -> void:
 	_compass_floor = floor_y
 	_layer_btn.visible = floor_y < 0.0
@@ -271,23 +273,26 @@ func _cancel_gui_press() -> void:
 func _build_layer_btn() -> void:
 	_layer_btn = Kit.button("Prix au m²", "Ghost")
 	_layer_btn.toggle_mode = true
-	_layer_btn.custom_minimum_size = Vector2(118, 44)
-	var sb: StyleBoxFlat = Kit.glass(22, 10.0)
+	_layer_btn.custom_minimum_size = Vector2(ROUND, ROUND)
+	var sb: StyleBoxFlat = Kit.glass(23, 10.0)
 	for fc: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		_layer_btn.add_theme_color_override(fc, Color.WHITE)
 	_layer_btn.add_theme_font_size_override("font_size", 14)
 	_layer_btn.add_theme_stylebox_override("normal", sb)
 	_layer_btn.add_theme_stylebox_override("hover", sb)
 	_layer_btn.toggled.connect(_on_layer_toggled)
+	_layer_icon = _round_icon(_layer_btn, "layers")
 	add_child(_layer_btn)
 	move_child(_layer_btn, markers.get_index() + 1)
-	_map_btn = Kit.button("Région", "Ghost", open_map)
-	_map_btn.custom_minimum_size = Vector2(92, 44)
+	_map_btn = Kit.button("", "Ghost", open_map)
+	_map_btn.custom_minimum_size = Vector2(ROUND, ROUND)
+	_map_btn.tooltip_text = "Carte de la région"
 	for st: String in ["normal", "hover", "pressed"]:
 		_map_btn.add_theme_stylebox_override(st, sb)
 	for fc2: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		_map_btn.add_theme_color_override(fc2, Color.WHITE)
 	_map_btn.add_theme_font_size_override("font_size", 14)
+	_round_icon(_map_btn, "map")
 	add_child(_map_btn)
 	move_child(_map_btn, markers.get_index() + 1)
 	_sale_btn = Button.new()
@@ -326,9 +331,33 @@ func _on_layer_toggled(on: bool) -> void:
 		var order: Array[String] = ["", "price", "sat", "demand"]
 		markers.layer = order[(order.find(markers.layer) + 1) % order.size()]
 		_layer_btn.set_pressed_no_signal(markers.layer != "")
-	_layer_btn.text = {"": "Calques" if game.city != null else "Prix au m²", "price": "Prix au m²", "sat": "Satisfaction",
-		"demand": "Demande"}[markers.layer]
+	_sync_layer_btn()
 	markers.queue_redraw()
+
+
+## Bouton rond tant qu'aucun calque n'est affiché ; il s'allonge pour nommer le calque en cours.
+func _sync_layer_btn() -> void:
+	var t: String = {"": "", "price": "Prix au m²", "sat": "Satisfaction", "demand": "Demande"}[markers.layer]
+	_layer_btn.tooltip_text = "Calques" if game.city != null else "Prix au m²"
+	if _layer_btn.text == t:
+		return
+	_layer_btn.text = t
+	_layer_icon.visible = t == ""
+	_layer_btn.size = Vector2.ZERO
+	_layer_btn.reset_size()
+	_layout()
+
+
+const ROUND: float = 46.0
+var _layer_icon: Icon
+
+
+func _round_icon(b: Button, id: String) -> Icon:
+	var ic: Icon = Icon.make(id, Color.WHITE, 22.0)
+	ic.size = Vector2(22.0, 22.0)
+	ic.position = Vector2(ROUND - 22.0, ROUND - 22.0) * 0.5
+	b.add_child(ic)
+	return ic
 
 
 func _notification(what: int) -> void:
@@ -480,12 +509,11 @@ func refresh_bar() -> void:
 	_season.text = "· " + game.season_label()
 	_rank.text = game.rank_name().to_upper()
 	_pop_btn.visible = game.city != null
-	if markers.layer == "":
-		_layer_btn.text = "Calques" if game.city != null else "Prix au m²"
+	_sync_layer_btn()
 	_rank.visible = game.city == null
 	if game.city != null:
 		var ms: int = int(game.city.people.resident_sat() * 100.0)
-		_pop_label.text = "%d hab. · %d %%" % [game.city.pop, ms]
+		_pop_label.text = ("%d hab." % game.city.pop) if size.x < 372.0 else "%d hab. · %d %%" % [game.city.pop, ms]
 		_pop_btn.custom_minimum_size.x = Kit.base_font().get_string_size(_pop_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0
 	if game.city != null:
 		_refresh_guide()

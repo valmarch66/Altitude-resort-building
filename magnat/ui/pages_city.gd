@@ -180,7 +180,7 @@ static func show_people(hud: Hud, g: Game) -> void:
 	var pp: Population = c.people
 	pp.evaluate(c, g)
 	var outer: VBoxContainer = Kit.vbox(8)
-	_title(outer, "Habitants", "%s · %s" % [g.city_name(), g.season_label()])
+	_title(outer, "Habitants", "%s · %s · %s" % [g.city_name(), c.tier_name(), g.season_label()])
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(0, clampf(hud.size.y - 250.0, 320.0, 620.0))
@@ -259,7 +259,7 @@ static func show_people(hud: Hud, g: Game) -> void:
 		r2.add_child(Kit.kv(String(nd[1]), "%d %%" % int(cv2 * 100.0), mood_color(cv2)))
 		r2.add_child(Kit.progress(cv2, mood_color(cv2)))
 		v.add_child(r2)
-	v.add_child(Kit.label("Calques « Satisfaction » et « Demande » : bouton en bas à droite de la carte.", "Caption", true))
+	v.add_child(Kit.label("Calques « Satisfaction » et « Demande » : bouton rond en bas à droite de la carte.", "Caption", true))
 	_close(hud, outer)
 	hud.show_modal(outer)
 

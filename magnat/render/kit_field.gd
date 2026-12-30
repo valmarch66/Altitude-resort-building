@@ -28,6 +28,7 @@ static func mesh_of(id: String) -> ArrayMesh:
 	if not _mesh.has(id):
 		_mesh[id] = KitMesh.build_slots(id)
 		_tris[id] = (KitMesh.raw(id)["i"] as PackedInt32Array).size() / 3
+		KitMesh.forget(id)
 	return _mesh[id] as ArrayMesh
 
 

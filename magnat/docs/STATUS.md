@@ -7,6 +7,19 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 8, confort et beauté (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+
+Premier essai sur un vrai iPhone : pas fluide. Ce qui a changé (la fluidité réelle reste à mesurer par Valentin) :
+- **Triangles** : environ 2,07 M → 0,73 M par image à hauteur de village (rang 6). Sapins en images de Blender (`render/forest.gd`, `tools/make_firs.py`),
+  modèles lointains `_x` (`tools/make_far.py`), utilisés aussi pour les ombres.
+- **Netteté** : sur téléphone, départ en qualité équilibrée ; la scène 3D vise un nombre de points (`StationView._apply_scale`), ajusté
+  à la vitesse mesurée ; l'interface reste nette. Une seule zone d'ombre et MSAA 2x sous la qualité complète.
+- **À-coups** : reconstructions étalées, une par image (`StationView._jobs`) ; gros modèles lus d'un bloc (format PKM2). Sur ordinateur : pire image 128 → 37 ms.
+- **Domaine skiable** : sièges et skieurs recalculés une image sur deux ou trois de loin.
+- **Neige** : sol, toits et chutes de neige décoratives certains jours d'hiver (`render/weather.gd`, sans effet sur la simulation).
+- **Écran** : Région et Calques deviennent des boutons ronds. L'étiquette « Hameau · N habitants » est retirée car elle doublait le bandeau du haut ; le rang est dans la fiche Habitants.
+- Après toute reconstruction d'un modèle dans Blender : `python3 tools/make_far.py`, puis `godot --headless --path . --script res://tools/pack_models.gd`.
+
 ## Ventes aux enchères et portraits refaits (30 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 - Participer : `ui/pages_auction.gd`. Carte en tête du Marché et pastille « Enchères dans N jours » sur la carte (`Hud._sale_btn`, masquée pendant le parcours guidé),
   puis trois étapes (Je découvre, Mon maximum, J'enchéris). « Participer » inscrit d'office. « Aller au jour de la vente » (`Hud.go_to_sale`) fait passer les jours

@@ -20,7 +20,7 @@ var _from: Vector2 = Vector2.ZERO
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(56.0, 56.0)
+	custom_minimum_size = Vector2(46.0, 46.0)
 	size = custom_minimum_size
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	tooltip_text = "Glisser pour tourner autour de la station"

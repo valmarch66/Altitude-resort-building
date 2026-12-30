@@ -3,6 +3,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Matière unique des bâtiments, véhicules, passants et arbres du kit alpin (voir kit_mesh.gd pour le format des sommets).
 #include "res://render/street/common.gdshaderinc"
 uniform sampler2DArray mat_a : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D snow_tex : hint_default_white, repeat_enable, filter_linear_mipmap;   // même neige que le sol (tools/make_snow.py)
 uniform sampler2DArray mat_n : hint_default_transparent, repeat_enable, filter_linear_mipmap;
 uniform float night = 0.0;        // 0 = plein jour, 1 = nuit : lampes et enseignes
 uniform float lit = 0.0;          // part des pièces allumées
@@ -160,10 +161,15 @@ void fragment() {
 		ROUGHNESS = mix(ROUGHNESS, 0.85, s);
 		ALBEDO = c;
 	} else if (kind < 1.5) {
+		// Neige des toits : ondulations du vent, creux bleutés, tranche plus dense au bord.
 		vec2 q = wpos.xz + wpos.y * 0.6;
 		vec3 nr = texture(mat_n, vec3(q / 2.8, 6.0)).rgb;
-		NORMAL = bump(n, VERTEX, q / 2.8, nr.rg, 0.6);
-		ALBEDO = tint * (0.95 + 0.07 * vnoise(q * 0.8));
+		vec4 dr = texture(snow_tex, q / 9.0);
+		float near = 1.0 - smoothstep(60.0, 260.0, dist);
+		vec2 sl = (nr.rg - 0.5) * 0.45 * near + (dr.rg - 0.5) * 0.55;
+		NORMAL = normalize(n - (VIEW_MATRIX * vec4(sl.x, 0.0, sl.y, 0.0)).xyz * wn.y);
+		float hollow = smoothstep(0.62, 0.30, dr.b) * wn.y;
+		ALBEDO = tint * mix(vec3(0.99), vec3(0.80, 0.87, 0.97), hollow * 0.32 + (1.0 - smoothstep(0.15, 0.7, wn.y)) * 0.55);
 		ROUGHNESS = 0.78;
 		float gl = step(0.993, hsh(floor(q * 42.0) + floor(VIEW.xy * 14.0))) * (1.0 - smoothstep(12.0, 42.0, dist));
 		SPECULAR = 0.3 + gl * 0.7;

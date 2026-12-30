@@ -117,6 +117,7 @@ func _material(id: String, a: TextureLayered, n: TextureLayered) -> ShaderMateri
 	if a != null:
 		m.set_shader_parameter("mat_a", a)
 		m.set_shader_parameter("mat_n", n)
+		m.set_shader_parameter("snow_tex", load("res://assets/street/neige.webp") as Texture2D)
 	return m
 
 

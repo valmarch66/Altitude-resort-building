@@ -176,6 +176,7 @@ const FIXED_HOURS: Dictionary = {"day": 10.4, "gold": 16.5, "night": 19.4}
 static var light_mode: String = ""
 static var _hour_now: float = 9.4
 var _light_wait: float = 0.0
+var weather: Weather
 
 
 static func load_light() -> void:
@@ -208,6 +209,13 @@ func set_hour(h: float) -> void:
 
 ## Une journée de décor dure environ huit minutes, la nuit passe plus vite.
 func _step_light(delta: float) -> void:
+	if weather == null:
+		weather = Weather.new()
+		add_child(weather)
+	if game != null and weather.step(delta, game.day, City.place, summer, get_viewport().get_camera_3d(), quality):
+		cycle.fall = weather.fall
+		if light_mode != "auto":
+			refresh_light()
 	if light_mode != "auto":
 		return
 	var rate: float = 0.026 if _hour_now > 7.4 and _hour_now < 18.6 else 0.16
@@ -222,7 +230,7 @@ func _step_light(delta: float) -> void:
 func refresh_light() -> void:
 	cycle.apply()
 	# Vallée vue de loin : l'air est plus présent que dans une rue.
-	env.fog_density *= 1.25
+	env.fog_density *= lerpf(1.25, 0.62, clampf(cycle.fall * 1.2, 0.0, 1.0))   # la neige voile les sommets, pas le village
 	env.tonemap_exposure *= lerpf(0.80, 1.12, summer)
 	var n: float = cycle.night
 	var rooms: float = cycle.lit_rooms()
@@ -1102,6 +1110,9 @@ func _step_cars(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	smooth = true
+	if not _jobs.is_empty():
+		_next_job()
 	_step_light(delta)
 	_watch_speed(delta)
 	_fit_shadows()
@@ -1556,8 +1567,22 @@ func _rebuild_meadow() -> void:
 			mm.set_instance_transform(j, arr[j] as Transform3D)
 
 
-func _rebuild_grid_trees() -> void:
-	_rebuild_meadow()
+var _trees_key: int = 0
+var _meadow_key: int = 0
+
+
+func _rebuild_grid_trees() -> bool:
+	var c: City = game.city
+	var key: int = hash([c.owner, c.zone, c.feature, c.roads.keys(), c.rounds.keys(), CityRoads.built_key(c), c.domain.version, game.buildings.size(), _civic_firs])
+	if key == _trees_key:
+		return false
+	if _grid_forest != null and _meadow_key != key:
+		_meadow_key = key
+		_rebuild_meadow()
+		return true
+	_trees_key = key
+	if _grid_forest == null:
+		_rebuild_meadow()
 	var keep: Array[Transform3D] = []
 	for t: Transform3D in _grid_trees:
 		if _tree_allowed(Vector2(t.origin.x, t.origin.z)):
@@ -1573,6 +1598,7 @@ func _rebuild_grid_trees() -> void:
 			var np: Vector2 = City.node_pos(n.x, n.y)
 			keep.append(Transform3D(Basis(Vector3.UP, float(n.x)).scaled(Vector3.ONE * 0.72), Vector3(np.x, Terrain.height(np.x, np.y) + 1.1, np.y)))
 	_grid_forest.plant(keep)
+	return false
 
 
 func _flat_material(alpha: bool) -> StandardMaterial3D:
@@ -1628,61 +1654,118 @@ var street_props: StreetProps
 var _built_key: int = 0
 
 
-func _lay_roads(c: City) -> void:
+## Le réseau est redessiné par lots de tronçons (vrai tant qu'il en reste) puis remplacé d'un coup : l'ancien reste à l'écran.
+var _lay: Dictionary = {}
+const LAY_RUNS: int = 4
+
+
+func _lay_roads() -> bool:
+	var c: City = game.city
+	if _lay.is_empty():
+		var posts0: Array[Transform3D] = []
+		_lay = {"k": MeshKit.new(), "keys": c.roads.keys(), "at": 0, "posts": posts0}
+	var k: MeshKit = _lay["k"]
+	var keys: Array = _lay["keys"]
+	var posts: Array[Transform3D] = _lay["posts"]
+	if int(_lay["at"]) < keys.size():
+		CityRoads.build_runs(k, c, keys.slice(int(_lay["at"]), int(_lay["at"]) + LAY_RUNS).filter(func(e: Variant) -> bool: return c.roads.has(e)), posts)
+		_lay["at"] = int(_lay["at"]) + LAY_RUNS
+		return true
+	CityRoads.build_nodes(k, c)
+	_lay = {}
 	if _city_roads != null:
 		_city_roads.queue_free()
-	var k: MeshKit = MeshKit.new()
-	var posts: Array[Transform3D] = []
-	CityRoads.build(k, c, posts)
 	_city_roads = _add_mesh(k, false)
 	if _city_roads.mesh != null and _city_roads.mesh.get_surface_count() > 0:
 		_city_roads.mesh.surface_set_material(0, road_mat)
 	_set_lamps(posts)
+	return false
 
 
+## En cours de partie, chaque reconstruction passe à son tour, une par image, pour ne jamais figer l'écran ;
+## à l'ouverture du village, tout est fait d'un coup derrière l'écran de chargement.
 func _refresh_city() -> void:
 	var c: City = game.city
+	var first: bool = _city_roads == null
 	var built: int = CityRoads.built_key(c)
-	if built != _built_key and c.road_version == _road_ver and _city_roads != null:
-		_built_key = built
-		_lay_roads(c)
-		if street_props != null:
-			_road_ver = -1       # le mobilier et les passants suivent les nouvelles façades
-	if c.road_version != _road_ver:
+	if c.road_version != _road_ver or built != _built_key:
 		_road_ver = c.road_version
 		_built_key = built
+		_lay = {}
 		_road_paths = _city_runs()
-		_lay_roads(c)
-		if _walkers != null:
-			_walkers.queue_free()
-		if street_props == null:
-			street_props = StreetProps.new()
-			add_child(street_props)
-		street_props.rebuild(c, kit_mat, tree_mat)
-		street_props.season(summer)
-		_walkers = VillageLife.walkers(_road_paths, 150, _walk_blocked, _paved_at, street_props.idle, quality == 2)
-		add_child(_walkers)
-		VillageLife.walkers_season(_walkers, summer)
-		if rail == null:
-			rail = RailView.new()
-			add_child(rail)
-			rail.setup(kit_mat, building_mat, houses)
-		rail.rebuild(c)
+		_later(&"routes", _lay_roads)
+		_later(&"mobilier", _rebuild_props)
+		_later(&"passants", _rebuild_walkers)
+		_later(&"rail", _rebuild_rail)
 	if c.line_version != _line_ver or c.road_version != _bus_road_ver:
 		_line_ver = c.line_version
 		_bus_road_ver = c.road_version
-		_reset_traffic()
+		_later(&"trafic", _reset_traffic)
 	if c.domain.version != _ski_ver:
 		_ski_ver = c.domain.version
-		ski.refresh()
-		_clear_forest_for_ski()
-		_rebuild_grid_trees()
+		_later(&"ski", _rebuild_ski)
+		_later(&"arbres", _rebuild_grid_trees)
 	if c.version != _city_ver:
 		_city_ver = c.version
-		_rebuild_feats()
-		_rebuild_grid_trees()
+		_later(&"equipements", _rebuild_feats)
+		_later(&"arbres", _rebuild_grid_trees)
 		if overlay_on:
 			_rebuild_overlay()
+	if first or not smooth:
+		while not _jobs.is_empty():
+			_next_job()
+
+
+var smooth: bool = false        ## vrai pendant la partie : reconstructions étalées
+var trace: bool = false
+var _jobs: Array[Array] = []
+
+
+func _later(what: StringName, f: Callable) -> void:
+	for k: int in _jobs.size():
+		if _jobs[k][0] == what:
+			_jobs.remove_at(k)
+			break
+	_jobs.append([what, f])
+
+
+func _next_job() -> void:
+	var e: Array = _jobs[0]
+	var t: int = Time.get_ticks_usec()
+	var more: Variant = (e[1] as Callable).call()   # vrai : le travail continue à l'image suivante
+	if more != true:
+		_jobs.erase(e)
+	if trace:
+		print("travail %s %.1f ms" % [e[0], float(Time.get_ticks_usec() - t) / 1000.0])
+
+
+func _rebuild_ski() -> void:
+	ski.refresh()
+	_clear_forest_for_ski()
+
+
+func _rebuild_props() -> void:
+	if street_props == null:
+		street_props = StreetProps.new()
+		add_child(street_props)
+	street_props.rebuild(game.city, kit_mat, tree_mat)
+	street_props.season(summer)
+
+
+func _rebuild_walkers() -> void:
+	if _walkers != null:
+		_walkers.queue_free()
+	_walkers = VillageLife.walkers(_road_paths, 150, _walk_blocked, _paved_at, street_props.idle, quality == 2)
+	add_child(_walkers)
+	VillageLife.walkers_season(_walkers, summer)
+
+
+func _rebuild_rail() -> void:
+	if rail == null:
+		rail = RailView.new()
+		add_child(rail)
+		rail.setup(kit_mat, building_mat, houses)
+	rail.rebuild(game.city)
 
 
 ## Église, places et équipements publics : modèles du kit une fois achevés, chantier et abris de navette faits en code.

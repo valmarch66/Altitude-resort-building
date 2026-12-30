@@ -77,6 +77,9 @@ func _holder(m: ArrayMesh, custom: bool) -> MultiMeshInstance3D:
 	return mi
 
 
+static var _normals: Dictionary = {}    ## pente sous chaque arbre, relevée une fois
+
+
 func plant(xf: Array) -> void:
 	firs.multimesh.instance_count = xf.size()
 	shades.multimesh.instance_count = xf.size()
@@ -84,5 +87,8 @@ func plant(xf: Array) -> void:
 		var t: Transform3D = xf[i]
 		firs.multimesh.set_instance_transform(i, t)
 		shades.multimesh.set_instance_transform(i, t)
-		var n: Vector3 = Terrain.normal(t.origin.x, t.origin.z)
+		var spot: Vector3i = Vector3i(roundi(t.origin.x * 4.0), roundi(t.origin.z * 4.0), City.place)
+		if not _normals.has(spot):
+			_normals[spot] = Terrain.normal(t.origin.x, t.origin.z)
+		var n: Vector3 = _normals[spot]
 		shades.multimesh.set_instance_custom_data(i, Color(-n.x / n.y, -n.z / n.y, fposmod(t.origin.x * 0.37, 1.0), 0.0))

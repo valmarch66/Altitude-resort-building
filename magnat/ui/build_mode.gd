@@ -36,8 +36,6 @@ var message: String = ""
 var msg_bad: bool = false
 
 var _fab: Button
-var _badge: PanelContainer
-var _badge_label: Label
 var _panel: PanelContainer
 var _tool_btns: Dictionary = {}
 var _ctx: VBoxContainer
@@ -71,7 +69,6 @@ func setup(g: Game, v: StationView, h: Hud, cam: Camera3D) -> void:
 func sync_visibility() -> void:
 	var on: bool = game != null and game.city != null
 	_fab.visible = on and not active
-	_badge.visible = on and not active
 	if not on and active:
 		set_active(false)
 	_update_header()
@@ -93,7 +90,6 @@ func _layout() -> void:
 		return
 	var tab_h: float = 62.0 + _safe_bottom
 	_fab.position = Vector2(12.0, size.y - tab_h - 12.0 - 52.0)
-	_badge.position = Vector2(12.0, _fab.position.y - 34.0)
 	_launch.position = Vector2(14.0, size.y - _safe_bottom - 58.0)
 	_launch.size = Vector2(size.x - 28.0, 50.0)
 	var ph: float = _panel.get_combined_minimum_size().y
@@ -158,13 +154,6 @@ func _build_fab() -> void:
 	_fab.add_child(h)
 	_fab.pressed.connect(func() -> void: set_active(true))
 	add_child(_fab)
-	_badge = PanelContainer.new()
-	_badge.add_theme_stylebox_override("panel", Kit.glass(14, 5.0))
-	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_badge_label = Kit.label("", "Small")
-	_badge_label.add_theme_color_override("font_color", Color.WHITE)
-	_badge.add_child(_badge_label)
-	add_child(_badge)
 
 
 func _build_panel() -> void:
@@ -1033,7 +1022,6 @@ func _update_header() -> void:
 	var c: City = game.city
 	if c == null:
 		return
-	_badge_label.text = "  %s · %d habitants  " % [c.tier_name(), c.pop]
 	_rank_label.text = c.tier_name()   # habitants : barre du haut (fiche Habitants)
 	for ch: Node in _demand.get_children():
 		_demand.remove_child(ch)
@@ -1057,7 +1045,6 @@ func _process(_delta: float) -> void:
 	# Le bouton Construire et le badge s'effacent quand une fiche est ouverte (ils la recouvraient).
 	var sheet_open: bool = hud._sheet != null and hud._sheet.visible
 	_fab.visible = not active and not sheet_open
-	_badge.visible = not active and not sheet_open
 	if game.city.version != _last_ver:
 		_last_ver = game.city.version
 		_update_header()

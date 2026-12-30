@@ -213,8 +213,13 @@ static func built_key(c: City) -> int:
 
 ## `lamps` reçoit la position des lampadaires (dessinés à part, avec le modèle du kit).
 static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
-	# 1. Tronçons : trottoir, chaussée, bordures (raccourcies là où un congé arrondit l'angle), axe des avenues.
-	for key: Variant in c.roads:
+	build_runs(k, c, c.roads.keys(), lamps)
+	build_nodes(k, c)
+
+
+## 1. Tronçons : trottoir, chaussée, bordures (raccourcies là où un congé arrondit l'angle), axe des avenues.
+static func build_runs(k: MeshKit, c: City, keys: Array, lamps: Array[Transform3D]) -> void:
+	for key: Variant in keys:
 		var e: int = int(key)
 		var ends: Array[Vector2i] = City.edge_ends(e)
 		var na: Vector2i = ends[0]
@@ -265,7 +270,10 @@ static func build(k: MeshKit, c: City, lamps: Array[Transform3D] = []) -> void:
 		for sl: float in sides:
 			var lp: Vector2 = a.lerp(b, 0.5) + nrm * sl * (w.y - 0.6)
 			lamps.append(Transform3D(Basis(Vector3.UP, 0.0).scaled(Vector3.ONE * 1.15), Vector3(lp.x, Terrain.height(lp.x, lp.y) + L_SIDE, lp.y)))
-	# 2. Nœuds : disques (angles saillants arrondis), congés des angles rentrants, bordures en arc.
+
+
+## 2. Nœuds : disques (angles saillants arrondis), congés des angles rentrants, bordures en arc.
+static func build_nodes(k: MeshKit, c: City) -> void:
 	var seen: Dictionary = {}
 	for key2: Variant in c.roads:
 		for n: Vector2i in City.edge_ends(int(key2)):

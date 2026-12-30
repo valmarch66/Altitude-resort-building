@@ -76,7 +76,7 @@ static func _project(hud: Hud, g: Game, body: VBoxContainer) -> void:
 	var y: Dictionary = k.year(g)
 	var net: int = int(y["net"])
 	var cost: int = int(Casino.ITEM["cost"])
-	body.add_child(Kit.stats_row([["À investir", Kit.short_money(cost)], ["Résultat / an", ("+" if net >= 0 else "") + Kit.short_money(net), Kit.GREEN if net >= 0 else Kit.RED], ["Visiteurs / jour", str(_avg(g))]]))
+	body.add_child(Kit.stats_row([["À investir", Kit.short_money(cost)], ["Résultat / an", ("+" if net >= 0 else "") + Kit.short_money(net), Kit.GREEN if net >= 0 else Kit.RED], ["Visites / j", str(_avg(g))]]))
 	if net <= 0:
 		body.add_child(_note("Pas encore rentable : la station n'attire pas assez de monde.", Kit.BRASS_DARK))
 	if k.file < 0:
@@ -149,7 +149,7 @@ static func _open(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> 
 	var r: Dictionary = k.month(g, g.month_index()) if est else k.last
 	var net: int = int(r["ebitda"]) if est else int(r["net"])
 	body.add_child(Kit.stats_row([["Ce mois (estimé)" if est else "Dernier mois", ("+" if net >= 0 else "") + Kit.short_money(net), Kit.GREEN if net >= 0 else Kit.RED],
-		["Visiteurs / jour", "%d / %d" % [int(r["visitors"]), int(r["cap"])]], ["Calme voisin", "%d %%" % k.calm(), Kit.GREEN if k.calm() >= 80 else Kit.GOLD]]))
+		["Visites / j", "%d / %d" % [int(r["visitors"]), int(r["cap"])]], ["Calme voisin", "%d %%" % k.calm(), Kit.GREEN if k.calm() >= 80 else Kit.GOLD]]))
 	_next(hud, g, state, body)
 	# Politique de la maison.
 	body.add_child(Kit.section("Votre clientèle"))
