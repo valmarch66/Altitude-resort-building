@@ -308,7 +308,7 @@ func step(delta: float) -> void:
 			continue                         # film : personne ne passe devant l'objectif
 		var side: Vector3 = k.up.cross(k.fwd).normalized()
 		var bas: Basis = Basis(side, k.up, k.fwd)
-		_add(lists, model + ("" if dist < FULL_DIST else "_l"), Transform3D(bas * Basis.from_scale(Vector3.ONE * SCALE * k.size * grow), k.pos), k.outfit)
+		_add(lists, model + _level(dist), Transform3D(bas * Basis.from_scale(Vector3.ONE * SCALE * k.size * grow), k.pos), k.outfit)
 		var force: float = clampf((absf(k.turn) - 0.30) * 1.5, 0.0, 1.0) * clampf(k.v / 7.0, 0.0, 1.3)
 		if force > 0.05 and dist < 420.0 and k.rest <= 0.0:
 			# La neige gicle vers l'extérieur du virage.
@@ -317,12 +317,12 @@ func step(delta: float) -> void:
 	_step_queues(lists, cp, grow)
 	for i4: int in ski.pulled.size():
 		var px: Transform3D = ski.pulled[i4]
-		_add(lists, "skieur_debout" + ("" if cp.distance_to(px.origin) < FULL_DIST else "_l"), Transform3D(px.basis * Basis.from_scale(Vector3.ONE * SCALE * grow), px.origin), i4 * 3 + 1)
+		_add(lists, "skieur_debout" + _level(cp.distance_to(px.origin)), Transform3D(px.basis * Basis.from_scale(Vector3.ONE * SCALE * grow), px.origin), i4 * 3 + 1)
 	for model2: String in ski._kit:
 		if (model2.begins_with("skieur") or model2.begins_with("surf")) and not lists.has(model2):
 			lists[model2] = [[] as Array[Transform3D], PackedFloat32Array()]
 	for model3: String in lists:
-		ski._fill_mm(ski._pool(model3, true), lists[model3][0] as Array[Transform3D], lists[model3][1] as PackedFloat32Array)
+		ski._fill_mm(ski._pool(model3, not model3.ends_with("_x")), lists[model3][0] as Array[Transform3D], lists[model3][1] as PackedFloat32Array)
 	var mm: MultiMesh = _spray.multimesh
 	if mm.instance_count < spray_x.size():
 		mm.instance_count = spray_x.size() + 12
@@ -330,6 +330,13 @@ func step(delta: float) -> void:
 	for i3: int in spray_x.size():
 		mm.set_instance_transform(i3, spray_x[i3])
 		mm.set_instance_custom_data(i3, spray_c[i3])
+
+
+## Détail selon la distance ; seul le film montre les modèles complets en nombre.
+func _level(dist: float) -> String:
+	if dist < (FULL_DIST if near_real or ski.view.quality == 2 else 16.0):
+		return ""
+	return "_l" if dist < (110.0 if near_real else 62.0) else "_x"
 
 
 func _add(lists: Dictionary, model: String, xf: Transform3D, outfit: int) -> void:
@@ -451,4 +458,4 @@ func _step_queues(lists: Dictionary, cp: Vector3, grow: float) -> void:
 			var o: int = posmod(who * 2 + i, 997)
 			var sz: float = 0.74 if o % 7 == 3 else 0.94 + 0.02 * float(o % 5)
 			xf.basis = xf.basis.orthonormalized() * Basis(Vector3.UP, 0.25 * sin(float(o) * 2.4)) * Basis.from_scale(Vector3.ONE * SCALE * sz * grow)
-			_add(lists, "skieur_debout" + ("" if cp.distance_to(xf.origin) < FULL_DIST else "_l"), xf, o * 5)
+			_add(lists, "skieur_debout" + _level(cp.distance_to(xf.origin)), xf, o * 5)

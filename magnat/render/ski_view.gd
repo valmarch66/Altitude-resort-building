@@ -91,7 +91,7 @@ void fragment() {
 	float worn = smoothstep(0.35, 0.75, n1 + 0.25 * v_steep) * (1.0 - mog);
 	// Virages laissés par les skieurs : sillons qui serpentent et se croisent.
 	float tr = 0.0;
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 6 && fw < 1.3; i++) {
 		float fi = float(i);
 		float c = (fi - 2.5) * 0.27 * v_half + sin(along / (8.5 + fi * 1.7 - v_diff * 0.8) + fi * 2.1) * (2.2 + fi * 0.35);
 		tr = max(tr, (1.0 - smoothstep(0.05, 0.16 + fw, abs(abs(m - c) - 0.16))) * (0.55 + 0.45 * hsh(vec2(fi, floor(along / 40.0)))));
@@ -235,7 +235,7 @@ func _fix(model: String, xf: Transform3D, row: float) -> void:
 
 
 func _commit_fixed() -> void:
-	for model: String in ["gare_ts", "pylone_mat", "pylone_tete", "canon", "dameuse"]:
+	for model: String in ["gare_ts_l", "pylone_mat", "pylone_tete_l", "canon", "dameuse"]:
 		var e: Array = _put_kit.get(model, [[] as Array[Transform3D], PackedFloat32Array()])
 		_fill_mm(_pool(model, true), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
 	_put_kit.clear()
@@ -537,11 +537,11 @@ func _build_lift(k: MeshKit, kind: String, a: Vector2, b: Vector2, progress: flo
 		var sz: float = float(cfg["size"])
 		var turn: Basis = Basis(Vector3.UP, atan2(dir.x, dir.z))
 		_fix("pylone_mat", Transform3D(turn * Basis.from_scale(Vector3(sz, top.y - 0.8 * sz - foot, sz)), Vector3(top.x, foot, top.z)), 12.0)
-		_fix("pylone_tete", Transform3D(turn * Basis.from_scale(Vector3.ONE * sz), top + Vector3.UP * 0.42 * sz), 12.0)
+		_fix("pylone_tete_l", Transform3D(turn * Basis.from_scale(Vector3.ONE * sz), top + Vector3.UP * 0.42 * sz), 12.0)
 	if progress >= 0.45:
 		for e: Array in [[ga, dir], [gb, -dir]]:
 			var fw: Vector3 = e[1]
-			_fix("gare_ts", Transform3D(Basis(Vector3.UP, atan2(fw.x, fw.z)) * Basis.from_scale(Vector3.ONE * float(cfg["size"])), (e[0] as Vector3) - fw * 1.0), float(cfg["row"]))
+			_fix("gare_ts_l", Transform3D(Basis(Vector3.UP, atan2(fw.x, fw.z)) * Basis.from_scale(Vector3.ONE * float(cfg["size"])), (e[0] as Vector3) - fw * 1.0), float(cfg["row"]))
 	else:
 		for g2: Vector3 in [ga, gb]:
 			for x3: float in [-3.0, 3.0]:
@@ -658,7 +658,7 @@ func _fill_carriers(delta: float) -> void:
 	var lists: Dictionary = {}
 	pulled.clear()
 	var near: bool = skiers.near_real        # film : sièges proches en détail complet
-	var eye: Vector3 = get_viewport().get_camera_3d().global_position if near else Vector3.ZERO
+	var eye: Vector3 = _eye()
 	for lp: Dictionary in _loops:
 		var length: float = float(lp["len"])
 		var spacing: float = float(lp["spacing"])
@@ -683,7 +683,8 @@ func _fill_carriers(delta: float) -> void:
 				continue
 			var who: int = posmod(i - first, 997)      # le siège garde ses passagers d'un tour d'image à l'autre
 			var full: bool = car != "cabine" and d > 6.0 and d < up_len - 5.0 and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
-			var low: String = "" if near and eye.distance_squared_to(r[0]) < 2500.0 else "_l"
+			var far2: float = eye.distance_squared_to(r[0])
+			var low: String = "" if near and far2 < 2500.0 else ("_l" if far2 < 4900.0 else "_x")
 			var model: String = (car + ("_plein" if full else "") if car != "cabine" else "cabine") + low
 			if not lists.has(model):
 				lists[model] = [[] as Array[Transform3D], PackedFloat32Array()]
@@ -691,7 +692,7 @@ func _fill_carriers(delta: float) -> void:
 			var rows: PackedFloat32Array = lists[model][1]
 			rows.append(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]))
 			lists[model][1] = rows
-	for model2: String in ["perche", "siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine"]:
+	for model2: String in ["perche", "siege2_l", "siege2_plein_l", "siege4_l", "siege4_plein_l", "cabine_l", "siege2", "siege2_plein", "siege4", "siege4_plein", "cabine", "siege2_x", "siege2_plein_x", "siege4_x", "siege4_plein_x", "cabine_x"]:
 		var e: Array = lists.get(model2, [[] as Array[Transform3D], PackedFloat32Array()])
 		if _kit.has(model2) or not (e[0] as Array).is_empty():
 			_fill_mm(_pool(model2), e[0] as Array[Transform3D], e[1] as PackedFloat32Array)
@@ -752,13 +753,34 @@ func has_school() -> bool:
 	return Resort.has(domain, "school")
 
 
+var _beat: int = 0
+var _wait_c: float = 0.0
+var _wait_s: float = 0.0
+
+
+func _eye() -> Vector3:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	return cam.global_position if cam != null else Vector3(0.0, 200.0, 0.0)
+
+
 func _process(delta: float) -> void:
 	if domain == null:
 		return
 	refresh()
-	_fill_carriers(delta)
-	if summer < 0.5:
-		skiers.step(delta)
+	# De loin, un calcul sur deux ou trois suffit : sièges et skieurs passent à tour de rôle.
+	_beat += 1
+	_wait_c += delta
+	_wait_s += delta
+	var every: int = 1
+	if not skiers.near_real:
+		var d: float = _eye().distance_to(Vector3(0.0, 0.0, -260.0))
+		every = (2 if d < 420.0 else 3) + (1 if view.quality < 2 else 0)
+	if _beat % every == 0:
+		_fill_carriers(_wait_c)
+		_wait_c = 0.0
+	if summer < 0.5 and _beat % every == every / 2:
+		skiers.step(_wait_s)
+		_wait_s = 0.0
 
 
 ## Nombre de skieurs affichés (mesures).

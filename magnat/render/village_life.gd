@@ -440,6 +440,17 @@ static func walkers_season(root: Node3D, summer: float) -> void:
 			mm.mesh = walker_mesh(WALKER_MODELS[0 if summer > 0.5 else SKI_WALKER] + String(mm.get_meta("tail", "_l")))
 
 
+## Détail des passants selon la hauteur de vue : tous changent ensemble de modèle.
+static func walkers_detail(root: Node3D, tail: String, summer: float) -> void:
+	for n: Node in root.get_children():
+		var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
+		if String(mm.get_meta("tail", "_l")) == tail:
+			continue
+		mm.set_meta("tail", tail)
+		var i: int = int(mm.get_meta("model", 0))
+		mm.mesh = walker_mesh(WALKER_MODELS[0 if i == SKI_WALKER and summer > 0.5 else i] + tail)
+
+
 static func walkers(runs: Array[PackedVector2Array], max_n: int, blocked: Callable = Callable(), paved: Callable = Callable(), idle: Array[Array] = [], full: bool = false) -> Node3D:
 	var xfs: Array[Array] = [[], [], [], [], []]
 	var total: int = 0

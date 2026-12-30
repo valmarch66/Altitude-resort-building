@@ -4,13 +4,11 @@ extends Node3D
 ## damées, télécabine rouge animée, routes, chapelle, et les bâtiments du jeu (un maillage par bâtiment,
 ## reconstruit quand son état change). Lit la simulation, ne l'écrit jamais.
 
-## Distance (m) au-delà de laquelle les sapins passent en version simplifiée.
 const CAR_MODELS: Array[String] = ["citadine", "suv", "break", "fourgon", "citadine", "suv", "break"]
 const CAR_HALF: Array[float] = [2.05, 2.35, 2.4, 2.65, 2.05, 2.35, 2.4]
 const CAR_COUNT: int = 18
 const FIR: Dictionary = {"foliage": [KitMesh.L_PLAIN, KitMesh.K_FOLIAGE, Color("40603c")]}
-const TREE_LOD: Array[float] = [0.0, 120.0, 0.0]
-const TREE_CHUNK: float = 160.0
+const TREE_CHUNK: float = 240.0
 ## Neige posée au sol (pistes, bas-côtés des routes) : prairie l'été.
 const KIND_GROUND_SNOW: float = 2.25
 
@@ -56,7 +54,7 @@ var ski: SkiView
 var _ski_ver: int = -1
 var _txs: PackedFloat32Array = PackedFloat32Array()   ## axes de la maille du relief (hauteur exacte des facettes)
 var _tzs: PackedFloat32Array = PackedFloat32Array()
-var _forest: Array[MultiMeshInstance3D] = []
+var _forest: Array[Forest] = []
 var _forest_xf: Array[Array] = []
 var net: Traffic                   ## réseau de voies et véhicules (render/traffic.gd)
 var rail: RailView
@@ -79,7 +77,7 @@ var _bus_road_ver: int = -1
 var _city_ver: int = -1
 var overlay_on: bool = false
 var _grid_trees: Array[Transform3D] = []   ## sapins candidats dans la vallée constructible
-var _grid_forest: MultiMeshInstance3D
+var _grid_forest: Forest
 var _meadow: Array[Array] = []               ## décor des prés (render/village_life.gd), filtré comme les sapins
 var _meadow_mm: Array[MultiMeshInstance3D] = []
 const CHUNK: float = 144.0
@@ -225,13 +223,17 @@ func refresh_light() -> void:
 	cycle.apply()
 	# Vallée vue de loin : l'air est plus présent que dans une rue.
 	env.fog_density *= 1.25
-	env.tonemap_exposure *= lerpf(0.89, 1.15, summer)
+	env.tonemap_exposure *= lerpf(0.80, 1.12, summer)
 	var n: float = cycle.night
 	var rooms: float = cycle.lit_rooms()
 	kit_mat.set_shader_parameter("night", n)
 	kit_mat.set_shader_parameter("lit", rooms)
 	kit_mat.set_shader_parameter("cover", cycle.cover)
 	tree_mat.set_shader_parameter("cover", cycle.cover)
+	var sd: Vector3 = DayCycle.sun_dir(cycle.hour)
+	if terrain_mat != null:
+		terrain_mat.set_shader_parameter("graze", clampf(maxf(sd.y, 0.25 if n > 0.5 else 0.0) * 2.2, 0.48, 1.0))
+	Forest.season(cycle.cover, sd, 0.50 * clampf(sd.y * 6.0, 0.0, 1.0) * (1.0 - n) * (1.0 - clampf(cycle.fall * 1.2, 0.0, 1.0) * 0.8))
 	building_mat.set_shader_parameter("night", n)
 	building_mat.set_shader_parameter("lit", rooms)
 	road_mat.set_shader_parameter("night", n)
@@ -290,14 +292,37 @@ var _slow: int = 0
 
 func set_quality(q: int) -> void:
 	quality = clampi(q, 0, 2)
-	houses.near_triangles = [60000, 140000, 240000][quality]
-	houses.near_dist = [70.0, 110.0, 150.0][quality]
-	shafts.multimesh.visible_instance_count = -1 if quality > 0 else 0
-	get_viewport().scaling_3d_scale = [0.72, 0.86, 1.0][quality] * _scale0
+	houses.near_triangles = [34000, 85000, 240000][quality]
+	houses.near_dist = [55.0, 85.0, 150.0][quality]
+	houses.far_dist = [110.0, 150.0, 230.0][quality]
+	parked.far_dist = [45.0, 70.0, 120.0][quality]
+	shafts.multimesh.visible_instance_count = -1 if quality == 2 else 0
+	var vp: Viewport = get_viewport()
+	vp.msaa_3d = [Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
+	if OS.has_feature("web"):
+		RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048][quality], true)
+	_apply_scale()
 	houses.touch()
 
 
 var _scale0: float = 1.0
+var _fine: float = 1.0      ## réglage fin de la netteté, ajusté en continu selon la vitesse
+
+
+## Netteté de la scène 3D : un nombre de points à calculer, pas une fraction de l'écran (un iPhone en affiche trois millions).
+## L'interface, elle, reste toujours à la définition de l'écran.
+func _apply_scale() -> void:
+	var vp: Viewport = get_viewport()
+	var px: float = maxf(1.0, float(vp.get_visible_rect().size.x * vp.get_visible_rect().size.y))
+	if vp is Window:
+		px = maxf(1.0, float((vp as Window).size.x) * float((vp as Window).size.y))
+	var want: float = [620000.0, 1050000.0, 3400000.0][quality] * _fine
+	vp.scaling_3d_scale = clampf(sqrt(want / px), 0.35, 1.0) * _scale0
+
+
+static func on_phone() -> bool:
+	return OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
 
 
 func _enter_tree() -> void:
@@ -311,27 +336,51 @@ func _exit_tree() -> void:
 static var quality_mode: String = ""
 
 
-## « auto » : complète au départ, baissée si l'appareil ne suit pas ; sinon le choix du joueur est tenu.
+## « auto » : équilibrée sur téléphone, complète sur ordinateur, puis ajustée à la vitesse ; sinon le choix du joueur est tenu.
 func set_quality_mode(m: String) -> void:
 	quality_mode = m
-	set_quality(2 if m == "auto" else int(m))
+	_fine = 1.0
+	set_quality((1 if on_phone() else 2) if m == "auto" else int(m))
 
 
+## Vitesse mesurée toutes les deux secondes (les images de plus de 120 ms, calculs ponctuels, ne comptent pas) :
+## la netteté baisse d'abord par petits pas, puis le niveau de détail. Elle remonte lentement si tout va bien.
 func _watch_speed(delta: float) -> void:
 	if quality_mode == "":
 		set_quality_mode(PagesSettings.quality())
-	if not OS.has_feature("web") or quality == 0 or quality_mode != "auto":
+	if not OS.has_feature("web") or quality_mode != "auto":
 		return
-	_frames += 1
-	_span += delta
-	if _span < 1.0:
+	if delta < 0.12:
+		_frames += 1
+		_span += delta
+	if _span < 2.0:
 		return
-	_slow = _slow + 1 if float(_frames) / _span < 28.0 else 0
+	var fps: float = float(_frames) / _span
 	_frames = 0
 	_span = 0.0
-	if _slow >= 5:
+	if fps < 50.0:
+		_slow += 1
+		_good = 0
+		if _slow >= 2 and _fine > 0.62:
+			_slow = 0
+			_fine = maxf(0.62, _fine * (0.82 if fps > 36.0 else 0.70))
+			_apply_scale()
+		elif _slow >= 3 and quality > 0:
+			_slow = 0
+			_fine = 1.0
+			set_quality(quality - 1)
+	else:
 		_slow = 0
-		set_quality(quality - 1)
+		_good += 1
+		if _good >= 10 and _fine < 1.0 and _ups < 3:
+			_good = 0
+			_ups += 1
+			_fine = minf(1.0, _fine * 1.12)
+			_apply_scale()
+
+
+var _good: int = 0
+var _ups: int = 0
 
 
 func set_summer(v: float) -> void:
@@ -418,6 +467,7 @@ func _build_terrain() -> void:
 	terrain_mat = ShaderMaterial.new()
 	terrain_mat.shader = load("res://render/terrain.gdshader") as Shader
 	terrain_mat.set_shader_parameter("mat_n", KitLook.normals())
+	terrain_mat.set_shader_parameter("snow_tex", load("res://assets/street/neige.webp") as Texture2D)
 	terrain_mat.set_shader_parameter("rock_tex", load("res://assets/street/rock.webp") as Texture2D)
 	mesh.surface_set_material(0, terrain_mat)
 	var mi: MeshInstance3D = MeshInstance3D.new()
@@ -900,17 +950,14 @@ func _build_forest() -> void:
 				in_grid = City.parcel_at(p2.x, p2.y) >= 0
 			elif p2.distance_to(PLAZA) < 34.0:
 				continue
-			var s: float = rng.range_float(1.5, 2.4) * (1.1 if h > 200.0 else 1.0)
+			var s: float = rng.range_float(1.15, 2.35) * (1.1 if h > 200.0 else 1.0)
 			var basis: Basis = Basis(Vector3.UP, rng.range_float(0.0, TAU)).scaled(Vector3(s, s * rng.range_float(0.95, 1.2), s))
 			if in_grid:
 				_grid_trees.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
 			else:
 				xf.append(Transform3D(basis, Vector3(px, h - 0.3, pz)))
 		z += spacing
-	# Forêt découpée en carrés de 320 m : culling par carré, sapin détaillé de près, simple cône au loin.
-	var levels: Array[ArrayMesh] = [KitMesh.build("epicea_c", FIR), KitMesh.build("sapin_loin", FIR, 9.4)]
-	for lm: ArrayMesh in levels:
-		lm.surface_set_material(0, tree_mat)
+	# Forêt découpée en carrés, écartés d'un bloc hors du champ.
 	var chunks: Dictionary = {}
 	for x: Transform3D in xf:
 		var key: Vector2i = Vector2i(floori(x.origin.x / TREE_CHUNK), floori(x.origin.z / TREE_CHUNK))
@@ -918,23 +965,11 @@ func _build_forest() -> void:
 			chunks[key] = []
 		(chunks[key] as Array).append(x)
 	for key2: Vector2i in chunks:
-		var arr: Array = chunks[key2]
-		for lv: int in 2:
-			var mm: MultiMesh = MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = levels[lv]
-			mm.instance_count = arr.size()
-			for i: int in arr.size():
-				mm.set_instance_transform(i, arr[i] as Transform3D)
-			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mmi.visibility_range_begin = TREE_LOD[lv]
-			mmi.visibility_range_end = TREE_LOD[lv + 1]
-			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-			add_child(mmi)
-			_forest.append(mmi)
-			_forest_xf.append(arr.duplicate())
+		var f: Forest = Forest.new()
+		add_child(f)
+		f.plant(chunks[key2] as Array)
+		_forest.append(f)
+		_forest_xf.append(chunks[key2] as Array)
 
 
 func _near_roads(p: Vector2, paths: Array[PackedVector2Array], lim: float) -> bool:
@@ -988,17 +1023,10 @@ func _build_ski(dom: SkiDomain, skiers: int) -> void:
 func _clear_forest_for_ski() -> void:
 	for i: int in _forest.size():
 		var arr: Array = _forest_xf[i]
-		var mm: MultiMesh = _forest[i].multimesh
-		var changed: bool = false
-		for j: int in arr.size():
-			var t: Transform3D = arr[j]
-			if t.basis.get_scale().x > 0.01 and ski.near_corridor(Vector2(t.origin.x, t.origin.z), 7.0):
-				t.basis = t.basis.scaled(Vector3(0.001, 0.001, 0.001))
-				arr[j] = t
-				mm.set_instance_transform(j, t)
-				changed = true
-		if changed:
-			_forest_xf[i] = arr
+		var keep: Array = arr.filter(func(t: Transform3D) -> bool: return not ski.near_corridor(Vector2(t.origin.x, t.origin.z), 7.0))
+		if keep.size() < arr.size():
+			_forest_xf[i] = keep
+			_forest[i].plant(keep)
 
 
 ## Voitures : petites berlines qui circulent sur les routes du village, dans les deux sens.
@@ -1082,6 +1110,10 @@ func _process(delta: float) -> void:
 	parked.update(cam, delta)
 	_step_cars(delta)
 	traffic.update(cam, delta, true)
+	if _walkers != null and cam != null:
+		var high: float = cam.global_position.y - Terrain.height(cam.global_position.x, cam.global_position.z)
+		VillageLife.walkers_detail(_walkers, "_x" if high > 62.0 else ("" if high < 26.0 and quality == 2 else "_l"), summer)
+		_walkers.visible = high < 420.0
 	if _ghost != null and _ghost.visible:
 		var a: float = 0.68 + 0.14 * sin(Time.get_ticks_msec() * 0.006)
 		var gm: StandardMaterial3D = _ghost.material_override as StandardMaterial3D
@@ -1531,15 +1563,8 @@ func _rebuild_grid_trees() -> void:
 		if _tree_allowed(Vector2(t.origin.x, t.origin.z)):
 			keep.append(t)
 	if _grid_forest == null:
-		_grid_forest = MultiMeshInstance3D.new()
-		_grid_forest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_grid_forest = Forest.new()
 		add_child(_grid_forest)
-		var mesh: ArrayMesh = KitMesh.build("epicea_c", FIR)
-		mesh.surface_set_material(0, tree_mat)
-		var mm0: MultiMesh = MultiMesh.new()
-		mm0.transform_format = MultiMesh.TRANSFORM_3D
-		mm0.mesh = mesh
-		_grid_forest.multimesh = mm0
 	keep.append_array(_civic_firs)
 	# Un épicéa sur l'îlot de chaque rond-point.
 	for rk: Variant in game.city.rounds:
@@ -1547,10 +1572,7 @@ func _rebuild_grid_trees() -> void:
 		if game.city.is_round(n):
 			var np: Vector2 = City.node_pos(n.x, n.y)
 			keep.append(Transform3D(Basis(Vector3.UP, float(n.x)).scaled(Vector3.ONE * 0.72), Vector3(np.x, Terrain.height(np.x, np.y) + 1.1, np.y)))
-	var mm: MultiMesh = _grid_forest.multimesh
-	mm.instance_count = keep.size()
-	for i: int in keep.size():
-		mm.set_instance_transform(i, keep[i])
+	_grid_forest.plant(keep)
 
 
 func _flat_material(alpha: bool) -> StandardMaterial3D:

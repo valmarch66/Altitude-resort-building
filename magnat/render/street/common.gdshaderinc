@@ -1,10 +1,11 @@
 // Fonctions partagées par les matières de la rue témoin.
 float hsh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+// Bruit lu dans une trame de 256 points au lieu d'être calculé : même dessin, une seule lecture (téléphones).
+global uniform sampler2D noise_tex : hint_default_white, repeat_enable, filter_linear_mipmap;
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y);
+	vec2 f = p - i;
+	return texture(noise_tex, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).r;
 }
 float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.1) * 0.30 + vnoise(p * 4.41 + 3.7) * 0.15; }
 // Ombres de nuages qui glissent sur la vallée : la lumière bouge même quand rien d'autre ne bouge.

@@ -12,6 +12,7 @@ class Item:
 
 var near_dist: float = 150.0
 var near_triangles: int = 240000   ## budget de triangles du niveau complet
+var far_dist: float = 230.0         ## au-delà : modèle « _x » (tools/make_far.py), aussi utilisé pour les ombres
 var cast: bool = true
 var mat: Material
 var items: Dictionary = {}         ## clé libre -> Item
@@ -75,14 +76,14 @@ func update(cam: Camera3D, delta: float, force: bool = false) -> void:
 			if p != 1:                      # le plan lointain ne coupe jamais le village
 				out = maxf(out, planes[p].distance_to(c))
 		if cast and out < it.radius + 45.0:
-			_add(shade, it.model + "_l", it)
+			_add(shade, it.model + ("_l" if c.distance_squared_to(t.origin) < 10000.0 and far_dist > 200.0 else "_x"), it)
 		if out > it.radius:
 			continue
 		var d: float = c.distance_to(t.origin)
 		if d < near_dist:
 			near.append([d, it])
 		else:
-			_add(far, it.model + "_l", it)
+			_add(far, it.model + ("_l" if d < far_dist else "_x"), it)
 	near.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 	var left: int = near_triangles
 	var full: Dictionary = {}
@@ -93,7 +94,7 @@ func update(cam: Camera3D, delta: float, force: bool = false) -> void:
 		if left > 0:
 			_add(full, it2.model, it2)
 		else:
-			_add(far, it2.model + "_l", it2)
+			_add(far, it2.model + ("_l" if float(e[0]) < far_dist else "_x"), it2)
 	_fill(full, "", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	_fill(far, "far", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	if cast:
