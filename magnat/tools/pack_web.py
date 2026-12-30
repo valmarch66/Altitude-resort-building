@@ -3,7 +3,7 @@
 types servis limités : pas de .pck ni de .gz).
 
 - index.wasm  -> gzip -> base64 -> index.wasm.gz.b64.txt (≈ 13 Mo)
-- index.pck   -> base64 -> index.pck.b64.txt
+- index.pck   -> base64 -> index.pck.b64.txt + index.pck2.b64.txt (deux moitiés, 32 Mio au plus par fichier)
 Un intercepteur fetch injecté dans index.html décode et décompresse dans le navigateur
 (DecompressionStream : Safari iOS 16.4+, Chrome 80+).
 Usage : python3 tools/pack_web.py build/web
@@ -58,8 +58,9 @@ SHIM = """<script>
       });
     }
     if (/index\\.pck(\\?|$)/.test(url)) {
-      return decode(url.replace(/index\\.pck/, 'index.pck.b64.txt')).then((bytes) =>
-        new Response(bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } }));
+      // Deux moitiés : l'hébergement limite chaque fichier à 32 Mio.
+      return Promise.all(['index.pck.b64.txt', 'index.pck2.b64.txt'].map((n) => decode(url.replace(/index\\.pck/, n)))).then((parts) =>
+        new Response(new Blob(parts), { status: 200, headers: { 'Content-Type': 'application/octet-stream' } }));
     }
     return nativeFetch(input, init);
   };
@@ -86,12 +87,16 @@ def main(out_dir: str) -> None:
     gz.write_bytes(base64.b64encode(gzip.compress(wasm.read_bytes(), compresslevel=9, mtime=0)))
     wasm.unlink()
     pck = d / "index.pck"
-    (d / "index.pck.b64.txt").write_bytes(base64.b64encode(pck.read_bytes()))
+    raw = pck.read_bytes()
+    half = len(raw) // 2
+    parts = {"index.pck.b64.txt": raw[:half], "index.pck2.b64.txt": raw[half:]}
+    for name, data in parts.items():
+        (d / name).write_bytes(base64.b64encode(data))
     pck.unlink()
     html = d / "index.html"
     text = html.read_text(encoding="utf-8")
     text = hero(text)
-    sizes = {"index.wasm.gz.b64.txt": gz.stat().st_size, "index.pck.b64.txt": (d / "index.pck.b64.txt").stat().st_size}
+    sizes = {"index.wasm.gz.b64.txt": gz.stat().st_size, **{n: (d / n).stat().st_size for n in parts}}
     shim = SHIM.replace("%%SIZES%%", json.dumps(sizes))
     marker = '<script src="index.js"></script>'
     if "altitudeDownload" not in text or "const SIZES" not in text:

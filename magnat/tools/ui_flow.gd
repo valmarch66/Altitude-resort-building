@@ -882,6 +882,10 @@ func _region() -> void:
 	await _press("S'y rendre")
 	await _frames(260)
 	_check(game.place == 0 and game.region.is_open(game, 1), "retour à Arcelles")
+	hud.open_map(1)
+	await _press("Voir sur la carte")
+	await _frames(20)
+	_check(hud.map == null and (main.get("view") as StationView).links.coaches == 1, "liaison montrée sur la carte")
 
 
 ## Dernier bouton visible portant ce texte (l'outil et l'action ont parfois le même nom).

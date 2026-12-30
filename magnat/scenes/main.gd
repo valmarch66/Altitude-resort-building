@@ -539,6 +539,7 @@ func _home_distance() -> float:
 
 
 func _start_game(fresh: bool) -> void:
+	_snap_season()
 	if title != null and not has_meta("capture_opts"):
 		_orbit = false
 		_leave_title(_enter_game.bind(fresh))
@@ -562,7 +563,14 @@ func _enter_game(fresh: bool) -> void:
 	else:
 		hud.set_speed(1)
 		_catch_up()
+	_snap_season()
 	SaveStore.write(game)
+
+
+## À l'ouverture, le village est tout de suite à sa saison : pas de neige qui fond sous les yeux du joueur.
+func _snap_season() -> void:
+	_summer = SUMMER_BY_MONTH[game.month_index()]
+	view.set_summer(_summer)
 
 
 ## Rattrapage de l'absence : la station a vécu pendant que le joueur était parti (loyers, marché, chantiers).
