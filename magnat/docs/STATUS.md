@@ -7,6 +7,20 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 12 : aventure, tutoriel d'Odette, remontées et pistes refaites (31 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
+- Histoire (`sim/story.gd`, portée par `Region.story`, clé facultative « story ») : « L'héritage d'Auguste », six chapitres, 20 missions mesurées sur la
+  vraie partie (meilleur village du groupe), deux choix, hiver sans neige au chapitre 4 (`Story.snow_factor`), six souvenirs. Suite de tests « story ».
+- Écrans : `ui/story_view.gd` (scène plein écran, médaillon `StoryView.medal`), `ui/pages_story.gd` (page `story`, le carnet), `ui/guide.gd` (accueil,
+  bulle d'Odette, projecteur, repère, médaille d'étape, conseil). Après les neuf étapes, le bandeau suit l'histoire ; les primes de rang continuent seules.
+- Illustrations : `assets/story/*.webp`, `assets/people/odette*.webp`, recette dans `tools/portraits/ia/scenes_*.py`.
+- Équilibrage : `tools/balance.gd -- --story <graine>` (joueur automatique qui suit les missions). Deux freins : un quartier déjà cher monte de moins en moins
+  vite (`Game._step_market`), et la banque demande jusqu'à 40 points d'apport en plus entre 4 et 24 M€ de dettes (`City.bank_caution`).
+  Joueur automatique, graine 11 : 40 M€ à l'an 4 (53 avant), 90 M€ à l'an 6 (204 avant) ; chapitres 1 à 4 finis aux années 0,6 / 2,2 / 4,2 / 4,3.
+- Ski : `tools/blender/remontees.py` (sièges, pylônes, gares, canons, dameuse), `render/piste_edge.gd` (balises, filets, panneaux, canons, dameuses de nuit),
+  `render/skiers.gd` (file, montée, descente), nouvelles bosses et texture (`tools/make_piste.py`). Film : la caméra ne traverse plus les cabines.
+- Captures : `tools/guide_capture.gd -- <dossier> [--story]`, `tools/studio.gd` pour voir un modèle seul.
+- Reste : fluidité sur un vrai iPhone. Suite : étape 13 (finitions, sons, anglais).
+
 ## Étape 11 : empire, quartiers, enseignes, accueil (30 déc. 2026, soir)
 - Piste, ombres, sapins et lumière d'hiver refaits (commit 870c044).
 - Quartiers (`sim/quarters.gd`, `ui/pages_quarters.gd`) : cote de 0 à 5 selon services, parcs, commerces, transports et vie ;

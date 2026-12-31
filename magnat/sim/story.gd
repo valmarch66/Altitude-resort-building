@@ -73,7 +73,7 @@ const CHAPTERS: Array[Dictionary] = [
 	{"id": "sansneige", "title": "L'hiver sans neige", "art": "chapitre4", "keep": "Le flocon d'argent", "reward": 350000, "mairie": 5,
 		"goal": "Préparer un village qui vit même quand la neige se fait attendre.",
 		"intro": [
-			["odette", "grave", "Dix degrés en plein hiver. J'ai vu ça deux fois dans ma vie, et la seconde a failli nous fermer."],
+			["odette", "grave", "Dix degrés en plein hiver, la neige fond à vue d'œil. J'ai vu ça deux fois dans ma vie, et la seconde a failli nous fermer."],
 			["odette", "", "Pendant deux mois, la neige manquera. Des canons limiteraient la casse. Et si on pensait aussi à l'été ?"],
 		],
 		"outro": [

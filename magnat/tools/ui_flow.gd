@@ -453,10 +453,11 @@ func _parcours() -> void:
 	await _frames(3)
 	var gd: Guide = main.get("guide")
 	var bm: BuildMode = main.get("build_mode")
-	_check(hud.has_modal() and _find("Suivant") != null, "accueil en cartes affiché")
-	await _press("Suivant")
-	await _press("Suivant")
+	_check(hud.has_modal() and _find("Suivant") != null, "accueil illustré affiché")
+	for k: int in 6:
+		await _press("Suivant")
 	await _press("Première étape")
+	_check(game.region.story.phase == Story.PLAY and game.region.story.prologue, "prologue lu, chapitre 1 en cours")
 	_check(String(hud.current_page().get("kind", "")) == "lot", "étape 1 : l'annonce du studio s'ouvre")
 	await _frames(3)
 	_check(_halo(gd).begins_with("Acheter au prix"), "halo sur « Acheter au prix » (%s)" % _halo(gd))
@@ -511,6 +512,45 @@ func _parcours() -> void:
 	await _press_meta("advice", 0)
 	_check(not hud.has_modal(), "le conseiller mène à l'action (%s)" % gd.go_label())
 	await _press("Terminer")
+	hud.close_sheet()
+
+	await _story()
+
+
+## Étape 12 : après le tutoriel, le bandeau mène l'histoire (mission, carnet, scène avec choix, chapitre suivant).
+func _story() -> void:
+	var s: Story = game.region.story
+	game.guide = Game.GUIDE_STEPS
+	s.chapter = 2
+	s.phase = Story.PLAY
+	s.met.clear()
+	s.met["tier2"] = true
+	hud.refresh_bar()
+	await _frames(3)
+	await _go()
+	_check(String(hud.current_page().get("kind", "")) == "firms", "la mission mène aux entreprises")
+	hud.open_page("story", -1, {})
+	await _frames(3)
+	_check(_find_meta("mission", "worth10") != null, "le carnet liste les missions")
+	for m: Dictionary in s.missions():
+		s.met[String(m["id"])] = true
+	game.step_day()
+	hud.close_modal()
+	_check(s.phase == Story.OUTRO, "missions faites : Odette attend")
+	hud.refresh_bar()
+	var cash: int = game.cash
+	await _go()
+	await _press("Suivant")
+	_check(_find_meta("story_pick", "a") != null and _find_meta("story_pick", "b") != null, "scène avec deux choix")
+	await _press_meta("story_pick", "a")
+	await _press("Tourner la page")
+	_check(s.chapter == 3 and game.cash > cash and _find("Chapitre suivant") != null, "chapitre terminé, prime versée")
+	await _press("Chapitre suivant")
+	await _press("Suivant")
+	await _press("Voir les missions")
+	_check(s.phase == Story.PLAY and s.thin_left > 0 and String(hud.current_page().get("kind", "")) == "story", "chapitre 4 ouvert, l'hiver sans neige commence")
+	s.thin_left = 0
+	game.region.refresh(game)
 	hud.close_sheet()
 
 

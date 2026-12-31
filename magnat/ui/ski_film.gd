@@ -179,7 +179,7 @@ func _frame(delta: float, cut: bool) -> void:
 	match String(SHOTS[shot]["id"]):
 		"lift":
 			# Assis entre deux sièges, juste sous le câble : la remontée avance à sa vraie vitesse.
-			_ride += delta * float(_loop["speed"]) * 1.35
+			_ride += delta * float(_loop["speed"])
 			if _ride > float(_loop["up_len"]) * 0.93:
 				_ride = float(_loop["up_len"]) * 0.10
 				cut = true
@@ -187,6 +187,10 @@ func _frame(delta: float, cut: bool) -> void:
 			var r2: Array[Vector3] = ski.loop_at(_loop, minf(_ride + 34.0, float(_loop["up_len"])))
 			var side: Vector3 = Vector3.UP.cross(r[1]).normalized()
 			var turn: float = smoothstep(5.5, 9.0, _t) * (1.0 - smoothstep(12.0, 14.5, _t)) if not hold else 0.0
+			if String(_loop["car"]) == "cabine":
+				# Télécabine : à l'extérieur du câble, pour ne jamais traverser une cabine ni un pylône.
+				var other: Array[Vector3] = ski.loop_at(_loop, float(_loop["len"]) - _ride)
+				side *= -signf(side.dot(other[0] - r[0])) * 6.5
 			pos = r[0] - Vector3.UP * 2.0 + side * 0.4 + Vector3.UP * 0.05 * sin(_t * 2.1)
 			var ahead: Vector3 = (r2[0] - Vector3.UP * 5.5 - pos).normalized()
 			# On tourne la tête vers les pistes à mi-parcours.

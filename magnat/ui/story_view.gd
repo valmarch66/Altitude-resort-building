@@ -7,6 +7,9 @@ extends Control
 signal finished(pick: String)
 
 const NAMES: Dictionary = {"odette": "Odette", "valbrune": "Armand Valbrune", "": ""}
+## Point fort de chaque illustration (part de la largeur), gardé à l'écran quand l'image est recadrée en portrait.
+const FOCUS: Dictionary = {"prologue": 0.60, "achat": 0.42, "batir": 0.56, "ski": 0.68, "chapitre1": 0.60, "chapitre2": 0.66, "chapitre3": 0.66, "chapitre4": 0.55,
+	"chapitre5": 0.42, "chapitre6": 0.55}
 const SPEED: float = 62.0       ## lettres par seconde
 
 var data: Dictionary = {}       ## {art, title, kick, lines, choice, phase}
@@ -53,8 +56,8 @@ func _ready() -> void:
 	_art = _picture()
 	_shade = TextureRect.new()
 	var g: Gradient = Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.16, 0.42, 0.62, 1.0])
-	g.colors = PackedColorArray([Color(Kit.NIGHT, 0.55), Color(Kit.NIGHT, 0.0), Color(Kit.NIGHT, 0.0), Color(Kit.NIGHT, 0.92), Kit.NIGHT])
+	g.offsets = PackedFloat32Array([0.0, 0.16, 0.40, 0.64, 1.0])
+	g.colors = PackedColorArray([Color(Kit.NIGHT, 0.55), Color(Kit.NIGHT, 0.0), Color(Kit.NIGHT, 0.0), Kit.NIGHT, Kit.NIGHT])
 	var gt: GradientTexture2D = GradientTexture2D.new()
 	gt.gradient = g
 	gt.width = 4
@@ -94,6 +97,7 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("font_size", 18)
 	_text.add_theme_color_override("font_color", Kit.CREAM)
 	_text.add_theme_constant_override("line_spacing", 4)
+	_text.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	_box.add_child(_text)
 	_foot = Kit.vbox(10)
 	add_child(_foot)
@@ -326,9 +330,9 @@ func _frame_art() -> void:
 		var ts: Vector2 = t.texture.get_size()
 		var k: float = maxf(h / ts.y, size.x / ts.x) * 1.04
 		t.size = ts * k
-		var room: float = t.size.x - size.x
-		var f: float = 0.5 - 0.5 * cos(minf(_t, 40.0) * 0.16 + 0.9)
-		t.position = Vector2(-room * clampf(f, 0.0, 1.0), minf(0.0, (h - t.size.y) * 0.5))
+		var id: String = t.texture.resource_path.get_file().get_basename()
+		var f: float = float(FOCUS.get(id, 0.5)) + 0.07 * sin(_t * 0.22 - 0.6)
+		t.position = Vector2(clampf(size.x * 0.5 - f * t.size.x, size.x - t.size.x, 0.0), minf(0.0, (h - t.size.y) * 0.5))
 
 
 func _process(delta: float) -> void:

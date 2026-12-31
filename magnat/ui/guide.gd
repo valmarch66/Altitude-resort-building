@@ -398,11 +398,14 @@ func say(text: String, mood: String = "") -> void:
 	n.add_theme_font_override("font", Kit.display_font())
 	n.add_theme_font_size_override("font_size", 15)
 	v.add_child(n)
-	v.add_child(Kit.label(text, "Small", true))
+	var body: Label = Kit.label(text, "Small", true)
+	body.custom_minimum_size.x = size.x - 36.0 - 82.0
+	v.add_child(body)
 	add_child(_bubble)
 	var o: Rect2 = Rect2(hud._objective.position, hud._objective.size)
 	_bubble.position = Vector2(18.0, o.end.y + 8.0)
 	_bubble.size = Vector2(size.x - 36.0, 0.0)
+	_bubble.reset_size.call_deferred()
 	_bubble.modulate.a = 0.0
 	_bubble_left = 6.0 + float(text.length()) * 0.045
 
