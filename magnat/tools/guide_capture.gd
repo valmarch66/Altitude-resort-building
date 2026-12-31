@@ -1,7 +1,7 @@
 extends SceneTree
 ## Joue le début du Hameau comme un nouveau joueur, en touchant les vrais boutons proposés par le parcours guidé,
 ## et enregistre une capture « iPhone » (échelle 2) à chaque étape.
-## xvfb-run -a -s "-screen 0 1200x2600x24" godot --path . --script res://tools/guide_capture.gd -- out_dir [--scale=2]
+## xvfb-run -a -s "-screen 0 1200x2600x24" godot --fixed-fps 60 --path . --script res://tools/guide_capture.gd -- out_dir [--scale=2]
 
 var main: Node
 var hud: Hud
@@ -31,11 +31,16 @@ func _initialize() -> void:
 	game = main.get("game")
 	main.call("_launch", true, true)
 	await _frames(40)
+	if OS.get_cmdline_user_args().has("--story"):
+		await _story()
+		quit()
+		return
 	await _shot("accueil_1")
-	await _press("Suivant")
-	await _shot("accueil_2")
-	await _press("Suivant")
-	await _shot("accueil_3")
+	for k: int in 6:
+		await _press("Suivant")
+		await _frames(100)
+		if k >= 2:
+			await _shot("accueil_%d" % (k + 2))
 	await _press("Première étape")
 	await _frames(50)
 	hud.clear_toasts()
@@ -61,6 +66,8 @@ func _initialize() -> void:
 	hud.clear_toasts()
 	await _frames(5)
 	await _shot("etape4_parcelle")
+	await _frames(190)
+	await _shot("etape4_bulle")
 	await _go()
 	await _frames(50)
 	await _shot("etape4_choix")
@@ -115,12 +122,16 @@ func _initialize() -> void:
 
 
 func _frames(k: int) -> void:
+	RenderingServer.render_loop_enabled = false   # rien à dessiner pendant l'attente (demande --fixed-fps 60, aucune particule GPU)
 	for i: int in k:
 		await process_frame
 
 
 func _shot(name: String) -> void:
 	await _frames(3)
+	RenderingServer.render_loop_enabled = true
+	for i: int in 4:
+		await process_frame
 	await RenderingServer.frame_post_draw
 	n += 1
 	var path: String = "%s/G_%02d_%s.png" % [out, n, name]
@@ -160,3 +171,55 @@ func _press(prefix: String, go: bool = false) -> void:
 		return
 	b.pressed.emit()
 	await _frames(3)
+
+
+## Histoire : bandeau, carnet, scène d'ouverture, choix du chapitre 3 et fin de chapitre (option --story).
+func _story() -> void:
+	var gd: Guide = main.get("guide")
+	hud.close_modal()
+	game.guide = Game.GUIDE_STEPS
+	var s: Story = game.region.story
+	hud.refresh_bar()
+	await _frames(20)
+	await _shot("bandeau_odette")
+	s.prologue = true
+	for c: int in Story.CHAPTERS.size():
+		s.chapter = c
+		s.phase = Story.INTRO
+		gd.story_go()
+		await _frames(200)
+		if c in [1, 2, 3, 4, 5]:
+			await _shot("ch%d_ouverture" % (c + 1))
+		while _find("Voir les missions", hud) == null:
+			await _press("Suivant")
+		await _press("Voir les missions")
+		await _frames(30)
+		if c in [1, 3]:
+			hud.set_sheet_expanded(true)
+			await _frames(20)
+			await _shot("ch%d_carnet" % (c + 1))
+		if c == 1:
+			hud.close_sheet()
+			hud.refresh_bar()
+			await _frames(20)
+			await _shot("bandeau_mission")
+		for m: Dictionary in s.missions():
+			s.met[String(m["id"])] = true
+		s._look(game, false)
+		gd.story_go()
+		await _frames(20)
+		while _find("Suivant", hud) != null:
+			await _press("Suivant")
+		await _frames(200)
+		var pick: Button = _find_meta("story_pick", "a", hud)
+		if pick != null:
+			await _shot("ch%d_choix" % (c + 1))
+			pick.pressed.emit()
+			await _frames(160)
+			await _shot("ch%d_reponse" % (c + 1))
+		await _press("Tourner la page")
+		await _frames(20)
+		if c in [2, 5]:
+			await _shot("ch%d_fin" % (c + 1))
+		hud.close_modal()
+		hud.close_sheet()

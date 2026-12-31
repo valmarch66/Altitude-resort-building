@@ -82,8 +82,8 @@ static func _park(k: MeshKit, ski: SkiView, pid: String, open: bool) -> void:
 	if view.game.place == 3 and pid == "parking2":
 		x += 90.0
 	var w: float = float(e[1])
-	_drape(k, ski, Rect2(x - w * 0.5 - 1.2, PARK_Z - PARK_D * 0.5 - 1.2, w + 2.4, PARK_D + 2.4), Color("dfe4ec"), 0.10)
-	_drape(k, ski, Rect2(x - w * 0.5, PARK_Z - PARK_D * 0.5, w, PARK_D), Color("4c5058") if open else Color("8a7a68"), 0.17)
+	_drape(k, ski, Rect2(x - w * 0.5 - 1.2, PARK_Z - PARK_D * 0.5 - 1.2, w + 2.4, PARK_D + 2.4), Color("dfe4ec"), 0.10, -1)
+	_drape(k, ski, Rect2(x - w * 0.5, PARK_Z - PARK_D * 0.5, w, PARK_D), Color("4c5058") if open else Color("8a7a68"), 0.17, 0 if open else -1)
 	if not open:
 		return
 	var n: int = int(w / 2.9)
@@ -126,18 +126,31 @@ static func _park(k: MeshKit, ski: SkiView, pid: String, open: bool) -> void:
 	if best.x >= 0:
 		var q: Vector2 = City.node_pos(best.x, best.y)
 		var z0: float = PARK_Z + PARK_D * 0.5 - 2.4
-		_drape(k, ski, Rect2(minf(x, q.x) - 2.4, z0, absf(q.x - x) + 4.8, 4.8), Color("565a62"), 0.14)
-		_drape(k, ski, Rect2(q.x - 2.4, z0, 4.8, q.y - z0), Color("565a62"), 0.15)
+		_drape(k, ski, Rect2(minf(x, q.x) - 2.4, z0, absf(q.x - x) + 4.8, 4.8), Color("565a62"), 0.14, 2)
+		_drape(k, ski, Rect2(q.x - 2.4, z0, 4.8, q.y - z0), Color("565a62"), 0.15, 1)
 
 
-## Rectangle posé sur le relief, découpé pour en épouser les facettes.
-static func _drape(k: MeshKit, ski: SkiView, r: Rect2, col: Color, lift: float) -> void:
+## Rectangle posé sur le relief, découpé pour en épouser les facettes. `road` : -1 matière unie, 0 aire de stationnement
+## (neige tassée sur l'enrobé), 1 voie selon z, 2 voie selon x (ornières et bords enneigés de la chaussée).
+static func _drape(k: MeshKit, ski: SkiView, r: Rect2, col: Color, lift: float, road: int) -> void:
 	var nx: int = maxi(1, int(ceilf(r.size.x / 5.0)))
 	var nz: int = maxi(1, int(ceilf(r.size.y / 5.0)))
-	var P: Callable = func(i: int, j: int) -> Vector3:
-		var x: float = r.position.x + r.size.x * float(i) / float(nx)
-		var z: float = r.position.y + r.size.y * float(j) / float(nz)
-		return Vector3(x, ski._gy(x, z) + lift, z)
-	for i: int in nx:
-		for j: int in nz:
-			k.quad(P.call(i, j) as Vector3, P.call(i, j + 1) as Vector3, P.call(i + 1, j + 1) as Vector3, P.call(i + 1, j) as Vector3, col, MeshKit.KIND_PLAIN, Vector3.UP)
+	if road == 1:
+		nx = 2
+	elif road == 2:
+		nz = 2
+	var kind: float = MeshKit.KIND_PLAIN if road < 0 else MeshKit.KIND_ROAD
+	var pts: Array[Vector3] = []
+	var u: PackedFloat32Array = PackedFloat32Array()
+	for j: int in nz + 1:
+		for i: int in nx + 1:
+			var x: float = r.position.x + r.size.x * float(i) / float(nx)
+			var z: float = r.position.y + r.size.y * float(j) / float(nz)
+			pts.append(Vector3(x, ski._gy(x, z) + lift, z))
+			u.append(absf(float(i) - 1.0) if road == 1 else (absf(float(j) - 1.0) if road == 2 else 0.0))
+	for j2: int in nz:
+		for i2: int in nx:
+			var a: int = j2 * (nx + 1) + i2
+			var b: int = a + nx + 1
+			k.tri(pts[a], pts[b], pts[b + 1], col, kind, Vector3.UP, u[a], u[b], u[b + 1])
+			k.tri(pts[a], pts[b + 1], pts[a + 1], col, kind, Vector3.UP, u[a], u[b + 1], u[a + 1])

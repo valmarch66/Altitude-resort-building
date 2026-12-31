@@ -31,6 +31,16 @@ class Skier:
 	var up: Vector3 = Vector3.UP
 	var turn: float = 0.0
 	var last: Vector3 = Vector3.ZERO
+	var state: int = RUN
+	var glide: PackedVector3Array = PackedVector3Array()   ## courbe de Bézier entre remontée, piste et file
+	var gt: float = 0.0
+	var glen: float = 1.0
+	var skill: float = 0.5
+	var seed: float = 0.0
+
+enum {RUN, TO_RUN, TO_LIFT, WAIT}
+const NEVER: int = -999999
+const START: float = 17.0          ## les skieurs rejoignent le tracé après la gare amont
 
 var ski: SkiView
 var all: Array[Skier] = []
@@ -97,7 +107,7 @@ void fragment() {
 	float g = board > 0.5 ? 1.0 - smoothstep(w * 0.8, w * 1.3 + 0.1, abs(x)) : 1.0 - smoothstep(w * 0.6, w + 0.08, abs(abs(x) - 0.45));
 	ALBEDO = vec3(0.50, 0.58, 0.74);
 	ROUGHNESS = 0.9;
-	ALPHA = g * (1.0 - age) * (0.28 + 0.34 * press) * smoothstep(0.0, 0.02, age) * (1.0 - smoothstep(180.0, 420.0, dist));
+	ALPHA = g * (1.0 - age) * (0.16 + 0.26 * press) * smoothstep(0.0, 0.02, age) * (1.0 - smoothstep(180.0, 420.0, dist));
 }
 """
 
@@ -157,9 +167,10 @@ func rebuild() -> void:
 	# Le skieur du film : bon niveau, virages réguliers, jamais en pause.
 	var hero: Skier = Skier.new()
 	hero.run = _longest(runs)
-	hero.per = 27.0
-	hero.amp = 0.46
-	hero.base_v = 9.0
+	hero.per = 34.0
+	hero.amp = 0.50
+	hero.base_v = 11.5
+	hero.skill = 1.0
 	hero.s = 24.0
 	all.append(hero)
 	if ski.has_school():
@@ -173,9 +184,10 @@ func rebuild() -> void:
 		for k: int in 6:
 			var c: Skier = Skier.new()
 			c.run = ri0
-			c.per = 30.0
-			c.amp = 0.52
-			c.base_v = 4.2
+			c.per = 24.0
+			c.amp = 0.50
+			c.base_v = 4.6
+			c.skill = 0.6 if k == 0 else 0.0
 			c.s = 90.0 - 3.6 * float(k)
 			c.ph = c.s * TAU / c.per
 			c.size = 1.0 if k == 0 else 0.70 + 0.03 * float(k % 3)
@@ -195,12 +207,15 @@ func rebuild() -> void:
 		var skill: float = rng.next_float()
 		sk.s = rng.next_float() * len
 		sk.ph = rng.next_float() * TAU
-		sk.per = lerpf(30.0, 19.0, skill) - diff * 1.6
-		sk.amp = rng.range_float(0.22, 0.52)
-		sk.off = rng.range_float(-0.34, 0.34)
-		sk.base_v = lerpf(4.6, 8.6, skill) + diff * 0.7
-		sk.surf = rng.next_float() < 0.24
-		sk.straight = not sk.surf and skill > 0.86
+		sk.skill = skill
+		sk.seed = rng.next_float() * 100.0
+		# Du chasse-neige aux grandes courbes coupées : l'allure et le rayon montent ensemble, un virage dure deux à trois secondes.
+		sk.base_v = lerpf(5.4, 13.0, skill) + diff * 0.8
+		sk.per = sk.base_v * lerpf(3.7, 2.7, rng.next_float())
+		sk.amp = rng.range_float(0.24, 0.56)
+		sk.off = rng.range_float(-0.36, 0.36)
+		sk.surf = rng.next_float() < 0.24 and skill > 0.2
+		sk.straight = not sk.surf and skill > 0.88
 		sk.size = rng.range_float(0.94, 1.04) if rng.next_float() > 0.14 else rng.range_float(0.68, 0.80)
 		sk.outfit = rng.range_int(0, KitLook.OUTFITS.size() - 1)
 		if rng.next_float() < 0.16:
@@ -224,25 +239,27 @@ static func _longest(runs: Array[Dictionary]) -> int:
 func _build_queues() -> void:
 	_queues.clear()
 	for lp: Dictionary in ski._loops:
-		var a: Vector2 = lp["a"]
+		var a: Vector3 = lp["ga"]
 		var dir: Vector3 = lp["dir"]
 		var side: Vector3 = lp["side"]
 		var sz: float = float(lp["size"])
-		var g: float = float((SkiView.KINDS[String(lp["kind"])] as Dictionary)["gauge"])
+		var g: float = float(lp["gauge"])
 		var spots: Array[Vector3] = []
 		for z: float in [0.6, -2.6, -5.2, -6.8, -8.3, -9.8, -11.3]:
-			spots.append(Vector3(a.x, 0.0, a.y) + dir * (z * sz - 1.0) + side * g)
+			spots.append(a + dir * z * sz + side * g)
 		for z2: float in [-11.6, -10.1, -8.6, -7.1, -5.6]:
-			spots.append(Vector3(a.x, 0.0, a.y) + dir * (z2 * sz - 1.0) + side * (g - 2.5 * maxf(sz, 0.9)))
+			spots.append(a + dir * z2 * sz + side * (g - 2.5 * sz))
 		var slots: Array[Transform3D] = []
 		for q: int in spots.size():
 			var to: Vector3 = (spots[q - 1] - spots[q]).normalized() if q > 0 else dir
 			var x: Vector3 = Vector3.UP.cross(to).normalized()
 			for m: float in [-0.36, 0.36]:
 				var w: Vector3 = spots[q] + x * m
-				w.y = ski._gy(w.x, w.z) + (0.20 if q < 2 else 0.04)
+				w.y = ski._gy(w.x, w.z) + (0.19 if q < 3 else 0.05)
 				slots.append(Transform3D(Basis(x, Vector3.UP, to), w))
-		_queues.append({"slots": slots, "loop": lp, "n": 0})
+		var tail: Vector3 = a - dir * 14.5 * sz + side * (g - 1.0 * sz)
+		tail.y = ski._gy(tail.x, tail.z)
+		_queues.append({"slots": slots, "loop": lp, "n": 0, "tail": tail, "seen": NEVER})
 
 
 # =============================================================================================
@@ -255,7 +272,7 @@ func _recount() -> void:
 	if riders < 0:
 		active = all.size()   # Val Sorbier : domaine établi
 	else:
-		active = clampi(int(ceilf(float(riders) / 2.6)), mini(9, all.size()), all.size()) if riders > 0 else 0
+		active = clampi(int(ceilf(float(riders) / 1.9)), mini(12, all.size()), all.size()) if riders > 0 else 0
 		if ski.has_school() and active > 0:
 			active = mini(all.size(), active + 6)
 	for q: Dictionary in _queues:
@@ -290,24 +307,38 @@ func step(delta: float) -> void:
 		if i >= active:
 			continue
 		var sk: Skier = all[i]
+		if sk.state != RUN:
+			_glide(sk, delta)
+			continue
 		_move(sk, ahead if ahead != null and ahead.run == sk.run else null, delta, i == 0)
 		ahead = sk
+	_unload()
 	var lists: Dictionary = {}
 	var spray_x: Array[Transform3D] = []
 	var spray_c: Array[Color] = []
 	for i2: int in active:
 		var k: Skier = all[i2]
 		var dist: float = cp.distance_to(k.pos)
-		var model: String = "skieur_debout"
-		if k.rest <= 0.0:
-			if k.straight and absf(k.turn) < 0.25:
+		if k.state == WAIT:
+			continue
+		var model: String = "skieur_debout" if i2 % 4 != 1 else "skieur_sac"
+		var roll: float = 0.0
+		if k.rest <= 0.0 and k.v > 0.6:
+			if k.skill < 0.24 and not k.surf:
+				model = "skieur_chasse"
+				roll = -k.turn * 0.16
+			elif k.straight and absf(k.turn) < 0.25:
 				model = "skieur_schuss"
 			else:
-				model = ("surf_v%d" if k.surf else "skieur_v%d") % clampi(roundi((k.turn + 1.0) * 2.0), 0, 4)
+				# Cinq postures, et l'inclinaison qui comble l'écart de l'une à l'autre : le mouvement reste continu.
+				var pose: float = (k.turn + 1.0) * 2.0
+				var pi: int = clampi(roundi(pose), 0, 4)
+				model = ("surf_v%d" if k.surf else "skieur_v%d") % pi
+				roll = -(pose - float(pi)) * 0.20
 		if near_real and i2 > 0 and dist < 4.6:
 			continue                         # film : personne ne passe devant l'objectif
 		var side: Vector3 = k.up.cross(k.fwd).normalized()
-		var bas: Basis = Basis(side, k.up, k.fwd)
+		var bas: Basis = Basis(side, k.up, k.fwd) * Basis(Vector3.BACK, roll)
 		_add(lists, model + _level(dist), Transform3D(bas * Basis.from_scale(Vector3.ONE * SCALE * k.size * grow), k.pos), k.outfit)
 		var force: float = clampf((absf(k.turn) - 0.30) * 1.5, 0.0, 1.0) * clampf(k.v / 7.0, 0.0, 1.3)
 		if force > 0.05 and dist < 420.0 and k.rest <= 0.0:
@@ -364,8 +395,9 @@ func _move(sk: Skier, ahead: Skier, delta: float, is_hero: bool) -> void:
 	var j: int = clampi(cum.bsearch(sk.s) - 1, 0, pts.size() - 2)
 	var seg: float = maxf(cum[j + 1] - cum[j], 0.001)
 	var fall: float = clampf((pts[j].y - pts[j + 1].y) / seg, 0.0, 0.9)
-	var goal: float = sk.base_v * (0.72 + 0.85 * fall) * (1.0 - 0.20 * absf(sk.turn))
-	goal *= clampf(0.25 + sk.s / 22.0, 0.25, 1.0) * clampf(0.22 + (length - sk.s) / 26.0, 0.22, 1.0)
+	var goal: float = sk.base_v * (0.70 + 1.05 * fall) * (1.0 - 0.16 * absf(sk.turn))
+	goal *= 1.0 + 0.14 * sin(sk.s / 47.0 + sk.seed)
+	goal *= clampf(0.35 + (sk.s - START) / 34.0, 0.35, 1.0) * clampf(0.30 + (length - sk.s) / 44.0, 0.30, 1.0)
 	if ahead != null and not is_hero:
 		var gap: float = ahead.s - sk.s
 		if gap > 0.0 and gap < 7.0 and Vector2(ahead.pos.x - sk.pos.x, ahead.pos.z - sk.pos.z).length() < 5.0:
@@ -373,7 +405,7 @@ func _move(sk: Skier, ahead: Skier, delta: float, is_hero: bool) -> void:
 	var to_rest: float = sk.rest_at - sk.s
 	if sk.rest_at > 0.0 and to_rest > 0.0 and to_rest < 14.0:
 		goal = minf(goal, 0.8 + to_rest * 0.45)
-	sk.v = move_toward(sk.v, goal, delta * (3.2 if goal > sk.v else 5.0))
+	sk.v = move_toward(sk.v, goal, delta * (2.6 if goal > sk.v else 4.5))
 	var from: float = sk.s
 	sk.s += sk.v * delta
 	if sk.rest_at > 0.0 and from < sk.rest_at and sk.s >= sk.rest_at:
@@ -384,15 +416,19 @@ func _move(sk: Skier, ahead: Skier, delta: float, is_hero: bool) -> void:
 		sk.up = Vector3.UP
 		return
 	if sk.s >= length - 3.0:
-		sk.s = 1.0
-		sk.v = 1.0
+		sk.s = START
 		sk.last = Vector3.ZERO
+		if is_hero:
+			sk.v = 3.0
+		else:
+			_leave(sk)
+			return
 	j = clampi(cum.bsearch(sk.s) - 1, 0, pts.size() - 2)
 	seg = maxf(cum[j + 1] - cum[j], 0.001)
 	var t: float = clampf((sk.s - cum[j]) / seg, 0.0, 1.0)
-	sk.ph += sk.v * delta * TAU / sk.per
+	sk.ph += sk.v * delta * TAU / sk.per * (1.0 + 0.22 * sin(sk.s / 31.0 + sk.seed * 1.7))
 	var half: float = lerpf(halves[j], halves[j + 1], t)
-	var amp: float = sk.amp * half * (0.12 if sk.straight else 1.0) * smoothstep(0.0, 25.0, sk.s)
+	var amp: float = sk.amp * half * (0.12 if sk.straight else 1.0) * smoothstep(START, START + 26.0, sk.s) * (1.0 - 0.75 * smoothstep(length - 34.0, length - 4.0, sk.s))
 	amp = minf(amp, sk.per * 0.17)     # au-delà, le skieur se retrouverait en travers de la pente
 	var lat: float = clampf(sk.off * half + amp * sin(sk.ph), -half * 0.86, half * 0.86)
 	var tan2: Vector2 = (path[j + 1] - path[j]).normalized()
@@ -425,6 +461,100 @@ func _move(sk: Skier, ahead: Skier, delta: float, is_hero: bool) -> void:
 		_drop_track(sk)
 
 
+## Bas de la piste : le skieur glisse jusqu'à la queue de sa remontée.
+func _leave(sk: Skier) -> void:
+	var q: Dictionary = _queue_of(sk)
+	if q.is_empty():
+		sk.state = RUN
+		return
+	var tail: Vector3 = q["tail"]
+	var dir: Vector3 = (q["loop"] as Dictionary)["dir"]
+	var f: Vector3 = Vector3(sk.fwd.x, 0.0, sk.fwd.z).normalized()
+	var far: float = sk.pos.distance_to(tail)
+	sk.glide = PackedVector3Array([sk.pos, sk.pos + f * far * 0.45, tail - dir * far * 0.35, tail])
+	sk.glen = maxf(far * 1.15, 1.0)
+	sk.gt = 0.0
+	sk.state = TO_LIFT
+
+
+func _queue_of(sk: Skier) -> Dictionary:
+	for q: Dictionary in _queues:
+		if int((q["loop"] as Dictionary)["lift"]) == int(ski._runs[sk.run].get("lift", -1)):
+			return q
+	return {}
+
+
+## Un siège arrive en haut : un ou deux skieurs en descendent et rejoignent leur piste.
+func _unload() -> void:
+	for q: Dictionary in _queues:
+		var lp: Dictionary = q["loop"]
+		var cnt: int = int(floorf((ski._loop_t - float(lp["t_off"])) / (float(lp["period"]) / float(int(lp["n"])))))
+		if int(q["seen"]) == cnt:
+			continue
+		var first: bool = int(q["seen"]) == NEVER
+		q["seen"] = cnt
+		if first:
+			continue
+		var left: int = 2
+		for i: int in range(1, active):
+			var sk: Skier = all[i]
+			if sk.state != WAIT or int(ski._runs[sk.run].get("lift", -1)) != int(lp["lift"]):
+				continue
+			if ski.is_night() and sk.run != ski.night_run():
+				continue
+			_board_off(sk, lp, float(left) - 1.5)
+			left -= 1
+			if left == 0:
+				break
+
+
+func _board_off(sk: Skier, lp: Dictionary, across: float) -> void:
+	var r: Dictionary = ski._runs[sk.run]
+	var dir: Vector3 = lp["dir"]
+	var at: Vector3 = ski.berth(lp, true, 3.5) + (lp["side"] as Vector3) * across * 0.7
+	var path: PackedVector2Array = r["path"]
+	var cum: PackedFloat32Array = r["cum"]
+	var j: int = clampi(cum.bsearch(START) - 1, 0, path.size() - 2)
+	var d: Vector2 = (path[j + 1] - path[j]).normalized()
+	var to2: Vector2 = path[j].lerp(path[j + 1], (START - cum[j]) / maxf(cum[j + 1] - cum[j], 0.01)) + Vector2(-d.y, d.x) * sk.off * lerpf(r["half"][j], r["half"][j + 1], 0.5)
+	var to: Vector3 = Vector3(to2.x, ski._gy(to2.x, to2.y), to2.y)
+	var far: float = at.distance_to(to)
+	sk.glide = PackedVector3Array([at, at - dir * maxf(5.0, far * 0.4), to - Vector3(d.x, 0.0, d.y) * far * 0.35, to])
+	sk.glen = maxf(far * 1.1, 1.0)
+	sk.gt = 0.0
+	sk.s = START
+	sk.ph = 0.0
+	sk.v = 2.2
+	sk.state = TO_RUN
+	sk.last = Vector3.ZERO
+	sk.pos = at + Vector3.UP * 0.13
+	sk.fwd = -dir
+
+
+func _glide(sk: Skier, delta: float) -> void:
+	if sk.state == WAIT or sk.glide.size() < 4:
+		return
+	var goal: float = 3.6 if sk.state == TO_RUN else lerpf(4.2, 1.2, sk.gt)
+	sk.v = move_toward(sk.v, goal, delta * 2.4)
+	sk.gt += sk.v * delta / sk.glen
+	sk.turn = move_toward(sk.turn, 0.0, delta * 1.5)
+	if sk.gt >= 1.0:
+		sk.last = Vector3.ZERO
+		sk.state = RUN if sk.state == TO_RUN else WAIT
+		return
+	var g: PackedVector3Array = sk.glide
+	var p: Vector3 = g[0].bezier_interpolate(g[1], g[2], g[3], sk.gt)
+	var p2: Vector3 = g[0].bezier_interpolate(g[1], g[2], g[3], minf(sk.gt + 0.03, 1.02))
+	p.y = ski._gy(p.x, p.z)
+	var f: Vector3 = Vector3(p2.x - p.x, 0.0, p2.z - p.z).normalized()
+	f.y = clampf((ski._gy(p.x + f.x, p.z + f.z) - ski._gy(p.x - f.x, p.z - f.z)) * 0.5, -0.8, 0.8)
+	f = f.normalized()
+	sk.fwd = sk.fwd.slerp(f, 1.0 - exp(-delta * 7.0)).normalized() if sk.fwd.dot(f) > -0.9 and sk.gt > 0.02 else f
+	var x: Vector3 = Vector3.UP.cross(sk.fwd).normalized()
+	sk.up = sk.fwd.cross(x).normalized()
+	sk.pos = p + Vector3.UP * 0.13
+
+
 func _drop_track(sk: Skier) -> void:
 	var d: Vector3 = sk.pos - sk.last
 	var ln: float = d.length()
@@ -445,9 +575,7 @@ func _step_queues(lists: Dictionary, cp: Vector3, grow: float) -> void:
 		var n: int = int(q["n"])
 		if n == 0:
 			continue
-		var length: float = float(lp["len"])
-		var chairs: int = maxi(1, int(length / float(lp["spacing"])))
-		var turn: float = ski._loop_t * float(lp["speed"]) / (length / float(chairs))
+		var turn: float = ski._loop_t / (float(lp["period"]) / float(int(lp["n"])))
 		var who: int = int(floorf(turn))
 		# On avance pendant le premier tiers, puis on attend.
 		var mv: float = smoothstep(0.0, 0.38, turn - floorf(turn))
@@ -458,4 +586,4 @@ func _step_queues(lists: Dictionary, cp: Vector3, grow: float) -> void:
 			var o: int = posmod(who * 2 + i, 997)
 			var sz: float = 0.74 if o % 7 == 3 else 0.94 + 0.02 * float(o % 5)
 			xf.basis = xf.basis.orthonormalized() * Basis(Vector3.UP, 0.25 * sin(float(o) * 2.4)) * Basis.from_scale(Vector3.ONE * SCALE * sz * grow)
-			_add(lists, "skieur_debout" + _level(cp.distance_to(xf.origin)), xf, o * 5)
+			_add(lists, ("skieur_debout" if o % 3 != 0 else "skieur_sac") + _level(cp.distance_to(xf.origin)), xf, o * 5)

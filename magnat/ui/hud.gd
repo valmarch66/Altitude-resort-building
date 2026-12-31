@@ -60,6 +60,8 @@ var map: RegionMap        ## carte de la région ouverte (le temps est alors arr
 var _map_btn: Button
 var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
 var _sale_btn: Button        ## pastille « vente aux enchères » sur la carte
+var _obj_face: Panel          ## portrait d'Odette dans le bandeau
+var _obj_steps: Control       ## neuf étapes du parcours
 var _life_btn: Button        ## pastille « fête en cours » ou « imprévu »
 var _hold_report: bool = false
 var _held_report: Dictionary = {}   ## bilan arrivé pendant un saut au jour de la vente, montré en sortant de la salle
@@ -122,7 +124,9 @@ func _layout() -> void:
 	_top.position = Vector2(10.0, safe_top + 8.0)
 	_top.size = Vector2(size.x - 20.0, 0.0)
 	_objective.position = Vector2(10.0, _top.position.y + _top.size.y + 6.0)
-	_obj_hint.custom_minimum_size.x = size.x - 46.0 - ((_obj_go.get_combined_minimum_size().x + 8.0) if _obj_go.visible else 0.0)
+	if _obj_face.visible:
+		_obj_label.custom_minimum_size.x = size.x - 98.0 - ((_obj_go.get_combined_minimum_size().x + 8.0) if _obj_go.visible else 0.0)
+	_obj_hint.custom_minimum_size.x = size.x - 46.0 - (56.0 if _obj_face.visible else 0.0) - ((_obj_go.get_combined_minimum_size().x + 8.0) if _obj_go.visible else 0.0)
 	_objective.size = Vector2(size.x - 20.0, 0.0)
 	_place_sale()
 	_toasts.size = Vector2(size.x - 28.0, 0.0)
@@ -570,6 +574,8 @@ func refresh_bar() -> void:
 		_obj_label.text = "Val Sorbier est à vous. Continuez à bâtir votre empire."
 		_obj_hint.text = ""
 	if game.city == null and _obj_kick.visible:
+		_obj_face.visible = false
+		_obj_steps.visible = false
 		_obj_kick.visible = false
 		_obj_go.visible = false
 		_obj_star.visible = true
@@ -577,30 +583,38 @@ func refresh_bar() -> void:
 		call_deferred("_layout")
 
 
-## Bandeau du Hameau : étape du parcours, prime, avancement chiffré et bouton « Y aller ».
+## Bandeau du Hameau : étape du parcours, puis mission de l'histoire, avec avancement chiffré et bouton d'action.
 func _refresh_guide() -> void:
-	var g: Dictionary = game.guide_goal()
-	var was: String = _obj_kick.text + _obj_hint.text + str(_obj_go.visible)
+	var was: String = _obj_kick.text + _obj_label.text + _obj_hint.text + str(_obj_go.visible)
 	_obj_star.visible = false
 	_obj_info.visible = false
 	_obj_kick.visible = true
-	if g.is_empty():
-		_obj_kick.text = "STATION"
-		_obj_label.text = "%s est devenue une station. Continuez à bâtir !" % game.city_name()
-		_obj_hint.visible = false
-		_obj_go.visible = false
-	else:
-		var tut: bool = game.guide < Game.GUIDE_STEPS
-		var kick: String = ("ÉTAPE %d / %d" % [game.guide + 1, Game.GUIDE_STEPS]) if tut else "OBJECTIF"
-		if int(g["reward"]) > 0:
-			kick += "  ·  PRIME " + Catalog.money(int(g["reward"])).to_upper()
-		_obj_kick.text = kick
+	_obj_face.visible = true
+	if _obj_label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+		_obj_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # deux lignes au plus, jamais de phrase coupée
+		_obj_label.max_lines_visible = 2
+		_obj_label.clip_text = false
+		_obj_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_obj_label.add_theme_constant_override("line_spacing", -2)
+		_layout.call_deferred()
+	var tut: bool = game.guide < Game.GUIDE_STEPS
+	_obj_steps.visible = tut
+	if tut:
+		var g: Dictionary = game.guide_goal()
+		_obj_kick.text = "ÉTAPE %d SUR %d" % [game.guide + 1, Game.GUIDE_STEPS] + ("  ·  +" + Catalog.money(int(g["reward"])) if int(g["reward"]) > 0 else "")
 		_obj_label.text = String(g["text"])
 		_obj_hint.text = game.guide_progress()
-		_obj_hint.visible = _obj_hint.text != ""
-		_obj_go.text = (guide.go_label() if guide != null else String(g["go"])) + "  ›"
-		_obj_go.visible = true
-	if was != _obj_kick.text + _obj_hint.text + str(_obj_go.visible):
+		(_obj_steps as Steps).at(game.guide, Game.GUIDE_STEPS)
+	elif game.region != null:
+		var s: Story = game.region.story
+		var m: Dictionary = s.next_mission()
+		_obj_kick.text = "LE CARNET D'AUGUSTE" if s.phase == Story.END else "CHAPITRE %d  ·  MISSION %d SUR %d" % [s.chapter + 1, s.done_count() + 1, s.missions().size()] if not m.is_empty() else "CHAPITRE %d  ·  %s" % [s.chapter + 1, String(s.current()["title"]).to_upper()]
+		_obj_label.text = String(m["text"]) if not m.is_empty() else "Odette vous attend" if s.waiting() else "Votre histoire continue"
+		_obj_hint.text = Story.progress_text(game, String(m["id"])) if not m.is_empty() else ""
+	_obj_hint.visible = _obj_hint.text != ""
+	_obj_go.text = guide.go_label() if guide != null else "Y aller"
+	_obj_go.visible = true
+	if was != _obj_kick.text + _obj_label.text + _obj_hint.text + str(_obj_go.visible):
 		_objective.reset_size()
 		call_deferred("_layout")
 
@@ -611,9 +625,8 @@ func _refresh_guide() -> void:
 
 func _build_objective() -> void:
 	_objective = Kit.card("Ink")
-	var st: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.95), 18, Color(0, 0, 0, 0), 0, 7.0)
-	st.content_margin_left = 14.0
-	st.shadow_color = Color(0.02, 0.05, 0.10, 0.22)
+	var st: StyleBoxFlat = Kit.flat(Color(Kit.PAPER, 0.97), 20, Kit.BRASS, 0, 8.0)
+	st.shadow_color = Color(0.02, 0.05, 0.10, 0.26)
 	st.shadow_size = 8
 	st.shadow_offset = Vector2(0, 2)
 	_objective.add_theme_stylebox_override("panel", st)
@@ -621,7 +634,11 @@ func _build_objective() -> void:
 	add_child(_objective)
 	var row: HBoxContainer = Kit.hbox(8)
 	_objective.add_child(row)
+	_obj_face = StoryView.medal("odette", 48.0)
+	_obj_face.visible = false
+	row.add_child(_obj_face)
 	var v: VBoxContainer = Kit.vbox(1)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(v)
@@ -647,6 +664,11 @@ func _build_objective() -> void:
 	_obj_hint.add_theme_color_override("font_color", Kit.SLATE_SOFT)
 	_obj_hint.visible = false
 	v.add_child(_obj_hint)
+	_obj_steps = Steps.new()
+	_obj_steps.custom_minimum_size = Vector2(0, 9)
+	_obj_steps.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_steps.visible = false
+	v.add_child(_obj_steps)
 	# Hameau : bouton de l'étape, qui ouvre directement la bonne fiche ou le bon outil (ui/guide.gd).
 	_obj_go = Kit.button("Y aller", "Accent")
 	_obj_go.custom_minimum_size = Vector2(0, 44)
@@ -660,7 +682,11 @@ func _build_objective() -> void:
 	_objective.gui_input.connect(func(e: InputEvent) -> void:
 		if _is_tap(e):
 			if game.city != null and guide != null:
-				guide.show_advice()
+				if guide.in_tutorial() or game.region == null:
+					guide.show_advice()
+				else:
+					_stack.clear()
+					open_page("story", -1, {})
 				return
 			_obj_hint.visible = not _obj_hint.visible
 			_objective.reset_size()
@@ -706,6 +732,8 @@ func _on_news(text: String, kind: String) -> void:
 	# Parcours guidé du Hameau : on garde l'écran calme (annonces, rivaux, événements restent dans le journal).
 	if guide != null and guide.in_tutorial() and kind in ["deal", "rival", "event"]:
 		return
+	if kind == "goal" and text.begins_with("Étape "):
+		return   # la médaille du parcours le dit déjà (ui/guide.gd)
 	toast(text, kind)
 
 
@@ -1047,10 +1075,20 @@ func show_modal(content: Control, on_close: Callable = Callable()) -> void:
 	tw.tween_property(p, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Scène plein écran (accueil, histoire) : elle occupe tout et se ferme comme une fenêtre.
+func show_scene(view: Control) -> void:
+	close_modal()
+	_modal = view
+	add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.modulate.a = 0.0
+	create_tween().tween_property(view, "modulate:a", 1.0, 0.35)
+
+
 func close_modal() -> void:
 	if _modal == null:
 		return
-	var cb: Callable = _modal.get_meta("on_close", Callable())
+	var cb: Callable = _modal.get_meta("on_close") if _modal.has_meta("on_close") else Callable()
 	_modal.queue_free()
 	_modal = null
 	if cb.is_valid():
@@ -1260,3 +1298,22 @@ func call_to_hall() -> void:
 		Auctions._without_you(game)
 		game.changed.emit()))
 	show_modal(v)
+
+
+## Neuf petits segments : les étapes faites en laiton, l'étape en cours à moitié.
+class Steps extends Control:
+	var done: int = 0
+	var total: int = 9
+
+	func at(d: int, t: int) -> void:
+		if d != done or t != total:
+			done = d
+			total = t
+			queue_redraw()
+
+	func _draw() -> void:
+		var gap: float = 3.0
+		var w: float = (size.x - gap * float(total - 1)) / float(total)
+		for i: int in total:
+			var sb: StyleBoxFlat = Kit.flat(Kit.BRASS if i < done else Kit.INK if i == done else Kit.CREAM_DEEP, 2, Color(0, 0, 0, 0), 0, 0.0)
+			draw_style_box(sb, Rect2(float(i) * (w + gap), 4.0, w, 4.0))

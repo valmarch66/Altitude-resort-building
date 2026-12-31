@@ -94,9 +94,10 @@ void fragment() {
 		float n1 = fbm(wpos.xz * 0.55);
 		float n2 = vnoise(wpos.xz * 3.1);
 		float tr = 1.0 - smoothstep(0.05, 0.17, abs(abs(au - 0.48) - 0.21) + (n2 - 0.5) * 0.06);
-		float s = smoothstep(0.02, 0.45, 0.80 + (n1 - 0.5) * 0.9 - tr * 1.05 + smoothstep(0.80, 0.98, au)) * (1.0 - melt);
+		tr *= smoothstep(0.34, 0.66, n1 * 0.7 + 0.3 * vnoise(wpos.xz * 0.21 + 7.0)) * mix(1.0, 0.45, smoothstep(50.0, 200.0, dist));
+		float s = smoothstep(0.02, 0.45, 0.80 + (n1 - 0.5) * 0.9 - tr * 0.62 + smoothstep(0.80, 0.98, au)) * (1.0 - melt);
 		vec3 as = vec3(0.105, 0.10, 0.10) * t * 4.0;
-		vec3 ps = mix(vec3(0.44, 0.45, 0.48), vec3(0.78, 0.78, 0.79), smoothstep(0.3, 0.75, n1 + smoothstep(0.7, 1.0, au)));
+		vec3 ps = mix(vec3(0.60, 0.61, 0.64), vec3(0.78, 0.78, 0.79), smoothstep(0.2, 0.8, n1 + smoothstep(0.7, 1.0, au)));
 		c = mix(as, ps, s);
 		NORMAL = bump(normalize(NORMAL), VERTEX, wpos.xz / 2.5, nr.rg, 0.8);
 		rough = mix(mix(0.8, 0.42, tr * n1 * (1.0 - melt)), 0.8, s);

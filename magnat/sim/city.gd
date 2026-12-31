@@ -848,7 +848,9 @@ func finance(g: Game, it: Dictionary) -> Dictionary:
 		# Vente sur plan : ce sont les réservations qui rassurent la banque, pas les loyers.
 		var own: int = int(ceil(float(cost) * Promo.SALE_DOWN / 1000.0)) * 1000
 		return {"down": own, "loan": cost - own, "monthly": 0, "capped": false}
-	var down: int = down_payment(it)
+	# Au-delà de quelques millions de dettes, la banque demande plus d'apport : la croissance se finance de plus en plus soi-même.
+	var strict: float = bank_caution(g)
+	var down: int = mini(cost, down_payment(it) + int(float(cost) * strict / 1000.0) * 1000)
 	var loan: int = cost - down
 	var r: float = g.loan_rate(20)
 	var monthly: int = Catalog.monthly_payment(loan, r, 20)
@@ -860,7 +862,17 @@ func finance(g: Game, it: Dictionary) -> Dictionary:
 			loan = int(float(loan) * float(room) / float(monthly) / 1000.0) * 1000
 			down = cost - loan
 			monthly = Catalog.monthly_payment(loan, r, 20)
-	return {"down": down, "loan": loan, "monthly": monthly, "capped": capped}
+	return {"down": down, "loan": loan, "monthly": monthly, "capped": capped, "strict": strict}
+
+
+const CAUTION_FROM: float = 4000000.0     ## dettes à partir desquelles la banque se méfie
+const CAUTION_FULL: float = 24000000.0
+const CAUTION_MAX: float = 0.40
+
+
+## Part d'apport ajoutée par la banque aux gros emprunteurs, 0 à 0,40.
+static func bank_caution(g: Game) -> float:
+	return snappedf(CAUTION_MAX * clampf((float(g.total_debt()) - CAUTION_FROM) / (CAUTION_FULL - CAUTION_FROM), 0.0, 1.0), 0.01)
 
 
 ## Engagements des chantiers du joueur, pas encore visibles sur ses lots : {debt, monthly, rent, paid}.

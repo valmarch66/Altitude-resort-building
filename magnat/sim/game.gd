@@ -1347,6 +1347,8 @@ func _step_market() -> void:
 		var trend: float = 0.034 + (station_attract() - 62.0) * 0.002 - (rate - Catalog.START_RATE) * 0.035 + district_boost[i] * 0.6
 		if city != null:
 			trend += (firms.conj() - 1.0) * 0.15   # l'immobilier suit la conjoncture
+			if trend > 0.0:
+				trend *= clampf(1.0 - (district_idx[i] - 1.1) / 0.5, 0.12, 1.0)   # un marché déjà cher monte de moins en moins vite
 		var noise: float = (rng.next_float() - 0.5) * 0.003
 		district_idx[i] = clampf(district_idx[i] * (1.0 + trend / 360.0 + noise), 0.6, 3.0)
 		district_boost[i] *= 0.996

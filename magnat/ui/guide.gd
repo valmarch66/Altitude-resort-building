@@ -1,8 +1,9 @@
 class_name Guide
 extends Control
-## Parcours guidé du Hameau (cycle D) : accueil en trois cartes, bouton « Y aller » de chaque étape qui ouvre
-## directement la bonne fiche ou le bon outil, halo pulsé sur le bouton à toucher (ou sur la parcelle à toucher),
-## et conseiller « Que faire maintenant ? ». Ne dessine rien et ne bloque aucun toucher : simple calque.
+## Parcours guidé du Hameau, mené par Odette : accueil illustré, bulle de conseil à chaque nouvelle étape, projecteur sur
+## le bouton à toucher (ou repère sur la parcelle), médaille à chaque réussite, conseiller « Que faire maintenant ? ».
+## Après les neuf étapes, le même calque ouvre les scènes et les missions de l'histoire (sim/story.gd).
+## Ne bloque aucun toucher : simple calque.
 
 var game: Game
 var hud: Hud
@@ -14,6 +15,12 @@ var has_point: bool = false
 var _target: Control = null
 var _last_target: Control = null
 var _t: float = 0.0
+var _dim: float = 0.0             ## force du projecteur
+var _bubble: PanelContainer       ## conseil d'Odette sous le bandeau
+var _bubble_left: float = 0.0
+var _said: String = ""            ## étape déjà commentée
+var _medal: Control               ## médaille « étape réussie »
+var _speed0: int = 1
 
 
 func setup(g: Game, h: Hud, b: BuildMode, r: CameraRig) -> void:
@@ -24,6 +31,7 @@ func setup(g: Game, h: Hud, b: BuildMode, r: CameraRig) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.guide = self
+	game.objective_done.connect(_on_step_done)
 
 
 func step_id() -> String:
@@ -41,6 +49,10 @@ func in_tutorial() -> bool:
 func go() -> void:
 	has_point = false
 	hud.close_modal()
+	_hide_bubble()
+	if not in_tutorial():
+		story_next()
+		return
 	match step_id():
 		"studio":
 			var ls: Array[Lot] = game.listings()
@@ -137,6 +149,8 @@ func _rank_civic(ti: int) -> String:
 
 ## Libellé du bouton de l'étape (les étapes de rang changent selon ce qui manque).
 func go_label() -> String:
+	if not in_tutorial() and story() != null:
+		return "Écouter" if story().waiting() else "Y aller" if story().phase == Story.PLAY else "Ouvrir"
 	var g: Dictionary = game.guide_goal()
 	if g.is_empty():
 		return ""
@@ -245,6 +259,7 @@ func _find(n: Node, key: Variant) -> Control:
 func _process(delta: float) -> void:
 	_t += delta
 	_target = null
+	_step_bubble(delta)
 	if game == null or game.city == null or hud == null or not hud.visible or hud.has_modal():
 		queue_redraw()
 		return
@@ -281,80 +296,268 @@ func _idle() -> bool:
 
 
 func _draw() -> void:
-	var pulse: float = 0.5 + 0.5 * sin(_t * 5.0)
+	var pulse: float = 0.5 + 0.5 * sin(_t * 4.0)
+	var lit: bool = _target != null and in_tutorial() and _target != hud.guide_button()
+	_dim = move_toward(_dim, 1.0 if lit else 0.0, 0.08)
 	if _target != null:
-		var r: Rect2 = Rect2(_target.global_position - global_position, _target.size).grow(3.0 + 3.0 * pulse)
+		var r: Rect2 = Rect2(_target.global_position - global_position, _target.size).grow(4.0)
+		if _dim > 0.01:
+			# Projecteur : tout s'assombrit doucement sauf le bouton à toucher.
+			var far: float = maxf(size.x, size.y) + 40.0
+			var mask: StyleBoxFlat = StyleBoxFlat.new()
+			mask.draw_center = false
+			mask.set_border_width_all(int(far))
+			mask.border_color = Color(Kit.NIGHT, 0.34 * _dim)
+			mask.set_corner_radius_all(int(far) + 16)
+			mask.corner_detail = 12
+			draw_style_box(mask, r.grow(float(int(far))))
 		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = Color(0, 0, 0, 0)
-		sb.set_corner_radius_all(14)
-		sb.set_border_width_all(3)
-		sb.border_color = Color(Color("F2C46B"), 0.55 + 0.45 * pulse)
-		sb.shadow_color = Color(Color("F2C46B"), 0.35 * pulse)
-		sb.shadow_size = 10
-		sb.anti_aliasing = true
+		sb.draw_center = false
+		sb.set_corner_radius_all(17)
+		sb.set_border_width_all(2)
+		sb.border_color = Color("FFE2A6")
 		draw_style_box(sb, r)
+		var out: StyleBoxFlat = sb.duplicate() as StyleBoxFlat
+		out.set_corner_radius_all(int(20.0 + 6.0 * pulse))
+		out.border_color = Color(Kit.BRASS, 0.75 * (1.0 - pulse))
+		draw_style_box(out, r.grow(3.0 + 7.0 * pulse))
+		var up: bool = r.position.y > 150.0
+		_pin(Vector2(clampf(r.get_center().x, 24.0, size.x - 24.0), r.position.y - 8.0 if up else r.end.y + 8.0), up)
 	if has_point and rig != null and rig.camera != null and not rig.camera.is_position_behind(point):
 		var sp: Vector2 = rig.camera.unproject_position(point) - global_position
 		for k: int in 2:
-			var ph: float = fmod(_t * 0.9 + 0.5 * float(k), 1.0)
-			draw_arc(sp, 14.0 + 26.0 * ph, 0.0, TAU, 40, Color(Color("F2C46B"), 1.0 - ph), 3.0, true)
-		draw_circle(sp, 6.0, Color("F2C46B"))
-		draw_arc(sp, 6.0, 0.0, TAU, 20, Kit.INK, 1.5, true)
+			var ph: float = fmod(_t * 0.7 + 0.5 * float(k), 1.0)
+			draw_set_transform(sp, 0.0, Vector2(1.0, 0.55))
+			draw_arc(Vector2.ZERO, 10.0 + 30.0 * ph, 0.0, TAU, 40, Color(Kit.BRASS, 1.0 - ph), 3.0, true)
+			draw_set_transform(Vector2.ZERO)
+		_pin(sp, true)
+
+
+## Repère en laiton, une goutte qui rebondit et pointe vers la cible.
+func _pin(tip: Vector2, down: bool) -> void:
+	var d: float = 1.0 if down else -1.0
+	var q: Vector2 = tip - Vector2(0.0, d * (3.0 + 7.0 * absf(sin(_t * 3.2))))
+	var c: Vector2 = q - Vector2(0.0, d * 23.0)
+	var pts: PackedVector2Array = PackedVector2Array([q])
+	for i: int in 19:
+		var a: float = deg_to_rad(-30.0 - 240.0 * float(i) / 18.0) * -1.0 if down else deg_to_rad(-30.0 - 240.0 * float(i) / 18.0)
+		pts.append(c + Vector2(cos(a), sin(a) * -1.0) * 12.0)
+	var shade: PackedVector2Array = pts.duplicate()
+	for i2: int in shade.size():
+		shade[i2] += Vector2(0, 2)
+	draw_colored_polygon(shade, Color(0, 0, 0, 0.28))
+	draw_colored_polygon(pts, Kit.BRASS)
+	pts.append(q)
+	draw_polyline(pts, Color("FFE2A6"), 1.6, true)
+	draw_circle(c, 5.0, Kit.NIGHT)
+	draw_circle(c, 2.4, Color("FFE2A6"))
 
 
 # =============================================================================================
-# Accueil : trois cartes illustrées
+# Bulle d'Odette et médaille d'étape
 # =============================================================================================
 
-const CARDS: Array[Array] = [
-	["buy", "Achetez et louez", "Achetez un studio à crédit et louez-le : les loyers remboursent le prêt. Un gestionnaire, à engager dans « Mon équipe », peut les suivre pour vous."],
-	["build", "Bâtissez la ville", "Achetez des terrains tôt : une école, un parc ou une gare à côté, et ils prennent de la valeur. Bâtissez dessus, ou revendez."],
-	["ski", "La station est à vous", "Une remontée, une piste : tout le reste est à construire. Vous fixez le prix du forfait et la caisse vous revient chaque mois."],
+## Une phrase d'Odette sous le bandeau, au début de chaque étape du parcours. Elle s'efface seule.
+func _step_bubble(delta: float) -> void:
+	if _bubble != null:
+		_bubble_left -= delta
+		var hide: bool = _bubble_left <= 0.0 or hud.has_modal() or bm.active or not hud.visible
+		_bubble.modulate.a = move_toward(_bubble.modulate.a, 0.0 if hide else 1.0, delta * 4.0)
+		if hide and _bubble.modulate.a <= 0.01:
+			_bubble.queue_free()
+			_bubble = null
+	if game == null or not in_tutorial() or not hud.visible or hud.has_modal() or bm.active or hud._sheet.visible or _medal != null:
+		return
+	if _said != step_id():
+		_said = step_id()
+		say(String(game.guide_goal()["hint"]))
+
+
+func say(text: String, mood: String = "") -> void:
+	if _bubble != null:
+		_bubble.queue_free()
+	_bubble = PanelContainer.new()
+	_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st: StyleBoxFlat = Kit.flat(Kit.PAPER, 18, Kit.BRASS, 0, 10.0)
+	st.border_width_left = 0
+	st.shadow_color = Color(0.02, 0.05, 0.10, 0.28)
+	st.shadow_size = 12
+	st.shadow_offset = Vector2(0, 3)
+	_bubble.add_theme_stylebox_override("panel", st)
+	var h: HBoxContainer = Kit.hbox(10)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bubble.add_child(h)
+	var md: Panel = StoryView.medal("odette", 52.0)
+	(md.get_meta("tex") as TextureRect).texture = StoryView.face("odette", mood)
+	h.add_child(md)
+	var v: VBoxContainer = Kit.vbox(0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	var n: Label = Kit.label("Odette", "Brass")
+	n.add_theme_font_override("font", Kit.display_font())
+	n.add_theme_font_size_override("font_size", 15)
+	v.add_child(n)
+	v.add_child(Kit.label(text, "Small", true))
+	add_child(_bubble)
+	var o: Rect2 = Rect2(hud._objective.position, hud._objective.size)
+	_bubble.position = Vector2(18.0, o.end.y + 8.0)
+	_bubble.size = Vector2(size.x - 36.0, 0.0)
+	_bubble.modulate.a = 0.0
+	_bubble_left = 6.0 + float(text.length()) * 0.045
+
+
+func _hide_bubble() -> void:
+	_bubble_left = 0.0
+
+
+## Étape franchie : une médaille se pose au centre, avec la prime, puis disparaît toute seule.
+func _on_step_done(i: int) -> void:
+	if game.city == null or i >= Game.GUIDE_STEPS or not hud.visible or i < 0:
+		return
+	if _medal != null:
+		_medal.queue_free()
+	var g: Dictionary = Game.HAMEAU_GOALS[i]
+	_medal = StepMedal.new()
+	(_medal as StepMedal).setup(i + 1, Game.GUIDE_STEPS, "+ " + Catalog.money(int(g["reward"])))
+	add_child(_medal)
+	_medal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mine: Control = _medal
+	(_medal as StepMedal).ended.connect(func() -> void:
+		mine.queue_free()
+		if _medal == mine:
+			_medal = null)
+
+
+# =============================================================================================
+# Accueil et scènes de l'histoire
+# =============================================================================================
+
+## Trois gestes du jeu, montrés par Odette après le prologue.
+const GESTURES: Array[Array] = [
+	["odette", "joie", "D'abord, les clés ! Achetez un studio à crédit et louez-le : les loyers remboursent le prêt.", "achat"],
+	["odette", "", "Ensuite, on bâtit. Prenez vos terrains tôt : près d'une école ou d'une gare, ils valent bien plus cher.", "batir"],
+	["odette", "", "Et la station est à vous. Vous fixez le prix du forfait, la caisse vous revient chaque mois.", "ski"],
 ]
 
 
-## Accueil d'une nouvelle partie du Hameau : 3 cartes, puis la première étape s'ouvre d'elle-même.
-func welcome(page: int = 0) -> void:
-	var v: VBoxContainer = Kit.vbox(10)
-	var kick: Label = Kit.label("BIENVENUE AUX %s  ·  %d / 3" % [WorldGen.HAMEAU_NAME.to_upper(), page + 1], "Caption")
-	kick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	kick.add_theme_color_override("font_color", Kit.BRASS_DARK)
-	v.add_child(kick)
-	var art: WelcomeArt = WelcomeArt.new()
-	art.scene = String(CARDS[page][0])
-	art.custom_minimum_size = Vector2(0, 150)
-	v.add_child(art)
-	var t: Label = Kit.label(String(CARDS[page][1]), "Title")
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var body: Label = Kit.label(String(CARDS[page][2]), "Body", true)
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(body)
-	if page == 0:
-		var cash: Label = Kit.label("Vous démarrez avec %s." % Catalog.money(game.cash), "Small", true)
-		cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(cash)
-	var dots: HBoxContainer = Kit.hbox(6)
-	dots.alignment = BoxContainer.ALIGNMENT_CENTER
-	for i: int in 3:
-		var d: ColorRect = ColorRect.new()
-		d.custom_minimum_size = Vector2(18 if i == page else 7, 7)
-		d.color = Kit.BRASS if i == page else Kit.LINE
-		dots.add_child(d)
-	v.add_child(dots)
-	if page < 2:
-		v.add_child(Kit.button("Suivant", "Primary", func() -> void: welcome(page + 1)))
-		var skip: Button = Kit.button("Passer", "Ghost", _start)
-		v.add_child(skip)
+func story() -> Story:
+	return game.region.story if game != null and game.region != null else null
+
+
+## Accueil d'une nouvelle partie du Hameau : le prologue, trois gestes, puis la première étape s'ouvre d'elle-même.
+func welcome(_page: int = 0) -> void:
+	var d: Dictionary = story().prologue_scene(game)
+	(d["lines"] as Array).append_array(GESTURES)
+	_play(d, "Première étape : acheter un studio", true, func(_p: String) -> void:
+		story().prologue = true
+		if story().phase == Story.INTRO:
+			story().advance(game)
+		hud.set_speed(1)
+		go())
+
+
+func _play(d: Dictionary, label: String, can_skip: bool, done: Callable) -> void:
+	var sv: StoryView = StoryView.new()
+	sv.setup(d)
+	sv.last_label = label
+	sv.skippable = can_skip
+	sv.safe_top = hud.safe_top
+	sv.safe_bottom = hud.safe_bottom
+	_speed0 = hud.speed
+	hud.set_speed(0)
+	hud.show_scene(sv)
+	sv.finished.connect(func(p: String) -> void:
+		hud.close_modal()
+		done.call(p))
+
+
+## La suite de l'histoire : la scène qui attend, ou la mission en cours.
+func story_next() -> void:
+	var s: Story = story()
+	if s == null:
+		return
+	if s.waiting():
+		story_go()
+		return
+	var m: Dictionary = s.next_mission()
+	if m.is_empty():
+		hud.open_page("story", -1, {})
 	else:
-		v.add_child(Kit.button("Première étape : acheter un studio", "Primary", _start))
+		mission_go(m)
+
+
+## Joue la scène qui attend (précédée du prologue pour une partie commencée avant l'histoire).
+func story_go() -> void:
+	var s: Story = story()
+	if s == null or not s.waiting():
+		return
+	hud.close_sheet()
+	bm.set_active(false)
+	if not s.prologue:
+		_play(s.prologue_scene(game), "Continuer", true, func(_p: String) -> void:
+			s.prologue = true
+			hud.set_speed(_speed0)
+			story_go())
+		return
+	var d: Dictionary = s.scene(game)
+	var outro: bool = s.phase == Story.OUTRO
+	_play(d, "Tourner la page" if outro else "Voir les missions", (d["choice"] as Dictionary).is_empty(), func(pick: String) -> void:
+		var ended: String = String(s.current()["title"])
+		var keep: String = String(s.current()["keep"])
+		var paid: int = s.advance(game, pick)
+		hud.set_speed(_speed0)
+		if outro:
+			_chapter_done(ended, keep, paid)
+		else:
+			hud.open_page("story", -1, {}))
+
+
+## Fin de chapitre : récompense et souvenir, puis le chapitre suivant.
+func _chapter_done(title: String, keep: String, paid: int) -> void:
+	var v: VBoxContainer = Kit.vbox(10)
+	var top: CenterContainer = CenterContainer.new()
+	var md: Panel = StoryView.medal("odette", 92.0)
+	(md.get_meta("tex") as TextureRect).texture = StoryView.face("odette", "joie")
+	top.add_child(md)
+	v.add_child(top)
+	for row: Array in [["CHAPITRE TERMINÉ", "Brass"], [title, "Title"]]:
+		var l: Label = Kit.label(String(row[0]), String(row[1]), String(row[1]) == "Title")
+		if String(row[1]) == "Title":
+			l.add_theme_font_override("font", Kit.display_font())
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	v.add_child(Kit.rule())
+	v.add_child(Kit.kv("Prime", "+" + Catalog.money(paid), Kit.GREEN, true))
+	v.add_child(Kit.kv("Souvenir", keep, Kit.INK, true))
+	var more: bool = story().waiting()
+	v.add_child(Kit.button("Chapitre suivant" if more else "Continuer à bâtir", "Primary", func() -> void:
+		hud.close_modal()
+		if more:
+			story_go()))
+	if more:
+		v.add_child(Kit.button("Plus tard", "Ghost", hud.close_modal))
 	hud.show_modal(v)
 
 
-func _start() -> void:
+## Mène au bon endroit pour une mission de l'histoire.
+func mission_go(m: Dictionary) -> void:
 	hud.close_modal()
-	hud.set_speed(1)
-	go()
+	bm.set_active(false)
+	match String(m["go"]):
+		"city":
+			var ti: int = game.city.tier + 1
+			if ti < City.TIERS.size() and String(m["id"]).begins_with("tier"):
+				_rank_go(ti)
+			else:
+				hud.close_sheet()
+				PagesCity.show_city(hud, game)
+		"map":
+			hud.close_sheet()
+			hud.open_map()
+		var page:
+			hud._stack.clear()
+			hud.open_page(page, -1, {})
 
 
 # =============================================================================================
@@ -365,8 +568,11 @@ func _start() -> void:
 func advice() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var g: Dictionary = game.guide_goal()
-	if not g.is_empty():
+	if in_tutorial():
 		out.append({"text": String(g["text"]), "why": String(g["hint"]), "label": go_label(), "do": go})
+	elif story() != null and story().phase != Story.END:
+		var nm: Dictionary = story().next_mission()
+		out.append({"text": "Odette vous attend" if story().waiting() else String(nm["text"]), "why": "La suite de l'histoire est prête." if story().waiting() else story().goal_text(game), "label": go_label(), "do": go})
 	var free: Lot = _unrented()
 	if free != null and step_id() != "rent":
 		var fid: int = free.id
@@ -412,28 +618,42 @@ func advice() -> Array[Dictionary]:
 
 
 func show_advice() -> void:
+	_hide_bubble()
 	var v: VBoxContainer = Kit.vbox(10)
-	var t: Label = Kit.label("Que faire maintenant ?", "Title")
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
+	var top: HBoxContainer = Kit.hbox(14)
+	top.add_child(StoryView.medal("odette", 78.0))
+	var tv: VBoxContainer = Kit.vbox(0)
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(tv)
+	tv.add_child(Kit.label("LE CONSEIL D'ODETTE", "Brass"))
+	var t: Label = Kit.label("Que faire maintenant ?", "Title", true)
+	t.add_theme_font_override("font", Kit.display_font())
+	tv.add_child(t)
+	v.add_child(top)
 	if in_tutorial():
-		var st: Label = Kit.label("Parcours du Hameau · étape %d sur %d" % [game.guide + 1, Game.GUIDE_STEPS], "Caption")
-		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(st)
-		v.add_child(Kit.progress(float(game.guide) / float(Game.GUIDE_STEPS), Kit.BRASS))
+		var tr: Trail = Trail.new()
+		tr.done = game.guide
+		tr.total = Game.GUIDE_STEPS
+		tr.custom_minimum_size = Vector2(0, 30)
+		v.add_child(tr)
 	var items: Array[Dictionary] = advice()
 	if items.is_empty():
 		v.add_child(Kit.label("Tout tourne. Laissez filer le temps, guettez les bonnes affaires au Marché.", "Body", true))
 	for i: int in items.size():
 		var it: Dictionary = items[i]
 		var card: PanelContainer = Kit.card("Card")
+		if i == 0:
+			var cs: StyleBoxFlat = Kit.flat(Kit.BRASS_LIGHT, 16, Kit.BRASS, 1, 12.0)
+			card.add_theme_stylebox_override("panel", cs)
 		var cv: VBoxContainer = Kit.vbox(4)
 		card.add_child(cv)
-		cv.add_child(Kit.label(String(it["text"]), "Strong" if i == 0 else "Body", true))
+		cv.add_child(Kit.label(String(it["text"]), "H2", true))
 		cv.add_child(Kit.label(String(it["why"]), "Small", true))
-		if i == 0 and game.guide_progress() != "" and not game.guide_goal().is_empty():
+		if i == 0 and in_tutorial() and game.guide_progress() != "":
 			cv.add_child(Kit.label(game.guide_progress(), "Caption", true))
 		var b: Button = Kit.button(String(it["label"]) + "  ›", "Primary" if i == 0 else "Seg", it["do"] as Callable)
+		b.custom_minimum_size = Vector2(0, 46)
 		b.set_meta("advice", i)
 		cv.add_child(b)
 		v.add_child(card)
@@ -441,108 +661,82 @@ func show_advice() -> void:
 	hud.show_modal(v)
 
 
-## Illustrations des cartes d'accueil, dessinées au trait (même palette que les vignettes des fiches).
-class WelcomeArt extends Control:
-	var scene: String = "buy"
+## Sentier des neuf étapes : un losange de laiton par étape faite, un drapeau au bout.
+class Trail extends Control:
+	var done: int = 0
+	var total: int = 9
 
 	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var cx: float = w * 0.5
-		var sky: StyleBoxFlat = StyleBoxFlat.new()
-		sky.bg_color = Color("DCE8F2")
-		sky.set_corner_radius_all(14)
-		draw_style_box(sky, Rect2(Vector2.ZERO, size))
-		# Montagnes douces et sol enneigé.
-		draw_colored_polygon(PackedVector2Array([Vector2(0, h * 0.62), Vector2(w * 0.22, h * 0.22), Vector2(w * 0.4, h * 0.5),
-			Vector2(w * 0.6, h * 0.14), Vector2(w, h * 0.6), Vector2(w, h * 0.8), Vector2(0, h * 0.8)]), Color("B9C6D6"))
-		draw_colored_polygon(PackedVector2Array([Vector2(w * 0.52, h * 0.26), Vector2(w * 0.6, h * 0.14), Vector2(w * 0.68, h * 0.26),
-			Vector2(w * 0.6, h * 0.23)]), Color("F7FAFC"))
-		draw_colored_polygon(PackedVector2Array([Vector2(0, h * 0.72), Vector2(w * 0.5, h * 0.64), Vector2(w, h * 0.7), Vector2(w, h - 14),
-			Vector2(w - 4, h - 1), Vector2(w - 14, h), Vector2(14, h), Vector2(4, h - 1), Vector2(0, h - 14)]), Color("F7FAFC"))
-		match scene:
-			"buy":
-				_block(Vector2(cx - 34, h * 0.78), 68, 58, 3)
-				_tag(Vector2(cx + 30, h * 0.3), "À vous")
-				_key(Vector2(cx - 70, h * 0.34))
-			"build":
-				_chalet(Vector2(cx - 62, h * 0.82), 46)
-				_chalet(Vector2(cx + 4, h * 0.84), 56)
-				# Parcelle tracée et grue.
-				var pr: Rect2 = Rect2(cx + 62, h * 0.66, 54, 26)
-				draw_rect(pr, Color("E3B04B", 0.25))
-				draw_rect(pr, Color("C8A15A"), false, 2.0)
-				draw_line(Vector2(cx + 100, h * 0.66), Vector2(cx + 100, h * 0.2), Color("D98A35"), 4.0)
-				draw_line(Vector2(cx + 70, h * 0.22), Vector2(cx + 132, h * 0.22), Color("D98A35"), 4.0)
-				draw_line(Vector2(cx + 76, h * 0.22), Vector2(cx + 76, h * 0.42), Kit.INK, 1.5)
-				draw_line(Vector2(0, h * 0.92), Vector2(w, h * 0.9), Color("9AA3A8"), 6.0)
-			"ski":
-				# Piste qui serpente, remontée et skieurs.
-				var piste: PackedVector2Array = PackedVector2Array()
-				for i: int in 13:
-					var f: float = float(i) / 12.0
-					piste.append(Vector2(w * 0.62 + sin(f * 5.0) * w * 0.08 - f * w * 0.2, h * 0.2 + f * h * 0.62))
-				draw_polyline(piste, Color("FFFFFF"), 18.0, true)
-				draw_polyline(piste, Color("3F78C8", 0.6), 2.0, true)
-				draw_line(Vector2(w * 0.78, h * 0.78), Vector2(w * 0.7, h * 0.16), Kit.INK, 1.5, true)
-				for k: int in 4:
-					var q: Vector2 = Vector2(w * 0.78, h * 0.78).lerp(Vector2(w * 0.7, h * 0.16), 0.15 + 0.22 * float(k))
-					draw_line(q, q + Vector2(0, 8), Kit.INK, 1.2)
-					draw_rect(Rect2(q + Vector2(-4, 8), Vector2(8, 4)), Color("A8232C"))
-				for k2: int in 3:
-					var s: Vector2 = piste[3 + k2 * 3] + Vector2(4, -6)
-					draw_circle(s, 3.0, [Color("A8232C"), Color("3D6E9E"), Color("2F6B4A")][k2])
-					draw_line(s + Vector2(-6, 6), s + Vector2(6, 4), Kit.INK, 1.5)
-				_chalet(Vector2(w * 0.2, h * 0.86), 40)
-				_people(Vector2(w * 0.36, h * 0.9))
-		# Sapins aux bords.
-		for x: float in [w * 0.06, w * 0.12, w * 0.9, w * 0.95]:
-			_fir(Vector2(x, h * 0.8), 26.0)
+		var w: float = size.x - 24.0
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in total:
+			pts.append(Vector2(12.0 + w * float(i) / float(total - 1), 17.0 + 5.0 * sin(float(i) * 1.25)))
+		draw_polyline(pts, Kit.LINE, 2.0, true)
+		if done > 0:
+			draw_polyline(pts.slice(0, mini(done + 1, total)), Kit.BRASS, 3.0, true)
+		for i2: int in total:
+			var now: bool = i2 == done
+			var r: float = 8.0 if now else 5.5
+			var p: Vector2 = pts[i2]
+			var q: PackedVector2Array = PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0)])
+			draw_colored_polygon(q, Kit.BRASS if i2 < done else (Kit.INK if now else Kit.PAPER))
+			q.append(q[0])
+			draw_polyline(q, Kit.BRASS_DARK if i2 <= done else Kit.LINE, 1.5, true)
 
-	func _fir(base: Vector2, hh: float) -> void:
-		for k: int in 3:
-			var y: float = base.y - hh * (0.25 + 0.3 * float(k))
-			var half: float = hh * (0.38 - 0.1 * float(k))
-			draw_colored_polygon(PackedVector2Array([Vector2(base.x - half, y + hh * 0.28), Vector2(base.x, y - hh * 0.18), Vector2(base.x + half, y + hh * 0.28)]), Color("2F6B45"))
-		draw_rect(Rect2(base.x - 2, base.y - hh * 0.06, 4, hh * 0.1), Color("6B4A2F"))
 
-	func _chalet(base: Vector2, s: float) -> void:
-		draw_rect(Rect2(base.x, base.y - s * 0.55, s, s * 0.55), Color("A9744A"))
-		draw_rect(Rect2(base.x, base.y - s * 0.2, s, s * 0.2), Color("8F959A"))
-		draw_colored_polygon(PackedVector2Array([Vector2(base.x - s * 0.14, base.y - s * 0.5), Vector2(base.x + s * 0.5, base.y - s * 0.95),
-			Vector2(base.x + s * 1.14, base.y - s * 0.5)]), Color("F7FAFC"))
-		draw_polyline(PackedVector2Array([Vector2(base.x - s * 0.14, base.y - s * 0.5), Vector2(base.x + s * 0.5, base.y - s * 0.95),
-			Vector2(base.x + s * 1.14, base.y - s * 0.5)]), Color("9FB0C2"), 1.5, true)
-		for i: int in 2:
-			draw_rect(Rect2(base.x + s * (0.18 + 0.42 * float(i)), base.y - s * 0.44, s * 0.2, s * 0.16), Color("F2C46B"))
+## Médaille d'étape : elle se pose, brille, puis s'envole vers la caisse.
+class StepMedal extends Control:
+	signal ended
+	var _t: float = 0.0
+	var _num: int = 1
+	var _total: int = 9
+	var _gain: String = ""
 
-	func _block(base: Vector2, bw: float, bh: float, floors: int) -> void:
-		draw_rect(Rect2(base.x, base.y - bh, bw, bh), Color("E8DCC4"))
-		draw_rect(Rect2(base.x, base.y - bh * 0.22, bw, bh * 0.22), Color("8F959A"))
-		for f: int in floors:
-			var y: float = base.y - bh * 0.3 - float(f) * bh * 0.24
-			draw_rect(Rect2(base.x - 3, y + 2, bw + 6, 3), Color("8A5A34"))
-			for i: int in 3:
-				draw_rect(Rect2(base.x + 7 + float(i) * (bw - 14) / 3.0, y - 10, 9, 9), Color("F2C46B") if (i + f) % 2 == 0 else Color("6E8296"))
-		draw_colored_polygon(PackedVector2Array([Vector2(base.x - 8, base.y - bh), Vector2(base.x + bw * 0.5, base.y - bh - 22),
-			Vector2(base.x + bw + 8, base.y - bh)]), Color("F7FAFC"))
+	func setup(n: int, total: int, gain: String) -> void:
+		_num = n
+		_total = total
+		_gain = gain
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func _tag(p: Vector2, text: String) -> void:
-		var font: Font = Kit.base_font()
-		var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		var r: Rect2 = Rect2(p - Vector2(tw * 0.5 + 9, 13), Vector2(tw + 18, 24))
-		var sb: StyleBoxFlat = Kit.flat(Kit.INK, 12, Kit.BRASS, 1)
-		draw_style_box(sb, r)
-		draw_string(font, Vector2(r.position.x + 9, r.position.y + 17), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Kit.BRASS_LIGHT)
+	func _process(delta: float) -> void:
+		_t += minf(delta, 0.05)
+		if _t > 2.5:
+			ended.emit()
+			set_process(false)
+			return
+		queue_redraw()
 
-	func _key(p: Vector2) -> void:
-		draw_arc(p, 9.0, 0.0, TAU, 24, Kit.BRASS_DARK, 4.0, true)
-		draw_line(p + Vector2(9, 0), p + Vector2(34, 0), Kit.BRASS_DARK, 4.0)
-		draw_line(p + Vector2(28, 0), p + Vector2(28, 8), Kit.BRASS_DARK, 4.0)
-		draw_line(p + Vector2(22, 0), p + Vector2(22, 6), Kit.BRASS_DARK, 4.0)
-
-	func _people(p: Vector2) -> void:
-		for i: int in 3:
-			var q: Vector2 = p + Vector2(float(i) * 11.0, 0)
-			draw_circle(q + Vector2(0, -16), 3.2, Color("E8C4A0"))
-			draw_rect(Rect2(q + Vector2(-3.5, -12), Vector2(7, 11)), [Color("A8232C"), Color("3D6E9E"), Color("2F6B4A")][i])
+	func _draw() -> void:
+		var inn: float = clampf(_t / 0.35, 0.0, 1.0)
+		var pop: float = 1.0 + 0.6 * pow(1.0 - inn, 2.0) - 0.08 * sin(clampf((_t - 0.35) / 0.25, 0.0, 1.0) * PI)
+		var out: float = clampf((_t - 2.05) / 0.45, 0.0, 1.0)
+		var a: float = inn * (1.0 - out)
+		var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.40).lerp(Vector2(70.0, 70.0), out * out)
+		var k: float = pop * (1.0 - 0.6 * out)
+		draw_set_transform(c, 0.0, Vector2(k, k))
+		for i: int in 14:
+			var an: float = TAU * float(i) / 14.0 + _t * 0.35
+			var dir: Vector2 = Vector2(cos(an), sin(an))
+			var side: Vector2 = dir.orthogonal() * 9.0
+			draw_colored_polygon(PackedVector2Array([dir * 48.0 - side * 0.3, dir * (88.0 + 10.0 * sin(_t * 5.0 + float(i))), dir * 48.0 + side * 0.3]), Color(Kit.BRASS, 0.34 * a))
+		draw_circle(Vector2(0, 4), 56.0, Color(0, 0, 0, 0.25 * a), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 55.0, Color(Kit.BRASS, a), true, -1.0, true)
+		draw_circle(Vector2.ZERO, 48.0, Color(Kit.NIGHT, a), true, -1.0, true)
+		draw_arc(Vector2.ZERO, 51.5, 0.0, TAU, 64, Color(Color("FFE2A6"), a), 1.5, true)
+		var f: Font = Kit.display_font()
+		var tx: String = str(_num)
+		var tw: float = f.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
+		draw_string(f, Vector2(-tw * 0.5, 9.0), tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color(Kit.BRASS_LIGHT, a))
+		var sm: String = "sur %d" % _total
+		var sf: Font = Kit.bold_font()
+		var sw: float = sf.get_string_size(sm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(sf, Vector2(-sw * 0.5, 28.0), sm, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(Kit.BRASS, a))
+		# Ruban : la prime.
+		var gw: float = sf.get_string_size(_gain, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 44.0
+		var r: Rect2 = Rect2(-gw * 0.5, 44.0, gw, 34.0)
+		for s: float in [-1.0, 1.0]:
+			var x: float = gw * 0.5 * s
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 12.0 * s, 52.0), Vector2(x + 20.0 * s, 52.0), Vector2(x + 11.0 * s, 69.0), Vector2(x + 20.0 * s, 86.0), Vector2(x - 12.0 * s, 86.0)]), Color(Color("8E2A20"), a))
+		draw_rect(r, Color(Color("C23B2C"), a))
+		draw_string(sf, Vector2(-gw * 0.5 + 22.0, 67.0), _gain, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, a))
+		draw_set_transform(Vector2.ZERO)

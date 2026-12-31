@@ -10,6 +10,10 @@ func _initialize() -> void:
 		_hameau()
 		quit()
 		return
+	if OS.get_cmdline_user_args().has("--story"):
+		_story()
+		quit()
+		return
 	var g: Game = Game.new()
 	g.new_game(11)
 	for l: Lot in g.listings():
@@ -112,3 +116,86 @@ func _promo_turn(g: Game, sale: bool) -> int:
 			g.city.buy_parcel(g, p3)
 			return 0
 	return 0
+
+
+## Histoire : un joueur qui suit les missions, sur trois graines ; date de fin de chaque chapitre et patrimoine à ce moment.
+## godot --headless --path . --script res://tools/balance.gd -- --story 11
+func _story() -> void:
+	City.relief = Terrain.height
+	for sd: int in [int(OS.get_cmdline_user_args()[-1])]:
+		var g: Game = Game.new()
+		g.new_hameau(sd)
+		var s: Story = g.region.story
+		var best: int = 0
+		print("graine %d" % sd)
+		for d: int in 360 * 6:
+			if s.phase == Story.END:
+				break
+			if d % 5 == 0:
+				_story_turn(g)
+			if s.waiting():
+				if s.phase == Story.OUTRO:
+					print("  chapitre %d fini : an %.1f, patrimoine %s, caisse %s, %d hab., station %d, au mieux %d skieurs par jour" % [s.chapter + 1, float(g.day) / 360.0,
+						Catalog.money(g.group_worth()), Catalog.money(g.cash), g.city.pop, g.city.domain.level, best])
+				s.advance(g, "a")
+			g.step_day()
+			best = maxi(best, int(g.city.domain.last.get("riders", 0)))
+			if g.day % 180 == 0:
+				var nv: int = 0
+				for l0: Lot in g.my_lots():
+					nv += g.value_of(l0)
+				print("      %d lots %s, dette %s, foncier %s, chantiers %d, entreprises %s, indices %s, coef %.2f, loyers %s" % [g.my_lots().size(), Catalog.money(nv), Catalog.money(g.total_debt()), Catalog.money(g.city.land_value(g)),
+					int(g.last_report.get("sites", 0)), Catalog.money(g.firms.value(g)), g.district_idx.map(func(x: float) -> float: return snappedf(x, 0.01)), g.price_factor * g.station_factor(), Catalog.money(int(g.last_report.get("rent", 0)))])
+				print("    an %.1f  %s (caisse %s)  %d hab. (%d %%) %s  ski %d  net du mois %s" % [float(g.day) / 360.0, Catalog.money(g.group_worth()), Catalog.money(g.cash), g.city.pop,
+					int(g.city.people.resident_sat() * 100.0), g.city.tier_name(), g.city.domain.level, Catalog.money(int(g.last_report.get("cash_delta", 0)))])
+		if s.phase != Story.END:
+			print("  arrêté au chapitre %d (%s), reste : %s" % [s.chapter + 1, s.phase, s.missions().filter(func(m: Dictionary) -> bool: return not s.is_met(String(m["id"]))).map(func(m: Dictionary) -> String: return String(m["id"]) + " " + str(Story.measure(g, String(m["id"]))))])
+
+
+func _story_turn(g: Game) -> void:
+	var c: City = g.city
+	var s: Story = g.region.story
+	var next: Dictionary = s.next_mission()
+	var saving: bool = String(next.get("id", "")) in ["ski3", "ski6", "ski9", "monument", "vale2", "desk2", "snow", "luge", "riders"] and c.domain.level_left == 0
+	if g.day % 10 == 0 and not saving:
+		if c.tier < 1 or g.day % 60 == 0:
+			_promo_turn(g, false)
+		else:
+			AutoPlayer.play_hameau(g)
+	# L'équipement du rang suivant d'abord.
+	if c.tier + 1 < City.TIERS.size():
+		for id: Variant in (City.TIERS[c.tier + 1]["need"] as Array):
+			if not c.has_civic(String(id), false):
+				var p: int = c.civic_spot(g, String(id))
+				if p >= 0:
+					c.start_build(g, String(id), p, c.facing(p))
+	for m: Dictionary in s.missions():
+		if s.is_met(String(m["id"])):
+			continue
+		match String(m["id"]):
+			"ski3", "ski6", "ski9", "riders":
+				if g.cash > int(SkiPlan.def(c.domain.level + 1)["cost"]) + 40000:
+					SkiPlan.start(g, c, c.domain)
+			"desk2":
+				Resort.build_upgrade(g, c.domain, "rental")
+				Resort.build_upgrade(g, c.domain, "school")
+			"snow", "luge":
+				Resort.build_upgrade(g, c.domain, String(m["id"]))
+			"party", "party4":
+				if g.life.plan.is_empty():
+					for e: Dictionary in Life.EVENTS:
+						if g.life.plan.is_empty():
+							g.life.add(g, String(e["id"]), 2)
+			"firm1":
+				for f: Dictionary in Firms.ITEMS:
+					if g.firms.mine().is_empty() and g.firms.create_error(g, String(f["id"])) == "" and g.cash > int(f["cost"]) + 100000:
+						var sp: int = g.firms.spot(g, String(f["id"]))
+						if sp >= 0:
+							c.start_build(g, String(f["id"]), sp, 0.0, {"credit": true})
+			"monument":
+				if not g.prestige.exists("belvedere") and g.cash > 2500000:
+					var ps: int = Prestige.spot(g)
+					if ps >= 0:
+						c.start_build(g, "belvedere", ps, 0.0)
+			"vale2":
+				g.region.found(g, 1, Region.GRANTS[0])

@@ -52,6 +52,7 @@ var pool: bool = false                    ## trésorerie centralisée
 var keep: int = 100000                    ## caisse laissée à chaque village quand elle l'est
 var last: Dictionary = {}                 ## dernier bilan du groupe {links, services, moved}
 var lazy: bool = false                    ## en jeu : les villages lointains avancent par petites étapes
+var story: Story = Story.new()             ## histoire et missions (sim/story.gd), clé facultative « story »
 var _due: Dictionary = {}
 var _month_due: bool = false
 var _worth_day: int = -1
@@ -340,7 +341,7 @@ func refresh(g: Game) -> void:
 		v.group_charm = charm
 		v.group_tour = tour
 		v.city.group_rebate = 0.05 if services.has("achats") else 0.0
-		v.city.domain.reach = float(place(p)["snow"]) * (1.15 if services.has("forfait") and linked(p) else 1.0)
+		v.city.domain.reach = float(place(p)["snow"]) * (1.15 if services.has("forfait") and linked(p) else 1.0) * story.snow_factor(v)
 
 
 # =============================================================================================
@@ -360,6 +361,7 @@ func step_day(g: Game) -> void:
 			if int(l["left"]) == 0:
 				g.push_news("%s ouverte entre %s et %s." % [String((LINKS[String(l["kind"])] as Dictionary)["name"]), pname(int(l["a"])), pname(int(l["b"]))], "good")
 				refresh(g)
+	story.step_day(g)
 	if not lazy:
 		flush(g)
 
@@ -442,7 +444,7 @@ func to_dict() -> Dictionary:
 		var d: Dictionary = (away[p] as Game).to_dict()
 		d.erase("markets")   # les placements voyagent avec le joueur
 		out[str(p)] = d
-	return {"away": out, "links": links.duplicate(true), "services": services.duplicate(), "pool": pool, "keep": keep, "last": last.duplicate()}
+	return {"away": out, "links": links.duplicate(true), "services": services.duplicate(), "pool": pool, "keep": keep, "last": last.duplicate(), "story": story.to_dict()}
 
 
 static func from_dict(d: Dictionary) -> Region:
@@ -464,4 +466,5 @@ static func from_dict(d: Dictionary) -> Region:
 	r.pool = bool(d.get("pool", false))
 	r.keep = int(d.get("keep", 100000))
 	r.last = (d.get("last", {}) as Dictionary).duplicate()
+	r.story = Story.from_dict(d.get("story", {}) as Dictionary)
 	return r

@@ -14,7 +14,9 @@ const MODELS: Dictionary = {
 	"hotel": [20.6, 14.4, 4, [Vector3(-6.2, 17.6, -1.3), Vector3(5.8, 17.6, -1.3)]],
 }
 const PAVILION_W: float = 8.6      ## largeur du corps central des grands programmes
-const ROWS: int = 77               ## façades, peintures, tenues, équipements publics (CivicLook), puis villages (VillageLook)
+const PISTE_ROW: int = 77          ## jalons de piste : vert, bleu, rouge, noir, orange fluo
+const PISTE_PAINTS: Array[String] = ["1c8a48", "1c5cc0", "c42226", "14151b", "ff6a10"]
+const ROWS: int = 82               ## façades, peintures, tenues, équipements publics (CivicLook), puis villages (VillageLook)
 const PAINT_ROW: int = 12
 const PAINTS: Array[String] = ["a31a1e", "1f3d5c", "e2e1dc", "8f959b", "15161a", "5c6166", "2f4a3c", "c2c6cb", "ecebe7"]
 
@@ -50,6 +52,8 @@ static func palette_texture() -> ImageTexture:
 		var pal: Dictionary = StreetView.palette(int(row / 4.0), row % 4) if row < PAINT_ROW else {}
 		if row >= PAINT_ROW and row - PAINT_ROW < PAINTS.size():
 			pal = {"paint": [KitMesh.L_PLAIN, KitMesh.K_PAINT, Color(PAINTS[row - PAINT_ROW])]}
+		elif row >= PISTE_ROW:
+			pal = {"paint": [KitMesh.L_PLAIN, KitMesh.K_STD, Color(PISTE_PAINTS[row - PISTE_ROW])], "fabric_b": [KitMesh.L_PLAIN, KitMesh.K_STD, Color("c9a66b")]}
 		elif row >= VillageLook.FIRST_ROW:
 			pal = VillageLook.palette(row - VillageLook.FIRST_ROW)
 		elif row >= CivicLook.FIRST_ROW:

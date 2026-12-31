@@ -11,6 +11,7 @@ import engins as E
 import entreprises as F
 import prestige as R
 import publics as P
+import remontees as T
 import skieurs as S
 import villages as L
 from kit import Mesh, bake, write
@@ -65,6 +66,7 @@ GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "trai
 
 
 GEN.update(S.MODELS)
+GEN.update(T.MODELS)          # remontées et engins de piste de seconde génération
 
 
 def main(names):

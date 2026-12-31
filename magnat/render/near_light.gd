@@ -5,8 +5,8 @@ extends RefCounted
 ## - « near_lamp » : halo chaud des lampadaires et des fenêtres sur la neige, la chaussée et le bas des façades, la nuit.
 ## Le rectangle couvert est celui de common.gdshaderinc (near_uv).
 
-const ORIGIN: Vector2 = Vector2(-320.0, -224.0)
-const SIDE: float = 640.0
+const ORIGIN: Vector2 = Vector2(-340.0, -290.0)
+const SIDE: float = 680.0
 const RES: int = 512
 
 static var _occ: ImageTexture
@@ -75,6 +75,10 @@ static func bake(field: KitField, posts: Array[Transform3D]) -> void:
 		var c: Vector2 = (Vector2(t.origin.x, t.origin.z) - ORIGIN) * k
 		glow.blend_rect(_disc, Rect2i(Vector2i.ZERO, _disc.get_size()), Vector2i(roundi(c.x), roundi(c.y)) - _disc.get_size() / 2)
 	glow.convert(Image.FORMAT_L8)
+	# Bord éteint : la lecture au-delà du rectangle répète le dernier point et tirerait sinon des bandes sur toute la montagne.
+	for img: Image in [occ, glow]:
+		for r: Rect2i in [Rect2i(0, 0, RES, 2), Rect2i(0, RES - 2, RES, 2), Rect2i(0, 0, 2, RES), Rect2i(RES - 2, 0, 2, RES)]:
+			img.fill_rect(r, Color.BLACK)
 	if _occ == null:
 		_occ = ImageTexture.create_from_image(occ)
 		_lamp = ImageTexture.create_from_image(glow)

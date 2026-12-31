@@ -71,10 +71,13 @@ def buste(m, hip, sh, face, slots, pack=False):
     s = unit(np.cross(up, f))
     L = np.linalg.norm(sh - hip)
     T = lambda q, z=0.: hip + up * L * q + f * z
-    R = [(-.24, .168, .128, -.005), (-.10, .178, .132, 0), (.10, .158, .116, 0), (.36, .165, .118, .008), (.64, .196, .128, .012), (.86, .198, .118, .004), (1.0, .150, .096, 0), (1.10, .076, .074, .010), (1.20, .072, .070, .018)]
+    # Veste gonflante : ourlet resserré, trois boudins, empiècement d'épaules de la couleur du casque, col montant.
+    R = [(-.30, .176, .140, -.006), (-.24, .200, .160, -.006), (-.06, .206, .162, 0), (.00, .190, .148, 0), (.10, .200, .156, .004), (.24, .202, .158, .008), (.30, .190, .148, .008), (.44, .208, .160, .012), (.58, .214, .162, .014),
+         (.64, .204, .152, .012), (.80, .222, .152, .008), (.94, .196, .132, .002), (1.04, .130, .112, .006), (1.10, .104, .102, .012), (1.26, .100, .100, .022)]
+    yoke = 9
     if LITE:
-        R = [R[k] for k in (0, 1, 3, 5, 6, 8)]
-    loft(m, [(T(q, z), s, f, w, d) for q, w, d, z in R], lambda i, j: a, 16)
+        R, yoke = [R[k] for k in (0, 2, 5, 9, 10, 12, 14)], 3
+    loft(m, [(T(q, z), s, f, w, d) for q, w, d, z in R], lambda i, j: c if i >= yoke else a, 16)
     look = unit(V(face[0], -.10, face[2]))
     hd = T(1.20) + up * .10 + look * .035
     hs = unit(np.cross(V(0, 1, 0), look))
@@ -90,18 +93,18 @@ def buste(m, hip, sh, face, slots, pack=False):
     m.surface(g, 1, n, "carglass", flip=np.dot(np.cross(g(1, n // 2) - g(0, n // 2), g(0, n // 2 + 1) - g(0, n // 2)), look) < 0)
     if not LITE:
         m.tube([hd + hs * .115 + hu * .0, hd - look * .125 + hu * .012, hd - hs * .115 + hu * .0], [.013] * 3, "tyre", 5)
-        m.tube([T(1.02, .10), T(.10, .122)], [.007, .007], "metal", 4)                                                  # fermeture
+        m.tube([T(1.02, .135), T(.10, .165)], [.007, .007], "metal", 4)                                                  # fermeture
         for u in (-1, 1):
-            m.beam(T(.18, .112) + s * .05 * u, T(.32, .118) + s * .12 * u, .010, .014, b)                                 # poches
+            m.beam(T(.12, .160) + s * .06 * u, T(.28, .160) + s * .14 * u, .012, .018, "metal")                                 # poches
     if pack:
-        loft(m, [(T(q, -.155), s, f, w, d) for q, w, d in ((.12, .10, .05), (.20, .125, .085), (.60, .125, .095), (.86, .105, .07), (.93, .06, .03))], c, 12)
+        loft(m, [(T(q, -.19), s, f, w, d) for q, w, d in ((.12, .10, .05), (.20, .125, .085), (.60, .125, .095), (.86, .105, .07), (.93, .06, .03))], c, 12)
     return up, f, s, T
 
 
 def bras(m, sh, el, ha, slot, glove="tyre"):
-    membre(m, sh, el, ha, [.070, .062, .056, .054, .050, .046], slot, 8)
+    membre(m, sh, el, ha, [.088, .080, .074, .072, .066, .054], slot, 8)
     d = unit(ha - el)
-    m.tube([ha - d * .01, ha + d * .05, ha + d * .11], [.048, .056, .030], glove, 5 if LITE else 7)
+    m.tube([ha - d * .01, ha + d * .05, ha + d * .11], [.058, .070, .040], glove, 5 if LITE else 7)
 
 
 def baton(m, ha, tip):
@@ -118,15 +121,16 @@ def skieur(t=0., pose="virage", pack=False, seed=3):
     k = abs(t)
     tuck = pose == "schuss"
     idle = pose == "debout"
+    wedge = pose == "chasse"
     edge = math.radians(44) * t if not idle else 0
-    gap = .115 if idle else (.14 if tuck else .165)
+    gap = .30 if wedge else .115 if idle else (.14 if tuck else .165)
     hip = V(0, .92, -.03) if idle else (V(0, .60, -.20) if tuck else V(.40 * t, .76 - .15 * k, -.15))
     for s in (-1, 1):
         inside = s * t > 0
         lead = (.10 if inside else -.06) * k + (.03 * s if idle else 0)
         ft = V(s * gap + (.05 * t if not idle else 0), 0, lead)
-        yaw = 0. if idle else math.radians(2.5) * -t
-        fw, side, nrm, lift = lame(m, ft, yaw, edge, 1.66, .040, .060, "fabric_a")
+        yaw = -s * math.radians(13) if wedge else 0. if idle else math.radians(2.5) * -t
+        fw, side, nrm, lift = lame(m, ft, yaw, edge if not wedge else -s * .22, 1.66, .040, .060, "fabric_a")
         ank = ft + nrm * .125 + V(0, lift, 0) - fw * .04
         chaussure(m, ank, fw, side, nrm, "tyre")
         cuff = ank + nrm * .17 + fw * .07
@@ -138,13 +142,13 @@ def skieur(t=0., pose="virage", pack=False, seed=3):
         dirk = unit(V(.55 * t + s * .06, .25, 1.))
         dirk = unit(dirk - unit(h - cuff) * np.dot(dirk, unit(h - cuff)))
         knee = mid + dirk * bend
-        membre(m, h, knee, cuff, [.108, .100, .084, .080, .082, .088], b)
+        membre(m, h, knee, cuff, [.122, .116, .102, .100, .102, .116], b)
     lean = V(0, 1, .06) if idle else (V(0, .42, .92) if tuck else V(-.30 * t, 1, .52 + .12 * k))
     sh = hip + unit(lean) * .47
     face = V(-.42 * t, 0, 1) if not idle else V(.18, 0, 1)
     up, f, s_, T = buste(m, hip, sh, unit(face), (a, b, c), pack)
     for s in (-1, 1):
-        q = T(.90) + s_ * .180 * s
+        q = T(.88) + s_ * .195 * s
         if idle:
             el, ha = q + V(s * .07, -.25, .02), q + V(s * .13, -.36, .24)
             tip = V(ha[0] + s * .06, .01, ha[2] + .06)
@@ -179,11 +183,11 @@ def surfeur(t=0., seed=5):
         bend = math.sqrt(max(0., .435 ** 2 - (np.linalg.norm(h - cuff) / 2) ** 2))
         q = unit(V(-1, .15, .8 * np.sign(z)))
         q = unit(q - unit(h - cuff) * np.dot(q, unit(h - cuff)))
-        membre(m, h, mid + q * bend, cuff, [.112, .104, .088, .084, .086, .092], "trousers")
+        membre(m, h, mid + q * bend, cuff, [.124, .118, .104, .102, .104, .118], "trousers")
     sh = hip + unit(V(-.26 * t - .16, 1, .10)) * .47
     up, f, s_, T = buste(m, hip, sh, unit(V(-.75, 0, .66)), ("coat", "trousers", "fabric_a"))
     for s in (-1, 1):
-        q = T(.90) + s_ * .180 * s
+        q = T(.88) + s_ * .195 * s
         el = q + s_ * s * .20 + V(0, -.13, .02)
         ha = el + s_ * s * .20 + V(-.06, -.04 + .10 * k, .04)
         bras(m, q - s_ * s * .03, el, ha, "coat")
@@ -203,5 +207,5 @@ def lite(g):
 
 T5 = (-1., -.5, 0., .5, 1.)
 MODELS = {**{f"skieur_v{i}": (lambda t=t: skieur(t)) for i, t in enumerate(T5)}, **{f"surf_v{i}": (lambda t=t: surfeur(t)) for i, t in enumerate(T5)},
-          "skieur_schuss": lambda: skieur(0, "schuss"), "skieur_debout": lambda: skieur(0, "debout")}
+          "skieur_schuss": lambda: skieur(0, "schuss"), "skieur_chasse": lambda: skieur(0, "chasse"), "skieur_sac": lambda: skieur(0, "debout", True), "skieur_debout": lambda: skieur(0, "debout")}
 MODELS.update({k + "_l": lite(g) for k, g in list(MODELS.items())})

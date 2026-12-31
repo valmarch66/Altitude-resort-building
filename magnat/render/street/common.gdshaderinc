@@ -35,7 +35,7 @@ global uniform sampler2D near_lamp : hint_default_black, filter_linear, repeat_d
 global uniform float near_night;
 global uniform vec4 bounce : source_color;      // lumière renvoyée par la neige au soleil
 const vec3 WARM = vec3(1.0, 0.60, 0.27);
-vec2 near_uv(vec2 p) { return (p + vec2(320.0, 224.0)) / 640.0; }
+vec2 near_uv(vec2 p) { return (p + vec2(340.0, 290.0)) / 680.0; }
 // Pied des murs : le ciel est caché, l'ombre est froide.
 vec3 near_ao(vec2 p) {
 	float o = texture(near_occ, near_uv(p)).r;

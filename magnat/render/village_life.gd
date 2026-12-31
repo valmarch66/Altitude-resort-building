@@ -574,11 +574,11 @@ static func boulders_mesh() -> ArrayMesh:
 	var k: MeshKit = MeshKit.new()
 	var rock: Color = Color(0.50, 0.48, 0.47)
 	for e: Vector4 in [Vector4(0.0, 0.0, 1.3, 0.9), Vector4(1.7, 0.8, 0.8, 0.6), Vector4(-1.4, 1.1, 0.6, 0.45)]:
-		CivicMesh.dome(k, Vector3(e.x, -0.1, e.y), e.z, e.w * 1.3, 5, 2, rock)
-		CivicMesh.dome(k, Vector3(e.x - 0.08, e.w * 0.75, e.y + 0.05), e.z * 0.78, e.w * 0.5, 5, 1, SNOW, MeshKit.KIND_SNOW)
+		CivicMesh.dome(k, Vector3(e.x, -0.1, e.y), e.z, e.w * 1.3, 9, 4, rock, MeshKit.KIND_PLAIN, e.z * 0.72)
+		CivicMesh.dome(k, Vector3(e.x - 0.05, e.w * 0.42, e.y + 0.04), e.z * 0.96, e.w * 1.02, 12, 4, SNOW, MeshKit.KIND_SNOW, e.z * 0.70)
 	for t: Vector3 in [Vector3(-2.4, 0.0, -1.2), Vector3(2.2, 0.0, -1.6)]:
-		CivicMesh.dome(k, t, 0.9, 1.1, 6, 2, HEDGE)
-		CivicMesh.dome(k, t + Vector3(0.0, 0.6, 0.0), 0.75, 0.55, 6, 1, SNOW, MeshKit.KIND_SNOW)
+		CivicMesh.dome(k, t, 0.9, 1.1, 11, 5, HEDGE)
+		CivicMesh.dome(k, t + Vector3(0.05, 0.50, 0.0), 0.82, 0.74, 12, 4, SNOW, MeshKit.KIND_SNOW)
 	return k.commit()
 
 
