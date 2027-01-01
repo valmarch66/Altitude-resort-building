@@ -75,6 +75,9 @@ static func month_flow(g: Game) -> Array[Array]:
 	var inv: int = int(float(g.markets.yearly_income(g)) / 12.0 * (1.0 - Catalog.FLAT_TAX))
 	if inv > 0:
 		out.append(["Placements", inv])
+	var dom: int = int(float(g.markets.holdings.year_income(g)) / 12.0)
+	if dom != 0:
+		out.append(["Grands domaines", dom])
 	if g.casino.is_open(g):
 		out.append(["Casino", int(float(int(g.casino.year(g)["net"])) / 12.0) + int(float(g.casino.loan) * g.casino.rate / 1200.0)])
 	charges = g.team.after_charges(g, charges, false)

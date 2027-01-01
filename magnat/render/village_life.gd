@@ -75,14 +75,13 @@ static func yard(k: MeshKit, b: Building, pad: float, f: PlotFit.Fit, cars: Arra
 		if _hash(b, 4) < 0.45:
 			_fence(k, gy, Vector2(lo.x + 0.2, lo.y + 0.2), Vector2(hi.x - 0.2, lo.y + 0.2))
 		else:
-			var n: int = maxi(3, int((hi.x - lo.x) / 2.1))
-			var rm: float = minf(1.15, back * 0.6)
+			# Rideau de petits sapins, tailles et écarts irréguliers.
+			var n: int = maxi(3, int((hi.x - lo.x) / 2.6))
+			var tall: float = clampf(back * 1.5, 1.7, 3.1)
 			for i: int in n:
-				var px: float = lerpf(lo.x + 1.0, hi.x - 1.0, (float(i) + 0.5) / float(n))
-				var r: float = rm * (0.78 + 0.22 * _hash(b, 20 + i))
-				var by: float = float(gy.call(px, lo.y + r)) - 0.1
-				CivicMesh.dome(k, Vector3(px, by, lo.y + r), r, r, 9, 3, HEDGE, MeshKit.KIND_PLAIN, r * 0.75)
-				CivicMesh.dome(k, Vector3(px + 0.08, by + r * 0.52, lo.y + r), r * 0.80, r * 0.58, 10, 3, SNOW, MeshKit.KIND_SNOW, r * 0.60)
+				var px: float = lerpf(lo.x + 0.9, hi.x - 0.9, (float(i) + 0.3 + 0.4 * _hash(b, 40 + i)) / float(n))
+				var pz: float = lo.y + minf(1.0, back * 0.45) + 0.25 * _hash(b, 60 + i)
+				CivicMesh.fir(k, Vector3(px, float(gy.call(px, pz)) - 0.1, pz), tall * (0.72 + 0.34 * _hash(b, 20 + i)))
 	if house and back > 3.2 and _hash(b, 5) < 0.4:
 		var sx: float = lerpf(foot.position.x + 1.0, foot.end.x - 1.0, _hash(b, 7))
 		_snowman(k, Vector3(sx, float(gy.call(sx, foot.position.y - 1.4)), foot.position.y - 1.4), _hash(b, 6))

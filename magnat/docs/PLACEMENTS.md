@@ -18,3 +18,6 @@ Les rendements sont arrondis au dixième de pour cent et portent des noms géné
 - Avant une sortie commerciale : faire vérifier le droit d'utiliser ces séries (MSCI, STOXX, Nasdaq et S&P encadrent l'usage de leurs indices). Au besoin, les remplacer par des années
   inventées en changeant seulement les tableaux `years`.
 - Le jeu n'est pas un conseil en investissement ; la mention doit figurer sur la fiche des magasins.
+
+## Grands domaines
+Les 18 domaines (`sim/holdings.gd`) sont inventés : noms, lieux, prix, rendements (3 à 10 % brut par an) et imprévus sont des réglages de jeu, sans source réelle.

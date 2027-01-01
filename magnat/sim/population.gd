@@ -418,7 +418,7 @@ func _districts(c: City, g: Game) -> void:
 			continue
 		# Services à portée de la maison : école, médecin, navette ou avenue, parc ou place voisine.
 		var local: Dictionary = {"ecole": c.covered("ecole", p), "sante": c.covered("medical", p),
-			"transports": c.served_by_line(p) or c.on_avenue(p), "loisirs": c.covered("parc", p) or c.covered("fetes", p) or _near_place(c, p)}
+			"transports": c.served_by_line(p) or c.on_avenue(p), "loisirs": c.covered("parc", p) or c.covered("fetes", p) or _near_place(c, p) or c.charm(p) > 0}
 		var ok: int = 0
 		for k: Variant in local:
 			if bool(local[k]):

@@ -5,7 +5,10 @@ extends RefCounted
 const FIRST_ROW: int = 32          ## première ligne de la planche des teintes (KitLook.palette_texture)
 const IDS: Array[String] = ["mairie", "ecole", "poste", "medical", "pompiers", "dechets", "gare", "tourisme", "parc", "fetes", "eglise", "place",
 	"scierie", "menuiserie", "btp", "hydro", "fromagerie", "brasserie", "cars", "blanchisserie", "casino",
-	"sherpa", "palais", "belvedere", "palace"]
+	"sherpa", "palais", "belvedere", "palace",
+	"lavoir", "verger", "jeux", "auguste", "marche", "salon", "glace"]
+const BASE_COUNT: int = 25        ## les espaces de charme suivent, rangés après toutes les autres teintes
+const MORE_ROW: int = 82
 
 ## Teintes par équipement : emplacement -> couleur (la matière reste celle de l'emplacement). Le reste vient de COMMON.
 const COMMON: Dictionary = {"beam": "6f5340", "rail": "9a7752", "siding": "a58258", "frame": "f1e8d8", "stone": "aaa196", "plaster": "efe4cf",
@@ -36,6 +39,13 @@ const TINTS: Dictionary = {
 	"palais": {"plaster": "f1e6d2", "stone": "b6ab9a", "fabric_a": "a01f2b", "coat": "28435f", "letters": "dba945", "beam": "8a6038", "chrome": "e2b45a", "roof": "5f6a72"},
 	"belvedere": {"stone": "c0b5a4", "siding": "b48655", "beam": "74553a", "chrome": "c98a55", "coat": "24516b", "door": "5b3f2b", "board": "24333f", "metal": "6b5a4a"},
 	"palace": {"plaster": "f6e3bd", "ground": "f3ead8", "stone": "bdb1a0", "frame": "fbf6ec", "roof": "5b646b", "chrome": "dcae55", "door": "3e2430", "fabric_a": "8f1f2c", "letters": "e6bb62", "beam": "d9cdb6", "metal": "4f5a55", "rail": "cdbfa6"},
+	"lavoir": {"ground": "a98f74", "siding": "9c7448", "beam": "6b4c33", "roof": "7a7672", "stone": "aca294", "door": "8c2a26", "coat": "31506b", "chrome": "8a8f93"},
+	"verger": {"siding": "a87d4e", "door": "3f6a5a", "coat": "4f86a8", "letters": "e0a93c", "fabric_a": "b9402f", "fabric_b": "f1e8d6", "trousers": "5f8f5a", "rail": "b88d5c"},
+	"jeux": {"rail": "c0925c", "fabric_a": "bf3a30", "letters": "e6b23c", "trousers": "3b7a6b", "coat": "2f6596", "siding": "b78a58", "chrome": "c9d0d4"},
+	"auguste": {"ground": "a98f74", "stone": "a69d90", "chrome": "8d6238", "fabric_a": "7f1d28", "coat": "24425f"},
+	"marche": {"ground": "a98f74", "siding": "96683f", "rail": "b98a56", "fabric_a": "a3222b", "fabric_b": "f5eddd", "coat": "2b5a4b", "letters": "e6ae45"},
+	"salon": {"rail": "b58a5c", "siding": "8f6540", "beam": "5f432e", "fabric_a": "8b2430", "fabric_b": "f3ead9", "ground": "a98f74", "letters": "d9a441"},
+	"glace": {"rail": "a87b4c", "siding": "9a6e45", "beam": "63462f", "door": "8c2a26", "letters": "e6b455", "ice": "bcd9e8"},
 }
 ## Sapins du parvis : x, z, hauteur (1 = 9 m). Véhicules garés : modèle, x, z, angle, ligne de peinture (-1 : celle de l'équipement).
 const FIRS: Dictionary = {
@@ -63,6 +73,13 @@ const FIRS: Dictionary = {
 	"sherpa": [Vector3(-10.2, -9.0, 0.55), Vector3(10.4, 8.4, 0.32)],
 	"palais": [Vector3(-10.4, -9.2, 0.7), Vector3(10.4, -9.2, 0.66), Vector3(-10.4, 9.0, 0.34), Vector3(10.4, 9.0, 0.34)],
 	"belvedere": [Vector3(-8.4, -8.0, 0.85), Vector3(8.2, -8.2, 0.95), Vector3(-8.8, -3.4, 0.6), Vector3(8.8, -2.6, 0.5)],
+	"lavoir": [Vector3(-8.6, -8.4, 0.72), Vector3(8.8, -8.6, 0.6), Vector3(8.6, -2.4, 0.44)],
+	"verger": [Vector3(-9.0, -9.2, 0.5)],
+	"jeux": [Vector3(-9.0, -9.0, 0.66), Vector3(0.8, -9.2, 0.54), Vector3(-9.2, 8.6, 0.42)],
+	"auguste": [Vector3(-8.8, -8.8, 0.8), Vector3(8.8, -8.8, 0.74), Vector3(-9.0, 2.6, 0.40), Vector3(9.0, 2.6, 0.40)],
+	"marche": [Vector3(0.0, 0.0, 0.84)],
+	"salon": [Vector3(-9.6, -9.4, 0.62), Vector3(9.6, -9.4, 0.7), Vector3(9.6, 8.8, 0.36)],
+	"glace": [Vector3(-9.4, -8.8, 0.66), Vector3(9.2, -9.0, 0.72), Vector3(9.6, 3.4, 0.42)],
 	"palace": [Vector3(-10.8, -9.0, 0.7), Vector3(10.8, -9.0, 0.7), Vector3(-7.6, 9.0, 0.24), Vector3(7.6, 9.0, 0.24)],
 }
 const CARS: Dictionary = {
@@ -88,7 +105,8 @@ static func model(id: String) -> String:
 
 
 static func row(id: String) -> int:
-	return FIRST_ROW + IDS.find(id)
+	var i: int = IDS.find(id)
+	return FIRST_ROW + i if i < BASE_COUNT else MORE_ROW + i - BASE_COUNT
 
 
 ## Ligne de palette de l'équipement n (ordre de IDS).

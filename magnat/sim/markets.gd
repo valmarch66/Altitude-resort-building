@@ -33,10 +33,12 @@ var left: int = 0               ## jours restants dans l'année rejouée
 var goals: Dictionary = {}      ## id -> cours visé en fin d'année
 var played: Array = []          ## années déjà rejouées, de la plus ancienne à la plus récente
 var fair: Dictionary = {}       ## id de concurrent -> cours justifié par la fortune du groupe
+var holdings: Holdings = Holdings.new()   ## grands domaines : immeubles, hôtels, resorts, terres (sim/holdings.gd)
 var seen: Dictionary = {}       ## id de concurrent -> dernière fortune relevée {place, v}
 
 
 func reset(seed_value: int) -> void:
+	holdings.reset(seed_value)
 	rng = SimRng.new(seed_value ^ 0x5A5A)
 	prices.clear()
 	history.clear()
@@ -136,7 +138,7 @@ func bonds_value() -> int:
 
 ## Valeur totale des placements (comptée dans le patrimoine net).
 func value() -> int:
-	return stocks_value() + livret + bonds_value()
+	return stocks_value() + livret + bonds_value() + holdings.value()
 
 
 ## Variation du cours sur n jours (en fraction).
@@ -600,6 +602,8 @@ func close_month(g: Game = null) -> int:
 		for id: Variant in plans.keys():
 			if g.cash >= int(plans[id]) * 2:
 				buy(g, String(id), int(plans[id]))
+	if g != null:
+		holdings.close_month(g)
 	worth.append(value())
 	if worth.size() > 240:
 		worth.remove_at(0)
@@ -639,7 +643,7 @@ func to_dict() -> Dictionary:
 		"basis": basis.duplicate(), "livret": livret, "bonds": bonds.duplicate(true), "loss_carry": loss_carry,
 		"realized": realized, "taxes": taxes, "fees": fees,
 		"rng2": rng2.state, "income": income, "plans": plans.duplicate(), "stops": stops.duplicate(true), "worth": worth.duplicate(),
-		"rng3": rng3.state, "replay": replay, "left": left, "goals": goals.duplicate(), "played": played.duplicate(), "fair": fair.duplicate(), "seen": seen.duplicate(true)}
+		"rng3": rng3.state, "replay": replay, "left": left, "goals": goals.duplicate(), "played": played.duplicate(), "fair": fair.duplicate(), "seen": seen.duplicate(true), "holdings": holdings.to_dict()}
 
 
 ## Courbes allégées pour la sauvegarde : 120 derniers jours complets, un point tous les cinq jours avant.
@@ -680,6 +684,7 @@ func from_dict(d: Dictionary, seed_value: int) -> void:
 	if d.is_empty():
 		return
 	rng = SimRng.new(int(d.get("rng", seed_value)))
+	holdings.from_dict(d.get("holdings", {}) as Dictionary)
 	for k: String in (d.get("prices", {}) as Dictionary).keys():
 		prices[k] = float((d["prices"] as Dictionary)[k])
 	for k2: String in (d.get("history", {}) as Dictionary).keys():

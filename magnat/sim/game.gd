@@ -1608,7 +1608,7 @@ func _close_month() -> void:
 		"build": int(acc["build"]), "sales": int(acc["sales"]), "purchases": int(acc["purchases"]),
 		"cash": cash, "worth": worth, "worth_delta": worth - prev, "events": events, "rank": rank_name(),
 		"cash_delta": cash - start_cash, "ventures": int(acc.get("ventures", 0)), "invest": int(acc.get("invest", 0)),
-		"livret": livret_it, "markets": markets.value(),
+		"livret": livret_it, "domaines": int(acc.get("domaines", 0)), "markets": markets.value(),
 		"team": int(acc.get("team", 0)), "team_saved": team_saved, "casino": int(acc.get("casino", 0)), "life": int(acc.get("life", 0)), "prestige": int(acc.get("prestige", 0)),
 	}
 	if city != null:
@@ -1922,7 +1922,7 @@ const MISSIONS: Array[Dictionary] = [
 	{"id": "venture", "text": "Ouvrez ou reprenez un commerce (bar, restaurant...)", "reward": 15000},
 	{"id": "venture_star", "text": "Faites noter un de vos établissements 4,5 étoiles", "reward": 12000},
 	{"id": "garages", "text": "Possédez 3 garages ou places de parking", "reward": 8000},
-	{"id": "invested", "text": "Faites un premier placement (livret, obligations ou bourse)", "reward": 3000},
+	{"id": "invested", "text": "Faites un premier placement (domaine, livret ou bourse)", "reward": 3000},
 	{"id": "market_gain", "text": "Revendez des actions avec une plus-value", "reward": 6000},
 	{"id": "social", "text": "Livrez une résidence sociale", "reward": 30000},
 	{"id": "palace", "text": "Livrez une résidence palace", "reward": 100000},

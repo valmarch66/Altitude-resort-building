@@ -12,14 +12,17 @@ var n: int = 0
 
 func _initialize() -> void:
 	var sc: float = 2.0
+	var tall: float = 844.0
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--scale="):
 			sc = float(a.substr(8))
+		elif a.begins_with("--h="):
+			tall = float(a.substr(4))
 		elif not a.begins_with("--"):
 			out = a
 	DirAccess.make_dir_recursive_absolute(out)
 	OS.set_environment("MAGNAT_SAVE", "off")
-	var px: Vector2i = Vector2i(roundi(390.0 * sc), roundi(844.0 * sc))
+	var px: Vector2i = Vector2i(roundi(390.0 * sc), roundi(tall * sc))
 	DisplayServer.window_set_size(px)
 	root.size = px
 	await _frames(3)
@@ -36,12 +39,12 @@ func _initialize() -> void:
 		quit()
 		return
 	await _shot("accueil_1")
-	for k: int in 6:
+	for k: int in 2:
 		await _press("Suivant")
 		await _frames(100)
-		if k >= 2:
+		if k >= 0:
 			await _shot("accueil_%d" % (k + 2))
-	await _press("Première étape")
+	await _press("Choisir mon studio")
 	await _frames(50)
 	hud.clear_toasts()
 	await _shot("etape1_studio")

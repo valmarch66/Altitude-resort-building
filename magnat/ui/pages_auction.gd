@@ -27,7 +27,7 @@ static func _lot_head(g: Game, dark: bool) -> HBoxContainer:
 	tile.add_theme_stylebox_override("panel", Kit.flat(Kit.BRASS_LIGHT, 12, Color(0, 0, 0, 0), 0, 4.0))
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tile.add_child(Icon.make(Icon.kind_vignette(l.kind), Kit.INK, 58.0))
+	tile.add_child(Photo.make(Photo.id_for(b), Vector2(92, 66), 9.0))
 	h.add_child(tile)
 	var v: VBoxContainer = Kit.vbox(1)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL

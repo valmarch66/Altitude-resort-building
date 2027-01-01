@@ -70,6 +70,8 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 			return _journal(body)
 		"invest":
 			return PagesInvest.page(hud, game, state, body)
+		"estate":
+			return PagesDomaines.sheet(hud, game, state, body)
 		"asset":
 			return PagesInvest.asset(hud, game, state, body)
 		"wealth":
@@ -99,6 +101,13 @@ func build(kind: String, id: int, state: Dictionary, body: VBoxContainer) -> Dic
 # Lignes réutilisables
 # =============================================================================================
 
+## Petite photo d'un bien en tête de ligne (sans bâtiment : un terrain).
+func _photo(b: Building) -> Photo:
+	var p: Photo = Photo.make(Photo.id_for(b), Vector2(68, 52), 9.0)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return p
+
+
 func _lot_row(l: Lot, show_building: bool = true) -> Button:
 	var b: Building = game.building_of(l)
 	var row: Button = Button.new()
@@ -116,7 +125,7 @@ func _lot_row(l: Lot, show_building: bool = true) -> Button:
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(bar)
-	h.add_child(Icon.make(Icon.kind_vignette(l.kind), Kit.INK, 42.0))
+	h.add_child(_photo(b))
 	var v: VBoxContainer = Kit.vbox(1)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -323,7 +332,7 @@ func _plot_row(p: Building) -> Button:
 	bar.custom_minimum_size = Vector2(4, 40)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(bar)
-	h.add_child(Icon.make("v_plot", Kit.INK, 42.0))
+	h.add_child(_photo(null))
 	var v: VBoxContainer = Kit.vbox(1)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -839,7 +848,7 @@ func _lot(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var b: Building = game.building_of(l)
 	var value: int = game.value_of(l)
 	# En-tête illustré : type de bien, estimation en grand, standing.
-	body.add_child(Kit.hero(Icon.kind_vignette(l.kind), "Estimation", Catalog.money(value),
+	body.add_child(Kit.postcard(Photo.id_for(b), "Estimation", Catalog.money(value),
 		"%s le m² · %s" % [Catalog.money(int(float(value) / float(maxi(1, l.surface)))), Catalog.STANDING_NAMES[l.standing]]))
 	if ShopNames.has_shop(l):
 		body.add_child(Kit.kv("Enseigne", ShopNames.name_of(l), Kit.INK, true))
@@ -1388,7 +1397,7 @@ func _sell(id: int, state: Dictionary, body: VBoxContainer) -> Dictionary:
 func _plot(id: int, body: VBoxContainer) -> Dictionary:
 	var p: Building = game.building(id)
 	var d: Dictionary = Catalog.district(p.district)
-	body.add_child(Kit.hero("v_plot", "Terrain · %s m²" % Catalog.group(p.plot_area),
+	body.add_child(Kit.postcard("terrain", "Terrain · %s m²" % Catalog.group(p.plot_area),
 		Catalog.money(game.plot_value(p)) if p.plot_owner != 0 else "À vous",
 		"%s m² constructibles" % Catalog.group(p.sdp_max)))
 	var g: GridContainer = _grid()

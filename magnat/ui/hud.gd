@@ -251,6 +251,10 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func is_dragging() -> bool:
+	return _drag_on and _drag_mode == 1
+
+
 func _in_header(p: Vector2) -> bool:
 	return p.y < _scroll.get_global_rect().position.y
 
@@ -1120,6 +1124,8 @@ func show_report(r: Dictionary, detail: bool = false) -> void:
 	if int(r.get("ventures", 0)) != 0:
 		var vn: int = int(r["ventures"])
 		v.add_child(Kit.kv("Bénéfice des commerces", Catalog.money(vn), Kit.GREEN if vn >= 0 else Kit.RED))
+	if int(r.get("domaines", 0)) != 0:
+		v.add_child(Kit.kv("Vos grands domaines", Catalog.money(int(r["domaines"])), Kit.GREEN if int(r["domaines"]) > 0 else Kit.RED))
 	if int(r.get("livret", 0)) > 0:
 		v.add_child(Kit.kv("Intérêts du livret (placés)", Catalog.money(int(r["livret"])), Kit.GREEN))
 	if int(r.get("resort", 0)) != 0:

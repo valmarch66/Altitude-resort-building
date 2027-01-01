@@ -105,6 +105,7 @@ func parts(g: Game, q: String) -> Dictionary:
 			n += 0.2 if c.covered(s, p) else 0.0
 		sv += n
 		var green: float = 0.7 if c.covered("parc", p) else 0.0
+		green += 0.35 * float(c.charm(p))
 		for o: int in c._neighbors(p):
 			if c.feature[o] == City.F_PLACE:
 				green += 0.4

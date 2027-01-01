@@ -13,7 +13,8 @@ const TINTS: Array[Color] = [Color(0.15, 0.62, 0.30), Color(0.13, 0.42, 0.86), C
 const FLUO: Color = Color(1.0, 0.52, 0.08)
 const WOOD_DARK: Color = Color(0.36, 0.23, 0.14)
 const SNOW: Color = Color(0.96, 0.96, 0.955)
-const ROW_STEP: float = 5.0
+const ROW_STEP: float = 4.0
+const SMOOTH: int = 14             ## passes d'adoucissement du tracé
 const ACROSS: Array[float] = [-1.14, -0.97, -0.62, -0.22, 0.22, 0.62, 0.97, 1.14]
 const RUN_OUT: float = 14.0
 ## Réglages par type de remontée. Gares et pylônes sont dessinés pour un demi-écart de 2,6 m et un câble à 4,45 m du quai :
@@ -128,22 +129,28 @@ void fragment() {
 	float e = abs(u) + wob;
 	float bank = smoothstep(0.84, 0.93, e) * (1.0 - smoothstep(0.95, 1.05, e));
 	vec3 n = normalize(NORMAL);
-	n = bump(n, VERTEX, vec2(m, along), (t.rg * 2.0 - 1.0) * vec2(1.0, 1.0), 0.50 * (1.0 - 0.6 * mog) * mix(1.0, 0.40, smoothstep(60.0, 300.0, v_dist)));
+	n = bump(n, VERTEX, vec2(m, along), t.rg, 0.92 * (1.0 - 0.6 * mog) * mix(1.0, 0.55, smoothstep(60.0, 300.0, v_dist)));
 	vec2 bg = big.rg * 2.0 - 1.0;
 	n = normalize(n - (VIEW_MATRIX * vec4(bg.x * 0.80 + bg.y * 0.60, 0.0, bg.y * 0.80 - bg.x * 0.60, 0.0)).xyz * 0.12);
 	float berm = smoothstep(0.80, 0.93, abs(u)) * (1.0 - smoothstep(0.93, 1.08, abs(u)));
-	n = relief(n, VERTEX, mog * 0.36 * dome + berm * 0.16);
+	// Grandes courbes taillées, lisibles du village : la même trame lue trois fois plus large.
+	vec4 arc = texture(piste_tex, vec2(m / 78.0 + 0.13, along / 171.0));
+	float carve = smoothstep(0.30, 0.85, arc.a) * (1.0 - mog);
+	n = bump(n, VERTEX, vec2(m, along), arc.rg, 0.55 * (1.0 - mog));
+	n = relief(n, VERTEX, mog * 0.42 * dome + berm * 0.30);
 	NORMAL = n;
 	// Même blanc que la neige du relief ; creux bleutés, neige brassée un peu plus mate.
-	float cav = t.b * 0.72 + big.b * 0.28;
-	vec3 col = mix(vec3(0.645, 0.70, 0.79), vec3(0.795, 0.795, 0.80), smoothstep(0.05, 0.50, cav));
-	col *= 0.965 + 0.06 * n1 - 0.05 * t.a;
+	float cav = t.b * 0.62 + big.b * 0.16 + arc.b * 0.22;
+	vec3 col = mix(vec3(0.47, 0.545, 0.665), vec3(0.71, 0.73, 0.76), smoothstep(0.30, 0.60, cav));
+	col *= 0.965 + 0.06 * n1;
+	col *= mix(vec3(1.0), vec3(0.74, 0.83, 0.97), clamp(t.a * 0.9 + carve * 0.55, 0.0, 1.0));
 	col = mix(col, col * vec3(0.80, 0.88, 1.03), mog * (1.0 - dome) * 0.35);
 	// Passages de dameuse montants puis descendants : le velours couché dans un sens puis dans l'autre prend la lumière autrement.
 	float lane = m / 5.2 + 0.10 * sin(along / 38.0);
 	float comb = smoothstep(0.42, 0.50, abs(fract(lane * 0.5) - 0.5) * 2.0 * 0.5 + 0.22) * 2.0 - 1.0;
-	col *= (1.0 + 0.034 * comb * (1.0 - mog) * (1.0 - 0.6 * t.a)) * vec3(0.982, 0.988, 1.0);
-	col *= 1.0 + 0.05 * bank;
+	col *= (1.0 + 0.085 * comb * (1.0 - mog) * (1.0 - 0.5 * t.a)) * vec3(0.965, 0.98, 1.0);
+	col *= 1.0 + 0.22 * bank;
+	col *= mix(vec3(1.0), vec3(0.78, 0.86, 0.98), smoothstep(0.70, 0.82, e) * (1.0 - smoothstep(0.82, 0.88, e)) * 0.7);   // ombre au pied du bourrelet
 	col = mix(col, col * vec3(0.84, 0.90, 1.0), smoothstep(0.96, 1.05, e) * 0.45);
 	// Couleur de la piste : invisible de près (les jalons suffisent), léger filet au loin pour lire le domaine.
 	float far = smoothstep(220.0, 700.0, v_dist);
@@ -171,6 +178,7 @@ const PREVIEW_BAD: Color = Color(0.95, 0.22, 0.18, 0.75)
 var view: StationView
 var domain: SkiDomain
 var building_mat: ShaderMaterial
+var carrier_mat: ShaderMaterial    ## sièges et cabines
 var skier_mat: ShaderMaterial      ## matière du kit, tirée devant la neige damée
 var piste_mat: ShaderMaterial
 var summer: float = 0.0
@@ -189,6 +197,7 @@ var _kit: Dictionary = {}          ## modèle -> MultiMeshInstance3D (gares, pyl
 ## Boucle de câble de chaque remontée ouverte : {kind, pts, cum, len, up_len, spacing, speed}
 var _loops: Array[Dictionary] = []
 var _loop_t: float = 0.0
+var pulled_v: PackedFloat32Array = PackedFloat32Array()
 var pulled: Array[Transform3D] = []   ## skieurs tirés par une perche (téléskis), dessinés par SkierField
 var _drive: float = 1.0   ## allure des remontées, 0 à l'arrêt
 ## Tracés des pistes ouvertes (pour les skieurs) : {pts: PackedVector3Array (centre), cum, len, half, grad, diff}
@@ -209,6 +218,7 @@ func setup(v: StationView, dom: SkiDomain, mat: ShaderMaterial, count: int) -> v
 	_skier_count = count
 	skier_mat = view.kit_mat.duplicate() as ShaderMaterial
 	skier_mat.set_shader_parameter("pull", 1.0)
+	carrier_mat = view.kit_mat.duplicate() as ShaderMaterial
 	piste_mat = ShaderMaterial.new()
 	var sh: Shader = Shader.new()
 	sh.code = PISTE_SHADER
@@ -272,7 +282,7 @@ static func kit_mm(model: String, mat: Material, count: int = 0) -> MultiMeshIns
 ## Tampon d'un modèle, créé à la demande.
 func _pool(model: String, shadows: bool = false) -> MultiMeshInstance3D:
 	if not _kit.has(model):
-		var mi: MultiMeshInstance3D = kit_mm(model, skier_mat if model.begins_with("skieur") or model.begins_with("surf") or model.begins_with("dameuse") else view.kit_mat)
+		var mi: MultiMeshInstance3D = kit_mm(model, skier_mat if model.begins_with("skieur") or model.begins_with("surf") or model.begins_with("dameuse") else (carrier_mat if model.begins_with("siege") or model.begins_with("cabine") or model == "perche" else view.kit_mat))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_kit[model] = mi
@@ -445,7 +455,13 @@ func _piste_center(p: Dictionary) -> PackedVector2Array:
 	var n: int = pts.size()
 	if n > 1:
 		arr.append(pts[n - 1] + (pts[n - 1] - pts[n - 2]).normalized() * RUN_OUT)
-	return StationView.catmull(arr, ROW_STEP)
+	var path: PackedVector2Array = StationView.catmull(arr, ROW_STEP)
+	# Lissage : les virages s'arrondissent comme sous la lame d'une dameuse, sans bouger le départ ni l'arrivée.
+	for r: int in SMOOTH:
+		var was: PackedVector2Array = path.duplicate()
+		for i: int in range(1, path.size() - 1):
+			path[i] = was[i] * 0.5 + (was[i - 1] + was[i + 1]) * 0.25
+	return path
 
 
 func _build_pistes() -> void:
@@ -813,6 +829,10 @@ func _fill_carriers(delta: float) -> void:
 	_loop_t += delta * _drive
 	var lists: Dictionary = {}
 	pulled.clear()
+	pulled_v.clear()
+	for u: String in ["night", "lit", "cover"]:
+		carrier_mat.set_shader_parameter(u, view.kit_mat.get_shader_parameter(u))
+		skier_mat.set_shader_parameter(u, view.kit_mat.get_shader_parameter(u))
 	var near: bool = skiers.near_real        # film : sièges proches en détail complet
 	var eye: Vector3 = _eye()
 	for lp: Dictionary in _loops:
@@ -830,14 +850,17 @@ func _fill_carriers(delta: float) -> void:
 			var d: float = _dist_at(lp, float(i) * step + shift)
 			var r: Array[Vector3] = _loop_at(lp, d)
 			var fwd: Vector3 = r[1]
+			var pace: float = (_dist_at(lp, minf(float(i) * step + shift + 0.25, float(lp["period"]))) - d) * 4.0
+			var climb: float = r[1].y * pace
 			fwd.y = 0.0
+			pace *= fwd.length()
 			if fwd.length_squared() < 1e-6:
 				continue
 			fwd = fwd.normalized()
 			var who: int = posmod(i - first, 997)      # le siège garde ses passagers d'un tour d'image à l'autre
 			var taken: bool = d > on and d < off and summer < 0.5 and SimRng.hash2(who, n, 77) % 5 != 0
 			if car == "perche":
-				_perche(lists, lp, r[0], fwd, taken)
+				_perche(lists, lp, r[0], fwd, taken, pace, climb)
 				continue
 			var full: bool = car != "cabine" and taken
 			var far2: float = eye.distance_squared_to(r[0])
@@ -852,7 +875,7 @@ func _fill_carriers(delta: float) -> void:
 			var bas: Basis = Basis(Vector3.UP.cross(fwd), Vector3.UP, fwd) * Basis(Vector3.BACK, sway) * Basis(Vector3.RIGHT, sway * 0.7)
 			(lists[model][0] as Array[Transform3D]).append(Transform3D(bas * Basis.from_scale(Vector3.ONE * size), r[0]))
 			var rows: PackedFloat32Array = lists[model][1]
-			rows.append(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]))
+			rows.append(coded(float(KitLook.OUTFIT_ROW + who % KitLook.OUTFITS.size()) if full else float(lp["row"]), pace / size, climb / size))
 			lists[model][1] = rows
 	for model2: String in _kit:
 		if (model2.begins_with("siege") or model2.begins_with("cabine") or model2 == "perche") and not lists.has(model2):
@@ -862,19 +885,20 @@ func _fill_carriers(delta: float) -> void:
 
 
 ## Perche de téléski : tendue jusqu'à la taille du skieur qu'elle tire, rentrée quand elle est libre.
-func _perche(lists: Dictionary, lp: Dictionary, at: Vector3, fwd: Vector3, busy: bool) -> void:
+func _perche(lists: Dictionary, lp: Dictionary, at: Vector3, fwd: Vector3, busy: bool, pace: float, climb: float) -> void:
 	if not lists.has("perche"):
 		lists["perche"] = [[] as Array[Transform3D], PackedFloat32Array()]
 	var gy: float = _gy(at.x, at.z)
 	var drop: float = clampf(at.y - gy - 0.75, 1.5, 9.0) if busy else 1.7
 	(lists["perche"][0] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP.cross(fwd), Vector3.UP * drop, fwd), at))
 	var rows: PackedFloat32Array = lists["perche"][1]
-	rows.append(float(lp["row"]))
+	rows.append(coded(float(lp["row"]), pace, climb / drop))
 	lists["perche"][1] = rows
 	if busy:
 		var ahead: Vector3 = at + fwd * 2.0
 		var f: Vector3 = Vector3(fwd.x, (_gy(ahead.x, ahead.z) - gy) * 0.5, fwd.z).normalized()
 		var x: Vector3 = Vector3.UP.cross(f).normalized()
+		pulled_v.append(pace)
 		pulled.append(Transform3D(Basis(x, f.cross(x), f), Vector3(at.x, gy + 0.06, at.z)))
 
 
@@ -899,6 +923,16 @@ static func _tint(buf: PackedFloat32Array, i: int, row: float) -> void:
 		buf[j + q] = 1.0
 		buf[j + 4 + q] = 0.0
 	buf[j + 4] = row
+	if row >= 128.0:
+		var c: int = int(row)
+		buf[j + 4] = float(c & 127)
+		buf[j + 6] = float(((c >> 14) & 255) - 128) / 16.0
+		buf[j + 7] = float((c >> 7) & 127) / 8.0
+
+
+## Ligne de palette, vitesse vers l'avant et vitesse verticale (repère du modèle) réunies dans un seul nombre.
+static func coded(row: float, ahead: float, rise: float) -> float:
+	return float(int(row) | (clampi(roundi(ahead * 8.0), 0, 127) << 7) | (clampi(roundi(rise * 16.0) + 128, 0, 255) << 14))
 
 
 # =============================================================================================
@@ -945,6 +979,9 @@ func _process(delta: float) -> void:
 		skiers.step(_wait_s)
 		edge.step(_wait_s, _eye())
 		_wait_s = 0.0
+	# Entre deux calculs, le shader prolonge le mouvement : sièges et skieurs glissent à chaque image, même sur téléphone.
+	carrier_mat.set_shader_parameter("lead", clampf(_wait_c * _drive, 0.0001, 0.2))
+	skier_mat.set_shader_parameter("lead", clampf(_wait_s, 0.0001, 0.2))
 
 
 ## Nombre de skieurs affichés (mesures).

@@ -144,7 +144,7 @@ static func fir(k: MeshKit, at: Vector3, h: float) -> void:
 				var rr: float = r * (1.0 if out else 0.70)
 				p.append(Vector3(at.x + cos(a) * rr, y - (0.10 * r if out else -0.12 * r), at.z + sin(a) * rr))
 				q.append(Vector3(cos(a), 0.85 if out else 0.30, sin(a)).normalized())
-			_stri(k, p[0], p[1], tip, q[0], q[1], (q[0] + q[1]).normalized(), FIR, MeshKit.KIND_PLAIN)
+			_stri(k, p[0], p[1], tip, q[0], q[1], (q[0] + q[1]).normalized(), FIR.lerp(Color(0.86, 0.90, 0.95), 0.62 if (i + t * 3) % 5 < 2 else 0.06), MeshKit.KIND_PLAIN)
 
 
 ## Socle pavé (parvis) qui rattrape la pente sous l'équipement.

@@ -367,15 +367,6 @@ func _show_title(has_save: bool) -> void:
 		t1.add_theme_constant_override("shadow_outline_size", 6)
 		t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		brand.add_child(t1)
-	var sub: Label = Kit.label("Un hameau, un million, une montagne à bâtir.", "Light", true)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 16)
-	var sm: MarginContainer = MarginContainer.new()
-	sm.add_theme_constant_override("margin_left", 14)
-	sm.add_theme_constant_override("margin_right", 14)
-	sm.add_theme_constant_override("margin_top", int(0.026 * sz.y) if tall else 0)
-	sm.add_child(sub)
-	brand.add_child(sm)
 	# Boutons : une colonne étroite, même sur un écran large.
 	var v: VBoxContainer = Kit.vbox(8)
 	v.name = "Menu"
@@ -429,30 +420,47 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 	var has_hameau: bool = _ready_hameau and not _ready_fresh
 	var sorbier: Game = Game.new()
 	has_save = has_save and sorbier.from_dict(SaveStore.load_data(false))
-	if has_hameau:
-		v.add_child(Kit.button("Continuer le Hameau · %s · %s" % [hg.date_label(), Kit.short_money(hg.group_worth())], "Accent", _launch.bind(true, false)))
-	var nh: Button = Kit.button("Nouvelle partie : le Hameau", "Primary" if has_hameau else "Accent")
-	nh.pressed.connect(func() -> void:
-		if has_hameau and not nh.has_meta("armed"):
-			nh.set_meta("armed", true)
-			nh.text = "Toucher encore : le hameau en cours sera effacé"
-			return
-		_launch(true, true))
-	v.add_child(nh)
-	v.add_child(_glass(("Val Sorbier · continuer · %s" % sorbier.date_label()) if has_save else "Val Sorbier, station établie", 16, _launch.bind(false, false)))
-	var row: HBoxContainer = Kit.hbox(8)
-	row.add_child(_glass("Rue témoin", 14, func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn")))
+	# Un seul grand bouton ; le reste tient sur une ligne discrète et ne s'ouvre qu'à la demande.
+	var more: VBoxContainer = Kit.vbox(8)
+	more.visible = false
+	v.add_child(more)
+	more.add_child(_glass(("Val Sorbier · continuer · %s" % sorbier.date_label()) if has_save else "Val Sorbier, station établie", 15, _launch.bind(false, false)))
 	if has_save:
-		var nb: Button = _glass("Recommencer Val Sorbier", 14, Callable())
+		var nb: Button = _glass("Recommencer Val Sorbier", 15, Callable())
 		nb.pressed.connect(func() -> void:
 			if nb.has_meta("armed"):
 				_launch(false, true)
 			else:
 				nb.set_meta("armed", true)
 				nb.text = "Confirmer l'effacement")
-		nb.size_flags_stretch_ratio = 1.7
-		row.add_child(nb)
+		more.add_child(nb)
+	more.add_child(_glass("Rue témoin", 15, func() -> void: get_tree().change_scene_to_file("res://scenes/street.tscn")))
+	if has_hameau:
+		var when: Label = Kit.label("%s · %s" % [hg.date_label(), Kit.short_money(hg.group_worth())], "Light")
+		when.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(when)
+	v.add_child(Kit.button("Continuer" if has_hameau else "Commencer", "Accent", _launch.bind(true, not has_hameau)))
+	var row: HBoxContainer = Kit.hbox(8)
+	if has_hameau:
+		var nh: Button = _link("Nouvelle partie", Callable())
+		nh.pressed.connect(func() -> void:
+			if not nh.has_meta("armed"):
+				nh.set_meta("armed", true)
+				nh.text = "Effacer et recommencer ?"
+				return
+			_launch(true, true))
+		row.add_child(nh)
+	row.add_child(_link("Autres modes", func() -> void: more.visible = not more.visible))
 	v.add_child(row)
+
+
+## Lien discret de l'accueil : du texte, sans cadre.
+func _link(text: String, cb: Callable) -> Button:
+	var b: Button = _glass(text, 15, cb)
+	for st: String in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	b.add_theme_color_override("font_shadow_color", Color(0.04, 0.07, 0.16, 0.7))
+	return b
 
 
 ## Bouton secondaire de l'accueil : verre sombre posé sur le tableau.
@@ -903,7 +911,7 @@ func capture_setup(opts: Dictionary) -> void:
 			var target: int = int(opts.get("id", "-1"))
 			if opts.has("firm"):
 				target = int(game.firms.find(String(opts["firm"]))["p"])
-			hud.open_page(String(opts["sub"]), target, {"asset": String(opts.get("asset", "fonciere")), "tab": String(opts.get("tab", "bourse")), "fam": String(opts.get("fam", "Indices")), "who": "jeanne", "step": int(opts.get("step", "1"))})
+			hud.open_page(String(opts["sub"]), target, {"asset": String(opts.get("asset", "fonciere")), "tab": String(opts.get("tab", "bourse")), "fam": String(opts.get("fam", "Indices")), "id": String(opts.get("id", "refuge")), "who": "jeanne", "step": int(opts.get("step", "1"))})
 			hud.set_sheet_expanded(true)
 			return
 		if p == "hameau_civic":

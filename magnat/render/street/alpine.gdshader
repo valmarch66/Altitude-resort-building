@@ -12,6 +12,7 @@ uniform float walk = 0.0;         // passants : balancement des jambes et des br
 uniform float phase = 0.0;
 uniform float tree = 0.0;         // 1 = sapins
 uniform float pull = 0.0;         // skieurs : avancés vers la caméra d'un peu plus que la piste, sinon la neige damée leur mange les jambes
+uniform float lead = 0.0;         // skieurs et sièges : secondes écoulées depuis leur dernier calcul, prolongées ici image par image
 uniform float use_pal = 0.0;      // 1 = objets instanciés : teintes lues dans la planche, ligne INSTANCE_CUSTOM.x
 uniform sampler2D pal : filter_nearest;
 varying flat vec2 inst;           // usure, graine des fenêtres
@@ -37,6 +38,11 @@ void vertex() {
 		COLOR.rgb = q.rgb;
 		layer = floor(q.a * 32.0 + 0.5);
 		inst = INSTANCE_CUSTOM.yz;
+		if (lead > 0.0) {
+			// Vitesse propre : w le long de l'avant, z en hauteur (repère du modèle).
+			inst = vec2(0.0);
+			VERTEX += vec3(0.0, INSTANCE_CUSTOM.z, INSTANCE_CUSTOM.w) * lead;
+		}
 	}
 	if (kind > 0.5 && kind < 1.5) {
 		// Les plaques de neige des toits et des appuis montent et fondent avec l'enneigement.

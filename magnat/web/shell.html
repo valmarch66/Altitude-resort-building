@@ -59,10 +59,8 @@ body { background: #121c33; overflow: hidden; touch-action: none; color: var(--c
 #marque .t span { display: block; opacity: 0; animation: leve 1.3s cubic-bezier(.2, .7, .2, 1) .25s forwards; }
 #marque .t span + span { animation-delay: .5s; }
 #marque .t i { font-style: normal; }
-#marque .s { margin-top: 2.2vh; font-size: min(4.1vw, 17px); line-height: 1.35; color: var(--cream); opacity: 0; animation: leve 1.3s ease-out .95s forwards; }
 @keyframes leve { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 #bas { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 4.6vh); width: min(86vw, 460px); }
-#tip { min-height: 44px; font-size: 15.5px; line-height: 1.42; color: rgba(255, 248, 236, .92); text-wrap: balance; transition: opacity .5s ease; }
 #row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; font-size: 13.5px; color: rgba(255, 248, 236, .82); }
 #pct { font-size: 15px; font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; transition: opacity .5s; }
 /* La jauge : une cabine qui monte de la gare du village au sommet. */
@@ -81,11 +79,9 @@ body { background: #121c33; overflow: hidden; touch-action: none; color: var(--c
   #marque { top: calc(var(--sat) + 6vh); }
   #marque .t { font-size: min(9.4vw, 13vh); }
   #marque .t span { display: inline-block; }
-  #marque .s { margin-top: 1.4vh; font-size: min(2.1vw, 21px); }
-  #bas { left: calc(var(--sab) + 4vw); transform: none; width: min(44vw, 460px); }
+    #bas { left: calc(var(--sab) + 4vw); transform: none; width: min(44vw, 460px); }
 }
-@media (prefers-reduced-motion: reduce) { #marque .t span, #marque .s { animation-duration: .01s; animation-delay: 0s; } #grande img, .neige, .plan > div, #croise { animation: none; } #croise { display: none; } }
-</style>
+@media (prefers-reduced-motion: reduce) { #marque .t span, </style>
 $GODOT_HEAD_INCLUDE
 </head>
 <body>
@@ -104,10 +100,8 @@ $GODOT_HEAD_INCLUDE
   <div id="flocons"></div>
   <div id="marque">
     <div class="t"><span>Pierre</span> <span><i>&amp;</i> Poudreuse</span></div>
-    <div class="s">Un hameau, un million, une montagne à bâtir.</div>
   </div>
   <div id="bas">
-    <div id="tip"></div>
     <div id="row"><span id="step">Le village s'éveille</span><span id="pct">0 %</span></div>
     <div id="track">
       <svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><path d="M0 46 L52 40 L96 43 L150 33 L196 36 L244 20 L268 25 L300 4 L300 46 Z" fill="rgba(255,248,236,.10)"/></svg>
@@ -221,18 +215,6 @@ const engine = new Engine(GODOT_CONFIG);
   const $ = (id) => document.getElementById(id);
   const status = $('status');
   // Conseils qui défilent.
-  const TIPS = [
-    'La station est à vous : forfaits, commerces et loyers alimentent la même caisse.',
-    'Une remontée qui ouvre fait monter la valeur des terrains autour de sa gare.',
-    'Construire pour vendre rapporte vite. Construire pour louer rapporte longtemps.',
-    'Une école, un médecin, une navette : chaque service attire de nouveaux habitants.',
-    'Un studio près des pistes se loue toute la saison.',
-    'Les taux baissent ? Renégociez votre crédit à la banque.',
-  ];
-  let tipIdx = Math.floor(Math.random() * TIPS.length);
-  const showTip = () => { $('tip').textContent = TIPS[tipIdx++ % TIPS.length]; };
-  showTip();
-  const tipTimer = setInterval(() => { $('tip').style.opacity = 0; setTimeout(() => { showTip(); $('tip').style.opacity = 1; }, 500); }, 6000);
   let done = false, stepName = '', lastMove = Date.now(), lastPct = -1, gliding = false;
   // La cabine de la jauge et le lever du jour glissent seuls (transitions du navigateur).
   function slide(r, how) {
@@ -276,7 +258,6 @@ const engine = new Engine(GODOT_CONFIG);
   function hide() {
     if (done) return;
     done = true;
-    clearInterval(tipTimer);
     status.classList.add('gone');
     slide(1, '.5s ease-out');
     setTimeout(() => { status.remove(); window.PP_HERO = null; }, 1700);

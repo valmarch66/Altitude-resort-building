@@ -7,6 +7,18 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 13, premier lot : personnages peints, domaines, quartiers de charme (1er janv. 2027) : EN ATTENTE DE VALIDATION de Valentin
+- Personnages et scènes repeints, moins cartoon : film d'animation peint à la main, esprit affiche alpine des années 1950. Toutes les descriptions sont dans
+  `tools/portraits/ia/style.py`, la mise en place dans `tools/portraits/ia/style_installer.py`. Même famille d'images pour les portraits, l'histoire, la salle des ventes et les domaines.
+- Histoire réécrite, plus courte ; chaque chapitre s'ouvre sur une page du carnet d'Auguste. Accueil du jeu : titre, un seul grand bouton, deux liens discrets.
+- Grands domaines (`sim/holdings.gd`, `ui/pages_domaines.gd`, banque puis « Placements ») : 18 lieux en cinq familles, parts de 10 à 100 %, prêt jusqu'à 50 %, travaux,
+  affaire du mois, offres d'achat, imprévus. Clé de sauvegarde facultative « holdings ». Suite de tests « holdings ».
+- Habitations : photos prises dans le jeu (`tools/thumbs.gd` puis `tools/make_thumbs.py`, `assets/biens/`), choisies par `ui/photo.gd`. À refaire après un changement de modèle.
+- Quartiers : sept espaces de charme à construire et six petits décors (`tools/blender/charme.py`, catégorie « charme » de `sim/city.gd`), jardins et guirlandes posés seuls (`render/street_props.gd`).
+- Pistes : relief, traces et contraste repris (`render/ski_view.gd`) ; skieurs et sièges avancent entre deux calculs (`lead` dans `render/street/alpine.gdshader`).
+- Tutoriel : la fiche défile seule pour que le bouton à toucher reste au-dessus des onglets (`Guide._reveal`).
+- Reste : fluidité sur un vrai iPhone ; suite de l'étape 13 (sons, anglais, longs tests).
+
 ## Étape 12 : aventure, tutoriel d'Odette, remontées et pistes refaites (31 déc. 2026) : EN ATTENTE DE VALIDATION de Valentin
 - Histoire (`sim/story.gd`, portée par `Region.story`, clé facultative « story ») : « L'héritage d'Auguste », six chapitres, 20 missions mesurées sur la
   vraie partie (meilleur village du groupe), deux choix, hiver sans neige au chapitre 4 (`Story.snow_factor`), six souvenirs. Suite de tests « story ».

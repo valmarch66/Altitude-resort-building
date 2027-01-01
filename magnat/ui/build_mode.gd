@@ -739,12 +739,15 @@ func _rebuild_ctx() -> void:
 					_after_action(err, ""))
 				_ctx.add_child(bb)
 		"build":
-			var cats: HBoxContainer = Kit.hbox(4)
+			var cats: GridContainer = GridContainer.new()
+			cats.columns = 4
+			cats.add_theme_constant_override("h_separation", 5)
+			cats.add_theme_constant_override("v_separation", 5)
 			for ca: Array in City.CATS:
 				var ck: String = String(ca[0])
 				var con: bool = ck == cat_pick
-				var cb: Button = _button(String(ca[2]), Kit.INK if con else Color(Kit.CREAM, 1.0), Kit.BRASS_LIGHT if con else Kit.INK, Kit.BRASS if con else Kit.LINE, 44.0)
-				cb.add_theme_font_size_override("font_size", 11)
+				var cb: Button = _button(String(ca[2]), Kit.INK if con else Color(Kit.CREAM, 1.0), Kit.BRASS_LIGHT if con else Kit.INK, Kit.BRASS if con else Kit.LINE, 40.0)
+				cb.add_theme_font_size_override("font_size", 12)
 				cb.custom_minimum_size.x = 0
 				cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				cb.tooltip_text = String(ca[1])
@@ -758,7 +761,7 @@ func _rebuild_ctx() -> void:
 				cats.add_child(cb)
 			_ctx.add_child(cats)
 			var grid2: GridContainer = GridContainer.new()
-			grid2.columns = {6: 6, 8: 4}.get(City.items_in(cat_pick).size(), 5)
+			grid2.columns = {3: 3, 6: 3, 8: 4, 7: 4, 4: 4}.get(City.items_in(cat_pick).size(), 5)
 			grid2.add_theme_constant_override("h_separation", 6)
 			grid2.add_theme_constant_override("v_separation", 6)
 			for it: Dictionary in City.items_in(cat_pick):
@@ -877,19 +880,28 @@ func _resale_row() -> Button:
 func _item_card(it: Dictionary) -> Button:
 	var id: String = String(it["id"])
 	var on: bool = id == item_pick
-	var b: Button = _button("", Kit.INK if on else Kit.PAPER, Kit.INK, Kit.BRASS if on else Kit.LINE, 66.0)
-	b.custom_minimum_size = Vector2(0, 66)
+	var b: Button = _button("", Kit.INK if on else Kit.PAPER, Kit.INK, Kit.BRASS if on else Kit.LINE, 92.0)
+	b.custom_minimum_size = Vector2(0, 92)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v: VBoxContainer = Kit.vbox(0)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var g: ToolGlyph = ToolGlyph.new()
-	g.glyph = "item_" + id
-	g.color = Kit.BRASS_LIGHT if on else Kit.INK
-	g.custom_minimum_size = Vector2(22, 20)
-	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(g)
+	v.offset_left = 4
+	v.offset_right = -4
+	v.offset_top = 4
+	v.alignment = BoxContainer.ALIGNMENT_BEGIN
+	var pic: String = Photo.id_for_item(id)
+	if Photo.has(pic):
+		var ph: Photo = Photo.make(pic, Vector2(0, 48), 9.0)
+		ph.frame = Kit.BRASS if on else Color(0, 0, 0, 0)
+		v.add_child(ph)
+	else:
+		var g: ToolGlyph = ToolGlyph.new()
+		g.glyph = "item_" + id
+		g.color = Kit.BRASS_LIGHT if on else Kit.INK
+		g.custom_minimum_size = Vector2(22, 48)
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(g)
 	var n: Label = Kit.label(String(it["short"]), "Small")
 	if City.items_in(cat_pick).size() >= 6:
 		n.add_theme_font_size_override("font_size", 12)

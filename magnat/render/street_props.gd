@@ -4,6 +4,9 @@ extends Node3D
 ## Tout est tiré de la position du tronçon : le décor ne change pas d'une partie à l'autre et n'est jamais sauvegardé.
 
 const FULL: Array[String] = ["banc", "poubelle", "bac", "panneau", "passage", "guirlande", "chien"]
+## Décor de charme (tools/blender/charme.py), dans les jardins, devant les commerces et sur les terrains encore libres.
+const CHARM: Array[String] = ["traineau", "brasero", "tonneaux", "fontaine", "bucher", "boules"]
+const WINTER: Array[String] = ["guirlande", "traineau", "boules", "brasero"]
 
 var idle: Array[Array] = []     ## badauds : [position, direction regardée, modèle, tenue]
 var _mm: Dictionary = {}
@@ -21,10 +24,10 @@ static func _at(p: Vector2, lift: float = CityRoads.L_SIDE) -> Vector3:
 	return Vector3(p.x, Terrain.height(p.x, p.y) + lift, p.y)
 
 
-func rebuild(c: City, kit: Material, tree: Material) -> void:
+func rebuild(c: City, kit: Material, tree: Material, houses: Array[Building] = [] as Array[Building]) -> void:
 	idle.clear()
 	var xf: Dictionary = {}
-	for m: String in FULL:
+	for m: String in FULL + CHARM:
 		xf[m] = [] as Array[Transform3D]
 	var bush: Array[Transform3D] = []
 	for key: Variant in c.roads:
@@ -84,9 +87,72 @@ func rebuild(c: City, kit: Material, tree: Material) -> void:
 				var hw: Vector2 = CityRoads.node_hw(c, nd)
 				var cp: Vector2 = City.node_pos(nd.x, nd.y) + Vector2(1.0, 1.0) * (hw.y + 0.5)
 				(xf["panneau"] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, float(nd.x)), _at(cp, 0.2)))
+	for hb: Building in houses:
+		_garden(c, hb, xf)
+	for p2: int in City.NX * City.NZ:
+		_clearing(c, p2, xf)
+	var hue: float = float(CivicLook.row("marche"))
+	for m3: String in CHARM:
+		_fill(m3, m3, xf[m3] as Array[Transform3D], kit, hue)
 	for m2: String in FULL:
 		_fill(m2, m2, xf[m2] as Array[Transform3D], kit, 29.0 if m2 == "passage" else (24.0 if m2 == "chien" else 0.0))
 	_fill("bush", "buisson", bush, tree, 0.0)
+
+
+## Devant la maison, sous l'avant-toit : bûches, traîneau, fontaine ou sapin décoré ; tonneaux et brasero chez les hôteliers.
+func _garden(c: City, b: Building, xf: Dictionary) -> void:
+	if not VillageLife.has_yard(b) or Promo.is_wide(b):
+		return
+	var f: PlotFit.Fit = PlotFit.of(c, b)
+	var depth: float = f.plot.end.y - f.foot.end.y
+	var h: float = VillageLife.coin(b, 71)
+	var half: float = minf(f.foot.size.x * 0.5 - 1.6, 6.0)
+	if depth < 1.3 or half < 2.4:
+		return
+	var side: float = -1.0 if h < 0.5 else 1.0
+	if f.lane != 0.0:
+		side = -f.lane
+	var mid: float = f.foot.get_center().x
+	var pick: String = ""
+	var z: float = f.foot.end.y + 0.15
+	if b.kind in ["chalet", "chalet_luxe", "ferme"]:
+		pick = "bucher" if h < 0.40 or depth < 2.6 else ("traineau" if h < 0.62 else ("fontaine" if h < 0.78 else ("boules" if h < 0.94 else "")))
+	else:
+		pick = "tonneaux" if h < 0.55 or depth < 3.2 else ("brasero" if h < 0.80 else "boules")
+	if pick == "":
+		return
+	if pick != "bucher":
+		z = f.foot.end.y + depth * 0.5
+	var turn: float = {"traineau": 1.15 * side, "bucher": 0.0}.get(pick, 0.0) as float
+	_put(xf, pick, f, Vector2(mid + side * half, z), turn)
+
+
+func _put(xf: Dictionary, m: String, f: PlotFit.Fit, l: Vector2, turn: float) -> void:
+	var w: Vector2 = f.at + PlotFit._to_world(l, f.rot)
+	(xf[m] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, deg_to_rad(f.rot) + turn), _at(w, 0.02)))
+
+
+## Terrain encore libre au bord d'une rue habitée : une petite halte au lieu d'un vide. Elle disparaît dès qu'on y bâtit.
+func _clearing(c: City, p: int, xf: Dictionary) -> void:
+	if not c.is_empty(p) or not c.civic_at(p).is_empty():
+		return
+	var h: float = _h(p, 400)
+	if h > 0.62:
+		return
+	var e: Array[int] = City.parcel_edges(p)
+	var m: Array[float] = PlotFit.margins(c, p)
+	var half: float = City.CELL * 0.5
+	for s: int in 4:
+		if not c.roads.has(e[s]) or not CityRoads._built(c, e[s], 1.0 if s % 2 == 0 else -1.0) and not CityRoads._built(c, e[s], -1.0 if s % 2 == 0 else 1.0):
+			continue
+		var out: Vector2 = [Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0)][s] as Vector2
+		var along: Vector2 = Vector2(-out.y, out.x)
+		var at: Vector2 = City.center(p) + out * (half - m[s] - 2.2)
+		var what: String = ["fontaine", "traineau", "boules", "brasero"][int(h * 100.0) % 4]
+		(xf[what] as Array[Transform3D]).append(Transform3D(_yaw(out) if what != "traineau" else _yaw(along), _at(at, 0.02)))
+		for k: float in [-3.1, 3.1]:
+			(xf["banc"] as Array[Transform3D]).append(Transform3D(_yaw((out - along * signf(k) * 0.45).normalized()).scaled(Vector3.ONE * 1.12), _at(at + along * k, 0.02)))
+		return
 
 
 func _fill(key: String, model: String, list: Array[Transform3D], mat: Material, row: float) -> void:
@@ -114,7 +180,8 @@ func _fill(key: String, model: String, list: Array[Transform3D], mat: Material, 
 		mm.set_instance_custom_data(i, Color(row, 0.0, 0.0, 0.0))
 
 
-## Guirlandes d'avenue : seulement quand la neige est là.
+## Décor d'hiver : seulement quand la neige est là.
 func season(summer: float) -> void:
-	if _mm.has("guirlande"):
-		(_mm["guirlande"] as MultiMeshInstance3D).visible = summer < 0.5
+	for k: String in WINTER:
+		if _mm.has(k):
+			(_mm[k] as MultiMeshInstance3D).visible = summer < 0.5

@@ -447,6 +447,39 @@ static func hero(vignette: String, eyebrow: String, value: String, caption: Stri
 	return c
 
 
+## En-tête de fiche : carte postale du bien en pleine largeur, le chiffre écrit sur la neige du bas.
+static func postcard(photo: String, eyebrow: String, value: String, caption: String = "", h: float = 176.0, big: String = "Big") -> Control:
+	var box: Control = Control.new()
+	box.custom_minimum_size = Vector2(0, h)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ph: Photo = Photo.make(photo, Vector2.ZERO, 18.0)
+	ph.frame = Color(BRASS, 0.55)
+	ph.shade = 0.86
+	ph.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.add_child(ph)
+	var v: VBoxContainer = vbox(-2)
+	v.alignment = BoxContainer.ALIGNMENT_END
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 16
+	v.offset_right = -16
+	v.offset_bottom = -12
+	var e: Label = label(eyebrow.to_upper(), "Brass")
+	e.add_theme_color_override("font_color", BRASS_LIGHT)
+	v.add_child(e)
+	var b: Label = label(value, big)
+	b.add_theme_color_override("font_color", CREAM)
+	b.clip_text = true
+	v.add_child(b)
+	if caption != "":
+		var c: Label = label(caption, "Caption")
+		c.add_theme_color_override("font_color", MIST)
+		c.clip_text = true
+		v.add_child(c)
+	box.add_child(v)
+	return box
+
+
 ## Tuile de chiffre clé (titre court, valeur en gras).
 static func stat(title: String, value: String, col: Color = INK, dark: bool = false) -> PanelContainer:
 	var p: PanelContainer = card("Tile")

@@ -56,7 +56,7 @@ func _ready() -> void:
 	_art = _picture()
 	_shade = TextureRect.new()
 	var g: Gradient = Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.16, 0.40, 0.64, 1.0])
+	g.offsets = PackedFloat32Array([0.0, 0.14, 0.50, 0.73, 1.0])
 	g.colors = PackedColorArray([Color(Kit.NIGHT, 0.55), Color(Kit.NIGHT, 0.0), Color(Kit.NIGHT, 0.0), Kit.NIGHT, Kit.NIGHT])
 	var gt: GradientTexture2D = GradientTexture2D.new()
 	gt.gradient = g
@@ -184,6 +184,11 @@ func _count() -> int:
 func _go(i: int) -> void:
 	_i = i
 	_shown = 0.0
+	# Le titre s'affiche à l'ouverture, puis laisse toute la place à l'image.
+	if _title.visible and i > 0:
+		var tw: Tween = create_tween()
+		for n: Label in [_title, _kick]:
+			tw.parallel().tween_property(n, "modulate:a", 0.0, 0.5)
 	var l: Array = _line()
 	var who: String = String(l[0])
 	_set_art(String(l[3]) if l.size() > 3 else String(data.get("art", "")))
@@ -307,7 +312,7 @@ func _place() -> void:
 	var foot_h: float = _foot.get_combined_minimum_size().y
 	_foot.position = Vector2(x, size.y - safe_bottom - 22.0 - foot_h)
 	_foot.size = Vector2(w, foot_h)
-	var top: float = minf(size.y * 0.60, _foot.position.y - 178.0)
+	var top: float = minf(size.y * 0.685, _foot.position.y - 158.0)
 	_box.position = Vector2(x, top + (30.0 if _face.visible else 12.0))
 	_box.size = Vector2(w, 0.0)
 	_text.custom_minimum_size.x = w
@@ -326,7 +331,7 @@ func _frame_art() -> void:
 	for t: TextureRect in [_old, _art]:
 		if t.texture == null:
 			continue
-		var h: float = size.y * 0.66
+		var h: float = size.y * 0.75
 		var ts: Vector2 = t.texture.get_size()
 		var k: float = maxf(h / ts.y, size.x / ts.x) * 1.04
 		t.size = ts * k
@@ -356,7 +361,7 @@ class Snow extends Control:
 	func _draw() -> void:
 		for i: int in 34:
 			var k: float = 0.4 + 0.6 * fposmod(float(i) * 0.618, 1.0)
-			var y: float = fposmod(float(i) * 97.3 + _t * (16.0 + 26.0 * k), size.y * 0.64)
+			var y: float = fposmod(float(i) * 97.3 + _t * (16.0 + 26.0 * k), size.y * 0.73)
 			var x: float = fposmod(float(i) * 151.7 + sin(_t * 0.7 + float(i)) * 14.0 + _t * 5.0 * k, size.x)
-			var a: float = 0.75 * k * clampf((size.y * 0.64 - y) / 90.0, 0.0, 1.0)
+			var a: float = 0.75 * k * clampf((size.y * 0.73 - y) / 90.0, 0.0, 1.0)
 			draw_circle(Vector2(x, y), 0.9 + 1.7 * k, Color(1, 1, 1, a))

@@ -142,7 +142,7 @@ func _initialize() -> void:
 	game.cash += 100000
 	hud.open_page("bank", -1)
 	await _press("Marchés et placements")
-	await _press("Sans risque")
+	await _press("Livret")
 	await _press("Verser")
 	_check(game.markets.livret > 0, "livret alimenté (%s)" % Catalog.money(game.markets.livret))
 	hud.open_page("asset", -1, {"asset": "index", "amount": 20000})
@@ -454,9 +454,9 @@ func _parcours() -> void:
 	var gd: Guide = main.get("guide")
 	var bm: BuildMode = main.get("build_mode")
 	_check(hud.has_modal() and _find("Suivant") != null, "accueil illustré affiché")
-	for k: int in 6:
+	for k: int in 2:
 		await _press("Suivant")
-	await _press("Première étape")
+	await _press("Choisir mon studio")
 	_check(game.region.story.phase == Story.PLAY and game.region.story.prologue, "prologue lu, chapitre 1 en cours")
 	_check(String(hud.current_page().get("kind", "")) == "lot", "étape 1 : l'annonce du studio s'ouvre")
 	await _frames(3)

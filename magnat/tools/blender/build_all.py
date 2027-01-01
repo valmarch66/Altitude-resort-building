@@ -6,6 +6,7 @@ import numpy as np
 
 import batiments as B
 import casino as C
+import charme as Q
 import decor as D
 import engins as E
 import entreprises as F
@@ -35,7 +36,7 @@ BLD = {"chalet": B.chalet, "immeuble": B.immeuble, "commerce": B.commerce,
        "immeuble3": lambda: B.immeuble(21, 3, 17.6, 11.8), "residence": lambda: B.immeuble(23, 4, 20.6, 13.6),
        "hotel": lambda: B.immeuble(25, 4, 20.6, 14.4, True, "GRAND HÔTEL"), "boutique": lambda: B.immeuble(27, 1, 14.6, 10.6)}
 BLD.update(L.VILLAGES)
-PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS, **C.CASINO, **R.GRANDS}.items()}
+PUB = {"pub_" + k: g for k, g in {**P.PUBLICS, **F.FIRMS, **C.CASINO, **R.GRANDS, **Q.ESPACES}.items()}
 
 
 GEN = {**BLD, **PUB, **{k + "_l": coarse(g) for k, g in {**BLD, **PUB}.items()},
@@ -65,6 +66,7 @@ GEN.update({k + "_l": lite(GEN[k]) for k in (*E.CARS, "bus", "train_tete", "trai
                                           "pylone_mat", "pylone_tete", "gare_ts", "passant_a", "passant_b", "passant_c", "passant_d", "passant_e")})
 
 
+GEN.update({**Q.DECOR, **{k + "_l": coarse(g) for k, g in Q.DECOR.items()}})
 GEN.update(S.MODELS)
 GEN.update(T.MODELS)          # remontées et engins de piste de seconde génération
 

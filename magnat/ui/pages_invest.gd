@@ -3,7 +3,7 @@ extends RefCounted
 ## Marchés financiers (sim/markets.gd) : portefeuille, familles de titres, fiche d'un titre avec courbe par période,
 ## versement mensuel, seuils de vente automatiques, livret et obligations de 1 à 5 ans.
 
-const FAMILY_COLORS: Dictionary = {"Indices": Color("1F3B63"), "Concurrents": Color("B5657A"), "Rendement": Color("3E8E6B"), "Montagne": Color("4F8FC0"), "Refuge": Color("C99A3B"), "Audacieux": Color("C2543A"),
+const FAMILY_COLORS: Dictionary = {"Domaines": Color("7F1D28"), "Indices": Color("1F3B63"), "Concurrents": Color("B5657A"), "Rendement": Color("3E8E6B"), "Montagne": Color("4F8FC0"), "Refuge": Color("C99A3B"), "Audacieux": Color("C2543A"),
 	"Livret": Color("A9B7C6"), "Obligations": Color("7A6BA8")}
 const FAMILY_NOTE: Dictionary = {"Indices": "Chaque année de jeu rejoue une vraie année de bourse entre 2015 et 2025, tirée au sort et dévoilée à la fin.",
 	"Concurrents": "Leur fortune dans la vallée fait le cours. À 10 %, un siège au conseil ; à 33 %, ils ne surenchérissent plus contre vous.", "Rendement": "Des dividendes versés tous les trois mois.",
@@ -24,6 +24,8 @@ static func latent(m: Markets) -> int:
 	var s: int = 0
 	for a: Dictionary in Catalog.ASSETS:
 		s += m.position_value(String(a["id"])) - m.position_basis(String(a["id"]))
+	for id: String in m.holdings.mine:
+		s += int(float(m.holdings.price(id)) * m.holdings.share(id)) - int((m.holdings.mine[id] as Dictionary)["basis"])
 	return s
 
 
@@ -34,6 +36,7 @@ static func split(m: Markets) -> Array[Array]:
 		var f: String = Markets.family(String(a["id"]))
 		by[f] = int(by.get(f, 0)) + m.position_value(String(a["id"]))
 	by["Livret"] = m.livret
+	by["Domaines"] = m.holdings.value()
 	by["Obligations"] = m.bonds_value()
 	var out: Array[Array] = []
 	for k: Variant in by:
@@ -51,7 +54,7 @@ static func advice(g: Game) -> String:
 	var m: Markets = g.markets
 	var v: int = m.value()
 	if v == 0:
-		return "Pour commencer : le livret pour les imprévus, puis un versement mensuel sur l'indice Monde entier."
+		return "Pour commencer : un dixième d'un domaine, ou le livret pour les imprévus."
 	var parts: Array[Array] = split(m)
 	if m.risk() > 0.62:
 		return "Votre portefeuille bougera beaucoup. Un peu d'indice Monde entier, d'or ou d'obligations le calmerait."
@@ -76,8 +79,8 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 	big.add_theme_color_override("font_color", Kit.CREAM)
 	v.add_child(big)
 	var lat: int = latent(m)
-	v.add_child(Kit.stats_row([["Gain en cours", ("+" if lat >= 0 else "") + Kit.short_money(lat), Color("8FD6A8") if lat >= 0 else Color("F0A36B")], ["Par an", Kit.short_money(m.yearly_income(g))],
-		["Déjà encaissé", Kit.short_money(m.income + m.realized)]], true))
+	v.add_child(Kit.stats_row([["Gain en cours", ("+" if lat >= 0 else "") + Kit.short_money(lat), Color("8FD6A8") if lat >= 0 else Color("F0A36B")], ["Par an", Kit.short_money(m.yearly_income(g) + m.holdings.year_income(g))],
+		["Déjà encaissé", Kit.short_money(m.income + m.realized + m.holdings.received + m.holdings.realized)]], true))
 	body.add_child(c)
 	# Portefeuille.
 	var parts: Array[Array] = split(m)
@@ -110,11 +113,13 @@ static func page(hud: Hud, g: Game, state: Dictionary, body: VBoxContainer) -> D
 	if m.plan_total() > 0:
 		body.add_child(_note("Versements programmés : %s par mois." % Catalog.money(m.plan_total())))
 	# Rubriques.
-	var tab: String = String(state.get("tab", "bourse"))
-	body.add_child(pages._seg([["bourse", "Bourse"], ["panier", "Paniers"], ["surs", "Sans risque"], ["mouv", "Actualité"]], tab, func(key: Variant) -> void:
+	var tab: String = String(state.get("tab", "dom"))
+	body.add_child(pages._seg([["dom", "Domaines"], ["bourse", "Bourse"], ["panier", "Paniers"], ["surs", "Livret"], ["mouv", "Infos"]], tab, func(key: Variant) -> void:
 		state["tab"] = String(key)
 		hud.rerender()))
 	match tab:
+		"dom":
+			PagesDomaines.list(hud, g, state, body)
 		"panier":
 			_baskets(hud, g, state, body, cash)
 		"surs":

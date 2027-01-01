@@ -1937,7 +1937,7 @@ func _rebuild_props() -> void:
 	if street_props == null:
 		street_props = StreetProps.new()
 		add_child(street_props)
-	street_props.rebuild(game.city, kit_mat, tree_mat)
+	street_props.rebuild(game.city, kit_mat, tree_mat, game.buildings)
 	street_props.season(summer)
 
 

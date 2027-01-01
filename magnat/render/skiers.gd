@@ -13,6 +13,8 @@ const SCALE: float = 1.12
 class Skier:
 	var run: int = 0
 	var s: float = 0.0
+	var was: Vector3 = Vector3.ZERO     ## position au calcul précédent
+	var pace: float = 0.0              ## vitesse réelle vers l'avant, virages compris
 	var v: float = 6.0
 	var base_v: float = 7.0
 	var ph: float = 0.0
@@ -321,6 +323,9 @@ func step(delta: float) -> void:
 		var dist: float = cp.distance_to(k.pos)
 		if k.state == WAIT:
 			continue
+		var leap: Vector3 = k.pos - k.was
+		k.pace = clampf(leap.dot(k.fwd) / maxf(delta, 0.001), 0.0, 15.0) if k.rest <= 0.0 and leap.length() < 6.0 else 0.0
+		k.was = k.pos
 		var model: String = "skieur_debout" if i2 % 4 != 1 else "skieur_sac"
 		var roll: float = 0.0
 		if k.rest <= 0.0 and k.v > 0.6:
@@ -339,7 +344,7 @@ func step(delta: float) -> void:
 			continue                         # film : personne ne passe devant l'objectif
 		var side: Vector3 = k.up.cross(k.fwd).normalized()
 		var bas: Basis = Basis(side, k.up, k.fwd) * Basis(Vector3.BACK, roll)
-		_add(lists, model + _level(dist), Transform3D(bas * Basis.from_scale(Vector3.ONE * SCALE * k.size * grow), k.pos), k.outfit)
+		_add(lists, model + _level(dist), Transform3D(bas * Basis.from_scale(Vector3.ONE * SCALE * k.size * grow), k.pos), k.outfit, k.pace / (SCALE * k.size * grow))
 		var force: float = clampf((absf(k.turn) - 0.30) * 1.5, 0.0, 1.0) * clampf(k.v / 7.0, 0.0, 1.3)
 		if force > 0.05 and dist < 420.0 and k.rest <= 0.0:
 			# La neige gicle vers l'extérieur du virage.
@@ -348,7 +353,7 @@ func step(delta: float) -> void:
 	_step_queues(lists, cp, grow)
 	for i4: int in ski.pulled.size():
 		var px: Transform3D = ski.pulled[i4]
-		_add(lists, "skieur_debout" + _level(cp.distance_to(px.origin)), Transform3D(px.basis * Basis.from_scale(Vector3.ONE * SCALE * grow), px.origin), i4 * 3 + 1)
+		_add(lists, "skieur_debout" + _level(cp.distance_to(px.origin)), Transform3D(px.basis * Basis.from_scale(Vector3.ONE * SCALE * grow), px.origin), i4 * 3 + 1, ski.pulled_v[i4] / (SCALE * grow))
 	for model2: String in ski._kit:
 		if (model2.begins_with("skieur") or model2.begins_with("surf")) and not lists.has(model2):
 			lists[model2] = [[] as Array[Transform3D], PackedFloat32Array()]
@@ -370,12 +375,12 @@ func _level(dist: float) -> String:
 	return "_l" if dist < (110.0 if near_real else 62.0) else "_x"
 
 
-func _add(lists: Dictionary, model: String, xf: Transform3D, outfit: int) -> void:
+func _add(lists: Dictionary, model: String, xf: Transform3D, outfit: int, v: float = 0.0) -> void:
 	if not lists.has(model):
 		lists[model] = [[] as Array[Transform3D], PackedFloat32Array()]
 	(lists[model][0] as Array[Transform3D]).append(xf)
 	var rows: PackedFloat32Array = lists[model][1]
-	rows.append(float(KitLook.OUTFIT_ROW + outfit % KitLook.OUTFITS.size()))
+	rows.append(SkiView.coded(float(KitLook.OUTFIT_ROW + outfit % KitLook.OUTFITS.size()), v, 0.0))
 	lists[model][1] = rows
 
 

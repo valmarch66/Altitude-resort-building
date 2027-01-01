@@ -21,6 +21,7 @@ var _bubble_left: float = 0.0
 var _said: String = ""            ## étape déjà commentée
 var _medal: Control               ## médaille « étape réussie »
 var _speed0: int = 1
+var _hands_off: bool = false      ## le joueur fait défiler la fiche : on ne le contrarie pas
 
 
 func setup(g: Game, h: Hud, b: BuildMode, r: CameraRig) -> void:
@@ -277,10 +278,31 @@ func _process(delta: float) -> void:
 			break
 	if _target == null and in_tutorial() and not has_point and _idle() and not hud.is_sheet_expanded():
 		_target = hud.guide_button()
-	if _target != null and _target != _last_target and hud._scroll.is_ancestor_of(_target):
-		hud._scroll.ensure_control_visible(_target)
+	_reveal()
 	_last_target = _target
 	queue_redraw()
+
+
+## Garde le bouton à toucher entièrement visible au-dessus de la barre du bas. La fiche se reconstruit chaque jour et se
+## met en place en plusieurs images : on insiste tant que le joueur ne fait pas défiler lui-même.
+func _reveal() -> void:
+	if _target == null or not hud._scroll.is_ancestor_of(_target):
+		_hands_off = false
+		return
+	if hud.is_dragging():
+		_hands_off = true
+	var gap: float = _target.get_global_rect().grow(8.0).end.y - hud._scroll.get_global_rect().end.y
+	if not _hands_off and gap > 0.5:
+		hud._scroll.scroll_vertical += ceili(gap)
+
+
+## Partie visible du bouton : rien n'est entouré par-dessus la barre du bas ou l'en-tête.
+func _target_rect() -> Rect2:
+	var r: Rect2 = _target.get_global_rect()
+	if hud._scroll.is_ancestor_of(_target):
+		r = r.intersection(hud._scroll.get_global_rect())
+	r.position -= global_position
+	return r
 
 
 ## Rien d'utile n'est ouvert pour l'étape : le halo revient sur « Y aller ».
@@ -299,8 +321,9 @@ func _draw() -> void:
 	var pulse: float = 0.5 + 0.5 * sin(_t * 4.0)
 	var lit: bool = _target != null and in_tutorial() and _target != hud.guide_button()
 	_dim = move_toward(_dim, 1.0 if lit else 0.0, 0.08)
-	if _target != null:
-		var r: Rect2 = Rect2(_target.global_position - global_position, _target.size).grow(4.0)
+	var seen: Rect2 = _target_rect() if _target != null else Rect2()
+	if seen.size.y > 20.0:
+		var r: Rect2 = seen.grow(4.0)
 		if _dim > 0.01:
 			# Projecteur : tout s'assombrit doucement sauf le bouton à toucher.
 			var far: float = maxf(size.x, size.y) + 40.0
@@ -321,8 +344,9 @@ func _draw() -> void:
 		out.set_corner_radius_all(int(20.0 + 6.0 * pulse))
 		out.border_color = Color(Kit.BRASS, 0.75 * (1.0 - pulse))
 		draw_style_box(out, r.grow(3.0 + 7.0 * pulse))
-		var up: bool = r.position.y > 150.0
-		_pin(Vector2(clampf(r.get_center().x, 24.0, size.x - 24.0), r.position.y - 8.0 if up else r.end.y + 8.0), up)
+		if not lit:   # le projecteur suffit : pas de repère posé sur les chiffres de la fiche
+			var up: bool = r.position.y > 150.0
+			_pin(Vector2(clampf(r.get_center().x, 24.0, size.x - 24.0), r.position.y - 8.0 if up else r.end.y + 8.0), up)
 	if has_point and rig != null and rig.camera != null and not rig.camera.is_position_behind(point):
 		var sp: Vector2 = rig.camera.unproject_position(point) - global_position
 		for k: int in 2:
@@ -436,11 +460,9 @@ func _on_step_done(i: int) -> void:
 # Accueil et scènes de l'histoire
 # =============================================================================================
 
-## Trois gestes du jeu, montrés par Odette après le prologue.
+## Le premier geste du jeu, après le prologue ; les autres s'apprennent en jouant, étape par étape.
 const GESTURES: Array[Array] = [
-	["odette", "joie", "D'abord, les clés ! Achetez un studio à crédit et louez-le : les loyers remboursent le prêt.", "achat"],
-	["odette", "", "Ensuite, on bâtit. Prenez vos terrains tôt : près d'une école ou d'une gare, ils valent bien plus cher.", "batir"],
-	["odette", "", "Et la station est à vous. Vous fixez le prix du forfait, la caisse vous revient chaque mois.", "ski"],
+	["odette", "joie", "Commençons simplement : un studio, un crédit, un loyer. La montagne fera le reste.", "achat"],
 ]
 
 
@@ -448,11 +470,11 @@ func story() -> Story:
 	return game.region.story if game != null and game.region != null else null
 
 
-## Accueil d'une nouvelle partie du Hameau : le prologue, trois gestes, puis la première étape s'ouvre d'elle-même.
+## Accueil d'une nouvelle partie du Hameau : le prologue, un premier geste, puis la première étape s'ouvre d'elle-même.
 func welcome(_page: int = 0) -> void:
 	var d: Dictionary = story().prologue_scene(game)
 	(d["lines"] as Array).append_array(GESTURES)
-	_play(d, "Première étape : acheter un studio", true, func(_p: String) -> void:
+	_play(d, "Choisir mon studio", true, func(_p: String) -> void:
 		story().prologue = true
 		if story().phase == Story.INTRO:
 			story().advance(game)

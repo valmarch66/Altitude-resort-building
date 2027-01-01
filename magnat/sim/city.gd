@@ -94,7 +94,7 @@ const ITEMS: Array[Dictionary] = [
 
 ## Catégories du catalogue « Bâtir » (clé, libellé).
 const CATS: Array[Array] = [["logement", "Logement", "Logement"], ["commerce", "Commerce", "Commerce"],
-	["public", "Services publics", "Services"], ["transport", "Transports", "Transports"], ["loisirs", "Loisirs", "Loisirs"], ["entreprise", "Entreprises", "Métiers"]]
+	["public", "Services publics", "Services"], ["transport", "Transports", "Transports"], ["loisirs", "Loisirs", "Loisirs"], ["charme", "Charme et détente", "Charme"], ["entreprise", "Entreprises", "Métiers"]]
 
 ## Équipements publics : vous les financez (coût payé au lancement), la commune vous reverse une part de la taxe
 ## foncière et des subventions, vous payez l'entretien chaque mois. radius : rayon d'effet en mètres (0 = toute la
@@ -130,7 +130,30 @@ const CIVIC: Array[Dictionary] = [
 	{"id": "fetes", "name": "Salle des fêtes", "short": "Fêtes", "kind": "civic", "cat": "loisirs", "cost": 170000, "days": 45, "upkeep": 400,
 		"radius": 110.0, "value": 0.03, "res": 0.0, "com": 0.15, "tour": 0.08, "attract": 2.5, "w": 20.0, "d": 14.0, "unique": true,
 		"blurb": "Marchés, bals et soirées raclette.", "effect": "Commerces et touristes en plus, +3 % de valeur autour."},
+	{"id": "lavoir", "name": "Placette du lavoir", "short": "Lavoir", "kind": "civic", "cat": "charme", "cost": 55000, "days": 22, "upkeep": 60,
+		"radius": 60.0, "value": 0.06, "res": 0.04, "com": 0.00, "tour": 0.02, "attract": 0.8, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Vieux lavoir couvert, pavés et traîneau de ferme.", "effect": "+6 % de valeur dans un rayon de 60 m."},
+	{"id": "verger", "name": "Verger et ruches", "short": "Verger", "kind": "civic", "cat": "charme", "cost": 60000, "days": 25, "upkeep": 80,
+		"radius": 66.0, "value": 0.07, "res": 0.06, "com": 0.00, "tour": 0.00, "attract": 0.8, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Pommiers, murets de pierre et ruches colorées.", "effect": "+7 % de valeur dans un rayon de 66 m."},
+	{"id": "jeux", "name": "Jardin d'enfants", "short": "Jeux", "kind": "civic", "cat": "charme", "cost": 65000, "days": 22, "upkeep": 90,
+		"radius": 72.0, "value": 0.05, "res": 0.12, "com": 0.00, "tour": 0.02, "attract": 0.8, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Toboggan, balançoires et butte à luges.", "effect": "Les familles adorent : plus d'habitants, +5 % de valeur à 72 m."},
+	{"id": "auguste", "name": "Square d'Auguste", "short": "Auguste", "kind": "civic", "cat": "charme", "cost": 95000, "days": 30, "upkeep": 90,
+		"radius": 84.0, "value": 0.07, "res": 0.04, "com": 0.02, "tour": 0.05, "attract": 2.0, "w": 22.0, "d": 22.0, "unique": true,
+		"blurb": "Votre grand-père en bronze, skis sur l'épaule.", "effect": "+7 % de valeur à 84 m, et les visiteurs s'y photographient."},
+	{"id": "marche", "name": "Place du marché", "short": "Marché", "kind": "civic", "cat": "charme", "cost": 120000, "days": 30, "upkeep": 180,
+		"radius": 90.0, "value": 0.06, "res": 0.02, "com": 0.16, "tour": 0.08, "attract": 2.5, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Échoppes, grand sapin et guirlandes.", "effect": "Commerces et touristes en plus, +6 % de valeur à 90 m."},
+	{"id": "salon", "name": "Salon de plein air", "short": "Salon", "kind": "civic", "cat": "charme", "cost": 130000, "days": 28, "upkeep": 200,
+		"radius": 78.0, "value": 0.07, "res": 0.00, "com": 0.06, "tour": 0.12, "attract": 2.0, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Foyer, banquettes en laine et parasols au soleil.", "effect": "Les vacanciers restent plus longtemps, +7 % de valeur à 78 m."},
+	{"id": "glace", "name": "Patinoire de quartier", "short": "Patinoire", "kind": "civic", "cat": "charme", "cost": 140000, "days": 32, "upkeep": 260,
+		"radius": 96.0, "value": 0.06, "res": 0.06, "com": 0.04, "tour": 0.12, "attract": 2.5, "w": 22.0, "d": 22.0, "unique": false,
+		"blurb": "Glace naturelle, guirlandes et location de patins.", "effect": "Touristes et familles en plus, +6 % de valeur à 96 m."},
 ]
+## Espaces de charme : ils comptent comme des parcs pour la cote d'un quartier (sim/quarters.gd).
+const SPACES: Array[String] = ["lavoir", "verger", "jeux", "auguste", "marche", "salon", "glace"]
 const ROAD_STREET: int = 1
 const ROAD_AVENUE: int = 2
 const AVENUE_COST: int = 6000          ## par tronçon d'avenue (élargir une rue coûte la différence)
@@ -149,7 +172,8 @@ const TREASURY_START: int = 150000
 const TREASURY_MAX: int = 600000
 const COMMUNE_SHARE: float = 0.30
 const REGION_SHARE: Dictionary = {"mairie": 0.25, "ecole": 0.35, "medical": 0.35, "pompiers": 0.35, "dechets": 0.30, "gare": 0.30, "poste": 0.15,
-	"tourisme": 0.25, "parc": 0.15, "fetes": 0.20, "rail": 0.40}
+	"tourisme": 0.25, "parc": 0.15, "fetes": 0.20, "rail": 0.40,
+	"lavoir": 0.20, "verger": 0.15, "jeux": 0.20, "auguste": 0.20, "marche": 0.15, "salon": 0.10, "glace": 0.15}
 const CREDIT_YEARS: int = 15
 const CREDIT_DOWN: float = 0.10        ## apport demandé sur votre part quand vous empruntez
 const LIVE_BONUS: float = 0.015        ## un quartier habité vaut plus : par bâtiment à moins de 60 m
@@ -1189,6 +1213,14 @@ func civic_progress(p: int) -> float:
 	if e.is_empty():
 		return 0.0
 	return clampf(1.0 - float(e["left"]) / float(maxi(1, int(e["days"]))), 0.0, 1.0)
+
+
+## Espaces de charme différents à portée d'une parcelle.
+func charm(p: int) -> int:
+	var n: int = 0
+	for id: String in SPACES:
+		n += 1 if covered(id, p) else 0
+	return n
 
 
 ## La parcelle est-elle dans le rayon d'un équipement ouvert de ce type ? (rayon 0 : toute la ville)
