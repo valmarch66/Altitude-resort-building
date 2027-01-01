@@ -454,7 +454,7 @@ static func postcard(photo: String, eyebrow: String, value: String, caption: Str
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ph: Photo = Photo.make(photo, Vector2.ZERO, 18.0)
 	ph.frame = Color(BRASS, 0.55)
-	ph.shade = 0.86
+	ph.shade = 0.86 if not photo.begins_with("dom/") else 0.5      # scènes de nuit : déjà sombres
 	ph.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.add_child(ph)
 	var v: VBoxContainer = vbox(-2)

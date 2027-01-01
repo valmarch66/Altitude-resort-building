@@ -105,7 +105,13 @@ func asked(id: String) -> int:
 
 ## Ce que vaut votre part, dette déduite.
 func value_of(id: String) -> int:
-	return int(float(price(id)) * share(id)) - int((mine[id] as Dictionary)["debt"]) if mine.has(id) else 0
+	return int(float(price(id)) * share(id) * (1.0 - haircut(id))) - int((mine[id] as Dictionary)["debt"]) if mine.has(id) else 0
+
+
+## Remise obtenue à l'achat, encore visible du marché : elle s'efface en un an environ. Sans elle, acheter l'affaire du mois
+## et la revendre le jour même rapporterait à coup sûr.
+func haircut(id: String) -> float:
+	return float((mine[id] as Dictionary).get("disc", 0.0)) if mine.has(id) else 0.0
 
 
 func value() -> int:
@@ -176,7 +182,10 @@ func buy(g: Game, id: String, frac: float, bank: bool = false) -> String:
 	if int(q["down"]) > g.cash:
 		return "Il vous manque %s." % Catalog.money(int(q["down"]) - g.cash)
 	var m: Dictionary = mine.get(id, {"share": 0.0, "basis": 0, "debt": 0, "grade": 0, "works": 0, "mode": "cash", "mult": 1.0, "mult_left": 0, "got": 0}) as Dictionary
-	m["share"] = minf(1.0, float(m["share"]) + float(q["share"]))
+	var off: float = float(deal["off"]) if String(deal.get("id", "")) == id else 0.0
+	var had: float = float(m["share"])
+	m["disc"] = (float(m.get("disc", 0.0)) * had + off * float(q["share"])) / maxf(0.001, had + float(q["share"]))
+	m["share"] = minf(1.0, had + float(q["share"]))
 	m["basis"] = int(m["basis"]) + int(q["total"]) + int(q["fee"])
 	m["debt"] = int(m["debt"]) + int(q["loan"])
 	mine[id] = m
@@ -194,7 +203,7 @@ func buy(g: Game, id: String, frac: float, bank: bool = false) -> String:
 ## Détail d'une vente de `frac` de votre part, au prix `full` du domaine entier (0 : prix du jour).
 func sale_preview(id: String, frac: float, full: int = 0) -> Dictionary:
 	var m: Dictionary = mine[id]
-	var gross: int = int(float(full if full > 0 else price(id)) * float(m["share"]) * frac)
+	var gross: int = int((float(full) if full > 0 else float(price(id)) * (1.0 - haircut(id))) * float(m["share"]) * frac)
 	var fee: int = int(float(gross) * FEE)
 	var back: int = int(float(int(m["debt"])) * frac)
 	var gain: int = gross - fee - int(float(int(m["basis"])) * frac)
@@ -282,6 +291,7 @@ func close_month(g: Game) -> int:
 	for id2: String in mine.keys():
 		var m: Dictionary = mine[id2]
 		var net: int = month_net(g, id2, true)
+		m["disc"] = maxf(0.0, float(m.get("disc", 0.0)) * 0.84 - 0.002)
 		m["got"] = int(m["got"]) + net
 		received += net
 		if String(m["mode"]) == "grow" and net > 0 and float(m["share"]) < 0.999:
@@ -339,7 +349,7 @@ func from_dict(d: Dictionary) -> void:
 			continue
 		var s: Dictionary = (d["mine"] as Dictionary)[k2]
 		mine[k2] = {"share": clampf(float(s.get("share", 0.0)), 0.0, 1.0), "basis": int(s.get("basis", 0)), "debt": int(s.get("debt", 0)), "grade": clampi(int(s.get("grade", 0)), 0, GRADES.size() - 1),
-			"works": int(s.get("works", 0)), "mode": String(s.get("mode", "cash")), "mult": float(s.get("mult", 1.0)), "mult_left": int(s.get("mult_left", 0)), "got": int(s.get("got", 0))}
+			"works": int(s.get("works", 0)), "mode": String(s.get("mode", "cash")), "disc": clampf(float(s.get("disc", 0.0)), 0.0, 0.5), "mult": float(s.get("mult", 1.0)), "mult_left": int(s.get("mult_left", 0)), "got": int(s.get("got", 0))}
 	var dl: Dictionary = d.get("deal", {}) as Dictionary
 	if not item(String(dl.get("id", ""))).is_empty():
 		deal = {"id": String(dl["id"]), "off": float(dl.get("off", 0.1))}

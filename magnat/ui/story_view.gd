@@ -8,8 +8,8 @@ signal finished(pick: String)
 
 const NAMES: Dictionary = {"odette": "Odette", "valbrune": "Armand Valbrune", "": ""}
 ## Point fort de chaque illustration (part de la largeur), gardé à l'écran quand l'image est recadrée en portrait.
-const FOCUS: Dictionary = {"prologue": 0.60, "achat": 0.42, "batir": 0.56, "ski": 0.68, "chapitre1": 0.60, "chapitre2": 0.66, "chapitre3": 0.66, "chapitre4": 0.55,
-	"chapitre5": 0.42, "chapitre6": 0.55}
+const FOCUS: Dictionary = {"prologue": 0.46, "achat": 0.43, "batir": 0.60, "ski": 0.72, "chapitre1": 0.62, "chapitre2": 0.60, "chapitre3": 0.70, "chapitre4": 0.55,
+	"chapitre5": 0.32, "chapitre6": 0.50}
 const SPEED: float = 62.0       ## lettres par seconde
 
 var data: Dictionary = {}       ## {art, title, kick, lines, choice, phase}

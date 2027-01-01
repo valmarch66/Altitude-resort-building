@@ -74,6 +74,21 @@ func test_works_and_offer() -> void:
 		check(int(h.offer["price"]) > h.price(id) and h.accept(g) == "" and not h.mine.has(id), "offre acceptée au-dessus du prix")
 
 
+## L'affaire du mois ne se revend pas le jour même avec un gain : la remise s'efface avec le temps.
+func test_deal_is_not_a_pump() -> void:
+	var g: Game = _game()
+	var h: Holdings = g.markets.holdings
+	g.flags["invested"] = true
+	g._check_objectives()
+	h.deal = {"id": "quais", "off": 0.16}
+	var cash: int = g.cash
+	check(h.buy(g, "quais", 1.0, true) == "" and h.deal.is_empty(), "affaire du mois achetée")
+	check(h.sale_preview("quais", 1.0)["net"] + g.cash < cash, "revente immédiate : une perte, pas un gain")
+	for m: int in 14:
+		h.close_month(g)
+	check(h.haircut("quais") < 0.02, "un an plus tard, la remise est acquise")
+
+
 func test_save_and_old_save() -> void:
 	var g: Game = _game()
 	var h: Holdings = g.markets.holdings
