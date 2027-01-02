@@ -15,66 +15,98 @@ html, body, #canvas { margin: 0; padding: 0; border: 0; }
 body { background: #121c33; overflow: hidden; touch-action: none; color: var(--cream); font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
 #canvas { display: block; }
 #canvas:focus { outline: none; }
-#status { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: linear-gradient(180deg, #0d2347 0%, #1c3a66 26%, #7a5a58 42%, #0b1526 100%); transition: opacity 1s ease .2s; contain: strict; }
+#status { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: linear-gradient(180deg, #27406f 0%, #8f7d9c 24%, #6c6f98 45%, #1b2745 100%); transition: opacity 1s ease .35s; contain: strict; }
 #status.gone { opacity: 0; pointer-events: none; }
 /* Tout ce qui bouge est une animation « transform » ou « opacity » : le navigateur la joue seul, même pendant que le jeu occupe
    le processeur. Rien n'est redessiné image par image. */
-.plan { position: absolute; opacity: 0; transition: opacity 1.2s ease; }
+.plan { position: absolute; transform-origin: 50% 100%; opacity: 0; transition: opacity 1.2s ease; }
 .plan.on { opacity: 1; }
 .plan img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .plan > div { position: absolute; inset: 0; transform-origin: 50% 100%; }
-#fond > div { animation: loin 40s ease-out both; }
-#sujet > div { animation: pres 40s ease-out both; }
-@keyframes loin { from { transform: scale(1); } to { transform: scale(1.03); } }
-@keyframes pres { from { transform: scale(1); } to { transform: scale(1.065); } }
-#soleil { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 184, 92, .55), rgba(255, 143, 66, .20) 45%, rgba(255, 128, 50, 0)); animation: souffle 9s ease-in-out infinite; }
-@keyframes souffle { 0%, 100% { transform: scale(1); opacity: .6; } 50% { transform: scale(1.12); opacity: .95; } }
-/* La nuit se retire à mesure que le jeu arrive. */
-#nuit { position: absolute; inset: 0; background: rgba(6, 12, 28, .55); transition: opacity 1.6s ease; }
+#fond > div { animation: loin 46s ease-in-out infinite alternate; }
+#village > div { animation: pres 46s ease-in-out infinite alternate; }
+@keyframes loin { from { transform: scale(1.03); } to { transform: scale(1.085) translate(-.6%, 0); } }
+@keyframes pres { from { transform: scale(1.05); } to { transform: scale(1.18) translate(-1.6%, 0); } }
+#nuit { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12, 20, 52, .62), rgba(16, 24, 58, .50) 45%, rgba(8, 12, 32, .62)); transition: opacity 1.6s ease; }
+#aube { position: absolute; left: -20%; right: -20%; top: 4%; height: 56%; opacity: 0; transition: opacity 1.6s ease;
+  background: radial-gradient(closest-side, rgba(255, 186, 116, .55), rgba(255, 150, 96, .22) 48%, rgba(255, 140, 90, 0)); mix-blend-mode: screen; }
+.puff { position: absolute; left: 0; top: 0; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, rgba(238, 230, 238, .62), rgba(226, 218, 234, .24) 50%, rgba(220, 214, 232, 0)); }
+.loin { position: absolute; left: 0; top: 0; width: 20px; height: 32px; margin: 0 0 0 -10px; transform-origin: 50% 0; }
+.loin img { width: 100%; height: auto; }
 .neige { position: absolute; left: -10%; top: -40%; width: 130%; height: 180%; animation: chute 14s linear infinite; }
 @keyframes chute { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--dx), var(--dy), 0); } }
 #voile { position: absolute; inset: 0; background:
-  linear-gradient(180deg, rgba(8, 15, 33, .62) 0%, rgba(8, 15, 33, .12) 30%, rgba(8, 15, 31, 0) 44%, rgba(8, 13, 28, 0) 62%, rgba(8, 13, 28, .80) 82%, rgba(8, 13, 28, .97) 100%); }
-#marque { --u: 1vw; position: absolute; left: 0; right: 0; top: calc(var(--sat) + 5vh); text-align: center; font-family: "PP Titre", "Avenir Next", sans-serif; text-shadow: 0 2px 18px rgba(5, 10, 26, .45); }
-#marque svg { display: block; margin: 0 auto; width: calc(28 * var(--u)); height: calc(7.9 * var(--u)); overflow: visible; }
-#marque svg path { fill: none; stroke: #e8c277; stroke-linejoin: miter; stroke-dasharray: 340; stroke-dashoffset: 340; animation: trace 1.8s ease-out .2s forwards; }
-@keyframes trace { to { stroke-dashoffset: 0; } }
-#marque span { display: block; color: #fff; font-size: calc(10.6 * var(--u)); line-height: 1.12; letter-spacing: .12em; margin-right: -.12em; opacity: 0; animation: leve 1.2s cubic-bezier(.2, .7, .2, 1) .35s forwards; }
-#marque span + span { animation-delay: .55s; }
-#marque em { display: block; color: #e8c277; font-style: normal; font-size: calc(3.5 * var(--u)); line-height: 2.2; letter-spacing: .28em; margin-right: -.28em; opacity: 0; animation: leve 1.2s ease-out .9s forwards; }
-@keyframes leve { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-#bas { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 5vh); width: min(80vw, 420px); }
-#row { display: flex; justify-content: space-between; align-items: baseline; font: 400 15px "PP Titre", "Avenir Next", sans-serif; letter-spacing: .04em; color: rgba(255, 248, 236, .86); }
-#pct { color: #e8c277; font-variant-numeric: tabular-nums; transition: opacity .5s; }
-#track { position: relative; margin-top: 12px; height: 2px; background: rgba(255, 248, 236, .22); overflow: hidden; }
-#fill { position: absolute; inset: 0; background: linear-gradient(90deg, #a87b32, #f0d08a); transform: scaleX(0); transform-origin: 0 50%; transition: transform .5s ease; }
+  linear-gradient(180deg, rgba(14, 24, 52, .52) 0%, rgba(14, 24, 52, .18) 24%, rgba(14, 24, 52, 0) 40%, rgba(10, 16, 34, 0) 62%, rgba(10, 16, 34, .86) 88%); }
+/* La grande cabine : elle arrive, s'arrête devant le village, se balance à sa pince et repart quand le jeu est prêt. */
+#ligne { position: absolute; left: 0; top: 0; width: 0; height: 0; transform: rotate(var(--pente)); }
+#ligne b { position: absolute; left: -200vmax; width: 400vmax; top: -1.5px; height: 3px; border-radius: 2px; background: linear-gradient(180deg, #59637c, #10131f 70%); box-shadow: 0 -.5px 0 rgba(255, 214, 170, .55); }
+#ligne b + b { top: calc(var(--gl) * -.62); height: 2px; opacity: .75; }
+.nacelle { position: absolute; left: 0; top: 0; }
+.nacelle > div { transform: rotate(calc(0deg - var(--pente))); }
+.nacelle img { position: absolute; display: block; transform-origin: 50% 6.2%; }
+#grande { animation: arrive 3.4s cubic-bezier(.12, .72, .18, 1) both; }
+@keyframes arrive { from { transform: translate3d(-125vmax, 0, 0); } to { transform: none; } }
+#grande img { animation: freine 3.4s ease-out both, balance 5.6s ease-in-out 3.4s infinite; }
+@keyframes freine { 0% { transform: rotate(5deg); } 55% { transform: rotate(4deg); } 80% { transform: rotate(-3.4deg); } 100% { transform: rotate(0deg); } }
+@keyframes balance { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(1.5deg); } 75% { transform: rotate(-1.5deg); } }
+.gone #grande { animation: part 1.5s cubic-bezier(.55, .02, .8, .5) forwards; }
+@keyframes part { to { transform: translate3d(95vmax, 0, 0); } }
+#croise { animation: croise 17s linear 5s infinite both; }
+#croise img { filter: brightness(.72) saturate(.9); }
+@keyframes croise { from { transform: translate3d(90vmax, 0, 0); } 62%, to { transform: translate3d(-90vmax, 0, 0); } }
+#marque { position: absolute; left: 0; right: 0; top: calc(var(--sat) + 6.8vh); text-align: center; text-shadow: 0 2px 30px rgba(10, 18, 42, .55); }
+#marque .t { font: 700 min(15.2vw, 10.5vh)/.95 "PP Titre", Georgia, serif; letter-spacing: -.02em; color: #fff; }
+#marque .t span { display: block; opacity: 0; animation: leve 1.3s cubic-bezier(.2, .7, .2, 1) .25s forwards; }
+#marque .t span + span { animation-delay: .5s; }
+#marque .t i { font-style: normal; }
+@keyframes leve { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+#bas { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 4.6vh); width: min(86vw, 460px); }
+#row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; font-size: 13.5px; color: rgba(255, 248, 236, .82); }
+#pct { font-size: 15px; font-weight: 600; color: var(--gold); font-variant-numeric: tabular-nums; transition: opacity .5s; }
+/* La jauge : une cabine qui monte de la gare du village au sommet. */
+#track { position: relative; margin: 14px 8px 0; height: 46px; }
+#track svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#rail { position: absolute; left: 0; bottom: 6px; width: 100%; height: 2px; transform-origin: 0 50%; }
+#rail i { position: absolute; inset: 0; border-radius: 2px; background: rgba(255, 248, 236, .30); }
+#fill { position: absolute; inset: -.5px 0; border-radius: 2px; background: linear-gradient(90deg, #d8773f, var(--gold)); transform: scaleX(0); transform-origin: 0 50%; box-shadow: 0 0 10px rgba(255, 190, 110, .55); }
+#mini { position: absolute; left: 0; top: 0; width: 100%; height: 0; }
+#mini img { position: absolute; left: -11px; top: -2px; width: 22px; }
+#fill, #mini { transition: transform .5s ease; }
 #notice { position: absolute; left: 50%; transform: translateX(-50%); width: min(84vw, 420px); box-sizing: border-box; top: 42%; display: none; padding: 18px 20px; text-align: center;
   font-size: 15.5px; line-height: 1.42; color: #1a2540; background: #fffdf8; border-radius: 16px; box-shadow: 0 14px 44px rgba(8, 12, 28, .45); }
-#notice button { display: block; margin: 14px auto 0; min-height: 48px; padding: 0 30px; font: 600 16px -apple-system, "Segoe UI", sans-serif; color: #14263b; background: #d3a650; border: 0; border-radius: 10px; }
+#notice button { display: block; margin: 14px auto 0; min-height: 48px; padding: 0 30px; font: 600 16px -apple-system, "Segoe UI", sans-serif; color: #fff; background: #d8503a; border: 0; border-radius: 12px; }
 @media (min-aspect-ratio: 1/1) {
-  #marque { --u: min(.42vw, .9vh); left: 50vw; right: 5vw; }
-  #bas { left: auto; right: 5vw; transform: none; width: 45vw; }
+  #marque { top: calc(var(--sat) + 6vh); }
+  #marque .t { font-size: min(9.4vw, 13vh); }
+  #marque .t span { display: inline-block; }
+    #bas { left: calc(var(--sab) + 4vw); transform: none; width: min(44vw, 460px); }
 }
-@media (prefers-reduced-motion: reduce) { .plan > div, #soleil, .neige, #marque span, #marque em, #marque svg path { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
-</style>
+@media (prefers-reduced-motion: reduce) { #marque .t span, </style>
 $GODOT_HEAD_INCLUDE
 </head>
 <body>
 <canvas id="canvas">Votre navigateur n'affiche pas le jeu.</canvas>
 <noscript>JavaScript est nécessaire pour jouer.</noscript>
 <div id="status">
-  <div class="plan" id="fond"><div><img alt=""><div id="soleil"></div></div></div>
-  <div class="plan" id="sujet"><div><img alt=""></div></div>
+  <div class="plan" id="fond"><div><img alt=""></div></div>
+  <div class="plan" id="village"><div><img alt=""></div></div>
   <div id="nuit"></div>
+  <div id="aube"></div>
   <div id="voile"></div>
+  <div id="ligne"><b></b><b></b>
+    <div class="nacelle" id="croise"><div><img alt=""></div></div>
+    <div class="nacelle" id="grande"><div><img alt=""></div></div>
+  </div>
   <div id="flocons"></div>
   <div id="marque">
-    <svg viewBox="0 0 220 62" aria-hidden="true"><path stroke-width="4" d="M0 60 L50 29 L72 45 L110 3 L148 45 L170 29 L220 60"/><path stroke-width="2.6" d="M110 3 L99 31 L111 25 L121 37 L134 30"/></svg>
-    <span>PIERRE</span><span>&amp; POUDREUSE</span><em>EMPIRE IMMOBILIER ALPIN</em>
+    <div class="t"><span>Pierre</span> <span><i>&amp;</i> Poudreuse</span></div>
   </div>
   <div id="bas">
-    <div id="row"><span id="step">Ouverture des marchés</span><span id="pct">0 %</span></div>
-    <div id="track"><div id="fill"></div></div>
+    <div id="row"><span id="step">Le village s'éveille</span><span id="pct">0 %</span></div>
+    <div id="track">
+      <svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><path d="M0 46 L52 40 L96 43 L150 33 L196 36 L244 20 L268 25 L300 4 L300 46 Z" fill="rgba(255,248,236,.10)"/></svg>
+      <div id="rail"><i></i><div id="fill"></div><div id="mini"><img alt=""></div></div>
+    </div>
   </div>
   <div id="notice"></div>
 </div>
@@ -83,21 +115,66 @@ $GODOT_HEAD_INCLUDE
 // Tableau animé : tout est posé une fois, puis confié aux animations du navigateur.
 (function () {
   const $ = (id) => document.getElementById(id);
-  const H = window.PP_HERO;
+  const H = window.PP_HERO, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!H || !H.portrait) return;
+  const G = H.gondole;
+  for (const el of document.querySelectorAll('.nacelle img, #mini img')) el.src = G.img;
   const rnd = (i) => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5; return v - Math.floor(v); };
   let mode = '';
   function layout() {
-    const CW = innerWidth, CH = innerHeight, m = CW < CH ? 'portrait' : 'paysage', S = H[m];
+    const CW = innerWidth, CH = innerHeight, tall = CW < CH, m = tall ? 'portrait' : 'paysage', S = H[m];
     const k = Math.max(CW / S.w, CH / S.h), w = S.w * k, h = S.h * k;
-    for (const id of ['fond', 'sujet']) {
+    for (const [id, part] of [['fond', 'fond'], ['village', 'village']]) {
       const el = $(id), im = el.querySelector('img');
-      if (m !== mode) { im.onload = () => el.classList.add('on'); im.src = S[id]; }
-      Object.assign(el.style, { width: w + 'px', height: h + 'px', left: (CW - w) * S.ax + 'px', top: (CH - h) * S.ay + 'px' });
+      if (m !== mode) { im.onload = () => el.classList.add('on'); im.src = S[part]; }
+      Object.assign(el.style, { width: w + 'px', height: h + 'px', left: (CW - w) / 2 + 'px', top: (CH - h) * .62 + 'px' });
+      for (const x of el.querySelectorAll('.puff, .loin')) x.remove();
     }
     mode = m;
-    const r = h * .24;
-    Object.assign($('soleil').style, { width: 2 * r + 'px', height: 2 * r + 'px', left: S.soleil[0] * w - r + 'px', top: S.soleil[1] * h - r + 'px' });
+    const f = S.f * h, far = $('fond').firstElementChild, near = $('village').firstElementChild;
+    if (!calm && near.animate) {
+      // Petites cabines sur la ligne lointaine.
+      const C = S.cable, N = 7, T = 64000;
+      const keys = C.map((c, i) => ({ offset: i / (C.length - 1), transform: `translate3d(${(c[0] * w).toFixed(1)}px,${(c[1] * h).toFixed(1)}px,0) scale(${Math.max(.16, f / c[2] * 3.9 / 32).toFixed(3)})` }));
+      for (let i = 0; i < N; i++) {
+        const d = document.createElement('div');
+        d.className = 'loin';
+        d.innerHTML = '<img alt="">';
+        d.firstChild.src = G.img;
+        far.appendChild(d);
+        d.animate(keys, { duration: T, iterations: Infinity, delay: -T * i / N });
+      }
+      // Fumée des cheminées les plus proches.
+      S.cheminees.filter((c) => c[0] > .02 && c[0] < .98).slice(0, 9).forEach((c, i) => {
+        const u = f / c[2], X = c[0] * w, Y = c[1] * h, P = 4, D = 9000 + 3000 * rnd(i);
+        for (let j = 0; j < P; j++) {
+          const p = document.createElement('div'), r = 5.4 * u * (.9 + .3 * rnd(i + j * 3)), wob = (rnd(i * 7 + j) - .5) * 1.6 * u;
+          p.className = 'puff';
+          p.style.width = p.style.height = 2 * r + 'px';
+          near.appendChild(p);
+          const at = (x, y, s, o, q) => ({ offset: q, opacity: o, transform: `translate3d(${(X + x - r).toFixed(1)}px,${(Y + y - r).toFixed(1)}px,0) scale(${s})` });
+          p.animate([at(0, 0, .12, 0, 0), at(wob * .4, -1.8 * u, .26, .85, .12), at(2.2 * u + wob, -7.5 * u, .58, .42, .5), at(9 * u + wob, -15 * u, 1, 0, 1)], { duration: D, iterations: Infinity, delay: -D * j / P });
+        }
+      });
+    }
+    // Grande cabine : la pince suit un câble en pente.
+    const ratio = G.h / G.w, haut = CH * (tall ? .312 : .30);
+    // Assez petite pour ne jamais toucher le conseil affiché sous elle.
+    const gl = Math.min(tall ? CW * .68 : CH * .40, tall ? (CH - $('bas').offsetHeight - CH * .046 - 10 - haut) / (ratio * (1 - G.pince[1])) : 1e4), L = $('ligne');
+    L.style.setProperty('--pente', tall ? '-13deg' : '-9deg');
+    L.style.setProperty('--gl', gl + 'px');
+    L.style.left = CW * (tall ? .5 : .74) + 'px';
+    L.style.top = haut + 'px';
+    for (const [id, k2, up] of [['grande', 1, 0], ['croise', .50, .62]]) {
+      const g = gl * k2, im = $(id).querySelector('img');
+      Object.assign(im.style, { width: g + 'px', left: -g * G.pince[0] + 'px', top: -g * ratio * G.pince[1] - gl * up + 'px' });
+    }
+    // Rail de la jauge : du coin bas gauche au sommet.
+    const tw = $('track').clientWidth, a = Math.atan2(34, tw);
+    $('rail').style.width = Math.hypot(tw, 34) + 'px';
+    $('rail').style.transform = `rotate(${-a}rad)`;
+    $('mini').querySelector('img').style.transform = `rotate(${a}rad)`;
+    $('mini').querySelector('img').style.transformOrigin = '50% 2px';
     // Neige : trois nappes de flocons qui défilent en boucle.
     $('flocons').textContent = '';
     [[150, 18, 1.1, 34, .55], [230, 13, 1.9, 21, .75], [360, 8, 3.4, 12, .85]].forEach(([size, n, r, sec, o], q) => {
@@ -137,11 +214,14 @@ const engine = new Engine(GODOT_CONFIG);
 (function () {
   const $ = (id) => document.getElementById(id);
   const status = $('status');
+  // Conseils qui défilent.
   let done = false, stepName = '', lastMove = Date.now(), lastPct = -1, gliding = false;
-  // La jauge et le lever du jour glissent seuls (transitions du navigateur).
+  // La cabine de la jauge et le lever du jour glissent seuls (transitions du navigateur).
   function slide(r, how) {
-    $('fill').style.transition = 'transform ' + how; $('fill').style.transform = `scaleX(${r})`;
-    $('nuit').style.transition = 'opacity ' + how; $('nuit').style.opacity = 1 - r;
+    for (const [id, tr] of [['fill', `scaleX(${r})`], ['mini', `translateX(${r * 100}%)`]]) { $(id).style.transition = 'transform ' + how; $(id).style.transform = tr; }
+    $('nuit').style.transition = $('aube').style.transition = 'opacity ' + how;
+    $('nuit').style.opacity = 1 - r;
+    $('aube').style.opacity = r;
   }
   function setGauge(r, label) {
     r = Math.max(0, Math.min(1, r));
@@ -158,7 +238,7 @@ const engine = new Engine(GODOT_CONFIG);
     if (gliding) return;
     gliding = true;
     $('pct').style.opacity = 0;
-    $('step').textContent = 'Votre table est prête';
+    $('step').textContent = 'La cabine approche du sommet';
     slide(.97, '16s cubic-bezier(.16, .6, .3, 1)');
   }
   const showNote = (txt) => {
@@ -186,7 +266,7 @@ const engine = new Engine(GODOT_CONFIG);
   window.ppHandoff = hide;
   const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
   if (missing.length !== 0) { showNote('Navigateur incompatible : ' + missing.join(', ')); return; }
-  const STEPS = ['Ouverture des marchés', 'Transfert des fonds', 'Signature des actes', 'Décollage pour les Alpes'];
+  const STEPS = ["Le village s'éveille", 'La dameuse prépare la piste', 'Les cabines quittent la gare', 'Les volets s\'ouvrent'];
   window.altitudeDownload = (r) => { setGauge(0.8 * r, STEPS[Math.min(3, Math.floor(r * 4))]); if (r >= 1) glide(); };
   engine.startGame({
     onProgress: (current, total) => { if (current > 0 && total > 0 && !window.altitudeDownloadActive) setGauge(0.8 * current / total, STEPS[0]); },

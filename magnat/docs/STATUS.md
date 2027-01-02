@@ -12,8 +12,8 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Histoire réécrite (`sim/story.gd`) : six chapitres, mêmes missions, mêmes choix et mêmes primes (les parties en cours continuent). Chaque chapitre s'ouvre sur une règle du
   joueur ; Victoire Delmas (associée) remplace Odette ; Armand Valbrune est le rival. Trophées à la place des souvenirs.
 - Images : toutes refaites en illustration réaliste or et bleu nuit, recette dans `tools/portraits/ia/style.py` puis `style_installer.py`.
-- Accueil : `ui/hero.gd` et `web/shell.html` montrent la même illustration en deux plans (décor, personnage détouré par `tools/make_hero.py`, réglages `tools/hero_reglages.json`).
-  L'ancienne vue en 3D avec la grande cabine est retirée de l'accueil : son style ne va plus avec le personnage. Ses sources restent dans `tools/blender/accueil.py`.
+- Accueil et page de chargement : Valentin a demandé le 2 janv. à 13 h 41 de GARDER l'ancienne page (vue 3D du village, grande cabine rouge, bouton corail). Ne pas la remplacer sans son accord.
+  La version avec le financier reste dans l'historique git (commit ccf8987). Police du nom du jeu : `Kit.title_font` (Caladea).
 - Interface : action principale en or mat (`Kit.OR`), titres en Jost (`Kit.display_font`, `Kit.caps_font`), rouge réservé aux alertes et démolitions.
 
 ## Étape 13, premier lot : personnages peints, domaines, quartiers de charme (1er janv. 2027) : EN ATTENTE DE VALIDATION de Valentin

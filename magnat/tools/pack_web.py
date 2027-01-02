@@ -80,9 +80,11 @@ def hero(text: str) -> str:
     here = pathlib.Path(__file__).resolve().parent.parent
     b64 = lambda p: base64.b64encode(p.read_bytes()).decode()
     info = json.loads((here / "assets/hero/hero.json").read_text())
+    g = info["gondole"]
+    g["img"] = "data:image/webp;base64," + b64(here / "assets/hero/gondole.webp")
     for mode in ("portrait", "paysage"):
         d = info[mode]
-        for part in ("fond", "sujet"):
+        for part in ("fond", "village"):
             d[part] = "data:image/webp;base64," + b64(here / f"assets/hero/{mode}_{part}.webp")
     return text.replace("%%HERO%%", json.dumps(info, separators=(",", ":"))).replace("%%TITLE_FONT%%", b64(here / "web/titre.woff2"))
 

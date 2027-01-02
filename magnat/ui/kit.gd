@@ -24,7 +24,7 @@ const SKY: Color = Color("3D6E9E")
 const DISTRICT_COLORS: Array[Color] = [Color("2F5F8F"), Color("A8232C"), Color("C88A2A"), Color("6B7B4A"), Color("2F6B4A")]
 
 static var _base: FontFile
-static var _display_light: FontFile
+static var _title_face: FontFile
 static var _display: FontFile
 static var _bold: FontFile
 static var theme_cache: Theme
@@ -68,17 +68,20 @@ static func display_font() -> Font:
 	return _display
 
 
-## Titres de l'histoire et de l'accueil : capitales très espacées. `gap` : espace ajouté entre les lettres, en points.
-static func caps_font(gap: int = 3, light: bool = false) -> Font:
+## Nom du jeu sur l'accueil : même police que la page de chargement.
+static func title_font() -> Font:
+	if _title_face == null:
+		_title_face = (load("res://ui/theme/fonts/Caladea-Bold.ttf") as FontFile).duplicate() as FontFile
+		_title_face.multichannel_signed_distance_field = true
+		_title_face.msdf_pixel_range = 14
+		_title_face.msdf_size = 48
+	return _title_face
+
+
+## Titres de l'histoire : capitales espacées. `gap` : espace ajouté entre les lettres, en points.
+static func caps_font(gap: int = 3) -> Font:
 	var v: FontVariation = FontVariation.new()
 	v.base_font = display_font()
-	if light:
-		if _display_light == null:
-			_display_light = (load("res://ui/theme/fonts/Jost-Regular.ttf") as FontFile).duplicate() as FontFile
-			_display_light.multichannel_signed_distance_field = true
-			_display_light.msdf_pixel_range = 14
-			_display_light.msdf_size = 48
-		v.base_font = _display_light
 	v.spacing_glyph = gap
 	return v
 

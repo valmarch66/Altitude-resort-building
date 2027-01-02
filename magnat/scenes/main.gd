@@ -349,33 +349,23 @@ func _show_title(has_save: bool) -> void:
 	# Nom du jeu : même place et même taille que sur la page de chargement.
 	var sz: Vector2 = get_viewport().get_visible_rect().size
 	var tall: bool = sz.x < sz.y
-	var unit: float = sz.x / 100.0 if tall else minf(sz.x * 0.42, sz.y * 0.9) / 100.0
-	var brand: VBoxContainer = Kit.vbox(-int(10.6 * unit * 0.32))
+	var brand: VBoxContainer = Kit.vbox(int(-0.021 * sz.y) if tall else 0)
 	brand.name = "Brand"
 	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.add_child(brand)
 	brand.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	brand.offset_top = hud.safe_top + sz.y * 0.05
-	if not tall:
-		brand.offset_left = sz.x * 0.50
-		brand.offset_right = -sz.x * 0.05
-	var crest: Hero.Crest = Hero.Crest.new()
-	crest.custom_minimum_size = Vector2(28.0, 9.6) * unit
-	crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	brand.add_child(crest)
-	for row: Array in [["PIERRE", 10.6, Color.WHITE, 0.12], ["& POUDREUSE", 10.6, Color.WHITE, 0.12], ["EMPIRE IMMOBILIER ALPIN", 3.5, Color("E8C277"), 0.28]]:
-		var t1: Label = Kit.label(String(row[0]), "Title")
-		var fs: int = int(float(row[1]) * unit)
+	brand.offset_top = hud.safe_top + sz.y * (0.06 if tall else 0.04)
+	var fs: int = int(minf(sz.x * 0.152, sz.y * 0.105)) if tall else int(minf(sz.x * 0.094, sz.y * 0.13))
+	for word: String in (["Pierre", "& Poudreuse"] if tall else ["Pierre & Poudreuse"]):
+		var t1: Label = Kit.label(word, "Title")
 		t1.add_theme_font_size_override("font_size", fs)
-		t1.add_theme_font_override("font", Kit.caps_font(int(float(fs) * float(row[3])), true))
-		t1.add_theme_color_override("font_color", row[2] as Color)
-		t1.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.10, 0.35))
+		t1.add_theme_font_override("font", Kit.title_font())
+		t1.add_theme_color_override("font_color", Color.WHITE)
+		t1.add_theme_color_override("font_shadow_color", Color(0.04, 0.07, 0.16, 0.16))
 		t1.add_theme_constant_override("shadow_offset_x", 0)
 		t1.add_theme_constant_override("shadow_offset_y", 2)
 		t1.add_theme_constant_override("shadow_outline_size", 6)
 		t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		t1.custom_minimum_size.y = float(fs) * (1.445 if float(row[1]) > 5.0 else 3.2)
-		t1.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		brand.add_child(t1)
 	# Boutons : une colonne étroite, même sur un écran large.
 	var v: VBoxContainer = Kit.vbox(8)
@@ -386,9 +376,6 @@ func _show_title(has_save: bool) -> void:
 	var side: float = maxf(24.0, (sz.x - 400.0) * 0.5)
 	v.offset_left = side
 	v.offset_right = -side
-	if not tall:            # sous le nom du jeu, à côté du personnage
-		v.offset_left = sz.x * 0.75 - 180.0
-		v.offset_right = 180.0 - sz.x * 0.25
 	v.offset_bottom = -(18.0 + hud.safe_bottom)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_buttons(v, has_save)
@@ -452,7 +439,12 @@ func _title_buttons(v: VBoxContainer, has_save: bool) -> void:
 		var when: Label = Kit.label("%s · %s" % [hg.date_label(), Kit.short_money(hg.group_worth())], "Light")
 		when.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(when)
-	v.add_child(Kit.button("Continuer" if has_hameau else "Commencer", "Accent", _launch.bind(true, not has_hameau)))
+	var go: Button = Kit.button("Continuer" if has_hameau else "Commencer", "Accent", _launch.bind(true, not has_hameau))
+	for st: String in ["normal", "hover", "pressed"]:          # l'accueil garde son bouton corail
+		go.add_theme_stylebox_override(st, Kit.flat(Kit.CORAL.darkened(0.25 if st == "pressed" else 0.08), 16, Color(0, 0, 0, 0), 0, 12.0))
+	for fc: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		go.add_theme_color_override(fc, Kit.PAPER)
+	v.add_child(go)
 	var row: HBoxContainer = Kit.hbox(8)
 	if has_hameau:
 		var nh: Button = _link("Nouvelle partie", Callable())
