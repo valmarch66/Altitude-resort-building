@@ -324,6 +324,11 @@ func _place() -> void:
 	_name.custom_minimum_size.x = w
 	_kick.position = Vector2(60.0, safe_top + 22.0)
 	_kick.size = Vector2(size.x - 120.0, 0.0)
+	# Un titre long rétrécit un peu au lieu de déborder.
+	var fs: int = 23
+	while fs > 15 and _title.get_theme_font("font").get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > size.x - 48.0:
+		fs -= 1
+	_title.add_theme_font_size_override("font_size", fs)
 	_title.position = Vector2(12.0, safe_top + 40.0)
 	_title.size = Vector2(size.x - 24.0, 0.0)
 	_skip.position = Vector2(size.x - 80.0, safe_top + 8.0)
