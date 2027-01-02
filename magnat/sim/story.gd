@@ -83,7 +83,7 @@ const CHAPTERS: Array[Dictionary] = [
 			{"id": "snow", "text": "Équipez-vous de canons à neige", "go": "domain", "say": "Une assurance qui travaille la nuit."},
 			{"id": "luge", "text": "Ouvrez la luge d'été", "go": "domain", "say": "Des recettes en juillet. Enfin un actif qui ne dort pas."},
 			{"id": "party", "text": "Organisez une fête au village", "go": "life", "say": "La confiance aussi, cela se finance."},
-			{"id": "sat", "text": "Portez la satisfaction à 62 %", "go": "city", "say": "Un habitant satisfait ne négocie pas son bail."},
+			{"id": "sat", "text": "Portez la satisfaction à 62 %", "go": "city", "say": "Un habitant satisfait ne négocie pas son bail."},
 		]},
 	{"id": "tous", "title": "La main de Valbrune", "art": "chapitre5", "keep": "La poignée de main", "reward": 700000, "fame": 8,
 		"goal": "Prendre la première place, et loger ceux qui font tourner la station.",

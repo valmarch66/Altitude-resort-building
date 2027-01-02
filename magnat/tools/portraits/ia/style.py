@@ -17,6 +17,8 @@ P = {k: (FACE + v, 512, 512) for k, v in GENS.items()}
 P["victoire"] = (FACE + VIC + ", sharp intelligent gaze, discreet confident half smile", 512, 512)
 P["victoire_joie"] = (FACE + VIC + ", warm genuine open smile, sparkling eyes", 512, 512)
 P["victoire_grave"] = (FACE + VIC + ", serious concerned look, closed lips, slight frown", 512, 512)
+LIEU = ("Architectural landscape illustration, premium semi-realistic painting with confident precise linework, rich painterly shading, warm golden hour light, deep navy blue shadows, glowing amber windows, "
+        "navy and gold palette, luxurious, cinematic, highly detailed. Deserted wide establishing shot of ")      # sans « personnages » : sinon le modèle en ajoute
 DOM = {
     "tilleuls": "a grand cut-stone city apartment building with wrought iron balconies, tall windows glowing at dusk, lime trees lining a wet avenue",
     "quais": "an elegant lakeside stone apartment building with shutters and two lit shop windows, a wooden pontoon, calm alpine lake at sunset",
@@ -38,7 +40,7 @@ DOM = {
     "port": "an elegant small marina with white sailboats and varnished wooden yachts, pastel harbour houses, lighthouse, golden hour",
 }
 for k, v in DOM.items():
-    P["dom_" + k] = (ART + "Wide establishing shot of a prestigious real estate asset, no people: " + v + ".", 576, 384)
+    P["dom_" + k] = (LIEU + v + ". Unoccupied property, architecture and landscape only.", 576, 384)
 SALLE = ("Wide shot. A prestigious dark auction room, black marble, walnut panelling, brass lamps, a tall window showing snowy mountains at sunset. In the center, behind a polished rostrum, a distinguished 50 year old "
          "woman auctioneer with dark hair in a neat French twist, black tailored suit, white silk scarf, %s. In the foreground, seen from behind in silhouette, seated wealthy bidders in dark suits, %s.")
 SC = {

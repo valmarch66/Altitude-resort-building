@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6tgk2pglrns3"
-path="res://.godot/imported/odette.webp-8cd7700b7c3df640092bd3ea646e0bb0.ctex"
+uid="uid://cnun8gskaoxu2"
+path="res://.godot/imported/victoire_joie.webp-e7204c71e67a1f9f3021b66be60dd112.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/odette.webp"
-dest_files=["res://.godot/imported/odette.webp-8cd7700b7c3df640092bd3ea646e0bb0.ctex"]
+source_file="res://assets/people/victoire_joie.webp"
+dest_files=["res://.godot/imported/victoire_joie.webp-e7204c71e67a1f9f3021b66be60dd112.ctex"]
 
 [params]
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.88
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

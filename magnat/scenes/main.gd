@@ -386,6 +386,9 @@ func _show_title(has_save: bool) -> void:
 	var side: float = maxf(24.0, (sz.x - 400.0) * 0.5)
 	v.offset_left = side
 	v.offset_right = -side
+	if not tall:            # sous le nom du jeu, à côté du personnage
+		v.offset_left = sz.x * 0.75 - 180.0
+		v.offset_right = 180.0 - sz.x * 0.25
 	v.offset_bottom = -(18.0 + hud.safe_bottom)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_buttons(v, has_save)

@@ -8,8 +8,9 @@ signal finished(pick: String)
 
 const NAMES: Dictionary = {"victoire": "Victoire Delmas", "valbrune": "Armand Valbrune", "": ""}
 ## Point fort de chaque illustration (part de la largeur), gardé à l'écran quand l'image est recadrée en portrait.
-const FOCUS: Dictionary = {"prologue": 0.46, "achat": 0.43, "batir": 0.60, "ski": 0.72, "chapitre1": 0.62, "chapitre2": 0.60, "chapitre3": 0.70, "chapitre4": 0.55,
-	"chapitre5": 0.32, "chapitre6": 0.50}
+const FOCUS: Dictionary = {"prologue": 0.56, "achat": 0.50, "batir": 0.42, "ski": 0.50, "chapitre1": 0.45, "chapitre2": 0.50, "chapitre3": 0.55, "chapitre4": 0.47,
+	"chapitre5": 0.64, "chapitre6": 0.52}
+const DRY: Array[String] = ["prologue", "chapitre3", "chapitre4"]      ## à l'intérieur ou sans neige : pas de flocons
 const SPEED: float = 62.0       ## lettres par seconde
 
 var data: Dictionary = {}       ## {art, title, kick, lines, choice, phase}
@@ -25,6 +26,7 @@ var _art: TextureRect
 var _old: TextureRect
 var _fade: float = 1.0
 var _shade: TextureRect
+var _grad: Gradient
 var _snow: Snow
 var _face: Panel
 var _face_tex: TextureRect
@@ -64,6 +66,7 @@ func _ready() -> void:
 	gt.height = 256
 	gt.fill_to = Vector2(0, 1)
 	_shade.texture = gt
+	_grad = g
 	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shade)
@@ -281,6 +284,7 @@ func _set_art(id: String) -> void:
 	_art.texture = load(path) as Texture2D
 	_fade = 0.0 if _art_id != "" else 1.0
 	_art_id = id
+	_snow.visible = id not in DRY
 	_t = 0.0
 
 
@@ -326,18 +330,24 @@ func _place() -> void:
 	_frame_art()
 
 
-## L'illustration couvre le haut de l'écran et glisse lentement de gauche à droite.
+## L'illustration glisse lentement de gauche à droite. Sur un téléphone tenu droit, elle commence sous le titre :
+## le visage n'est jamais caché par les lettres.
 func _frame_art() -> void:
+	var tall: bool = size.y > size.x * 1.2
+	var y0: float = safe_top + 52.0 if tall else 0.0
+	var h: float = size.y * (0.70 if tall else 0.75) - y0
+	if tall:
+		_grad.offsets = PackedFloat32Array([0.0, (y0 + 2.0) / size.y, (y0 + 84.0) / size.y, (y0 + h * 0.62) / size.y, (y0 + h - 6.0) / size.y])
+		_grad.colors = PackedColorArray([Kit.NIGHT, Kit.NIGHT, Color(Kit.NIGHT, 0.0), Color(Kit.NIGHT, 0.0), Kit.NIGHT])
 	for t: TextureRect in [_old, _art]:
 		if t.texture == null:
 			continue
-		var h: float = size.y * 0.75
 		var ts: Vector2 = t.texture.get_size()
-		var k: float = maxf(h / ts.y, size.x / ts.x) * 1.04
+		var k: float = maxf(h / ts.y, size.x / ts.x) * (1.0 if tall else 1.04)
 		t.size = ts * k
 		var id: String = t.texture.resource_path.get_file().get_basename()
-		var f: float = float(FOCUS.get(id, 0.5)) + 0.07 * sin(_t * 0.22 - 0.6)
-		t.position = Vector2(clampf(size.x * 0.5 - f * t.size.x, size.x - t.size.x, 0.0), minf(0.0, (h - t.size.y) * 0.5))
+		var f: float = float(FOCUS.get(id, 0.5)) + 0.05 * sin(_t * 0.22 - 0.6)
+		t.position = Vector2(clampf(size.x * 0.5 - f * t.size.x, size.x - t.size.x, 0.0), y0 if tall else minf(0.0, (h - t.size.y) * 0.5))
 
 
 func _process(delta: float) -> void:
@@ -363,5 +373,5 @@ class Snow extends Control:
 			var k: float = 0.4 + 0.6 * fposmod(float(i) * 0.618, 1.0)
 			var y: float = fposmod(float(i) * 97.3 + _t * (16.0 + 26.0 * k), size.y * 0.73)
 			var x: float = fposmod(float(i) * 151.7 + sin(_t * 0.7 + float(i)) * 14.0 + _t * 5.0 * k, size.x)
-			var a: float = 0.75 * k * clampf((size.y * 0.73 - y) / 90.0, 0.0, 1.0)
+			var a: float = 0.42 * k * clampf((size.y * 0.73 - y) / 90.0, 0.0, 1.0)
 			draw_circle(Vector2(x, y), 0.9 + 1.7 * k, Color(1, 1, 1, a))

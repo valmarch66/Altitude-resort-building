@@ -34,7 +34,7 @@ static func picture(id: String, height: float) -> Control:
 
 
 ## Image recadrée aux coins arrondis.
-static func framed(path: String, height: float) -> Control:
+static func framed(path: String, height: float, top: bool = false) -> Control:
 	var frame: Panel = Panel.new()
 	frame.custom_minimum_size = Vector2(0, height)
 	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
@@ -43,6 +43,11 @@ static func framed(path: String, height: float) -> Control:
 	if ResourceLoader.exists(path):
 		var t: TextureRect = TextureRect.new()
 		t.texture = load(path) as Texture2D
+		if top:          # scène avec des personnages : on garde le haut, où sont les visages
+			var cut: AtlasTexture = AtlasTexture.new()
+			cut.atlas = t.texture
+			cut.region = Rect2(Vector2.ZERO, t.texture.get_size() * Vector2(1.0, 0.66))
+			t.texture = cut
 		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		t.mouse_filter = Control.MOUSE_FILTER_IGNORE

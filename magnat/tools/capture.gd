@@ -14,7 +14,7 @@ func _initialize() -> void:
 	var out: String = pos[0] if pos.size() > 0 else "user://cap.png"
 	var sc: float = float(opts.get("scale", "2"))
 	OS.set_environment("MAGNAT_SAVE", "off")
-	var px: Vector2i = Vector2i(roundi(390.0 * sc), roundi(844.0 * sc))
+	var px: Vector2i = Vector2i(roundi(float(opts.get("w", "390")) * sc), roundi(float(opts.get("h", "844")) * sc))
 	DisplayServer.window_set_size(px)
 	root.size = px
 	for i: int in 3:

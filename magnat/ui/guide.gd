@@ -761,7 +761,7 @@ class StepMedal extends Control:
 		var r: Rect2 = Rect2(-gw * 0.5, 44.0, gw, 34.0)
 		for s: float in [-1.0, 1.0]:
 			var x: float = gw * 0.5 * s
-			draw_colored_polygon(PackedVector2Array([Vector2(x - 12.0 * s, 52.0), Vector2(x + 20.0 * s, 52.0), Vector2(x + 11.0 * s, 69.0), Vector2(x + 20.0 * s, 86.0), Vector2(x - 12.0 * s, 86.0)]), Color(Color("8E2A20"), a))
-		draw_rect(r, Color(Color("C23B2C"), a))
-		draw_string(sf, Vector2(-gw * 0.5 + 22.0, 67.0), _gain, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, a))
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 12.0 * s, 52.0), Vector2(x + 20.0 * s, 52.0), Vector2(x + 11.0 * s, 69.0), Vector2(x + 20.0 * s, 86.0), Vector2(x - 12.0 * s, 86.0)]), Color(Kit.OR.darkened(0.42), a))
+		draw_rect(r, Color(Kit.OR, a))
+		draw_string(sf, Vector2(-gw * 0.5 + 22.0, 67.0), _gain, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(Kit.INK, a))
 		draw_set_transform(Vector2.ZERO)

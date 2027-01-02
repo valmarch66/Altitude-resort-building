@@ -81,7 +81,7 @@ static func _rnd(i: float) -> float:
 func _plane(shift: Vector2, zoom: float) -> Rect2:
 	var k: float = maxf(size.x / float(spec["w"]), size.y / float(spec["h"]))
 	var s: Vector2 = Vector2(float(spec["w"]), float(spec["h"])) * k
-	var at: Vector2 = Vector2((size.x - s.x) * float(spec["ax"]), size.y - s.y)
+	var at: Vector2 = Vector2((size.x - s.x) * float(spec["ax"]), (size.y - s.y) * float(spec["ay"]))
 	var pivot: Vector2 = at + Vector2(s.x * 0.5, s.y)
 	return Rect2(pivot + (at - pivot) * zoom - _look * shift, s * zoom)
 

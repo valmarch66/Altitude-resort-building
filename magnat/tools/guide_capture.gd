@@ -184,7 +184,7 @@ func _story() -> void:
 	var s: Story = game.region.story
 	hud.refresh_bar()
 	await _frames(20)
-	await _shot("bandeau_odette")
+	await _shot("bandeau_victoire")
 	s.prologue = true
 	for c: int in Story.CHAPTERS.size():
 		s.chapter = c

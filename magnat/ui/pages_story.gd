@@ -33,7 +33,7 @@ static func entry(hud: Hud, g: Game) -> PanelContainer:
 static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> Dictionary:
 	var s: Story = g.region.story
 	var c: Dictionary = s.current()
-	body.add_child(PagesFirms.framed("res://assets/story/%s.webp" % String(c["art"]), 168.0))
+	body.add_child(PagesFirms.framed("res://assets/story/%s.webp" % String(c["art"]), 190.0, true))
 	if s.phase == Story.END:
 		body.add_child(Kit.label("Vous avez gagné votre liberté. L'empire, lui, continue.", "Body", true))
 	elif s.waiting():

@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cx0y6rqfcr2yx"
-path="res://.godot/imported/odette_grave.webp-e76c78b1600614cade7c1bceab883163.ctex"
+uid="uid://bev3dufi64m66"
+path="res://.godot/imported/victoire.webp-8c868f0fda9e5153ebea0a4b8934ff5c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/people/odette_grave.webp"
-dest_files=["res://.godot/imported/odette_grave.webp-e76c78b1600614cade7c1bceab883163.ctex"]
+source_file="res://assets/people/victoire.webp"
+dest_files=["res://.godot/imported/victoire.webp-8c868f0fda9e5153ebea0a4b8934ff5c.ctex"]
 
 [params]
 
 compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.88
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

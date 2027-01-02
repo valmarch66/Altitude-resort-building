@@ -35,9 +35,9 @@ def ranger(src):
     os.makedirs(os.path.dirname(sortie), exist_ok=True)
     if cible.startswith("people/"):       # visage plus grand et un peu plus clair : lisible dans une vignette de 80 points
         w = im.size[0]
-        im = im.crop((round(w * 0.05), 0, round(w * 0.95), round(w * 0.90))).point([round(255 * (v / 255) ** 0.86) for v in range(256)] * 3)
+        im = im.crop((round(w * 0.14), 0, round(w * 0.86), round(w * 0.72))).point([round(255 * (v / 255) ** 0.86) for v in range(256)] * 3)
     if cible.startswith(("domaines/", "story/", "auction/")):      # lisible en plein soleil sur un téléphone
-        im = im.point([round(255 * (v / 255) ** 0.88) for v in range(256)] * 3)
+        im = im.point([round(255 * (v / 255) ** (0.85 if cible.startswith("domaines/") else 0.88)) for v in range(256)] * 3)
     rogner(im, part, taille[0] / taille[1]).resize(taille, Image.LANCZOS).save(sortie, quality=q, method=6)
     print(cible)
 

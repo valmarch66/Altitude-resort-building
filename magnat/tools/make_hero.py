@@ -38,6 +38,6 @@ for mode, R in REGLAGES.items():
     sharp = np.clip(sharp + .55 * (sharp - cv2.GaussianBlur(sharp, (0, 0), 1.4)), 0, 255).astype(np.uint8)
     Image.fromarray(sharp).save(OUT / f"{mode}_fond.webp", quality=84, method=6)
     Image.fromarray(np.dstack([sharp, (al * 255).astype(np.uint8)])).save(OUT / f"{mode}_sujet.webp", quality=84, method=6)
-    info[mode] = {"w": W, "h": H, "ax": R["ax"], "soleil": R["soleil"]}
+    info[mode] = {"w": W, "h": H, "ax": R["ax"], "ay": R["ay"], "soleil": R["soleil"]}
     print(mode, W, H, *[(OUT / f"{mode}_{p}.webp").stat().st_size // 1024 for p in ("fond", "sujet")], "ko")
 (OUT / "hero.json").write_text(json.dumps(info, separators=(",", ":")))

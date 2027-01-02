@@ -93,7 +93,7 @@ $GODOT_HEAD_INCLUDE
     for (const id of ['fond', 'sujet']) {
       const el = $(id), im = el.querySelector('img');
       if (m !== mode) { im.onload = () => el.classList.add('on'); im.src = S[id]; }
-      Object.assign(el.style, { width: w + 'px', height: h + 'px', left: (CW - w) * S.ax + 'px', top: CH - h + 'px' });
+      Object.assign(el.style, { width: w + 'px', height: h + 'px', left: (CW - w) * S.ax + 'px', top: (CH - h) * S.ay + 'px' });
     }
     mode = m;
     const r = h * .24;
