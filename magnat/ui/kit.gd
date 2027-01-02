@@ -5,7 +5,8 @@ extends RefCounted
 
 const INK: Color = Color("14263B")
 const NIGHT: Color = Color("0C1826")        ## panneaux sombres translucides posés sur la carte
-const CORAL: Color = Color("E9573F")        ## action principale
+const OR: Color = Color("D3A650")           ## action principale : or mat, texte bleu nuit
+const CORAL: Color = Color("E9573F")        ## alerte, démolition
 const LINE: Color = Color("CBD5DF")         ## filets et contours discrets
 const MIST: Color = Color("A9B9C9")         ## texte secondaire sur fond sombre
 const SLATE: Color = Color("1C2835")
@@ -23,6 +24,7 @@ const SKY: Color = Color("3D6E9E")
 const DISTRICT_COLORS: Array[Color] = [Color("2F5F8F"), Color("A8232C"), Color("C88A2A"), Color("6B7B4A"), Color("2F6B4A")]
 
 static var _base: FontFile
+static var _display_light: FontFile
 static var _display: FontFile
 static var _bold: FontFile
 static var theme_cache: Theme
@@ -56,7 +58,7 @@ static func bold_font() -> Font:
 
 static func display_font() -> Font:
 	if _display == null:
-		var src: FontFile = load("res://ui/theme/fonts/Caladea-Bold.ttf") as FontFile
+		var src: FontFile = load("res://ui/theme/fonts/Jost-SemiBold.ttf") as FontFile
 		if src == null:
 			return base_font()
 		_display = src.duplicate() as FontFile
@@ -64,6 +66,21 @@ static func display_font() -> Font:
 		_display.msdf_pixel_range = 14
 		_display.msdf_size = 48
 	return _display
+
+
+## Titres de l'histoire et de l'accueil : capitales très espacées. `gap` : espace ajouté entre les lettres, en points.
+static func caps_font(gap: int = 3, light: bool = false) -> Font:
+	var v: FontVariation = FontVariation.new()
+	v.base_font = display_font()
+	if light:
+		if _display_light == null:
+			_display_light = (load("res://ui/theme/fonts/Jost-Regular.ttf") as FontFile).duplicate() as FontFile
+			_display_light.multichannel_signed_distance_field = true
+			_display_light.msdf_pixel_range = 14
+			_display_light.msdf_size = 48
+		v.base_font = _display_light
+	v.spacing_glyph = gap
+	return v
 
 
 ## Panneau de verre sombre posé sur la carte.
@@ -179,12 +196,12 @@ static func build_theme() -> Theme:
 	t.set_color("font_disabled_color", "Primary", Color(BRASS_LIGHT, 0.5))
 	t.add_type("Accent")
 	t.set_type_variation("Accent", "Button")
-	t.set_stylebox("normal", "Accent", flat(CORAL.darkened(0.08), 16, Color(0, 0, 0, 0), 0, 12.0))
-	t.set_stylebox("hover", "Accent", flat(CORAL.darkened(0.08), 16, Color(0, 0, 0, 0), 0, 12.0))
-	t.set_stylebox("pressed", "Accent", flat(CORAL.darkened(0.25), 16, Color(0, 0, 0, 0), 0, 12.0))
-	t.set_color("font_color", "Accent", PAPER)
-	t.set_color("font_hover_color", "Accent", PAPER)
-	t.set_color("font_pressed_color", "Accent", PAPER)
+	t.set_stylebox("normal", "Accent", flat(OR, 10, Color("F0D08A"), 1, 12.0))
+	t.set_stylebox("hover", "Accent", flat(OR, 10, Color("F0D08A"), 1, 12.0))
+	t.set_stylebox("pressed", "Accent", flat(OR.darkened(0.18), 10, Color("F0D08A"), 1, 12.0))
+	t.set_color("font_color", "Accent", INK)
+	t.set_color("font_hover_color", "Accent", INK)
+	t.set_color("font_pressed_color", "Accent", INK)
 	t.add_type("Row")
 	t.set_type_variation("Row", "Button")
 	var row: StyleBoxFlat = flat(PAPER, 14, LINE, 1, 10.0)

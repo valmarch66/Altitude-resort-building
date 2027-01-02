@@ -1,21 +1,22 @@
-"""Direction artistique des personnages, des scènes et des domaines (1er janvier) : film d'animation peint à la main, dans l'esprit
-des illustrations alpines des années 1950. Proportions réalistes, aplats sculptés, gouache, ombres franches, bleu nuit, crème, laiton,
-carmin et vert sapin. P = {id: (description, largeur, hauteur)}, lu par gen5.py (Z-Image-Turbo, 8 étapes)."""
+"""Direction artistique des personnages, des scènes, des domaines et de l'écran titre (2 janvier, d'après l'image de Valentin) :
+illustration semi-réaliste haut de gamme, façon roman graphique de la finance. Visages adultes crédibles, contre-jour doré, bleu nuit,
+noir et or. P = {id: (description, largeur, hauteur)}, lu par gen5.py (Z-Image-Turbo, 8 étapes), rangé par style_installer.py."""
 from liste import G as GENS
 
-OUT = '/tmp/gens/f'
-ART = ("hand-painted feature animation for grown-ups, in the spirit of elegant 1950s alpine illustration. Realistic adult proportions, refined natural faces, "
-       "simplified sculpted planes of color with soft gouache shading, crisp graphic shadow shapes, warm golden light against cool navy blue shadow. "
-       "Palette of deep navy, cream, brass gold, carmine and pine green. Timeless chic mountain elegance, quiet luxury. Full frame, no border, no frame, no text, no letters, no logo. ")
-FACE = ("Close-up character portrait, film frame from a prestigious " + ART +
-        "Natural sized eyes with a calm lively gaze. Simplified painted snowy peaks and pine trees at dusk behind. Head and shoulders, three-quarter view, looking at viewer. The character: ")
-WIDE = "Wide cinematic film frame from a prestigious " + ART + "The scene: "
-OD = "Odette, a charismatic elegant 70 year old mountain woman with a loose silver braid over one shoulder, cream cable-knit sweater and a carmine silk scarf"
-ODETTE = "a charismatic 70 year old French mountain woman, silver hair in a loose braid over one shoulder, fine laugh lines, bright blue eyes, thick cream cable-knit sweater, carmine silk scarf, "
+OUT = '/tmp/gens/h'
+ART = ("Premium semi-realistic digital illustration, key art of a serious high-end business strategy game, sophisticated graphic novel realism, confident precise linework, realistic adult anatomy and faces, "
+       "rich painterly shading, dramatic golden hour rim light, deep navy blue shadows, warm amber highlights, black, charcoal, navy and gold palette, luxurious quiet power, cinematic, highly detailed. "
+       "No text, no letters, no logo, no watermark. ")
+FACE = ART + ("Tight close-up portrait, the head fills most of the frame, three-quarter view, looking at viewer, composed and confident. Softly blurred dark luxury alpine interior behind, a tall window "
+              "with snowy mountains at sunset. The person: ")
+HERO = ("a handsome 42 year old former Wall Street financier, swept back wavy dark brown hair, groomed stubble beard, strong jaw")
+CHIC = HERO + ", black tortoiseshell sunglasses, black wool overcoat over a black suit and open white shirt, steel wristwatch"
+VIC = "a brilliant 38 year old French woman, private equity partner, dark blonde hair in a sleek low bun, black tailored blazer over a black silk top, thin gold necklace"
+VILLAGE = ("a luxury alpine ski resort at sunset, modern timber and glass chalets with glowing windows, snowy fir trees, a gondola lift, majestic snowy mountains, orange and deep blue sky")
 P = {k: (FACE + v, 512, 512) for k, v in GENS.items()}
-P["odette"] = (FACE + ODETTE + "tender knowing smile", 512, 512)
-P["odette_joie"] = (FACE + ODETTE + "laughing warmly with a wide open smile", 512, 512)
-P["odette_grave"] = (FACE + ODETTE + "serious worried look, closed lips, slight frown", 512, 512)
+P["victoire"] = (FACE + VIC + ", sharp intelligent gaze, discreet confident half smile", 512, 512)
+P["victoire_joie"] = (FACE + VIC + ", warm genuine open smile, sparkling eyes", 512, 512)
+P["victoire_grave"] = (FACE + VIC + ", serious concerned look, closed lips, slight frown", 512, 512)
 DOM = {
     "tilleuls": "a grand cut-stone city apartment building with wrought iron balconies, tall windows glowing at dusk, lime trees lining a wet avenue",
     "quais": "an elegant lakeside stone apartment building with shutters and two lit shop windows, a wooden pontoon, calm alpine lake at sunset",
@@ -37,22 +38,26 @@ DOM = {
     "port": "an elegant small marina with white sailboats and varnished wooden yachts, pastel harbour houses, lighthouse, golden hour",
 }
 for k, v in DOM.items():
-    P["dom_" + k] = (WIDE + v + ".", 576, 384)
-SALLE = ("an elegant alpine auction room with dark wood panelling, emerald green walls, burgundy velvet curtains and a tall arched window showing snowy mountains at sunset. In the center, behind a polished "
-         "wooden rostrum, a distinguished 50 year old woman auctioneer with dark hair in a neat French twist, black tailored suit, white silk scarf, %s. In the foreground, seen from behind, seated bidders in elegant winter clothes, %s.")
+    P["dom_" + k] = (ART + "Wide establishing shot of a prestigious real estate asset, no people: " + v + ".", 576, 384)
+SALLE = ("Wide shot. A prestigious dark auction room, black marble, walnut panelling, brass lamps, a tall window showing snowy mountains at sunset. In the center, behind a polished rostrum, a distinguished 50 year old "
+         "woman auctioneer with dark hair in a neat French twist, black tailored suit, white silk scarf, %s. In the foreground, seen from behind in silhouette, seated wealthy bidders in dark suits, %s.")
 SC = {
-    "prologue": "the interior of a small old wooden ski lift hut at dawn, an old leather notebook with a brass clasp lies open on a wooden table showing pencil sketches of mountains, beside an old brass key, a steaming mug and antique wooden skis, through the window a sleepy snowy alpine village and a simple old chairlift in golden light.",
-    "achat": OD + ", hands a brass key to a young elegant couple in winter coats in front of a small stone and timber alpine building with lit windows, snowy village square, golden hour.",
-    "batir": OD + ", stands beside a bearded man in a dark green wool coat, both looking at an unrolled blank plan on a wooden table at a snowy building site, behind them a half built timber chalet with a crane, alpine village and mountains, morning sun.",
-    "ski": "a bright morning on a freshly groomed ski slope, a red chairlift with passengers, " + OD + ", waves at a family of skiers in chic vintage ski clothes, village and snowy peaks in the distance.",
-    "chapitre1": "a tiny sleepy alpine hamlet at blue hour under heavy snow, a few old chalets, only some warm lit windows, a small chapel, one empty snowy street with a single glowing street lamp, majestic mountains.",
-    "chapitre2": "opening day of a ski season, elegant skiers queue at a chairlift station decorated with pine garlands, " + OD + ", cuts a red ribbon with big scissors, sparkling snow, morning sun.",
-    "chapitre3": "evening in a luxurious alpine salon with a fireplace, a powerful elegant 60 year old businessman with swept-back silver hair, navy double-breasted coat and burgundy scarf sits in a leather armchair and slides a sealed envelope across a low table toward the viewer, snowy mountains through a tall window.",
-    "chapitre4": "a village meeting on an alpine square in a winter without snow, brown grass on the ski slope behind, still chairlift, villagers in coats gather around " + OD + ", who stands on a wooden bench and speaks with determination, soft grey light with a ray of sun.",
-    "chapitre5": "a lively sunny terrace of an alpine restaurant at the foot of ski slopes, families, children, skiers and elegant guests of all origins laugh around wooden tables with hot chocolate, gondola cabins glide above, snowy peaks.",
-    "chapitre6": "magical night celebration in an alpine ski town, long torchlight descent of skiers winding down the mountain, golden fireworks above the peaks, illuminated chalets, a crowd seen from behind in the snowy square.",
-    "salle": SALLE % ("raising a wooden gavel, engaging smile", "one of them raising a round blank white bidding paddle"),
-    "salle_adjuge": SALLE % ("striking the wooden gavel down, triumphant smile", "applauding"),
+    "prologue": "Wide shot. Night, a dark corner office at the top of a New York skyscraper, floor to ceiling windows, glittering Manhattan skyline. Seen from behind, " + HERO + " in a black suit stands facing the window, one hand in his pocket. On the desk, trading screens with abstract falling light, an open empty cardboard box and a glass of whisky.",
+    "achat": "Medium shot. In front of a luxurious snowy timber and stone chalet with lit windows at dusk, " + VIC + " and a camel coat, hands a set of keys to " + CHIC + ". A plain black car without any badge far behind them, snowy alpine village, sunset.",
+    "batir": "Medium shot. At dusk on a snowy building site overlooking an alpine valley, " + CHIC + " and " + VIC + " lean over an architectural scale model of modern chalets on a table, a crane and a half built timber chalet behind.",
+    "ski": "Medium shot. " + HERO + " in a sleek black ski suit, mirrored ski goggles pushed on his hair, holds his skis on a terrace above a perfectly groomed ski slope at golden hour, a gondola lift and skiers behind, village below.",
+    "chapitre1": "Wide shot. Seen from behind, " + CHIC + " stands beside an unbranded black car on a snowy mountain road at blue hour, looking down at a tiny sleepy alpine hamlet with only a few lit windows, majestic mountains, last orange light.",
+    "chapitre2": "Medium shot. " + CHIC + ", holds an espresso cup on a balcony, behind him a busy chairlift station on opening day, crowds of skiers queueing, groomed slopes, bright golden morning light.",
+    "chapitre3": "Medium shot. In a dark private club with a fireplace, a powerful 60 year old businessman, swept-back silver hair, navy double-breasted suit, burgundy tie, sits in a black leather armchair and slides a contract folder across a low table toward the viewer, cold half smile, mountains at night through the window.",
+    "chapitre4": "Medium shot. Winter without snow: brown bare grassy ski slopes and a still chairlift under a heavy grey sky. On a terrace, " + HERO + " in a black overcoat, serious, and " + VIC + ", worried, look at a tablet with a falling red curve.",
+    "chapitre5": "Wide shot. A lively chic terrace of a mountain restaurant at the foot of ski slopes at golden hour, elegant families and skiers at wooden tables, gondola cabins above, snowy peaks, " + HERO + " in a black turtleneck greets guests.",
+    "chapitre6": "Medium shot. Gala night on a terrace above an illuminated alpine resort, " + HERO + " in a black tuxedo raises a champagne flute beside " + VIC + " in a black evening dress, golden fireworks above the peaks, a torchlight descent on the slopes, a helicopter far away.",
+    "salle": SALLE % ("raising a gavel, commanding look", "one of them raising a round blank white bidding paddle"),
+    "salle_adjuge": SALLE % ("striking the gavel down, satisfied smile", "applauding"),
 }
 for k, v in SC.items():
-    P["sc_" + k] = (WIDE + v, 800, 640 if k.startswith("salle") else 576)
+    P["sc_" + k] = (ART + v, 800, 640 if k.startswith("salle") else 576)
+P["titre_portrait"] = (ART + "Vertical composition. In the lower part, " + CHIC + ", stands on a terrace, three-quarter view seen from the waist up, looking away to the right toward the horizon, holding a champagne flute. Behind him " + VILLAGE
+                       + ". Large empty deep blue evening sky filling the top third.", 704, 1408)
+P["titre_paysage"] = (ART + "Wide composition. On the left third, " + CHIC + ", stands on a terrace, three-quarter view seen from the waist up, looking away to the right toward the horizon, holding a champagne flute. On the right " + VILLAGE
+                      + ". Empty deep blue evening sky above.", 1216, 704)

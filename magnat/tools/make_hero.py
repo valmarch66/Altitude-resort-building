@@ -1,63 +1,43 @@
-#!/usr/bin/env python3
-"""Étalonne les rendus de tools/blender/accueil.py (halo des lumières, contraste) et écrit assets/hero/.
-Usage : make_hero.py <dossier des rendus>   (portrait_fond.png, portrait_village.png, paysage_*.png et .json)"""
+"""Accueil : détoure le personnage de l'illustration et prépare les deux plans (ui/hero.gd, web/shell.html).
+python tools/make_hero.py <dossier contenant titre_portrait.png et titre_paysage.png>   (demande opencv-python-headless)
+Le personnage est découpé par GrabCut à partir des rectangles et points de REGLAGES, puis le bord est adouci."""
 import json
 import pathlib
 import sys
 
+import cv2
 import numpy as np
 from PIL import Image
 
 SRC, OUT = pathlib.Path(sys.argv[1]), pathlib.Path(__file__).resolve().parent.parent / "assets/hero"
-OUT.mkdir(exist_ok=True)
-
-
-def blur(a, r):
-    """Flou presque gaussien : trois moyennes glissantes de suite, en flottant (pas d'aplats dans les halos)."""
-    n = max(1, int(round(r)))
-    for axis in (0, 1):
-        for _ in range(3):
-            pad = [(0, 0)] * a.ndim
-            pad[axis] = (n + 1, n)
-            c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
-            hi = np.take(c, range(2 * n + 1, c.shape[axis]), axis=axis)
-            lo = np.take(c, range(0, c.shape[axis] - 2 * n - 1), axis=axis)
-            a = ((hi - lo) / (2 * n + 1)).astype(np.float32)
-    return a
-
-
-info = json.loads((OUT / "hero.json").read_text()) if (OUT / "hero.json").exists() else {}
-for mode in ("portrait", "paysage"):
-    for part in ("fond", "village"):
-        f = SRC / f"{mode}_{part}.png"
-        if not f.exists():
-            continue
-        a = np.asarray(Image.open(f).convert("RGBA"), np.float32) / 255
-        rgb, al = a[..., :3], a[..., 3:]
-        k = a.shape[0] / 1000
-        hot = np.clip(rgb.max(-1, keepdims=True) - .72, 0, 1) * np.clip((rgb[..., :1] - rgb[..., 2:]) * 5, 0, 1) * rgb * al
-        glow = blur(hot, 5 * k) * 1.5 + blur(hot, 22 * k) * 1.6
-        rgb = rgb + glow * np.array([1., .62, .30]) * (1 - rgb * .5)
-        rgb = np.clip(rgb, 0, 1)
-        g = rgb.mean(-1, keepdims=True)
-        rgb = np.clip(g + (rgb - g) * 1.16, 0, 1)
-        rgb = np.clip(rgb + .10 * (rgb - .5) * (1 - np.abs(2 * rgb - 1)), 0, 1)
-        im = np.concatenate([rgb, al], -1)
-        im = Image.fromarray((im * 255).round().astype(np.uint8))
-        (im if part == "village" else im.convert("RGB")).save(OUT / f"{mode}_{part}.webp", quality=84, method=6)
-        print(mode, part, im.size, (OUT / f"{mode}_{part}.webp").stat().st_size // 1024, "ko")
-    j = SRC / f"{mode}_village.json"
-    if j.exists():
-        d = json.loads(j.read_text())
-        # f : focale rapportée à la hauteur de l'image, pour la taille des cabines et des panaches.
-        info[mode] = {"w": d["w"], "h": d["h"], "f": d["f"], "cable": d["cable"][::4], "cheminees": [c for c in d["cheminees"] if -.05 < c[0] < 1.05 and .2 < c[1] < 1]}
-    j = SRC / f"{mode}_fond.json"          # fond recalculé seul : la ligne de télécabine suit son relief
-    if j.exists():
-        info[mode]["cable"] = json.loads(j.read_text())["cable"][::4]
-if (SRC / "gondole.png").exists():
-    im = Image.open(SRC / "gondole.png").convert("RGBA")
-    im.save(OUT / "gondole.webp", quality=88, method=6)
-    g = json.loads((SRC / "gondole.json").read_text())
-    info["gondole"] = {"w": im.width, "h": im.height, "pince": g["pince"]}
-    print("gondole", im.size, (OUT / "gondole.webp").stat().st_size // 1024, "ko")
+# rect : zone du personnage (x0, y0, x1, y1) ; sur : boîtes sûrement dedans ; hors : sûrement dehors ; soleil ; ax : cadrage horizontal. En parts.
+REGLAGES = json.loads((pathlib.Path(__file__).resolve().parent / "hero_reglages.json").read_text())
+ECHELLE = 1.5
+info = {}
+for mode, R in REGLAGES.items():
+    im = Image.open(SRC / f"titre_{mode}.png").convert("RGB")
+    a = np.asarray(im)[..., ::-1].copy()
+    h, w = a.shape[:2]
+    box = lambda b: (slice(int(b[1] * h), int(b[3] * h)), slice(int(b[0] * w), int(b[2] * w)))
+    m = np.full((h, w), cv2.GC_BGD, np.uint8)
+    m[box(R["rect"])] = cv2.GC_PR_FGD
+    for b in R["sur"]:
+        m[box(b)] = cv2.GC_FGD
+    for b in R["hors"]:
+        m[box(b)] = cv2.GC_BGD
+    cv2.grabCut(a, m, None, np.zeros((1, 65)), np.zeros((1, 65)), 8, cv2.GC_INIT_WITH_MASK)
+    f = ((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD)).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(f)
+    f = (lab == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+    f = cv2.morphologyEx(f, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    W, H = round(w * ECHELLE), round(h * ECHELLE)
+    al = cv2.GaussianBlur(cv2.resize(f.astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 1.6)
+    al = np.clip((al - .35) / .5, 0, 1)
+    big = im.resize((W, H), Image.LANCZOS)
+    sharp = np.asarray(big, np.float32)
+    sharp = np.clip(sharp + .55 * (sharp - cv2.GaussianBlur(sharp, (0, 0), 1.4)), 0, 255).astype(np.uint8)
+    Image.fromarray(sharp).save(OUT / f"{mode}_fond.webp", quality=84, method=6)
+    Image.fromarray(np.dstack([sharp, (al * 255).astype(np.uint8)])).save(OUT / f"{mode}_sujet.webp", quality=84, method=6)
+    info[mode] = {"w": W, "h": H, "ax": R["ax"], "soleil": R["soleil"]}
+    print(mode, W, H, *[(OUT / f"{mode}_{p}.webp").stat().st_size // 1024 for p in ("fond", "sujet")], "ko")
 (OUT / "hero.json").write_text(json.dumps(info, separators=(",", ":")))

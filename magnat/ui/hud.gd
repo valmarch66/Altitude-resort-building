@@ -60,7 +60,7 @@ var map: RegionMap        ## carte de la région ouverte (le temps est alors arr
 var _map_btn: Button
 var hall: AuctionHall     ## salle des ventes ouverte (le temps est alors arrêté)
 var _sale_btn: Button        ## pastille « vente aux enchères » sur la carte
-var _obj_face: Panel          ## portrait d'Odette dans le bandeau
+var _obj_face: Panel          ## portrait de Victoire dans le bandeau
 var _obj_steps: Control       ## neuf étapes du parcours
 var _life_btn: Button        ## pastille « fête en cours » ou « imprévu »
 var _hold_report: bool = false
@@ -612,8 +612,8 @@ func _refresh_guide() -> void:
 	elif game.region != null:
 		var s: Story = game.region.story
 		var m: Dictionary = s.next_mission()
-		_obj_kick.text = "LE CARNET D'AUGUSTE" if s.phase == Story.END else "CHAPITRE %d  ·  MISSION %d SUR %d" % [s.chapter + 1, s.done_count() + 1, s.missions().size()] if not m.is_empty() else "CHAPITRE %d  ·  %s" % [s.chapter + 1, String(s.current()["title"]).to_upper()]
-		_obj_label.text = String(m["text"]) if not m.is_empty() else "Odette vous attend" if s.waiting() else "Votre histoire continue"
+		_obj_kick.text = "L'APRÈS WALL STREET" if s.phase == Story.END else "CHAPITRE %d  ·  MISSION %d SUR %d" % [s.chapter + 1, s.done_count() + 1, s.missions().size()] if not m.is_empty() else "CHAPITRE %d  ·  %s" % [s.chapter + 1, String(s.current()["title"]).to_upper()]
+		_obj_label.text = String(m["text"]) if not m.is_empty() else "Victoire vous attend" if s.waiting() else "Votre histoire continue"
 		_obj_hint.text = Story.progress_text(game, String(m["id"])) if not m.is_empty() else ""
 	_obj_hint.visible = _obj_hint.text != ""
 	_obj_go.text = guide.go_label() if guide != null else "Y aller"
@@ -638,7 +638,7 @@ func _build_objective() -> void:
 	add_child(_objective)
 	var row: HBoxContainer = Kit.hbox(8)
 	_objective.add_child(row)
-	_obj_face = StoryView.medal("odette", 48.0)
+	_obj_face = StoryView.medal("victoire", 48.0)
 	_obj_face.visible = false
 	row.add_child(_obj_face)
 	var v: VBoxContainer = Kit.vbox(1)

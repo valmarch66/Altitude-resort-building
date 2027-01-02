@@ -1,6 +1,6 @@
 class_name Story
 extends RefCounted
-## « L'héritage d'Auguste » : l'histoire du jeu en six chapitres (étape 12). Chaque chapitre ouvre sur une scène, propose
+## « L'après Wall Street » : l'histoire du jeu en six chapitres (étape 12). Chaque chapitre ouvre sur une scène, propose
 ## trois ou quatre missions vérifiées sur la vraie partie, puis se conclut par une seconde scène, parfois avec un choix.
 ## L'histoire appartient au groupe (Region.story) : elle suit le joueur d'un village à l'autre. Clé facultative « story ».
 
@@ -11,115 +11,115 @@ const END: String = "end"
 const THIN_DAYS: int = 60        ## chapitre 4 : hiver sans neige
 const THIN: float = 0.72         ## neige restante pendant cet hiver, sans canons
 
-## Ton : sobre, complice, jamais bavard. Chaque chapitre s'ouvre sur une page du carnet d'Auguste (le narrateur, entre
-## guillemets), à laquelle les personnages répondent ; une réplique tient en deux lignes sur un téléphone.
+## Ton : sec, précis, sûr de lui. Le joueur a fait fortune à Wall Street et vient investir à la montagne. Chaque chapitre s'ouvre sur
+## une de ses règles (le narrateur, entre guillemets) ; Victoire Delmas, son associée, et Armand Valbrune, son rival, lui répondent.
 ## Répliques : [personnage, humeur, texte]. Personnage vide : le narrateur. {v} : nom du village. {avant} : phrase selon un choix passé.
-const PROLOGUE: Dictionary = {"art": "prologue", "title": "L'héritage d'Auguste", "lines": [
-	["", "", "Une clé, un carnet, un télésiège arrêté.\nVotre grand-père vous laisse {v}."],
-	["odette", "", "Vous avez son regard. Odette, sa plus vieille amie. On rallume la vallée ?"],
+const PROLOGUE: Dictionary = {"art": "prologue", "title": "Dernier jour à Wall Street", "lines": [
+	["", "", "Vingt ans de marchés. Une dernière signature.\nCe soir, vous coupez l'écran."],
+	["victoire", "", "Victoire Delmas, votre associée. Votre fortune est à l'abri. Vous gardez un million, et {v}.", "chapitre1"],
 ]}
 
 const CHAPTERS: Array[Dictionary] = [
-	{"id": "village", "title": "Un village endormi", "art": "chapitre1", "keep": "La clé du premier chalet", "reward": 60000, "mairie": 5,
-		"goal": "Rallumer les fenêtres : des logements, des habitants, une mairie.",
+	{"id": "village", "title": "Première position", "art": "chapitre1", "keep": "La clé du premier immeuble", "reward": 60000, "mairie": 5,
+		"goal": "Prendre position : des biens, des loyers, une mairie.",
 		"intro": [
-			["", "", "« Un village se juge le soir, au nombre de ses fenêtres allumées. »"],
-			["odette", "", "J'en compte onze. Du temps d'Auguste, on ne comptait plus."],
+			["", "", "« Règle n° 1 : acheter quand personne ne regarde. »"],
+			["victoire", "", "Ici, personne ne regarde. Trois adresses, deux baux signés, et le marché nous verra arriver."],
 		],
 		"outro": [
-			["odette", "joie", "Écoutez… Des enfants dans la rue. Dix ans que j'attendais ce bruit-là."],
-			["odette", "", "Auguste gardait cette clé pour ce soir-là. Elle est à vous."],
+			["victoire", "joie", "Première ligne au bilan, premiers loyers. Joli début pour un retraité."],
+			["victoire", "", "La mairie veut vous rencontrer. À New York, on vous évitait."],
 		],
 		"missions": [
-			{"id": "own3", "text": "Possédez 3 biens", "go": "market", "say": "Trois maisons. Lui n'en avait qu'une, au début."},
-			{"id": "rent2", "text": "Louez 2 de vos biens", "go": "mine", "say": "Deux fenêtres de plus. Je dors déjà mieux."},
-			{"id": "tier1", "text": "Faites du hameau un Village", "go": "city", "say": "Une mairie ! Nous revoilà sur la carte."},
+			{"id": "own3", "text": "Possédez 3 biens", "go": "market", "say": "Trois adresses. C'est un portefeuille."},
+			{"id": "rent2", "text": "Louez 2 de vos biens", "go": "mine", "say": "Le rendement tombe, même quand vous skiez."},
+			{"id": "tier1", "text": "Faites du hameau un Village", "go": "city", "say": "Une mairie, donc des permis. Bien joué."},
 		]},
-	{"id": "saison", "title": "La première saison", "art": "chapitre2", "keep": "Les ciseaux du ruban", "reward": 150000, "fame": 5,
-		"goal": "Faire venir les skieurs, et leur donner envie de revenir.",
+	{"id": "saison", "title": "Effet de levier", "art": "chapitre2", "keep": "Le premier forfait vendu", "reward": 150000, "fame": 5,
+		"goal": "Faire de la neige un actif : des pistes, des services, des skieurs.",
 		"intro": [
-			["", "", "« Dix pistes, dix caractères. Commencer par les plus douces. »"],
-			["odette", "joie", "Il les avait toutes dessinées à la main. On ouvre les suivantes ?"],
+			["", "", "« Règle n° 2 : ne vendez pas un lit. Vendez la vue. »"],
+			["victoire", "", "Chaque piste ouverte fait monter vos murs. Le domaine skiable, voilà votre levier."],
 		],
 		"outro": [
-			["odette", "joie", "Une file d'attente, ici ! J'ai failli embrasser le premier de la queue."],
-			["odette", "grave", "Par contre, une berline noire est restée devant la mairie. Toute la journée."],
+			["victoire", "joie", "Files d'attente aux caisses, hôtels complets. Le mètre carré suit."],
+			["victoire", "grave", "Quelqu'un d'autre l'a vu. Armand Valbrune demande un rendez-vous."],
 		],
 		"missions": [
-			{"id": "ski3", "text": "Portez la station au niveau 3", "go": "domain", "say": "Exactement la courbe du carnet. Au mètre près."},
-			{"id": "desk2", "text": "Ouvrez 2 équipements de ski", "go": "domain", "say": "De bons skis, un chocolat chaud : voilà l'hospitalité."},
-			{"id": "riders", "text": "Accueillez 250 skieurs par jour", "go": "domain", "say": "Le vieux compteur de la gare a fait un tour complet."},
+			{"id": "ski3", "text": "Portez la station au niveau 3", "go": "domain", "say": "L'offre est là. La demande va suivre."},
+			{"id": "desk2", "text": "Ouvrez 2 équipements de ski", "go": "domain", "say": "Le forfait attire, les services font la marge."},
+			{"id": "riders", "text": "Accueillez 250 skieurs par jour", "go": "domain", "say": "Deux cent cinquante clients avant midi."},
 		]},
-	{"id": "offre", "title": "L'offre de Valbrune", "art": "chapitre3", "keep": "L'enveloppe cachetée", "reward": 250000,
-		"goal": "Devenir assez solide pour ne dépendre de personne.",
+	{"id": "offre", "title": "L'offre hostile", "art": "chapitre3", "keep": "L'offre de Valbrune, non signée", "reward": 250000,
+		"goal": "Devenir trop gros pour être racheté.",
 		"intro": [
-			["valbrune", "", "Armand Valbrune. Votre grand-père et moi étions associés. Il ne vous l'a pas dit ?"],
-			["odette", "grave", "Il est parti un matin, avec les plans et la caisse. Tenons-nous droits."],
+			["valbrune", "", "Armand Valbrune. Nous nous sommes croisés à New York. Vous étiez de l'autre côté du trade."],
+			["victoire", "grave", "Il rachète des vallées entières. Grandissons avant qu'il ne fixe le prix."],
 		],
 		"outro": [
-			["valbrune", "", "Je ne vous attendais pas si haut. Voici mon offre pour les dessins d'Auguste."],
-			["odette", "grave", "Toute sa vie tient dans ces pages. Mais c'est vous qui décidez."],
+			["valbrune", "", "Bel actif. Cédez-moi votre étude du domaine, et restons bons voisins."],
+			["victoire", "grave", "C'est du cash immédiat, ou un avantage que lui n'aura jamais. À vous de trancher."],
 		],
-		"choice": {"id": "plans", "a": ["Garder les plans", "Le village vous admire : relation avec la mairie et renommée en hausse."],
-			"b": ["Vendre une copie", "900 000 € tout de suite, mais le village est déçu."],
-			"say_a": ["odette", "joie", "Il en a oublié son chapeau. Auguste aurait adoré."],
-			"say_b": ["odette", "grave", "Une copie, soit. Que cet argent serve la vallée."]},
+		"choice": {"id": "plans", "a": ["Refuser l'offre", "La mairie et la presse vous suivent : relation et renommée en hausse."],
+			"b": ["Vendre l'étude", "900 000 € tout de suite, mais le village se sent trahi."],
+			"say_a": ["victoire", "joie", "Il est parti sans finir son verre. Je ne l'avais jamais vu faire."],
+			"say_b": ["victoire", "grave", "Neuf cent mille, encaissés. Faites en sorte qu'ils rapportent plus que lui."]},
 		"missions": [
-			{"id": "tier2", "text": "Passez au rang Commune", "go": "city", "say": "Une école ! J'appelle mes petits-neveux."},
-			{"id": "firm1", "text": "Dirigez une entreprise", "go": "firms", "say": "Du travail à l'année : voilà ce qui retient les jeunes."},
-			{"id": "worth10", "text": "Atteignez 10 M€ de patrimoine", "go": "wealth", "say": "Désormais, c'est lui qui vous salue le premier."},
+			{"id": "tier2", "text": "Passez au rang Commune", "go": "city", "say": "On ne rachète pas une commune qui grandit."},
+			{"id": "firm1", "text": "Dirigez une entreprise", "go": "firms", "say": "Loyers et bénéfices : deux moteurs valent mieux qu'un."},
+			{"id": "worth10", "text": "Atteignez 10 M€ de patrimoine", "go": "wealth", "say": "Huit chiffres. Les banques rappellent enfin."},
 		]},
-	{"id": "sansneige", "title": "L'hiver sans neige", "art": "chapitre4", "keep": "Le flocon d'argent", "reward": 350000, "mairie": 5,
-		"goal": "Préparer un village qui vit même quand la neige se fait attendre.",
+	{"id": "sansneige", "title": "Marché baissier", "art": "chapitre4", "keep": "La courbe du pire hiver", "reward": 350000, "mairie": 5,
+		"goal": "Couvrir le risque : une station qui gagne sa vie même sans neige.",
 		"intro": [
-			["", "", "« Ne jamais bâtir sur la neige seule. Elle a ses humeurs. »"],
-			["odette", "grave", "Dix degrés en plein hiver. Deux mois à tenir : des canons, et pensons à l'été."],
+			["", "", "« Règle n° 4 : le risque que l'on ignore est le seul qui ruine. »"],
+			["victoire", "grave", "Dix degrés en janvier. Deux mois sans neige. Il nous faut une couverture, vite."],
 		],
 		"outro": [
-			["odette", "joie", "On a dansé jusqu'à minuit. Personne n'a parlé de la neige."],
-			["odette", "", "En rangeant, j'ai trouvé une lettre d'Auguste. Pour Armand Valbrune."],
+			["victoire", "joie", "Les concurrents bradent. Nous, nous sommes dans le vert."],
+			["victoire", "", "J'ai lu les comptes de Valbrune. Il a tout misé à crédit sur la neige."],
 		],
 		"missions": [
-			{"id": "snow", "text": "Équipez-vous de canons à neige", "go": "domain", "say": "La nuit, on dirait qu'ils soufflent des étoiles."},
-			{"id": "luge", "text": "Ouvrez la luge d'été", "go": "domain", "say": "Essayée deux fois. Que cela reste entre nous."},
-			{"id": "party", "text": "Organisez une fête au village", "go": "life", "say": "J'ai dansé, figurez-vous."},
-			{"id": "sat", "text": "Portez la satisfaction à 62 %", "go": "city", "say": "On sourit dans la rue, même sous la pluie."},
+			{"id": "snow", "text": "Équipez-vous de canons à neige", "go": "domain", "say": "Une assurance qui travaille la nuit."},
+			{"id": "luge", "text": "Ouvrez la luge d'été", "go": "domain", "say": "Des recettes en juillet. Enfin un actif qui ne dort pas."},
+			{"id": "party", "text": "Organisez une fête au village", "go": "life", "say": "La confiance aussi, cela se finance."},
+			{"id": "sat", "text": "Portez la satisfaction à 62 %", "go": "city", "say": "Un habitant satisfait ne négocie pas son bail."},
 		]},
-	{"id": "tous", "title": "La montagne pour tous", "art": "chapitre5", "keep": "La lettre d'Auguste", "reward": 700000, "fame": 8,
-		"goal": "Grandir sans laisser personne au bord du chemin.",
+	{"id": "tous", "title": "La main de Valbrune", "art": "chapitre5", "keep": "La poignée de main", "reward": 700000, "fame": 8,
+		"goal": "Prendre la première place, et loger ceux qui font tourner la station.",
 		"intro": [
-			["", "", "« Armand, c'était pour soigner ta fille. Il suffisait de demander. »"],
-			["odette", "grave", "Trente ans de silence pour une question jamais posée. Ouvrons grand cette montagne."],
+			["", "", "« Règle n° 5 : quand tout le monde vend, regardez ce qui est solide. »"],
+			["victoire", "", "Valbrune vend ses actifs un par un. La place de numéro un est à prendre."],
 		],
 		"outro": [
-			["valbrune", "", "J'ai lu sa lettre trois fois. Ma fille va bien. Elle dirige mon premier hôtel."],
-			["valbrune", "", "On fêtera bientôt les cent ans du village. Je comprendrais que ma place n'y soit pas."],
+			["valbrune", "", "Vous aviez raison sur la neige. Mes banquiers, eux, me donnent jusqu'à vendredi."],
+			["valbrune", "", "Je ne demande pas un cadeau. Je propose une alliance. Vous auriez fait quoi, à ma place ?"],
 		],
-		"choice": {"id": "valbrune", "a": ["L'inviter à la fête", "Une vieille querelle se termine : Valbrune devient votre allié."],
-			"b": ["Fêter sans lui", "Le village salue votre fermeté, il restera un rival."],
-			"say_a": ["valbrune", "", "Merci. Je sais encore faire tourner un télésiège, si cela peut servir."],
-			"say_b": ["odette", "", "Je comprends. Certaines portes se rouvrent plus lentement."]},
+		"choice": {"id": "valbrune", "a": ["S'allier avec lui", "Son carnet d'adresses s'ouvre : Valbrune devient votre allié."],
+			"b": ["Le laisser tomber", "Le village salue votre fermeté, il restera un rival."],
+			"say_a": ["valbrune", "", "Marché conclu. Vous ne regretterez pas de m'avoir de votre côté de la table."],
+			"say_b": ["victoire", "", "Froid, et propre. Il aurait fait exactement la même chose."]},
 		"missions": [
-			{"id": "ski6", "text": "Portez la station au niveau 6", "go": "domain", "say": "De là-haut, on voit le lac. Il me l'avait promis."},
-			{"id": "annee6", "text": "Louez 6 logements à l'année", "go": "mine", "say": "Les saisonniers dorment enfin au village."},
-			{"id": "tier3", "text": "Passez au rang Station", "go": "city", "say": "Une gare, un office : c'est officiel."},
+			{"id": "ski6", "text": "Portez la station au niveau 6", "go": "domain", "say": "On parle de nous à Genève et à Londres."},
+			{"id": "annee6", "text": "Louez 6 logements à l'année", "go": "mine", "say": "Des équipes logées, des équipes qui restent."},
+			{"id": "tier3", "text": "Passez au rang Station", "go": "city", "say": "Une gare, un office : nous sommes une destination."},
 		]},
-	{"id": "centans", "title": "La fête des cent ans", "art": "chapitre6", "keep": "Le fanion des cent ans", "reward": 2000000, "fame": 15, "mairie": 10,
-		"goal": "Offrir à {v} l'anniversaire dont Auguste rêvait.",
+	{"id": "centans", "title": "L'indépendance", "art": "chapitre6", "keep": "La coupe du dernier soir", "reward": 2000000, "fame": 15, "mairie": 10,
+		"goal": "Bâtir un empire qui tourne sans vous. C'est cela, la liberté.",
 		"intro": [
-			["", "", "« Dernière page : une autre vallée. Je n'ai jamais osé. »"],
-			["odette", "joie", "Cent ans ! Des pistes jusqu'aux crêtes, un monument, et cette vallée. Osons."],
+			["", "", "« Dernière règle : savoir pourquoi on joue encore. »"],
+			["victoire", "", "Un monument à votre nom, une seconde vallée, les pistes jusqu'aux crêtes. Après, vous pourrez vous arrêter."],
 		],
 		"outro": [
-			["", "", "Deux cents torches descendent la montagne.\nTout le village lève les yeux."],
-			["odette", "joie", "La dernière page est pleine. {avant}"],
-			["odette", "", "Il reste un carnet neuf dans le tiroir. Le vôtre."],
+			["", "", "Les torches descendent la montagne.\nTout ce qui brille en bas vous appartient."],
+			["victoire", "joie", "New York a appelé. J'ai répondu que vous skiiez. {avant}"],
+			["victoire", "", "La retraite, donc ? C'est bien ce que je pensais. Lundi, neuf heures."],
 		],
 		"missions": [
-			{"id": "ski9", "text": "Portez la station au niveau 9", "go": "domain", "say": "J'ai pleuré un peu, là-haut. C'est le vent."},
-			{"id": "monument", "text": "Inaugurez un projet de prestige", "go": "empire", "say": "On le voit depuis la vallée !"},
-			{"id": "vale2", "text": "Ouvrez un second village", "go": "map", "say": "La page qu'il n'osait pas tourner. Vous l'avez fait."},
-			{"id": "party4", "text": "Réussissez une fête notée 4 étoiles", "go": "life", "say": "Quatre étoiles, et une seule fausse note."},
+			{"id": "ski9", "text": "Portez la station au niveau 9", "go": "domain", "say": "Plus haut, il n'y a que le ciel. Et il n'est pas à vendre."},
+			{"id": "monument", "text": "Inaugurez un projet de prestige", "go": "empire", "say": "Votre signature, visible de toute la vallée."},
+			{"id": "vale2", "text": "Ouvrez un second village", "go": "map", "say": "Un village, c'est un succès. Deux, c'est un groupe."},
+			{"id": "party4", "text": "Réussissez une fête notée 4 étoiles", "go": "life", "say": "Tout Gstaad en parle. Discrètement."},
 		]},
 ]
 
@@ -274,7 +274,7 @@ func step_day(g: Game) -> void:
 		thin_left -= 1
 		if thin_left == 0:
 			g.region.refresh(g)
-			g.push_news("Odette : « Il neige ! Sortez voir, il neige ! »", "good")
+			g.push_news("Victoire : « Il neige. Le marché se retourne. »", "good")
 	_look(g, true)
 
 
@@ -290,7 +290,7 @@ func _look(g: Game, tell: bool) -> void:
 		if a[0] >= a[1]:
 			met[id] = true
 			if tell:
-				g.push_news("%s : mission réussie. Odette : « %s »" % [String(m["text"]), String(m["say"])], "goal")
+				g.push_news("%s : mission réussie. Victoire : « %s »" % [String(m["text"]), String(m["say"])], "goal")
 	if done_count() == missions().size():
 		phase = OUTRO
 		unseen = true
@@ -320,7 +320,7 @@ func prologue_scene(g: Game) -> Dictionary:
 
 
 func _fill(g: Game, t: String) -> String:
-	var friend: String = "Et regardez Armand, là-bas : il distribue le vin chaud." if String(choices.get("valbrune", "")) == "a" else "Auguste aurait été si fier de vous."
+	var friend: String = "Armand, lui, en est à sa troisième coupe." if String(choices.get("valbrune", "")) == "a" else "Et Valbrune vous a envoyé du champagne."
 	return t.replace("{v}", g.city_name()).replace("{avant}", friend)
 
 

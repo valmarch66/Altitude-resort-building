@@ -349,23 +349,33 @@ func _show_title(has_save: bool) -> void:
 	# Nom du jeu : même place et même taille que sur la page de chargement.
 	var sz: Vector2 = get_viewport().get_visible_rect().size
 	var tall: bool = sz.x < sz.y
-	var brand: VBoxContainer = Kit.vbox(int(-0.021 * sz.y) if tall else 0)
+	var unit: float = sz.x / 100.0 if tall else minf(sz.x * 0.42, sz.y * 0.9) / 100.0
+	var brand: VBoxContainer = Kit.vbox(-int(10.6 * unit * 0.32))
 	brand.name = "Brand"
 	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.add_child(brand)
 	brand.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	brand.offset_top = hud.safe_top + sz.y * (0.06 if tall else 0.04)
-	var fs: int = int(minf(sz.x * 0.152, sz.y * 0.105)) if tall else int(minf(sz.x * 0.094, sz.y * 0.13))
-	for word: String in (["Pierre", "& Poudreuse"] if tall else ["Pierre & Poudreuse"]):
-		var t1: Label = Kit.label(word, "Title")
+	brand.offset_top = hud.safe_top + sz.y * 0.05
+	if not tall:
+		brand.offset_left = sz.x * 0.50
+		brand.offset_right = -sz.x * 0.05
+	var crest: Hero.Crest = Hero.Crest.new()
+	crest.custom_minimum_size = Vector2(28.0, 9.6) * unit
+	crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	brand.add_child(crest)
+	for row: Array in [["PIERRE", 10.6, Color.WHITE, 0.12], ["& POUDREUSE", 10.6, Color.WHITE, 0.12], ["EMPIRE IMMOBILIER ALPIN", 3.5, Color("E8C277"), 0.28]]:
+		var t1: Label = Kit.label(String(row[0]), "Title")
+		var fs: int = int(float(row[1]) * unit)
 		t1.add_theme_font_size_override("font_size", fs)
-		t1.add_theme_font_override("font", Kit.display_font())
-		t1.add_theme_color_override("font_color", Color.WHITE)
-		t1.add_theme_color_override("font_shadow_color", Color(0.04, 0.07, 0.16, 0.16))
+		t1.add_theme_font_override("font", Kit.caps_font(int(float(fs) * float(row[3])), true))
+		t1.add_theme_color_override("font_color", row[2] as Color)
+		t1.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.10, 0.35))
 		t1.add_theme_constant_override("shadow_offset_x", 0)
 		t1.add_theme_constant_override("shadow_offset_y", 2)
 		t1.add_theme_constant_override("shadow_outline_size", 6)
 		t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t1.custom_minimum_size.y = float(fs) * (1.445 if float(row[1]) > 5.0 else 3.2)
+		t1.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		brand.add_child(t1)
 	# Boutons : une colonne étroite, même sur un écran large.
 	var v: VBoxContainer = Kit.vbox(8)

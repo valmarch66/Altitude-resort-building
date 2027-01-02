@@ -7,6 +7,15 @@ Jeu de gestion immobilière en station de ski (mobile, portrait), dérivé d'Alt
 - Branche : `claude/project-thread-6obo55` (reprend tout `claude/project-thread-yghg44`)
 - Cahier des charges : `../docs/PROMPT_MAGNAT.md`
 
+## Étape 13, deuxième lot : « L'après Wall Street » (2 janv. 2027) : EN ATTENTE DE VALIDATION de Valentin
+- Demande : un jeu sérieux, pas d'ambiance de dessin animé ; un requin de la finance qui a réussi à Wall Street et prend sa retraite à la montagne (image de référence fournie).
+- Histoire réécrite (`sim/story.gd`) : six chapitres, mêmes missions, mêmes choix et mêmes primes (les parties en cours continuent). Chaque chapitre s'ouvre sur une règle du
+  joueur ; Victoire Delmas (associée) remplace Odette ; Armand Valbrune est le rival. Trophées à la place des souvenirs.
+- Images : toutes refaites en illustration réaliste or et bleu nuit, recette dans `tools/portraits/ia/style.py` puis `style_installer.py`.
+- Accueil : `ui/hero.gd` et `web/shell.html` montrent la même illustration en deux plans (décor, personnage détouré par `tools/make_hero.py`, réglages `tools/hero_reglages.json`).
+  L'ancienne vue en 3D avec la grande cabine est retirée de l'accueil : son style ne va plus avec le personnage. Ses sources restent dans `tools/blender/accueil.py`.
+- Interface : action principale en or mat (`Kit.OR`), titres en Jost (`Kit.display_font`, `Kit.caps_font`), rouge réservé aux alertes et démolitions.
+
 ## Étape 13, premier lot : personnages peints, domaines, quartiers de charme (1er janv. 2027) : EN ATTENTE DE VALIDATION de Valentin
 - Personnages et scènes repeints, moins cartoon : film d'animation peint à la main, esprit affiche alpine des années 1950. Toutes les descriptions sont dans
   `tools/portraits/ia/style.py`, la mise en place dans `tools/portraits/ia/style_installer.py`. Même famille d'images pour les portraits, l'histoire, la salle des ventes et les domaines.

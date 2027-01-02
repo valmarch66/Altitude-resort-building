@@ -536,7 +536,7 @@ func _story() -> void:
 		s.met[String(m["id"])] = true
 	game.step_day()
 	hud.close_modal()
-	_check(s.phase == Story.OUTRO, "missions faites : Odette attend")
+	_check(s.phase == Story.OUTRO, "missions faites : Victoire attend")
 	hud.refresh_bar()
 	var cash: int = game.cash
 	await _go()

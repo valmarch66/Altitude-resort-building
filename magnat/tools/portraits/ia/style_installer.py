@@ -35,12 +35,13 @@ def ranger(src):
     os.makedirs(os.path.dirname(sortie), exist_ok=True)
     if cible.startswith("people/"):       # visage plus grand et un peu plus clair : lisible dans une vignette de 80 points
         w = im.size[0]
-        im = im.crop((round(w * 0.09), round(w * 0.03), round(w * 0.91), round(w * 0.85))).point([round(255 * (v / 255) ** 0.86) for v in range(256)] * 3)
+        im = im.crop((round(w * 0.05), 0, round(w * 0.95), round(w * 0.90))).point([round(255 * (v / 255) ** 0.86) for v in range(256)] * 3)
     if cible.startswith(("domaines/", "story/", "auction/")):      # lisible en plein soleil sur un téléphone
-        im = im.point([round(255 * (v / 255) ** (0.74 if cible[0] == "d" else 0.88)) for v in range(256)] * 3)
+        im = im.point([round(255 * (v / 255) ** 0.88) for v in range(256)] * 3)
     rogner(im, part, taille[0] / taille[1]).resize(taille, Image.LANCZOS).save(sortie, quality=q, method=6)
     print(cible)
 
 
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.png"))):
-    ranger(f)
+    if not os.path.basename(f).startswith("titre_"):      # écran titre : tools/make_hero.py
+        ranger(f)

@@ -6,7 +6,7 @@ extends Control
 
 signal finished(pick: String)
 
-const NAMES: Dictionary = {"odette": "Odette", "valbrune": "Armand Valbrune", "": ""}
+const NAMES: Dictionary = {"victoire": "Victoire Delmas", "valbrune": "Armand Valbrune", "": ""}
 ## Point fort de chaque illustration (part de la largeur), gardé à l'écran quand l'image est recadrée en portrait.
 const FOCUS: Dictionary = {"prologue": 0.46, "achat": 0.43, "batir": 0.60, "ski": 0.72, "chapitre1": 0.62, "chapitre2": 0.60, "chapitre3": 0.70, "chapitre4": 0.55,
 	"chapitre5": 0.32, "chapitre6": 0.50}
@@ -76,9 +76,9 @@ func _ready() -> void:
 	_kick.add_theme_color_override("font_color", Kit.BRASS)
 	_kick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_kick)
-	_title = Kit.label(String(data.get("title", "")), "Title")
-	_title.add_theme_font_override("font", Kit.display_font())
-	_title.add_theme_font_size_override("font_size", 27)
+	_title = Kit.label(String(data.get("title", "")).to_upper(), "Title")
+	_title.add_theme_font_override("font", Kit.caps_font(3))
+	_title.add_theme_font_size_override("font_size", 23)
 	_title.add_theme_color_override("font_color", Color.WHITE)
 	_title.add_theme_color_override("font_shadow_color", Color(Kit.NIGHT, 0.75))
 	_title.add_theme_constant_override("shadow_outline_size", 10)
@@ -103,7 +103,7 @@ func _ready() -> void:
 	add_child(_foot)
 	_dots = Kit.hbox(6)
 	_dots.alignment = BoxContainer.ALIGNMENT_CENTER
-	_face = medal("odette", 84.0)
+	_face = medal("victoire", 84.0)
 	_face_tex = _face.get_meta("tex") as TextureRect
 	add_child(_face)
 	_skip = Kit.button("Passer", "Ghost", func() -> void: _end(""))
@@ -225,7 +225,7 @@ func _foot_build() -> void:
 	_foot.add_child(dots)
 	_next = Kit.button(last_label if last else "Suivant", "", _advance)
 	for st: String in ["normal", "hover", "pressed"]:
-		var sb: StyleBoxFlat = Kit.flat(Kit.BRASS if st != "pressed" else Kit.GOLD, 18, Color("FFE2A6"), 0, 13.0)
+		var sb: StyleBoxFlat = Kit.flat(Kit.OR if st != "pressed" else Kit.OR.darkened(0.18), 10, Color("F0D08A"), 1, 13.0)
 		sb.shadow_color = Color(Kit.BRASS, 0.28)
 		sb.shadow_size = 10
 		_next.add_theme_stylebox_override(st, sb)

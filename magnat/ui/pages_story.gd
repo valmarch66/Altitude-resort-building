@@ -1,6 +1,6 @@
 class_name PagesStory
 extends RefCounted
-## Le carnet d'Auguste (sim/story.gd) : chapitre en cours, missions, souvenirs. Ouvert depuis le bandeau d'objectif ou la Station.
+## L'après Wall Street (sim/story.gd) : chapitre en cours, missions, souvenirs. Ouvert depuis le bandeau d'objectif ou la Station.
 
 
 static func _note(text: String, col: Color = Kit.SLATE_SOFT) -> Label:
@@ -15,13 +15,13 @@ static func entry(hud: Hud, g: Game) -> PanelContainer:
 	var c: PanelContainer = Kit.card()
 	var h: HBoxContainer = Kit.hbox(12)
 	c.add_child(h)
-	h.add_child(StoryView.medal("odette", 54.0))
+	h.add_child(StoryView.medal("victoire", 54.0))
 	var v: VBoxContainer = Kit.vbox(2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(v)
-	v.add_child(Kit.label("LE CARNET D'AUGUSTE", "Brass"))
+	v.add_child(Kit.label("L'APRÈS WALL STREET", "Brass"))
 	v.add_child(Kit.label("Histoire terminée" if s.phase == Story.END else "Chapitre %d : %s" % [s.chapter + 1, String(s.current()["title"])], "H2", true))
-	v.add_child(_note("Odette a quelque chose à vous dire." if s.waiting() else "Relisez vos souvenirs." if s.phase == Story.END else "%d mission%s sur %d" % [s.done_count(), "s" if s.done_count() > 1 else "", s.missions().size()]))
+	v.add_child(_note("Victoire a un dossier pour vous." if s.waiting() else "Vos trophées vous attendent." if s.phase == Story.END else "%d mission%s sur %d" % [s.done_count(), "s" if s.done_count() > 1 else "", s.missions().size()]))
 	var b: Button = Kit.button("Ouvrir", "Seg", func() -> void: hud.open_page("story", -1, {}))
 	b.custom_minimum_size = Vector2(72, 44)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -35,17 +35,17 @@ static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> 
 	var c: Dictionary = s.current()
 	body.add_child(PagesFirms.framed("res://assets/story/%s.webp" % String(c["art"]), 168.0))
 	if s.phase == Story.END:
-		body.add_child(Kit.label("La dernière page est pleine. Le carnet neuf est à vous.", "Body", true))
+		body.add_child(Kit.label("Vous avez gagné votre liberté. L'empire, lui, continue.", "Body", true))
 	elif s.waiting():
 		var w: PanelContainer = Kit.card()
 		var wh: HBoxContainer = Kit.hbox(12)
 		w.add_child(wh)
-		wh.add_child(StoryView.medal("odette", 54.0))
-		var wl: Label = Kit.label("J'ai quelque chose à vous montrer. Vous avez une minute ?", "Body", true)
+		wh.add_child(StoryView.medal("victoire", 54.0))
+		var wl: Label = Kit.label("J'ai un dossier pour vous. Deux minutes, pas plus.", "Body", true)
 		wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wh.add_child(wl)
 		body.add_child(w)
-		var b: Button = Kit.button("Écouter Odette", "Primary", func() -> void: hud.guide.story_go())
+		var b: Button = Kit.button("Écouter Victoire", "Primary", func() -> void: hud.guide.story_go())
 		b.set_meta("story", "listen")
 		body.add_child(b)
 	else:
@@ -55,7 +55,7 @@ static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> 
 		body.add_child(Kit.kv("Prime du chapitre", Catalog.money(int(c["reward"])), Kit.GREEN, true))
 	if s.thin_left > 0:
 		body.add_child(_note("Hiver sans neige : encore %s.%s" % [Catalog.days(s.thin_left), " Vos canons tiennent les pistes." if Resort.has(g.city.domain, "snow") else " Des canons à neige sauveraient la saison."], Kit.SKY))
-	body.add_child(Kit.section("Souvenirs · %d / %d" % [s.keepsakes().size(), Story.CHAPTERS.size()]))
+	body.add_child(Kit.section("Trophées · %d / %d" % [s.keepsakes().size(), Story.CHAPTERS.size()]))
 	var card: PanelContainer = Kit.card()
 	var v: VBoxContainer = Kit.vbox(8)
 	card.add_child(v)
@@ -70,7 +70,7 @@ static func page(hud: Hud, g: Game, _state: Dictionary, body: VBoxContainer) -> 
 		h.add_child(l)
 		v.add_child(h)
 	body.add_child(card)
-	return {"title": "Le carnet d'Auguste", "sub": "L'histoire est finie, le village continue" if s.phase == Story.END else "Chapitre %d sur %d · %s" % [s.chapter + 1, Story.CHAPTERS.size(), String(c["title"])], "live": true}
+	return {"title": "L'après Wall Street", "sub": "L'histoire est finie, le village continue" if s.phase == Story.END else "Chapitre %d sur %d · %s" % [s.chapter + 1, Story.CHAPTERS.size(), String(c["title"])], "live": true}
 
 
 static func _mission(hud: Hud, g: Game, m: Dictionary, done: bool) -> PanelContainer:

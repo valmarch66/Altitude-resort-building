@@ -1,6 +1,6 @@
 class_name Guide
 extends Control
-## Parcours guidé du Hameau, mené par Odette : accueil illustré, bulle de conseil à chaque nouvelle étape, projecteur sur
+## Parcours guidé du Hameau, mené par Victoire : accueil illustré, bulle de conseil à chaque nouvelle étape, projecteur sur
 ## le bouton à toucher (ou repère sur la parcelle), médaille à chaque réussite, conseiller « Que faire maintenant ? ».
 ## Après les neuf étapes, le même calque ouvre les scènes et les missions de l'histoire (sim/story.gd).
 ## Ne bloque aucun toucher : simple calque.
@@ -16,7 +16,7 @@ var _target: Control = null
 var _last_target: Control = null
 var _t: float = 0.0
 var _dim: float = 0.0             ## force du projecteur
-var _bubble: PanelContainer       ## conseil d'Odette sous le bandeau
+var _bubble: PanelContainer       ## conseil de Victoire sous le bandeau
 var _bubble_left: float = 0.0
 var _said: String = ""            ## étape déjà commentée
 var _medal: Control               ## médaille « étape réussie »
@@ -378,10 +378,10 @@ func _pin(tip: Vector2, down: bool) -> void:
 
 
 # =============================================================================================
-# Bulle d'Odette et médaille d'étape
+# Bulle de Victoire et médaille d'étape
 # =============================================================================================
 
-## Une phrase d'Odette sous le bandeau, au début de chaque étape du parcours. Elle s'efface seule.
+## Une phrase de Victoire sous le bandeau, au début de chaque étape du parcours. Elle s'efface seule.
 func _step_bubble(delta: float) -> void:
 	if _bubble != null:
 		_bubble_left -= delta
@@ -411,14 +411,14 @@ func say(text: String, mood: String = "") -> void:
 	var h: HBoxContainer = Kit.hbox(10)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bubble.add_child(h)
-	var md: Panel = StoryView.medal("odette", 52.0)
-	(md.get_meta("tex") as TextureRect).texture = StoryView.face("odette", mood)
+	var md: Panel = StoryView.medal("victoire", 52.0)
+	(md.get_meta("tex") as TextureRect).texture = StoryView.face("victoire", mood)
 	h.add_child(md)
 	var v: VBoxContainer = Kit.vbox(0)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(v)
-	var n: Label = Kit.label("Odette", "Brass")
+	var n: Label = Kit.label("Victoire", "Brass")
 	n.add_theme_font_override("font", Kit.display_font())
 	n.add_theme_font_size_override("font_size", 15)
 	v.add_child(n)
@@ -462,7 +462,7 @@ func _on_step_done(i: int) -> void:
 
 ## Le premier geste du jeu, après le prologue ; les autres s'apprennent en jouant, étape par étape.
 const GESTURES: Array[Array] = [
-	["odette", "joie", "Commençons simplement : un studio, un crédit, un loyer. La montagne fera le reste.", "achat"],
+	["victoire", "joie", "On commence petit : un studio, un crédit, un loyer. Le premier trade de votre nouvelle vie.", "achat"],
 ]
 
 
@@ -542,8 +542,8 @@ func story_go() -> void:
 func _chapter_done(title: String, keep: String, paid: int) -> void:
 	var v: VBoxContainer = Kit.vbox(10)
 	var top: CenterContainer = CenterContainer.new()
-	var md: Panel = StoryView.medal("odette", 92.0)
-	(md.get_meta("tex") as TextureRect).texture = StoryView.face("odette", "joie")
+	var md: Panel = StoryView.medal("victoire", 92.0)
+	(md.get_meta("tex") as TextureRect).texture = StoryView.face("victoire", "joie")
 	top.add_child(md)
 	v.add_child(top)
 	for row: Array in [["CHAPITRE TERMINÉ", "Brass"], [title, "Title"]]:
@@ -554,7 +554,7 @@ func _chapter_done(title: String, keep: String, paid: int) -> void:
 		v.add_child(l)
 	v.add_child(Kit.rule())
 	v.add_child(Kit.kv("Prime", "+" + Catalog.money(paid), Kit.GREEN, true))
-	v.add_child(Kit.kv("Souvenir", keep, Kit.INK, true))
+	v.add_child(Kit.kv("Trophée", keep, Kit.INK, true))
 	var more: bool = story().waiting()
 	v.add_child(Kit.button("Chapitre suivant" if more else "Continuer à bâtir", "Primary", func() -> void:
 		hud.close_modal()
@@ -597,7 +597,7 @@ func advice() -> Array[Dictionary]:
 		out.append({"text": String(g["text"]), "why": String(g["hint"]), "label": go_label(), "do": go})
 	elif story() != null and story().phase != Story.END:
 		var nm: Dictionary = story().next_mission()
-		out.append({"text": "Odette vous attend" if story().waiting() else String(nm["text"]), "why": "La suite de l'histoire est prête." if story().waiting() else story().goal_text(game), "label": go_label(), "do": go})
+		out.append({"text": "Victoire vous attend" if story().waiting() else String(nm["text"]), "why": "La suite de l'histoire est prête." if story().waiting() else story().goal_text(game), "label": go_label(), "do": go})
 	var free: Lot = _unrented()
 	if free != null and step_id() != "rent":
 		var fid: int = free.id
@@ -646,12 +646,12 @@ func show_advice() -> void:
 	_hide_bubble()
 	var v: VBoxContainer = Kit.vbox(10)
 	var top: HBoxContainer = Kit.hbox(14)
-	top.add_child(StoryView.medal("odette", 78.0))
+	top.add_child(StoryView.medal("victoire", 78.0))
 	var tv: VBoxContainer = Kit.vbox(0)
 	tv.alignment = BoxContainer.ALIGNMENT_CENTER
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(tv)
-	tv.add_child(Kit.label("LE CONSEIL D'ODETTE", "Brass"))
+	tv.add_child(Kit.label("LE CONSEIL DE VICTOIRE", "Brass"))
 	var t: Label = Kit.label("Que faire maintenant ?", "Title", true)
 	t.add_theme_font_override("font", Kit.display_font())
 	tv.add_child(t)

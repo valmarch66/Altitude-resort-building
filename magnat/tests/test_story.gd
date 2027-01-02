@@ -67,7 +67,7 @@ func test_mission_met_and_kept() -> void:
 	g.city.domain.level = 3
 	s.step_day(g)
 	check(s.is_met("ski3") and String(s.next_mission()["id"]) == "desk2", "niveau 3 : mission réussie, la suivante passe devant")
-	check(String(g.news[0]["text"]).contains("Odette") or String(g.news[-1]["text"]).contains("Odette"), "Odette commente la réussite")
+	check(String(g.news[0]["text"]).contains("Victoire") or String(g.news[-1]["text"]).contains("Victoire"), "Victoire commente la réussite")
 	g.city.domain.level = 1
 	s.step_day(g)
 	check(s.is_met("ski3"), "une mission réussie le reste")

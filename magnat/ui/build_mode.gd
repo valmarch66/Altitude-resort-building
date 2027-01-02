@@ -59,7 +59,7 @@ func setup(g: Game, v: StationView, h: Hud, cam: Camera3D) -> void:
 	_build_fab()
 	_build_panel()
 	_panel.visible = false
-	_launch = _button("", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0), 50.0)
+	_launch = _button("", Kit.OR, Kit.INK, Color(0, 0, 0, 0), 50.0)
 	_launch.visible = false
 	_launch.pressed.connect(launch)
 	add_child(_launch)
@@ -129,12 +129,12 @@ static func _button(text: String, bg: Color, fg: Color, border: Color, h: float 
 
 
 func _build_fab() -> void:
-	_fab = _button("", Kit.CORAL.darkened(0.06), Color.WHITE, Color(1, 1, 1, 0.25), 52.0)
+	_fab = _button("", Kit.OR, Kit.INK, Color(1, 1, 1, 0.25), 52.0)
 	_fab.custom_minimum_size = Vector2(140, 52)
 	for st: String in ["normal", "hover", "pressed"]:
 		var fs: StyleBoxFlat = _fab.get_theme_stylebox(st) as StyleBoxFlat
 		fs.set_corner_radius_all(26)
-		fs.shadow_color = Color(0.25, 0.05, 0.02, 0.35)
+		fs.shadow_color = Color(0.10, 0.07, 0.02, 0.35)
 		fs.shadow_size = 9
 		fs.shadow_offset = Vector2(0, 3)
 	_fab.tooltip_text = "Construire"
@@ -144,12 +144,12 @@ func _build_fab() -> void:
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var ic: ToolGlyph = ToolGlyph.new()
 	ic.glyph = "build"
-	ic.color = Color.WHITE
+	ic.color = Kit.INK
 	ic.custom_minimum_size = Vector2(22, 22)
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(ic)
 	var l: Label = Kit.label("Construire", "H2")
-	l.add_theme_color_override("font_color", Color.WHITE)
+	l.add_theme_color_override("font_color", Kit.INK)
 	h.add_child(l)
 	_fab.add_child(h)
 	_fab.pressed.connect(func() -> void: set_active(true))
@@ -672,7 +672,7 @@ func _rebuild_ctx() -> void:
 							_show_road_preview()
 					_rebuild_ctx()))
 			if round_pick:
-				var rb2: Button = _button("Poser le rond-point · %s" % Catalog.money(City.ROUND_COST), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+				var rb2: Button = _button("Poser le rond-point · %s" % Catalog.money(City.ROUND_COST), Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 				rb2.disabled = round_at.x < 0 or game.city.round_error(game, round_at) != ""
 				rb2.pressed.connect(_validate_round)
 				_ctx.add_child(rb2)
@@ -688,7 +688,7 @@ func _rebuild_ctx() -> void:
 				_rebuild_ctx())
 			row.add_child(cancel)
 			var cost: int = game.city.road_cost(City.road_path(road_a, road_b), road_kind) if road_b.x >= 0 else 0
-			var ok: Button = _button("Tracer · %s" % Catalog.money(cost) if road_b.x >= 0 else "Tracer la route", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+			var ok: Button = _button("Tracer · %s" % Catalog.money(cost) if road_b.x >= 0 else "Tracer la route", Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 			ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ok.disabled = road_b.x < 0
 			ok.pressed.connect(_validate_road)
@@ -723,7 +723,7 @@ func _rebuild_ctx() -> void:
 					City.ZONE_NAMES[c.zone[sel_parcel]], "desservie" if c.road_access(sel_parcel) else "sans route"], "Small", true)
 				_ctx.add_child(info)
 				var price: int = c.parcel_price(game, sel_parcel)
-				var bb: Button = _button("Acheter · %s" % Catalog.money(price), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+				var bb: Button = _button("Acheter · %s" % Catalog.money(price), Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 				bb.disabled = c.can_buy(sel_parcel) != ""
 				bb.pressed.connect(func() -> void:
 					var p: int = sel_parcel
@@ -791,7 +791,7 @@ func _rebuild_ctx() -> void:
 				else:
 					_ctx.add_child(_credit_choice(game.city.funding(game, item_pick, ic, false), lent, _show_ghost))
 			var due: int = int((game.city.funding(game, item_pick, int(it2["cost"]), civic_credit) if civ else game.city.finance(game, it2))["down"])
-			var vb: Button = _button("Construire · %s" % Kit.short_money(due), Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+			var vb: Button = _button("Construire · %s" % Kit.short_money(due), Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			vb.disabled = sel_parcel < 0 or game.city.can_build(game, item_pick, sel_parcel, spec()) != ""
 			vb.pressed.connect(_validate_build)
@@ -811,7 +811,7 @@ func _rebuild_ctx() -> void:
 					if sel_parcel >= 0:
 						var rc: int = City.rail_cost(sel_parcel)
 						_ctx.add_child(_credit_choice(c.funding(game, "rail", rc, false), c.funding(game, "rail", rc, true), _show_rail_preview))
-					var tb: Button = _button("Construire la gare · %s" % Kit.short_money(int(c.funding(game, "rail", City.rail_cost(sel_parcel), civic_credit)["down"])) if sel_parcel >= 0 else "Construire la gare", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+					var tb: Button = _button("Construire la gare · %s" % Kit.short_money(int(c.funding(game, "rail", City.rail_cost(sel_parcel), civic_credit)["down"])) if sel_parcel >= 0 else "Construire la gare", Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 					tb.disabled = c.rail_error(game, sel_parcel, civic_credit) != ""
 					tb.pressed.connect(_validate_rail)
 					_ctx.add_child(tb)
@@ -826,7 +826,7 @@ func _rebuild_ctx() -> void:
 				_say("Ligne annulée. Touchez le premier arrêt.")
 				_rebuild_ctx())
 			row4.add_child(lc)
-			var ob: Button = _button("Ouvrir la ligne · %s" % Kit.short_money(c.line_cost(line_stops)) if line_stops.size() >= 2 else "Ouvrir la ligne", Kit.CORAL.darkened(0.08), Kit.PAPER, Color(0, 0, 0, 0))
+			var ob: Button = _button("Ouvrir la ligne · %s" % Kit.short_money(c.line_cost(line_stops)) if line_stops.size() >= 2 else "Ouvrir la ligne", Kit.OR, Kit.INK, Color(0, 0, 0, 0))
 			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ob.disabled = c.line_error(game, line_stops) != ""
 			ob.pressed.connect(_validate_line)
